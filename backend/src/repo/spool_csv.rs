@@ -29,6 +29,7 @@ pub const COLUMNS: &[&str] = &[
     "initial_weight_g",
     "remaining_weight_g",
     "tare_weight_g",
+    "refill",
     "purchase_price",
     "currency",
     "purchase_date",
@@ -71,6 +72,7 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
             s.initial_weight_g.normalize().to_string(),
             s.remaining_weight_g.normalize().to_string(),
             dec(s.tare_weight_g),
+            s.is_refill.to_string(),
             dec(s.purchase_price),
             s.currency.clone(),
             s.purchase_date.map(|d| d.to_string()).unwrap_or_default(),
@@ -291,12 +293,14 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
             .map_err(|_| format!("acquisition must be bought, gift or other ({v})"))?,
         None => AcquisitionKind::Bought,
     };
-    let discounted = match cells.get("discounted").map(|v| v.to_ascii_lowercase()) {
-        None => false,
-        Some(v) if ["true", "yes", "y", "1"].contains(&v.as_str()) => true,
-        Some(v) if ["false", "no", "n", "0"].contains(&v.as_str()) => false,
-        Some(v) => return Err(format!("discounted must be true or false ({v})")),
+    let yes_no = |name: &str| match cells.get(name).map(|v| v.to_ascii_lowercase()) {
+        None => Ok(false),
+        Some(v) if ["true", "yes", "y", "1"].contains(&v.as_str()) => Ok(true),
+        Some(v) if ["false", "no", "n", "0"].contains(&v.as_str()) => Ok(false),
+        Some(v) => Err(format!("{name} must be true or false ({v})")),
     };
+    let discounted = yes_no("discounted")?;
+    let is_refill = yes_no("refill")?;
     let purchase_date = cells
         .get("purchase_date")
         .map(|v| {
@@ -348,6 +352,7 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
             initial_weight_g: initial,
             remaining_weight_g: remaining,
             tare_weight_g: number("tare_weight_g")?,
+            is_refill,
             purchase_price: number("purchase_price")?,
             currency,
             purchase_date,

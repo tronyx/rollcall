@@ -27,7 +27,7 @@ async fn query_spools(
         r#"
         SELECT
             s.id, s.label_code, s.status,
-            s.initial_weight_g, s.remaining_weight_g, s.tare_weight_g,
+            s.initial_weight_g, s.remaining_weight_g, s.tare_weight_g, s.is_refill,
             (s.status NOT IN ('empty', 'archived')
                 AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock,
             s.purchase_price, s.currency, s.purchase_date, s.vendor,
@@ -206,14 +206,14 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
             filament_id, label_code, location_id, status, initial_weight_g, remaining_weight_g,
             tare_weight_g, purchase_price, currency, purchase_date, vendor, lot_number, notes,
             acquisition, discounted, discount_note, opened_at, emptied_at, owner_id,
-            id, created_at, updated_at
+            id, created_at, updated_at, is_refill
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8,
             coalesce($9, (SELECT default_currency FROM user_settings WHERE user_id = $17)),
             $10, $11, $12, $13, $14, $15, CASE WHEN $15 THEN $16 END,
             CASE WHEN $4 IN ('active', 'drying') THEN $19 END,
             CASE WHEN $4 = 'empty' THEN $19 END,
-            $17, $18, $19, $19
+            $17, $18, $19, $19, $20
         )
         "#)
         .bind(filament_id)
@@ -234,7 +234,8 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         .bind(trim_opt(input.discount_note))
         .bind(owner)
         .bind(spool_id)
-        .bind(now()),
+        .bind(now())
+        .bind(input.is_refill),
     )
     .await?;
 
@@ -301,7 +302,8 @@ pub async fn update_spool(
             opened_at  = CASE WHEN $5 IN ('active', 'drying', 'empty')
                               THEN coalesce(opened_at, $18) ELSE opened_at END,
             emptied_at = CASE WHEN $5 = 'empty' THEN coalesce(emptied_at, $18) END,
-            updated_at = $18
+            updated_at = $18,
+            is_refill  = $19
         WHERE id = $1
         "#)
             .bind(id)
@@ -321,7 +323,8 @@ pub async fn update_spool(
             .bind(input.acquisition)
             .bind(input.discounted)
             .bind(trim_opt(input.discount_note))
-            .bind(now()),
+            .bind(now())
+            .bind(input.is_refill),
         )
         .await?;
     if n == 0 {

@@ -17,6 +17,8 @@ pub struct SpoolView {
     pub remaining_weight_g: Decimal,
     #[sqlx(try_from = "crate::db::OptDec")]
     pub tare_weight_g: Option<Decimal>,
+    /// A refill: filament without a spool of its own.
+    pub is_refill: bool,
     /// Computed after loading (`repo::spools`).
     #[sqlx(skip)]
     pub remaining_pct: Decimal,
@@ -101,6 +103,9 @@ pub struct CreateSpool {
     /// Defaults to `initial_weight_g` (a new roll).
     pub remaining_weight_g: Option<Decimal>,
     pub tare_weight_g: Option<Decimal>,
+    /// A refill: filament without a spool of its own.
+    #[serde(default)]
+    pub is_refill: bool,
     pub purchase_price: Option<Decimal>,
     pub currency: Option<String>,
     pub purchase_date: Option<NaiveDate>,
@@ -130,6 +135,9 @@ pub struct UpdateSpool {
     pub status: SpoolStatus,
     pub initial_weight_g: Decimal,
     pub tare_weight_g: Option<Decimal>,
+    /// A refill: filament without a spool of its own.
+    #[serde(default)]
+    pub is_refill: bool,
     pub purchase_price: Option<Decimal>,
     pub currency: String,
     pub purchase_date: Option<NaiveDate>,
