@@ -140,6 +140,10 @@ export const api = {
 	spools: (filter: SpoolFilter = {}) => request<Spool[]>('GET', `/spools${toQuery(filter)}`),
 	spool: (id: string) => request<Spool>('GET', `/spools/${id}`),
 	createSpool: (body: CreateSpool) => request<Spool>('POST', '/spools', body),
+	/** Adds spools from a CSV file; all or nothing. */
+	importSpools: (file: Blob) => request<{ created: number }>('POST', '/spools/import', file),
+	/** Where the browser downloads your spools as CSV. */
+	spoolsCsvUrl: () => serverUrl('/api/spools/export.csv'),
 	updateSpool: (id: string, body: UpdateSpool) => request<Spool>('PUT', `/spools/${id}`, body),
 	deleteSpool: (id: string) => request<void>('DELETE', `/spools/${id}`),
 	adjustWeight: (id: string, body: WeightAdjustment) =>
