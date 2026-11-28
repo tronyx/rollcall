@@ -1,0 +1,367 @@
+//! Your spools as a CSV file, for spreadsheets, and adding spools from one.
+
+use super::{lookups, spools};
+use crate::{
+    db::Db,
+    error::{AppError, AppResult},
+    models::{
+        Access, AcquisitionKind, CreateSpool, LocationKind, NewFilament, NewLocation, SpoolFilter,
+        SpoolStatus, normalize_hex,
+    },
+};
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use std::{collections::HashMap, str::FromStr};
+use uuid::Uuid;
+
+/// The columns, in order. An import needs `brand`, `material`, `color` and
+/// `initial_weight_g`; the rest may be left out or empty.
+pub const COLUMNS: &[&str] = &[
+    "label_code",
+    "brand",
+    "material",
+    "product",
+    "color",
+    "color_hex",
+    "diameter_mm",
+    "status",
+    "location",
+    "initial_weight_g",
+    "remaining_weight_g",
+    "tare_weight_g",
+    "purchase_price",
+    "currency",
+    "purchase_date",
+    "vendor",
+    "acquisition",
+    "discounted",
+    "discount_note",
+    "lot_number",
+    "notes",
+];
+
+const REQUIRED: &[&str] = &["brand", "material", "color", "initial_weight_g"];
+
+/// The most rows one import takes.
+pub const MAX_ROWS: usize = 5000;
+
+/// Your own spools (not ones shared with you), all statuses, as CSV.
+pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
+    let filter = SpoolFilter {
+        include_empty: true,
+        ..Default::default()
+    };
+    let list = spools::list_spools(pool, me, &filter).await?;
+    let mut w = csv::Writer::from_writer(Vec::new());
+    let csv_err = |e: csv::Error| AppError::Internal(e.into());
+    w.write_record(COLUMNS).map_err(csv_err)?;
+    let opt = |v: &Option<String>| v.clone().unwrap_or_default();
+    let dec = |v: Option<Decimal>| v.map(|d| d.normalize().to_string()).unwrap_or_default();
+    for s in list.iter().filter(|s| s.access == Access::Owner.as_str()) {
+        w.write_record([
+            opt(&s.label_code),
+            s.brand_name.clone(),
+            s.material_code.clone(),
+            opt(&s.product_name),
+            s.color_name.clone(),
+            opt(&s.color_hex),
+            s.diameter_mm.normalize().to_string(),
+            s.status.as_str().to_string(),
+            opt(&s.location_name),
+            s.initial_weight_g.normalize().to_string(),
+            s.remaining_weight_g.normalize().to_string(),
+            dec(s.tare_weight_g),
+            dec(s.purchase_price),
+            s.currency.clone(),
+            s.purchase_date.map(|d| d.to_string()).unwrap_or_default(),
+            opt(&s.vendor),
+            s.acquisition.as_str().to_string(),
+            s.discounted.to_string(),
+            opt(&s.discount_note),
+            opt(&s.lot_number),
+            opt(&s.notes),
+        ])
+        .map_err(csv_err)?;
+    }
+    let bytes = w
+        .into_inner()
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("{e}")))?;
+    String::from_utf8(bytes).map_err(|e| AppError::Internal(e.into()))
+}
+
+/// One row, read and checked, waiting to be added.
+struct Row {
+    spool: CreateSpool,
+    location: Option<String>,
+}
+
+/// Adds a spool for each row. Every row is checked first, and if any has a
+/// problem, nothing is added and the error lists the problems by line.
+/// Locations named in the file that you don't have are created.
+pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut reader = csv::ReaderBuilder::new()
+        .flexible(true)
+        .trim(csv::Trim::All)
+        .from_reader(text.as_bytes());
+    let headers: Vec<String> = reader
+        .headers()
+        .map_err(|e| AppError::BadRequest(format!("can't read the CSV file: {e}")))?
+        .iter()
+        .map(|h| h.trim().to_ascii_lowercase().replace([' ', '-'], "_"))
+        .collect();
+    let unknown: Vec<&str> = headers
+        .iter()
+        .map(String::as_str)
+        .filter(|h| !h.is_empty() && !COLUMNS.contains(h))
+        .collect();
+    if !unknown.is_empty() {
+        return Err(AppError::BadRequest(format!(
+            "unknown columns: {}. The columns are: {}",
+            unknown.join(", "),
+            COLUMNS.join(", ")
+        )));
+    }
+    let missing: Vec<&str> = REQUIRED
+        .iter()
+        .copied()
+        .filter(|c| !headers.iter().any(|h| h == c))
+        .collect();
+    if !missing.is_empty() {
+        return Err(AppError::BadRequest(format!(
+            "the file needs these columns: {}",
+            missing.join(", ")
+        )));
+    }
+
+    let materials: Vec<String> = lookups::list_materials(pool)
+        .await?
+        .into_iter()
+        .map(|m| m.code)
+        .collect();
+
+    let mut rows = Vec::new();
+    let mut problems = Vec::new();
+    for (i, record) in reader.records().enumerate() {
+        // Line 1 is the header.
+        let line = i + 2;
+        if rows.len() + problems.len() >= MAX_ROWS {
+            return Err(AppError::BadRequest(format!(
+                "a file can add up to {MAX_ROWS} spools"
+            )));
+        }
+        let record = match record {
+            Ok(r) => r,
+            Err(e) => {
+                problems.push(format!("Line {line}: {e}"));
+                continue;
+            }
+        };
+        let cells: HashMap<&str, &str> = headers
+            .iter()
+            .map(String::as_str)
+            .zip(record.iter())
+            .filter(|(_, v)| !v.is_empty())
+            .collect();
+        if cells.is_empty() {
+            continue;
+        }
+        match read_row(&cells, &materials) {
+            Ok(row) => rows.push(row),
+            Err(e) => problems.push(format!("Line {line}: {e}")),
+        }
+    }
+    if !problems.is_empty() {
+        let more = problems.len().saturating_sub(10);
+        let mut msg = format!(
+            "nothing was added. {}",
+            problems[..problems.len().min(10)].join("; ")
+        );
+        if more > 0 {
+            msg.push_str(&format!("; and {more} more"));
+        }
+        return Err(AppError::BadRequest(msg));
+    }
+    if rows.is_empty() {
+        return Err(AppError::BadRequest("the file has no spools".into()));
+    }
+
+    // Locations by name: yours first, then ones shared with you to edit.
+    let mut locations: HashMap<String, Uuid> = HashMap::new();
+    let mut known = lookups::list_locations(pool, me).await?;
+    known.sort_by_key(|l| l.access != Access::Owner);
+    for l in known.into_iter().filter(|l| l.access != Access::View) {
+        locations.entry(l.name.to_lowercase()).or_insert(l.id);
+    }
+    for row in &rows {
+        if let Some(name) = &row.location
+            && !locations.contains_key(&name.to_lowercase())
+        {
+            let created = lookups::create_location(
+                pool,
+                me,
+                NewLocation {
+                    name: name.clone(),
+                    kind: LocationKind::Other,
+                    description: None,
+                    sort_order: 0,
+                },
+            )
+            .await?;
+            locations.insert(name.to_lowercase(), created.id);
+        }
+    }
+
+    let mut added = 0;
+    for (n, mut row) in rows.into_iter().enumerate() {
+        row.spool.location_id = row
+            .location
+            .as_ref()
+            .and_then(|name| locations.get(&name.to_lowercase()).copied());
+        spools::create_spool(pool, me, row.spool)
+            .await
+            .map_err(|e| {
+                AppError::BadRequest(format!(
+                    "added {added} spools, then row {} failed: {e}",
+                    n + 1
+                ))
+            })?;
+        added += 1;
+    }
+    Ok(added)
+}
+
+fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, String> {
+    let text = |k: &str| cells.get(k).map(|v| v.to_string());
+    let required = |k: &str| text(k).ok_or_else(|| format!("{k} is empty"));
+    let number = |k: &str| -> Result<Option<Decimal>, String> {
+        cells
+            .get(k)
+            .map(|v| {
+                Decimal::from_str(&v.replace(',', ""))
+                    .map_err(|_| format!("{k} isn't a number ({v})"))
+            })
+            .transpose()
+    };
+
+    let material = required("material")?.to_ascii_uppercase();
+    if !materials.contains(&material) {
+        return Err(format!(
+            "material {material} isn't one Rollcall knows. Use one of: {}",
+            materials.join(", ")
+        ));
+    }
+    let color_hex = match cells.get("color_hex") {
+        Some(h) => Some(
+            normalize_hex(h)
+                .ok_or_else(|| format!("color_hex isn't a color like #1A2B3C ({h})"))?,
+        ),
+        None => None,
+    };
+    let diameter = number("diameter_mm")?.unwrap_or(Decimal::new(175, 2));
+    if ![
+        Decimal::new(175, 2),
+        Decimal::new(285, 2),
+        Decimal::new(3, 0),
+    ]
+    .contains(&diameter)
+    {
+        return Err(format!("diameter_mm must be 1.75, 2.85 or 3 ({diameter})"));
+    }
+    let initial = number("initial_weight_g")?.ok_or("initial_weight_g is empty")?;
+    if initial <= Decimal::ZERO {
+        return Err("initial_weight_g must be more than 0".into());
+    }
+    let remaining = number("remaining_weight_g")?;
+    if let Some(r) = remaining
+        && (r < Decimal::ZERO || r > initial * Decimal::new(11, 1))
+    {
+        return Err(format!(
+            "remaining_weight_g must be between 0 and a little over initial_weight_g ({r})"
+        ));
+    }
+    let status = match cells.get("status") {
+        Some(v) => SpoolStatus::from_str(&v.to_ascii_lowercase()).map_err(|_| {
+            format!("status must be sealed, active, drying, empty or archived ({v})")
+        })?,
+        None => SpoolStatus::Sealed,
+    };
+    let acquisition = match cells.get("acquisition") {
+        Some(v) => AcquisitionKind::from_str(&v.to_ascii_lowercase())
+            .map_err(|_| format!("acquisition must be bought, gift or other ({v})"))?,
+        None => AcquisitionKind::Bought,
+    };
+    let discounted = match cells.get("discounted").map(|v| v.to_ascii_lowercase()) {
+        None => false,
+        Some(v) if ["true", "yes", "y", "1"].contains(&v.as_str()) => true,
+        Some(v) if ["false", "no", "n", "0"].contains(&v.as_str()) => false,
+        Some(v) => return Err(format!("discounted must be true or false ({v})")),
+    };
+    let purchase_date = cells
+        .get("purchase_date")
+        .map(|v| {
+            NaiveDate::from_str(v)
+                .map_err(|_| format!("purchase_date must look like 2026-11-28 ({v})"))
+        })
+        .transpose()?;
+    let currency = text("currency").map(|c| c.to_ascii_uppercase());
+    if let Some(c) = &currency
+        && !(c.len() == 3 && c.chars().all(|ch| ch.is_ascii_uppercase()))
+    {
+        return Err(format!(
+            "currency must be a three-letter code like USD ({c})"
+        ));
+    }
+    let label_code = text("label_code");
+    if let Some(l) = &label_code
+        && !(l.len() <= 16 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+    {
+        return Err(format!(
+            "label_code must be up to 16 letters, digits or dashes ({l})"
+        ));
+    }
+
+    let mut filament = NewFilament {
+        brand_name: required("brand")?,
+        material_code: material,
+        product_name: text("product"),
+        color_name: required("color")?,
+        color_hex,
+        color_hex_secondary: None,
+        diameter_mm: diameter,
+        nominal_weight_g: None,
+        typical_tare_g: None,
+        specs: Default::default(),
+        source_url: None,
+        image_url: None,
+        spec_source: Default::default(),
+        scrape_raw: None,
+    };
+    filament.normalize();
+    Ok(Row {
+        spool: CreateSpool {
+            filament_id: None,
+            filament: Some(filament),
+            label_code,
+            location_id: None,
+            status,
+            initial_weight_g: initial,
+            remaining_weight_g: remaining,
+            tare_weight_g: number("tare_weight_g")?,
+            purchase_price: number("purchase_price")?,
+            currency,
+            purchase_date,
+            vendor: text("vendor"),
+            acquisition,
+            discounted,
+            discount_note: if discounted {
+                text("discount_note")
+            } else {
+                None
+            },
+            lot_number: text("lot_number"),
+            notes: text("notes"),
+        },
+        location: text("location"),
+    })
+}

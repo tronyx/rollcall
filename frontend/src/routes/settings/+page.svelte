@@ -6,6 +6,7 @@
 	import BackupsSettings from '#lib/components/BackupsSettings.svelte';
 	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
 	import PrintersSettings from '#lib/components/PrintersSettings.svelte';
+	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
@@ -131,6 +132,9 @@
 		</section>
 		<section class="{card} lg:col-span-2">
 			<AccountSettings />
+		</section>
+		<section class="{card} lg:col-span-2">
+			<SpoolCsvSettings />
 		</section>
 		{#if session.user?.is_admin}
 			<section class="{card} lg:col-span-2">

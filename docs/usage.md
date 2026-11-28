@@ -184,8 +184,27 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 - **Locations**: add, rename, reorder, and delete the places where your spools live. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location.
 - **Printers**: add your printers with their nozzle size, and pick one as the default. Tuned print settings per printer will use these.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
+- **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
 - **Accounts** (admins only): turn registration on or off, and manage accounts.
 - **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. See [Docker](docker.md#-backups).
+
+## 📑 Spreadsheets
+
+**Settings › Spreadsheet › Download spools (CSV)** saves your own spools, of every status, as a CSV file that Excel, Numbers and Google Sheets open. Spools in locations shared with you aren't included.
+
+To add many spools at once, fill in a CSV file with the same columns and choose it under **Add spools from a CSV file**:
+
+| Column | Notes |
+| --- | --- |
+| `brand`, `material`, `color`, `initial_weight_g` | Required. `material` is a code from the materials list, such as `PLA` or `PETG-CF` |
+| `product`, `color_hex`, `diameter_mm` | `color_hex` like `#1A2B3C`; `diameter_mm` 1.75 (the default), 2.85 or 3 |
+| `status`, `location` | `sealed` (the default), `active`, `drying`, `empty` or `archived`. A location you don't have yet is created |
+| `remaining_weight_g`, `tare_weight_g` | `remaining_weight_g` defaults to `initial_weight_g` |
+| `purchase_price`, `currency`, `purchase_date`, `vendor` | `purchase_date` like `2026-11-28`; `currency` like `USD` |
+| `acquisition`, `discounted`, `discount_note` | `bought` (the default), `gift` or `other`; `discounted` is `true` or `false` |
+| `label_code`, `lot_number`, `notes` | |
+
+Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added, and the message lists the lines to fix.
 
 ## 📊 Dashboard
 
@@ -198,6 +217,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | Method and path | What it does |
 | --- | --- |
 | `GET /api/spools`, `POST /api/spools` | List or add spools |
+| `GET /api/spools/export.csv`, `POST /api/spools/import` | Your spools as CSV, or add spools from CSV sent as the request body |
 | `GET`, `PUT`, `DELETE /api/spools/{id}` | Read, change, or delete a spool |
 | `POST /api/spools/{id}/weight` | Adjust the weight, log a print, or record a weigh-in |
 | `GET /api/spools/{id}/weight-events` | A spool's weight history |

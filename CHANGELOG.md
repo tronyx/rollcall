@@ -8,6 +8,8 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Spreadsheets: download your spools as a CSV file, or add spools from one, in **Settings › Spreadsheet**. An import checks every row first and adds nothing if any has a problem. New endpoints: `GET /api/spools/export.csv` and `POST /api/spools/import`. See [Usage](docs/usage.md#-spreadsheets).
+
 - Backups: every account, spool, setting and photo in one zip file, made once a day by default and kept for the last 7, in the new `BACKUP_DIR` (`/app/data/backups` in the image). Admins set the schedule, back up now, and download, restore or delete backups in **Settings › Backups**, or run `rollcall backup` and `rollcall restore FILE`. A backup restores on any of the three databases, so it also moves Rollcall from one to another. New endpoints under `/api/admin/backups` and `/api/admin/restore`. See [Docker](docs/docker.md#-backups).
 - **Upgrading:** a new migration adds the backup settings, on every database. The first automatic backup is made a minute after Rollcall starts.
 

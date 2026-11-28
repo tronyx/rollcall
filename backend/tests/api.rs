@@ -2470,3 +2470,99 @@ async fn backup_moves_between_databases() {
     std::fs::remove_dir_all(uploads).ok();
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Sends a CSV file as the body.
+async fn post_text(app: &Router, uri: &str, text: &str) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header("content-type", "text/csv")
+        .body(Body::from(text.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn get_text(app: &Router, uri: &str) -> (StatusCode, String) {
+    let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+/// Spools in from a spreadsheet and back out; a bad row adds nothing.
+#[tokio::test]
+async fn spools_csv_import_and_export() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+
+    // A problem on any line adds nothing, and says where.
+    let bad = "Brand,Material,Color,Initial weight g\nPolymaker,PLA,Black,1000\nEsun,NOPE,Red,1000\nEsun,PETG,Blue,-5\n";
+    let (status, body) = post_text(&app, "/spools/import", bad).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let msg = body["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("Line 3") && msg.contains("Line 4"), "{msg}");
+    let (_, list) = call(&app, Method::GET, "/spools", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 0);
+
+    let (status, body) = post_text(&app, "/spools/import", "brand,colour\nX,Y\n").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("colour")
+    );
+
+    let good = "\u{feff}brand,material,product,color,color_hex,status,location,initial_weight_g,remaining_weight_g,purchase_price,currency,purchase_date,discounted,discount_note,notes\n\
+        polymaker,pla,PolyTerra,Charcoal Black,222,active,Dry box 1,1000,640.5,19.99,usd,2026-10-01,yes,Black Friday,\"Note, with a comma\"\n\
+        Esun,PETG,,Blue,,,,\"1,000\",,,,,,,\n\
+        ,,,,,,,,,,,,,,\n";
+    let (status, body) = post_text(&app, "/spools/import", good).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["created"], 2);
+
+    let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    let list = list.as_array().unwrap();
+    let pt = list
+        .iter()
+        .find(|s| s["color_name"] == "Charcoal Black")
+        .unwrap();
+    assert_eq!(pt["brand_name"], "Polymaker");
+    assert_eq!(pt["color_hex"], "#222222");
+    assert_eq!(pt["status"], "active");
+    assert_eq!(pt["location_name"], "Dry box 1");
+    assert_eq!(pt["remaining_weight_g"], 640.5);
+    assert_eq!(pt["currency"], "USD");
+    assert_eq!(pt["discounted"], true);
+    assert_eq!(pt["notes"], "Note, with a comma");
+    let blue = list.iter().find(|s| s["color_name"] == "Blue").unwrap();
+    assert_eq!(blue["initial_weight_g"], 1000.0);
+    assert_eq!(blue["status"], "sealed");
+
+    // Out again: a header and one line per spool, which imports as it is.
+    let (status, csv) = get_text(&app, "/spools/export.csv").await;
+    assert_eq!(status, StatusCode::OK);
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 3, "{csv}");
+    assert!(lines[0].starts_with("label_code,brand,material,product,color,"));
+    assert!(csv.contains("Polymaker,PLA,PolyTerra,Charcoal Black,#222222,1.75,active,Dry box 1,1000,640.5,,19.99,USD,2026-10-01,,bought,true,Black Friday,,\"Note, with a comma\""), "{csv}");
+
+    let (status, body) = post_text(&app, "/spools/import", &csv).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 4);
+    let (_, again) = get_text(&app, "/spools/export.csv").await;
+    let mut a: Vec<&str> = again.lines().skip(1).collect();
+    a.sort();
+    a.dedup();
+    let mut b: Vec<&str> = lines[1..].to_vec();
+    b.sort();
+    assert_eq!(a, b);
+}

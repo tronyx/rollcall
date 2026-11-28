@@ -6,14 +6,15 @@ use crate::{
         CreateSpool, PhotoOwner, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
     },
     repo::{
-        photos,
+        photos, spool_csv,
         spools::{self, WeightChange},
     },
 };
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
-    http::StatusCode,
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{StatusCode, header},
+    response::IntoResponse,
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -25,6 +26,49 @@ pub fn routes() -> Router<AppState> {
         .route("/spools/{id}", get(show).put(update).delete(remove))
         .route("/spools/{id}/weight", post(adjust_weight))
         .route("/spools/{id}/weight-events", get(history))
+        .route("/spools/export.csv", get(export_csv))
+        .route(
+            "/spools/import",
+            post(import_csv).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
+        )
+}
+
+/// Your own spools as CSV, for a spreadsheet.
+async fn export_csv(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<impl IntoResponse> {
+    let csv = spool_csv::export(&s.pool, me.id).await?;
+    let name = format!(
+        "rollcall-spools-{}.csv",
+        chrono::Utc::now().format("%Y-%m-%d")
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        csv,
+    ))
+}
+
+#[derive(serde::Serialize)]
+struct Imported {
+    created: usize,
+}
+
+/// Adds spools from a CSV file sent as the request body. All or nothing:
+/// a problem in any row adds none and names the lines.
+async fn import_csv(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    body: String,
+) -> AppResult<(StatusCode, Json<Imported>)> {
+    let created = spool_csv::import(&s.pool, me.id, &body).await?;
+    Ok((StatusCode::CREATED, Json(Imported { created })))
 }
 
 async fn list(
