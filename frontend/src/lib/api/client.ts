@@ -1,6 +1,10 @@
 import { asset } from '$app/paths';
 import type {
 	AdminSettings,
+	BackupFile,
+	BackupOverview,
+	BackupSettings,
+	Restored,
 	ApiToken,
 	AuthStatus,
 	Credentials,
@@ -121,6 +125,17 @@ export const api = {
 	adminSettings: () => request<AdminSettings>('GET', '/admin/settings'),
 	updateAdminSettings: (body: AdminSettings) =>
 		request<AdminSettings>('PUT', '/admin/settings', body),
+	backups: () => request<BackupOverview>('GET', '/admin/backups'),
+	updateBackupSettings: (body: BackupSettings) =>
+		request<BackupSettings>('PUT', '/admin/backups/settings', body),
+	createBackup: () => request<BackupFile>('POST', '/admin/backups'),
+	deleteBackup: (name: string) =>
+		request<void>('DELETE', `/admin/backups/${encodeURIComponent(name)}`),
+	restoreBackup: (name: string) =>
+		request<Restored>('POST', `/admin/backups/${encodeURIComponent(name)}/restore`),
+	restoreUpload: (file: Blob) => request<Restored>('POST', '/admin/restore', file),
+	/** Where the browser downloads a backup from. */
+	backupUrl: (name: string) => serverUrl(`/api/admin/backups/${encodeURIComponent(name)}`),
 	stats: () => request<InventoryStats>('GET', '/stats'),
 	spools: (filter: SpoolFilter = {}) => request<Spool[]>('GET', `/spools${toQuery(filter)}`),
 	spool: (id: string) => request<Spool>('GET', `/spools/${id}`),

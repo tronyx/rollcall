@@ -10,7 +10,9 @@ publish = false
 [dependencies]
 # Web
 axum = { version = "0.8", features = ["macros", "multipart"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "io-util"] }
+tokio-util = { version = "0.7", features = ["io"] }
+http-body-util = "0.1"
 tower-http = { version = "0.7", features = ["cors", "trace", "compression-gzip"] }
 
 # Database
@@ -57,9 +59,10 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 sha2 = "0.10"
 mime_guess = "2"
 tower = { version = "0.5", features = ["util"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+csv = "1"
 
 [dev-dependencies]
-http-body-util = "0.1"
 rust_decimal_macros = "1"
 
 [profile.release]

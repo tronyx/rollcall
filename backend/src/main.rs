@@ -18,12 +18,38 @@ async fn main() -> anyhow::Result<()> {
     db::migrate(&pool).await?;
     tracing::info!("using {}", pool.backend().name());
 
-    // `rollcall reset-password USERNAME`: for a locked-out account.
+    // Commands: `rollcall reset-password USERNAME` for a locked-out account,
+    // `rollcall backup`, and `rollcall restore FILE`.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let [cmd, username] = args.as_slice()
-        && cmd == "reset-password"
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
     {
-        return reset_password(&pool, username).await;
+        ["reset-password", username] => return reset_password(&pool, username).await,
+        ["backup"] => {
+            let file =
+                rollcall::backup::run_now(&pool, &config.upload_dir, &config.backup_dir).await?;
+            println!("{}", config.backup_dir.join(file.name).display());
+            return Ok(());
+        }
+        ["restore", file] => {
+            let r = rollcall::backup::restore(&pool, &config.upload_dir, file.as_ref()).await?;
+            println!(
+                "Restored the backup from {}: {} accounts, {} spools, {} photos. Everyone needs to sign in again.",
+                r.created_at.format("%Y-%m-%d %H:%M UTC"),
+                r.users,
+                r.spools,
+                r.photos
+            );
+            return Ok(());
+        }
+        [] => {}
+        _ => anyhow::bail!(
+            "unknown command. Use no arguments to run the server, or one of:\n  \
+             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE"
+        ),
     }
 
     tokio::fs::create_dir_all(&config.upload_dir)
@@ -41,7 +67,13 @@ async fn main() -> anyhow::Result<()> {
         pool,
         scraper: Arc::new(ScraperService::new(&config.scraper, config.llm.clone())?),
         uploads: Arc::new(config.upload_dir.clone()),
+        backups: Arc::new(config.backup_dir.clone()),
     };
+    rollcall::backup::spawn_schedule(
+        state.pool.clone(),
+        config.upload_dir.clone(),
+        config.backup_dir.clone(),
+    );
     let web = match &config.static_dir {
         Some(dir) => Some(rollcall::web::WebApp::load(dir, &config.base_path)?),
         None => None,

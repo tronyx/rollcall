@@ -22,7 +22,24 @@ Rollcall applies any new database migrations when it starts.
 
 ## 💾 Backups
 
-Everything is in the database, except the photos you upload, which are files in the `uploads` volume. Back up the photos the same way for every database:
+Rollcall backs itself up: once a day by default, keeping the last 7, into `/app/data/backups` (`BACKUP_DIR`). Each backup is one zip file with every account, spool, setting and photo. An admin changes the schedule, makes a backup now, downloads, restores or deletes backups in **Settings › Backups**. From the command line:
+
+```bash
+docker compose exec rollcall rollcall backup                 # prints the new file's path
+docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-20261128-030000.zip
+```
+
+A restore replaces everything with the backup and signs everyone out. It works on any database, whichever one the backup came from. Keep copies somewhere other than the server too: `docker compose cp rollcall:/app/data/backups ./rollcall-backups`.
+
+### 🚚 Moving to another database
+
+1. Make a backup and download it (or copy it out of `/app/data/backups`).
+2. Start Rollcall on the new database, with a new `DATABASE_URL`.
+3. Restore the backup, from the command line or in **Settings › Backups**. The command line works before anyone has signed in: copy the file into the container with `docker compose cp`, then run `rollcall restore` on it.
+
+### 🗃️ The database's own tools
+
+You can also back up with each database's own tools. Everything is in the database, except the photos you upload, which are files in the `uploads` volume. Back up the photos the same way for every database:
 
 ```bash
 docker compose cp rollcall:/app/uploads ./rollcall-uploads

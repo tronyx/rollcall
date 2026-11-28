@@ -17,6 +17,7 @@ use tower_http::{
 };
 
 mod auth;
+mod backups;
 mod equipment;
 mod filaments;
 mod humidity;
@@ -33,6 +34,7 @@ mod tuned;
 pub fn api(state: AppState) -> Router {
     let protected = Router::new()
         .merge(auth::routes())
+        .merge(backups::routes())
         .merge(spools::routes())
         .merge(filaments::routes())
         .merge(lookups::routes())

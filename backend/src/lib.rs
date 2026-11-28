@@ -1,6 +1,7 @@
 //! Rollcall backend: filament inventory API and product-page metadata parser.
 
 pub mod auth;
+pub mod backup;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -21,4 +22,6 @@ pub struct AppState {
     pub scraper: Arc<scraper::ScraperService>,
     /// Folder holding uploaded photos (`UPLOAD_DIR`).
     pub uploads: Arc<PathBuf>,
+    /// Folder holding backups (`BACKUP_DIR`).
+    pub backups: Arc<PathBuf>,
 }

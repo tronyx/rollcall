@@ -185,6 +185,7 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 - **Printers**: add your printers with their nozzle size, and pick one as the default. Tuned print settings per printer will use these.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
 - **Accounts** (admins only): turn registration on or off, and manage accounts.
+- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. See [Docker](docker.md#-backups).
 
 ## 📊 Dashboard
 
@@ -211,6 +212,11 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT /api/locations/{id}/shares`; `DELETE /api/locations/{id}/shares/{user_id}` | Who your location is shared with; share it, change the access, or stop sharing |
 | `GET`, `POST /api/users`; `PUT`, `DELETE /api/users/{id}`; `PUT /api/users/{id}/password` | Accounts (admins only) |
 | `GET`, `PUT /api/admin/settings` | Whether registration is open (admins only) |
+| `GET`, `POST /api/admin/backups` | List the backups and their schedule, or make one now (admins only) |
+| `PUT /api/admin/backups/settings` | Change the schedule: `enabled`, `interval_hours`, `keep` |
+| `GET`, `DELETE /api/admin/backups/{name}` | Download or delete a backup |
+| `POST /api/admin/backups/{name}/restore` | Replace everything with a saved backup |
+| `POST /api/admin/restore` | The same, with the backup zip as the request body |
 | `GET /api/brands`, `GET /api/materials` | Lookup lists |
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations |
 | `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers |
