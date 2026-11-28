@@ -39,6 +39,7 @@ ENV BIND_ADDR=0.0.0.0:8080 \
     STATIC_DIR=/app/static \
     UPLOAD_DIR=/app/uploads \
     BACKUP_DIR=/app/data/backups \
+    CATALOG_CACHE=/app/data/catalog.json.gz \
     RUST_LOG=rollcall=info,tower_http=info
 # Your uploaded photos, and the database file when DATABASE_URL is SQLite
 # (sqlite:///app/data/rollcall.db). Mount volumes here so they outlive the container.

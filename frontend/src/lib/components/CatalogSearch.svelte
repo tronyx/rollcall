@@ -1,0 +1,129 @@
+<script lang="ts">
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { CatalogEntry, CatalogSize } from '#lib/api/types.ts';
+	import ColorSwatch from './ColorSwatch.svelte';
+	import { onMount } from 'svelte';
+
+	let { onpick }: { onpick: (entry: CatalogEntry, size: CatalogSize | null) => void } = $props();
+
+	let q = $state('');
+	let results = $state<CatalogEntry[]>([]);
+	let searching = $state(false);
+	let searched = $state(false);
+	let error = $state<string | null>(null);
+	let off = $state(false);
+	let seq = 0;
+
+	// Loads the catalog on the server while you type, and hides the search
+	// where it's turned off.
+	onMount(() => {
+		api.catalog('', 1).catch((e) => {
+			if (e instanceof ApiError && e.status === 404) off = true;
+		});
+	});
+
+	// Search as you type, waiting for a pause.
+	$effect(() => {
+		const query = q.trim();
+		if (query.length < 2) {
+			results = [];
+			searched = false;
+			return;
+		}
+		const t = setTimeout(() => search(query), 300);
+		return () => clearTimeout(t);
+	});
+
+	async function search(query: string) {
+		const mine = ++seq;
+		searching = true;
+		error = null;
+		try {
+			const r = await api.catalog(query, 20);
+			if (mine !== seq) return;
+			results = r.results;
+			searched = true;
+		} catch (e) {
+			if (mine !== seq) return;
+			if (e instanceof ApiError && e.status === 404) off = true;
+			error = e instanceof ApiError ? e.message : 'Could not search the catalog.';
+		} finally {
+			if (mine === seq) searching = false;
+		}
+	}
+
+	const sizeLabel = (s: CatalogSize) =>
+		`${s.weight_g >= 1000 ? `${s.weight_g / 1000} kg` : `${s.weight_g} g`} · ${s.diameter_mm} mm`;
+
+	const input =
+		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
+	const chip =
+		'rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-slate-300 hover:bg-orange-50 hover:ring-orange-400 dark:ring-slate-600 dark:hover:bg-slate-700';
+</script>
+
+{#if !off}
+	<div class="space-y-2">
+		<label class="block">
+			<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+				Search the community catalog
+			</span>
+			<input
+				type="search"
+				bind:value={q}
+				placeholder="Brand, material and color, like “Polymaker PETG blue”"
+				class={input}
+				autocomplete="off"
+			/>
+		</label>
+		{#if error}
+			<p class="text-sm text-red-600" role="alert">{error}</p>
+		{:else if searching && !results.length}
+			<p class="text-sm text-slate-500">Searching…</p>
+		{:else if searched && !results.length}
+			<p class="text-sm text-slate-500">Nothing in the catalog matches. Try fewer words.</p>
+		{/if}
+		{#if results.length}
+			<ul
+				class="max-h-72 divide-y divide-slate-200 overflow-y-auto rounded-xl bg-white ring-1 ring-slate-200 dark:divide-slate-700 dark:bg-slate-800 dark:ring-slate-700"
+			>
+				{#each results as e (e.id)}
+					<li class="flex items-start gap-3 px-3 py-2">
+						<ColorSwatch hex={e.color_hex} size="sm" label="{e.color_name} swatch" />
+						<div class="min-w-0 flex-1">
+							<button
+								type="button"
+								class="block text-left text-sm hover:underline"
+								onclick={() => onpick(e, e.sizes[0] ?? null)}
+							>
+								<span class="font-medium">{e.color_name}</span>
+								<span class="text-slate-500 dark:text-slate-400">
+									· {e.brand_name}
+									{e.product_name}{e.discontinued ? ' · discontinued' : ''}
+								</span>
+							</button>
+							{#if e.sizes.length > 1}
+								<div class="mt-1 flex flex-wrap gap-1">
+									{#each e.sizes as s, i (i)}
+										<button type="button" class={chip} onclick={() => onpick(e, s)}>
+											{sizeLabel(s)}
+										</button>
+									{/each}
+								</div>
+							{/if}
+						</div>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		<p class="text-xs text-slate-500 dark:text-slate-400">
+			From the <a
+				href="https://openfilamentdatabase.org/"
+				target="_blank"
+				rel="noopener noreferrer"
+				class="underline"
+			>
+				Open Filament Database
+			</a>. You review everything before saving.
+		</p>
+	</div>
+{/if}

@@ -20,6 +20,8 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page |
 | `SCRAPER_USER_AGENT` | a browser-like value | User agent for fetching product pages |
 | `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks |
+| `CATALOG_URLS` | the Open Filament Database, then its GitHub releases | Where the community filament catalog is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
+| `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
 | `ANTHROPIC_API_KEY` | unset | Turns on the optional LLM step in the link parser |
 | `LLM_MODEL` | `claude-opus-5-5` | Model for that step |
 
@@ -71,6 +73,17 @@ secrets:
 ```
 
 A newline at the end of the file is ignored.
+
+## 📚 The filament catalog
+
+**Search the community catalog** in **+ Add spool** searches the [Open Filament Database](https://openfilamentdatabase.org/) (MIT license). Rollcall downloads its daily build, `all.json.gz`, the first time someone searches, keeps it at `CATALOG_CACHE`, and downloads it again when the copy is a day old, in the background. Searching happens on your server; nothing about your spools is sent anywhere.
+
+`CATALOG_URLS` lists where to get the file, separated by commas, tried in order until one answers:
+
+1. `https://api.openfilamentdatabase.org/json/all.json.gz`, the database's own site.
+2. `https://github.com/OpenFilamentCollective/open-filament-database/releases/latest/download/all.json.gz`, the same file attached to its GitHub releases.
+
+If none answers, Rollcall keeps using the copy it has. An entry can also be a file on the server, such as `/app/data/all.json.gz`, for an install with no internet access. Set `CATALOG_URLS=off` to turn the catalog off; the search box then doesn't appear.
 
 ## 🤖 The LLM step
 

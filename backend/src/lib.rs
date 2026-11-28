@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod backup;
+pub mod catalog;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -25,6 +26,8 @@ pub struct AppState {
     pub uploads: Arc<PathBuf>,
     /// Folder holding backups (`BACKUP_DIR`).
     pub backups: Arc<PathBuf>,
+    /// The community filament catalog.
+    pub catalog: Arc<catalog::Catalog>,
     /// Live updates for open pages.
     pub events: events::Events,
 }

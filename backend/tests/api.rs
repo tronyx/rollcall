@@ -57,12 +57,24 @@ fn test_upload_dir() -> std::path::PathBuf {
     dir
 }
 
+/// The catalog, read from the fixture rather than the network.
+fn test_catalog() -> Arc<rollcall::catalog::Catalog> {
+    Arc::new(
+        rollcall::catalog::Catalog::new(rollcall::config::CatalogConfig {
+            urls: vec![concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ofd-all.json").into()],
+            cache: test_upload_dir().join("catalog.json.gz"),
+        })
+        .unwrap(),
+    )
+}
+
 fn state(pool: Db) -> AppState {
     AppState {
         pool,
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(test_upload_dir()),
         backups: Arc::new(test_upload_dir()),
+        catalog: test_catalog(),
         events: Default::default(),
     }
 }
@@ -362,12 +374,14 @@ async fn serves_frontend_with_spa_fallback() {
             llm: None,
             upload_dir: test_upload_dir(),
             backup_dir: test_upload_dir(),
+            catalog: Default::default(),
         };
         let state = AppState {
             pool: pool.clone(),
             scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
             uploads: Arc::new(config.upload_dir.clone()),
             backups: Arc::new(config.backup_dir.clone()),
+            catalog: test_catalog(),
             events: Default::default(),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
@@ -1089,6 +1103,7 @@ async fn photos() {
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(dir.clone()),
         backups: Arc::new(test_upload_dir()),
+        catalog: test_catalog(),
         events: Default::default(),
     })
     .await;
@@ -3012,4 +3027,92 @@ async fn label_templates() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, list) = call(&alice, Method::GET, "/label-templates", None).await;
     assert_eq!(list, json!([]));
+}
+
+#[tokio::test]
+async fn filament_catalog() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+
+    let (status, r) = call(&app, Method::GET, "/catalog?q=galaxy%20black", None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["status"]["version"], "2026.11.28");
+    assert_eq!(
+        r["status"]["entries"], 4,
+        "the color with no filament is left out"
+    );
+    let found = r["results"].as_array().unwrap();
+    assert_eq!(found.len(), 2);
+    let e = &found[0];
+    assert_eq!(
+        e["color_name"], "Galaxy Black",
+        "discontinued colors come last"
+    );
+    assert_eq!(e["brand_name"], "Prusament");
+    assert_eq!(e["material_code"], "PLA");
+    assert_eq!(e["product_name"], "PLA");
+    assert_eq!(e["color_hex"], "#3D3E3D");
+    assert_eq!(e["nozzle_temp_min_c"], 205);
+    assert_eq!(e["bed_temp_max_c"], 60);
+    assert_eq!(e["drying_time_min"], 240);
+    assert_eq!(e["density_g_cm3"], 1.24);
+    assert_eq!(
+        e["sizes"],
+        json!([
+            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false },
+            { "weight_g": 2000.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false },
+            { "weight_g": 1000.0, "diameter_mm": 2.85, "tare_g": null, "discontinued": false }
+        ])
+    );
+    assert_eq!(found[1]["discontinued"], true);
+
+    let (_, r) = call(&app, Method::GET, "/catalog?q=ESUN%20pla%2B", None).await;
+    let e = &r["results"][0];
+    assert_eq!(e["material_code"], "PLA");
+    assert_eq!(e["product_name"], "PLA+");
+    assert_eq!(e["color_hex"], Value::Null, "not a hex color");
+    assert_eq!(e["bed_temp_min_c"], 0);
+    assert_eq!(e["print_speed_max_mm_s"], 100);
+    let (_, r) = call(&app, Method::GET, "/catalog?q=", None).await;
+    assert_eq!(r["results"], json!([]));
+    let (_, r) = call(&app, Method::GET, "/catalog?q=nothing%20like%20this", None).await;
+    assert_eq!(r["results"], json!([]));
+    let long = "x".repeat(201);
+    let (status, _) = call(&app, Method::GET, &format!("/catalog?q={long}"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// A download is kept, so the catalog works when no address answers.
+#[tokio::test]
+async fn filament_catalog_keeps_a_copy() {
+    use rollcall::{catalog::Catalog, config::CatalogConfig};
+    let cache = test_upload_dir().join("sub").join("catalog.json.gz");
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ofd-all.json");
+    let first = Arc::new(
+        Catalog::new(CatalogConfig {
+            urls: vec!["/no/such/file.json.gz".into(), fixture.into()],
+            cache: cache.clone(),
+        })
+        .unwrap(),
+    );
+    assert_eq!(first.search("orange", 5).await.unwrap().results.len(), 1);
+    assert!(cache.exists());
+
+    let offline = Arc::new(
+        Catalog::new(CatalogConfig {
+            urls: vec!["/no/such/file.json.gz".into()],
+            cache: cache.clone(),
+        })
+        .unwrap(),
+    );
+    assert_eq!(offline.search("orange", 5).await.unwrap().results.len(), 1);
+
+    let nothing = Arc::new(
+        Catalog::new(CatalogConfig {
+            urls: vec!["/no/such/file.json.gz".into()],
+            cache: test_upload_dir().join("none.json.gz"),
+        })
+        .unwrap(),
+    );
+    assert!(nothing.search("orange", 5).await.is_err());
 }
