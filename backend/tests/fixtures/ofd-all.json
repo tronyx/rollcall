@@ -115,7 +115,8 @@
       "variant_id": "v-galaxy-black",
       "filament_weight": 2000,
       "diameter": 1.75,
-      "empty_spool_weight": 0
+      "empty_spool_weight": 0,
+      "article_number": "SHARED-1"
     },
     {
       "variant_id": "v-galaxy-black",
@@ -139,14 +140,16 @@
       "variant_id": "v-orange",
       "filament_weight": 1000,
       "diameter": 1.75,
-      "discontinued": true
+      "discontinued": true,
+      "article_number": "SHARED-1"
     },
     {
       "variant_id": "v-esun-black",
       "filament_weight": 1000,
       "diameter": 1.75,
       "empty_spool_weight": 165,
-      "gtin": "5060665813013"
+      "gtin": "5060665813013",
+      "article_number": "11802"
     }
   ],
   "stores": [],

@@ -662,3 +662,9 @@ export interface SaveAiSettings {
 	model?: string | null;
 	api_key?: string;
 }
+
+/** `POST /api/scan/text` and `/scan/photo`: what a label says, and the
+ * catalog color a filament code or barcode number on it names. */
+export interface LabelAnswer extends ParseResult {
+	catalog?: { entry: CatalogEntry; size: CatalogSize | null } | null;
+}

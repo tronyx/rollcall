@@ -6,8 +6,11 @@
 
 import { serverUrl } from '#lib/api/client.ts';
 
-/** The formats on filament boxes. */
-const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'] as const;
+/** Retail barcodes, looked up everywhere. */
+const RETAIL = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+/** Makers' own labels (often Code 128), looked up in your saved codes and
+ * the catalog's article numbers. */
+const FORMATS = [...RETAIL, 'code_128', 'code_39', 'code_93', 'itf'];
 
 export interface DetectedBarcode {
 	rawValue: string;
@@ -31,7 +34,7 @@ export function barcodeDetector(): Promise<Detector> {
 		const Native = (globalThis as { BarcodeDetector?: DetectorClass }).BarcodeDetector;
 		if (Native) {
 			const formats = await Native.getSupportedFormats().catch(() => [] as string[]);
-			if (formats.includes('ean_13')) {
+			if (formats.includes('ean_13') && formats.includes('code_128')) {
 				return new Native({ formats: FORMATS.filter((f) => formats.includes(f)) });
 			}
 		}
@@ -45,17 +48,44 @@ export function barcodeDetector(): Promise<Detector> {
 					path.endsWith('.wasm') ? wasm : prefix + path
 			}
 		});
-		return new BarcodeDetector({ formats: [...FORMATS] });
+		return new BarcodeDetector({ formats: FORMATS as never[] });
 	})();
 	detector.catch(() => (detector = null));
 	return detector;
 }
 
-/** The code to look up: a UPC-E is written out as the UPC-A it stands for. */
+/**
+ * The code to look up: a UPC-E is written out as the UPC-A it stands for,
+ * and other formats are kept as printed when they look like a code.
+ */
 export function barcodeValue(b: DetectedBarcode): string | null {
 	const digits = b.rawValue.replace(/\D/g, '');
 	if (b.format === 'upc_e') return expandUpcE(digits);
-	return [8, 12, 13].includes(digits.length) ? digits : null;
+	if (RETAIL.includes(b.format)) return [8, 12, 13].includes(digits.length) ? digits : null;
+	const text = b.rawValue.trim();
+	return validCode(text) ? text : null;
+}
+
+/** The best code among several read at once: a retail one if there is one. */
+export function bestCode(found: DetectedBarcode[]): string | null {
+	const sorted = [...found].sort(
+		(a, b) => Number(RETAIL.includes(b.format)) - Number(RETAIL.includes(a.format))
+	);
+	for (const b of sorted) {
+		const code = barcodeValue(b);
+		if (code) return code;
+	}
+	return null;
+}
+
+/**
+ * Whether a typed or read code can be looked up: a UPC or EAN with the
+ * right check digit, or up to 64 letters, digits and `-_./`.
+ */
+export function validCode(code: string): boolean {
+	const compact = code.replace(/[\s-]/g, '');
+	if (/^(\d{8}|\d{12,14})$/.test(compact)) return validBarcode(compact);
+	return /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/.test(code.trim());
 }
 
 /** A UPC-E (8 digits, with number system and check digit) as UPC-A. */
@@ -97,11 +127,7 @@ export function validBarcode(code: string): boolean {
 export async function barcodeInImage(file: Blob): Promise<string | null> {
 	const [d, bitmap] = await Promise.all([barcodeDetector(), createImageBitmap(file)]);
 	try {
-		for (const b of await d.detect(bitmap)) {
-			const code = barcodeValue(b);
-			if (code) return code;
-		}
-		return null;
+		return bestCode(await d.detect(bitmap));
 	} finally {
 		bitmap.close();
 	}
@@ -124,6 +150,50 @@ export async function shrinkPhoto(file: Blob, max = 1600): Promise<Blob> {
 		);
 	} finally {
 		bitmap.close();
+	}
+}
+
+/**
+ * A label photo made easy to read: up to 2,400 pixels on its long side, in
+ * gray, with the contrast stretched so faint print stands out.
+ */
+export async function photoForOcr(file: Blob, max = 2400): Promise<Blob> {
+	const bitmap = await createImageBitmap(file);
+	try {
+		const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+		const canvas = document.createElement('canvas');
+		canvas.width = Math.round(bitmap.width * scale);
+		canvas.height = Math.round(bitmap.height * scale);
+		const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+		ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+		const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+		stretchGray(img.data);
+		ctx.putImageData(img, 0, 0);
+		return await new Promise<Blob>((resolve, reject) =>
+			canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode'))), 'image/png')
+		);
+	} finally {
+		bitmap.close();
+	}
+}
+
+/** Turns RGBA pixels gray and stretches them so 1% end up black and 1% white. */
+export function stretchGray(px: Uint8ClampedArray) {
+	const hist = new Array<number>(256).fill(0);
+	for (let i = 0; i < px.length; i += 4) {
+		const y = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+		px[i] = y;
+		hist[y]++;
+	}
+	const n = px.length / 4;
+	let lo = 0;
+	let hi = 255;
+	for (let seen = 0; lo < 255 && (seen += hist[lo]) < n * 0.01; lo++);
+	for (let seen = 0; hi > 0 && (seen += hist[hi]) < n * 0.01; hi--);
+	const range = Math.max(1, hi - lo);
+	for (let i = 0; i < px.length; i += 4) {
+		const v = Math.max(0, Math.min(255, ((px[i] - lo) * 255) / range));
+		px[i] = px[i + 1] = px[i + 2] = v;
 	}
 }
 

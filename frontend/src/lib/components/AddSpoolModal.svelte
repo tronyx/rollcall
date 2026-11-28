@@ -7,6 +7,7 @@
 		Material,
 		ParseDraft,
 		ParseResult,
+		LabelAnswer,
 		CatalogEntry,
 		CatalogSize,
 		BarcodeAnswer,
@@ -19,7 +20,7 @@
 	import AcquisitionFields from './AcquisitionFields.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
 	import BarcodeScanner from './BarcodeScanner.svelte';
-	import { readLabelText, shrinkPhoto } from '#lib/util/scan.ts';
+	import { photoForOcr, readLabelText, shrinkPhoto } from '#lib/util/scan.ts';
 	import { storeName } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 
@@ -263,7 +264,7 @@
 				step = 'review';
 			} else {
 				scanNote = [
-					`Nothing knows barcode ${a.code} yet.`,
+					`Nothing knows code ${a.code} yet.`,
 					...a.warnings,
 					'Take a photo of the label, search the catalog, or enter it yourself. Rollcall will remember the barcode when you save.'
 				].join(' ');
@@ -283,19 +284,23 @@
 		error = null;
 		readingLabel = 'Reading the label…';
 		try {
-			const photo = await shrinkPhoto(file);
-			let res: ParseResult | null = null;
+			let res: LabelAnswer | null = null;
 			if (scan?.photos) {
-				res = await api.readLabelPhoto(photo).catch(() => null);
+				res = await api.readLabelPhoto(await shrinkPhoto(file)).catch(() => null);
 			}
 			if (!res) {
 				// Read in the browser when the server can't read photos.
 				readingLabel = 'Reading the label on this phone…';
-				const text = await readLabelText(photo, (p) => {
+				const text = await readLabelText(await photoForOcr(file), (p) => {
 					readingLabel = `Reading the label on this phone… ${Math.round(p * 100)}%`;
 				});
 				if (!text.trim()) throw new Error('no text');
 				res = await api.readLabelText(text);
+			}
+			// A filament code on the label that the catalog knows fills in everything.
+			if (res.catalog) {
+				applyCatalog(res.catalog.entry, res.catalog.size);
+				return;
 			}
 			fromCatalog = null;
 			fromSaved = null;

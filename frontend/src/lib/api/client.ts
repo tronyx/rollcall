@@ -11,6 +11,7 @@ import type {
 	LabelTemplate,
 	CatalogSearch,
 	BarcodeAnswer,
+	LabelAnswer,
 	ScanStatus,
 	SaveLabelTemplate,
 	ApiToken,
@@ -203,9 +204,9 @@ export const api = {
 	barcode: (code: string) =>
 		request<BarcodeAnswer>('GET', `/scan/barcode/${encodeURIComponent(code)}`),
 	/** A label photo, read by the server's AI step. */
-	readLabelPhoto: (image: Blob) => request<ParseResult>('POST', '/scan/photo', image),
+	readLabelPhoto: (image: Blob) => request<LabelAnswer>('POST', '/scan/photo', image),
 	/** Text read off a label in the browser. */
-	readLabelText: (text: string) => request<ParseResult>('POST', '/scan/text', { text }),
+	readLabelText: (text: string) => request<LabelAnswer>('POST', '/scan/text', { text }),
 	brands: () => request<Brand[]>('GET', '/brands'),
 	materials: () => request<Material[]>('GET', '/materials'),
 	locations: () => request<Location[]>('GET', '/locations'),

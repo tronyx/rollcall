@@ -80,10 +80,25 @@ pub struct Status {
     pub entries: usize,
 }
 
+impl Loaded {
+    fn matched(&self, (i, weight, diameter): (usize, f64, f64)) -> BarcodeMatch {
+        let entry = self.entries[i].clone();
+        let size = entry
+            .sizes
+            .iter()
+            .find(|s| s.weight_g == weight && s.diameter_mm == diameter)
+            .cloned();
+        BarcodeMatch { entry, size }
+    }
+}
+
 struct Loaded {
     entries: Vec<Entry>,
     /// Barcode (as [`normalize_barcode`] gives it) to the color and the size.
     barcodes: HashMap<String, (usize, f64, f64)>,
+    /// The maker's own code for a size (uppercase), like Bambu Lab's
+    /// `11802`, when only one color has it.
+    articles: HashMap<String, (usize, f64, f64)>,
     status: Status,
     fetched: SystemTime,
 }
@@ -114,6 +129,46 @@ pub fn normalize_barcode(code: &str) -> Option<String> {
         _ => return None,
     };
     check_digit_ok(&code).then_some(code)
+}
+
+/// A code read off a box: a retail barcode number, or any other code the
+/// maker printed (a Code 128 label, an article number).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BoxCode {
+    /// A UPC or EAN, as [`normalize_barcode`] gives it.
+    Gtin(String),
+    /// Anything else, trimmed and uppercase.
+    Other(String),
+}
+
+impl BoxCode {
+    pub fn as_str(&self) -> &str {
+        match self {
+            BoxCode::Gtin(c) | BoxCode::Other(c) => c,
+        }
+    }
+}
+
+/// A code worth looking up: a retail barcode number when it is one, else
+/// 1 to 64 letters, digits and `-_./`. Digits that look like a barcode but
+/// fail the check digit are refused, since they're most likely misread.
+pub fn normalize_code(code: &str) -> Option<BoxCode> {
+    let code = code.trim();
+    if let Some(gtin) = normalize_barcode(code) {
+        return Some(BoxCode::Gtin(gtin));
+    }
+    let compact: String = code
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect();
+    if compact.bytes().all(|b| b.is_ascii_digit()) && matches!(compact.len(), 8 | 12 | 13 | 14) {
+        return None;
+    }
+    let ok = (1..=64).contains(&code.len())
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'));
+    ok.then(|| BoxCode::Other(code.to_ascii_uppercase()))
 }
 
 /// The GS1 check digit: the last digit makes the weighted sum a multiple of 10.
@@ -207,7 +262,7 @@ impl Catalog {
                 Ok((c, bytes)) => {
                     tracing::info!(
                         "loaded the filament catalog from {url}: {} colors",
-                        c.0.len()
+                        c.entries.len()
                     );
                     if let Err(e) = write_cache(&cache, &bytes).await {
                         tracing::warn!(
@@ -235,12 +290,22 @@ impl Catalog {
         bail!("{}", errors.join("; "))
     }
 
-    fn set(&self, (entries, barcodes, mut status): Parsed, fetched: SystemTime) -> Result<()> {
+    fn set(
+        &self,
+        Parsed {
+            entries,
+            barcodes,
+            articles,
+            mut status,
+        }: Parsed,
+        fetched: SystemTime,
+    ) -> Result<()> {
         status.entries = entries.len();
         status.fetched_at = Some(DateTime::<Utc>::from(fetched));
         *self.loaded.write().expect("catalog lock") = Some(Arc::new(Loaded {
             entries,
             barcodes,
+            articles,
             status,
             fetched,
         }));
@@ -267,15 +332,22 @@ impl Catalog {
     /// `code` is already normalized.
     pub async fn barcode(self: &Arc<Self>, code: &str) -> Result<Option<BarcodeMatch>> {
         let c = self.get().await?;
-        Ok(c.barcodes.get(code).map(|&(i, weight, diameter)| {
-            let entry = c.entries[i].clone();
-            let size = entry
-                .sizes
-                .iter()
-                .find(|s| s.weight_g == weight && s.diameter_mm == diameter)
-                .cloned();
-            BarcodeMatch { entry, size }
-        }))
+        Ok(c.barcodes.get(code).map(|&m| c.matched(m)))
+    }
+
+    /// The color and size a maker's own code (like Bambu Lab's `11802`)
+    /// belongs to. `code` is uppercase.
+    pub async fn article(self: &Arc<Self>, code: &str) -> Result<Option<BarcodeMatch>> {
+        let c = self.get().await?;
+        Ok(c.articles.get(code).map(|&m| c.matched(m)))
+    }
+
+    /// A box code of either kind.
+    pub async fn code(self: &Arc<Self>, code: &BoxCode) -> Result<Option<BarcodeMatch>> {
+        match code {
+            BoxCode::Gtin(g) => self.barcode(g).await,
+            BoxCode::Other(o) => self.article(o).await,
+        }
     }
 
     /// Up to `limit` colors matching every word of `query`, best first.
@@ -420,11 +492,17 @@ struct SizeRow {
     empty_spool_weight: Option<f64>,
     gtin: Option<String>,
     barcode_identifier: Option<String>,
+    article_number: Option<String>,
     #[serde(default)]
     discontinued: bool,
 }
 
-type Parsed = (Vec<Entry>, HashMap<String, (usize, f64, f64)>, Status);
+struct Parsed {
+    entries: Vec<Entry>,
+    barcodes: HashMap<String, (usize, f64, f64)>,
+    articles: HashMap<String, (usize, f64, f64)>,
+    status: Status,
+}
 
 /// Unpacks (if gzipped) and reads a catalog file into one entry per color.
 fn parse(bytes: &[u8]) -> Result<Parsed> {
@@ -455,6 +533,8 @@ fn parse(bytes: &[u8]) -> Result<Parsed> {
     let mut sizes: HashMap<&str, Vec<Size>> = HashMap::new();
     // Barcode to variant and size, before the variants have their index.
     let mut codes: HashMap<String, (&str, f64, f64)> = HashMap::new();
+    // Article numbers; `None` once two colors share one.
+    let mut article_codes: HashMap<String, Option<(&str, f64, f64)>> = HashMap::new();
     for s in &json.sizes {
         let (Some(weight_g), Some(diameter_mm)) = (s.filament_weight, s.diameter) else {
             continue;
@@ -468,6 +548,17 @@ fn parse(bytes: &[u8]) -> Result<Parsed> {
             codes
                 .entry(code)
                 .or_insert((s.variant_id.as_str(), weight_g, diameter_mm));
+        }
+        if let Some(BoxCode::Other(a)) = s.article_number.as_deref().and_then(normalize_code) {
+            let here = (s.variant_id.as_str(), weight_g, diameter_mm);
+            article_codes
+                .entry(a)
+                .and_modify(|seen| {
+                    if seen.is_some_and(|v| v.0 != here.0) {
+                        *seen = None;
+                    }
+                })
+                .or_insert(Some(here));
         }
         sizes.entry(s.variant_id.as_str()).or_default().push(Size {
             weight_g,
@@ -558,13 +649,25 @@ fn parse(bytes: &[u8]) -> Result<Parsed> {
         .into_iter()
         .filter_map(|(code, (variant, w, d))| Some((code, (*index.get(variant)?, w, d))))
         .collect();
+    let articles = article_codes
+        .into_iter()
+        .filter_map(|(code, m)| {
+            let (variant, w, d) = m?;
+            Some((code, (*index.get(variant)?, w, d)))
+        })
+        .collect();
     let status = Status {
         version: json.version,
         generated_at: json.generated_at,
         fetched_at: None,
         entries: 0,
     };
-    Ok((entries, barcodes, status))
+    Ok(Parsed {
+        entries,
+        barcodes,
+        articles,
+        status,
+    })
 }
 
 /// The filament's name without the brand in front: "Prusament PLA Blend"
@@ -627,5 +730,29 @@ mod tests {
         assert_eq!(normalize_barcode("793897749367"), None);
         assert_eq!(normalize_barcode("79389774936A"), None);
         assert_eq!(normalize_barcode("12345"), None);
+    }
+
+    #[test]
+    fn other_codes_are_kept() {
+        assert_eq!(
+            normalize_code("6977252427531"),
+            Some(BoxCode::Gtin("6977252427531".into()))
+        );
+        assert_eq!(
+            normalize_code(" 03760505a "),
+            Some(BoxCode::Other("03760505A".into()))
+        );
+        assert_eq!(
+            normalize_code("11802"),
+            Some(BoxCode::Other("11802".into()))
+        );
+        assert_eq!(
+            normalize_code("A01-N0-1.75-1000-SPLFREE"),
+            Some(BoxCode::Other("A01-N0-1.75-1000-SPLFREE".into()))
+        );
+        // A misread barcode number, spaces, or something too long.
+        assert_eq!(normalize_code("793897749367"), None);
+        assert_eq!(normalize_code("two words"), None);
+        assert_eq!(normalize_code(&"X".repeat(65)), None);
     }
 }

@@ -3230,10 +3230,30 @@ async fn scanning_barcodes_and_labels() {
     let (_, r) = call(&app, Method::GET, unknown, None).await;
     assert_eq!(r["found"], Value::Null, "{r}");
     assert_eq!(r["warnings"], json!([]));
-    for bad in ["12345", "036000291453", "abcdefabcdef"] {
+    let long = "X".repeat(65);
+    for bad in ["036000291453", "two%20words", long.as_str()] {
         let (status, _) = call(&app, Method::GET, &format!("/scan/barcode/{bad}"), None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
     }
+
+    // A maker's own code, from a Code 128 label or printed on the box: the
+    // catalog's article numbers, when only one color has it.
+    let (status, r) = call(&app, Method::GET, "/scan/barcode/11802", None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["found"], "catalog");
+    assert_eq!(r["catalog"]["entry"]["brand_name"], "eSUN");
+    let (_, r) = call(&app, Method::GET, "/scan/barcode/shared-1", None).await;
+    assert_eq!(r["code"], "SHARED-1");
+    assert_eq!(r["found"], Value::Null, "two colors share it");
+    let (_, r) = call(&app, Method::GET, "/scan/barcode/03760505A", None).await;
+    assert_eq!(r["found"], Value::Null, "not looked up online: {r}");
+    let mut oak = new_spool("Oak", "#C19A6B", 1000.0);
+    oak["barcode"] = json!("03760505a");
+    let (status, oak) = call(&app, Method::POST, "/spools", Some(oak)).await;
+    assert_eq!(status, StatusCode::CREATED, "{oak}");
+    let (_, r) = call(&app, Method::GET, "/scan/barcode/03760505A", None).await;
+    assert_eq!(r["found"], "saved");
+    assert_eq!(r["filament"]["id"], oak["filament_id"]);
 
     // Saving a spool from a scan remembers the code, for this account only.
     let mut body = new_spool("Black", "#000000", 1000.0);
@@ -3277,6 +3297,16 @@ async fn scanning_barcodes_and_labels() {
         (&json!(205), &json!(80))
     );
     assert_eq!(r["sources"]["brand_name"], "page_text");
+    assert_eq!(r["catalog"], Value::Null);
+    // A filament code on the label names the catalog color.
+    let (_, r) = call(
+        &app,
+        Method::POST,
+        "/scan/text",
+        Some(json!({ "text": "Bambu PLA\nLab Matte (Filament Code) 11802" })),
+    )
+    .await;
+    assert_eq!(r["catalog"]["entry"]["color_name"], "Black", "{r}");
 
     // A photo goes to the AI step as an image.
     let req = Request::builder()

@@ -43,8 +43,8 @@ The catalog is the [Open Filament Database](https://openfilamentdatabase.org/), 
 
 On a phone, two buttons at the top of **+ Add spool** read the box or spool for you:
 
-- **Scan barcode** reads the UPC or EAN barcode on the box with the camera. Rollcall looks it up in this order: barcodes you saved before, then the community catalog (about 6,400 of its sizes, from 44 brands such as Polymaker, Bambu Lab, eSUN, Prusament, SUNLU and Spectrum, list their barcode), then an online barcode lookup. The live camera needs Rollcall on HTTPS (or `localhost`); without it, select **Take a photo of the barcode**, or type the numbers under it.
-- **Photo of label** reads the brand, material, color, weight and temperatures off a photo of the label. When an admin has picked an AI model in **Settings › AI** (one on your own server, or Claude), it reads the photo. Otherwise the phone reads the text itself; the first time, it downloads about 7 MB from your Rollcall server to do that. See [the AI step](configuration.md#-the-ai-step).
+- **Scan barcode** reads the barcode on the box or spool with the camera: a retail UPC or EAN, or a maker's own code (Code 128, Code 39, Code 93 or ITF). Rollcall looks it up in this order: barcodes you saved before, then the community catalog (about 6,400 of its sizes, from 44 brands such as Polymaker, Bambu Lab, eSUN, Prusament, SUNLU and Spectrum, list their barcode, and some their article number), then an online barcode lookup, for UPC and EAN codes only. The live camera needs Rollcall on HTTPS (or `localhost`); without it, select **Take a photo of the barcode**, or type the numbers under it.
+- **Photo of label** reads the brand, material, color, weight and temperatures off a photo of the label. When an admin has picked an AI model in **Settings › AI** (one on your own server, or Claude), it reads the photo. Otherwise the phone reads the text itself; the first time, it downloads about 7 MB from your Rollcall server to do that. Reading text this way misses more, so check the form. When the label shows a filament code, article number or SKU that the catalog knows, such as the Filament Code on a Bambu Lab box, the form fills in from the catalog instead. See [the AI step](configuration.md#-the-ai-step).
 
 Either way you review the form before saving, as with a link. When you save a spool you scanned, Rollcall remembers its barcode for your account, so the next box like it fills in from your own filament, even when nothing else knew the code.
 
@@ -279,9 +279,9 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
 | `GET /api/scan` | What this server does with scans: catalog, online barcode lookup, reading photos |
-| `GET /api/scan/barcode/{code}` | A UPC or EAN barcode, as you saved it before, from the catalog, or from the online lookup |
+| `GET /api/scan/barcode/{code}` | A barcode (UPC, EAN, or a maker's code of up to 64 letters, digits and `- _ . /`), as you saved it before, from the catalog, or from the online lookup |
 | `POST /api/scan/photo` | Read a label photo (JPEG, PNG, WebP or GIF body) with the AI step |
-| `POST /api/scan/text` | Read label text (`{"text"}`) that the browser got from a photo |
+| `POST /api/scan/text` | Read label text (`{"text"}`) that the browser got from a photo, with a catalog match when it names a known code |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |

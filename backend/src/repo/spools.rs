@@ -182,9 +182,16 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
 
     let barcode = match input.barcode.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(c) => Some(crate::catalog::normalize_barcode(c).ok_or_else(|| {
-            AppError::BadRequest("that isn't a UPC or EAN barcode number".into())
-        })?),
+        Some(c) => Some(
+            crate::catalog::normalize_code(c)
+                .ok_or_else(|| {
+                    AppError::BadRequest(
+                        "that isn't a barcode: use up to 64 letters, digits and - _ . /".into(),
+                    )
+                })?
+                .as_str()
+                .to_string(),
+        ),
     };
 
     let owner = match input.location_id {

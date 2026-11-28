@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { barcodeDetector, barcodeInImage, barcodeValue, validBarcode } from '#lib/util/scan.ts';
+	import { barcodeDetector, barcodeInImage, bestCode, validCode } from '#lib/util/scan.ts';
 
 	let {
 		onfound,
@@ -63,14 +63,12 @@
 				if (done || !video) return;
 				if (video.readyState >= 2) {
 					try {
-						for (const b of await d.detect(video)) {
-							const code = barcodeValue(b);
-							if (code && !done) {
-								navigator.vibrate?.(50);
-								stop();
-								onfound(code);
-								return;
-							}
+						const code = bestCode(await d.detect(video));
+						if (code && !done) {
+							navigator.vibrate?.(50);
+							stop();
+							onfound(code);
+							return;
 						}
 					} catch {
 						// A frame that couldn't be read; try the next one.
@@ -109,9 +107,12 @@
 
 	function submitTyped(e: SubmitEvent) {
 		e.preventDefault();
-		const code = typed.replace(/[\s-]/g, '');
-		if (!validBarcode(code)) {
-			typedError = 'Check the numbers: a UPC has 12 digits and an EAN 13 (or 8).';
+		const compact = typed.replace(/[\s-]/g, '');
+		const code = /^\d+$/.test(compact) ? compact : typed.trim();
+		if (!validCode(code)) {
+			typedError = /^\d+$/.test(compact)
+				? 'Check the numbers: a UPC has 12 digits and an EAN 13 (or 8).'
+				: 'Use the letters and digits printed under the barcode.';
 			return;
 		}
 		stop();
@@ -158,7 +159,7 @@
 				oninput={() => (typedError = null)}
 				inputmode="numeric"
 				autocomplete="off"
-				placeholder="0 12345 67890 5"
+				placeholder="0 12345 67890 5 or 03760505A"
 				class={input}
 			/>
 			<button

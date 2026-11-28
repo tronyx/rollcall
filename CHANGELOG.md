@@ -47,6 +47,11 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - A dashboard with the spool count, kilograms left, low-stock alerts, and search and filters.
 - A Docker image for `amd64` and `arm64`, published to `ghcr.io/tronyx/rollcall` as `develop`.
 
+### Fixed
+
+- **Scan barcode** reads the Code 128, Code 39, Code 93 and ITF barcodes many filament boxes and spools carry, not only UPC and EAN, and you can type a code with letters such as `03760505A`. Rollcall remembers these codes when you save, and looks them up in the catalog's article numbers too. A migration for each database lets saved codes be up to 64 letters, digits and `- _ . /`.
+- **Photo of label** reads more from real labels without an AI step: the photo is turned gray and its contrast stretched first, temperatures on separate lines (and `60'C` for `60°C`) are read, colors such as oak, walnut and dark chocolate are known, and a label's filament code or SKU that the catalog knows (like Bambu Lab's) fills in the whole form from the catalog.
+
 ### Security
 
 - The Docker image is now built on Debian 13 (trixie) instead of Debian 12, which clears the 8 PAM vulnerabilities (CVE-2025-6020, CVE-2024-22365) that Trivy reported in the Debian 12 base.

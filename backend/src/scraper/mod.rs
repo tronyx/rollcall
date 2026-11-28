@@ -426,6 +426,11 @@ fn lookup_result(item: UpcItem) -> ParseResult {
 /// What the text on a label says, as read in the browser (OCR). Each line is
 /// read on its own as well, since a label is a list of short facts.
 pub fn parse_label_text(text: &str) -> ParseResult {
+    // Photos often turn the degree sign into a quote mark: "50-60'C".
+    static DEGREE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(\d)\s*['’`"¢]\s*C\b"#).expect("degree regex")
+    });
+    let text = &*DEGREE.replace_all(text, "$1°C");
     let mut draft = Draft::default();
     let mut sources = BTreeMap::new();
     let lines: Vec<&str> = text
@@ -438,15 +443,98 @@ pub fn parse_label_text(text: &str) -> ParseResult {
         .iter()
         .find_map(|l| brands::find_in_text(l))
         .map(String::from);
-    layer.color_name = lines.iter().find_map(|l| colors::find_in_title(l));
+    layer.color_name = lines
+        .iter()
+        .find_map(|l| colors::find_in_title(l))
+        .or_else(|| lines.iter().find_map(|l| color_after_material(l)));
     if layer.material_code.is_none() {
         layer.material_code = lines
             .iter()
             .find_map(|l| heuristics::detect_material(l))
             .map(String::from);
     }
+    // A label may list a temperature range per speed, one per line, and
+    // photos misread a digit now and then: take the widest range of the
+    // lines whose numbers make sense.
+    let per_line: Vec<Draft> = lines.iter().map(|l| heuristics::extract(l)).collect();
+    type Range = (Option<i16>, Option<i16>);
+    let widest = |range: &dyn Fn(&Draft) -> Range, ok: std::ops::RangeInclusive<i16>| {
+        let found: Vec<(Option<i16>, i16)> = per_line
+            .iter()
+            .filter_map(|d| {
+                let (lo, hi) = range(d);
+                let hi = hi.filter(|v| ok.contains(v))?;
+                Some((lo.filter(|v| ok.contains(v) && *v <= hi), hi))
+            })
+            .collect();
+        let hi = found.iter().map(|f| f.1).max()?;
+        let lo = found.iter().filter_map(|f| f.0).min();
+        Some((lo, hi))
+    };
+    if let Some((lo, hi)) = widest(&|d| (d.nozzle_temp_min_c, d.nozzle_temp_max_c), 150..=350) {
+        layer.nozzle_temp_min_c = lo;
+        layer.nozzle_temp_max_c = Some(hi);
+    }
+    if let Some((lo, hi)) = widest(&|d| (d.bed_temp_min_c, d.bed_temp_max_c), 0..=130) {
+        layer.bed_temp_min_c = lo;
+        layer.bed_temp_max_c = Some(hi);
+    }
     draft.fill_from(layer, FieldSource::PageText, &mut sources);
     label_result(draft, sources)
+}
+
+/// On a line like "Refill PLA Oak Ø1.75mm", the words after the material
+/// are usually the color.
+fn color_after_material(line: &str) -> Option<String> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let at = words
+        .iter()
+        .position(|w| heuristics::detect_material(w).is_some())?;
+    let color: Vec<&str> = words[at + 1..]
+        .iter()
+        .take_while(|w| {
+            w.len() > 1
+                && w.chars().all(|c| c.is_alphabetic())
+                && w.chars().next().is_some_and(char::is_uppercase)
+                && heuristics::detect_material(w).is_none()
+                && !["Filament", "Refill", "Spool", "Matte", "Silk", "Basic"].contains(w)
+        })
+        .take(3)
+        .copied()
+        .collect();
+    (!color.is_empty()).then(|| color.join(" "))
+}
+
+/// Codes printed on a label that the catalog may know: a maker's filament
+/// or article code after its label, and barcode numbers.
+pub fn label_codes(text: &str) -> Vec<crate::catalog::BoxCode> {
+    use crate::catalog::{BoxCode, normalize_code};
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static LABELLED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)(?:filament\s*code|article\s*(?:no\.?|number|code)?|art\.?\s*no\.?|item\s*(?:no\.?|number|code)|product\s*code|sku)\W{0,4}([A-Z0-9][A-Z0-9._/-]{2,40})",
+        )
+        .expect("label code regex")
+    });
+    static NUMBER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\b\d{12,13}\b").expect("barcode number regex"));
+    let mut out: Vec<BoxCode> = Vec::new();
+    let found = LABELLED
+        .captures_iter(text)
+        .filter_map(|c| normalize_code(&c[1]))
+        .chain(
+            NUMBER
+                .find_iter(text)
+                .filter_map(|m| normalize_code(m.as_str()))
+                .filter(|c| matches!(c, BoxCode::Gtin(_))),
+        );
+    for code in found {
+        if !out.contains(&code) {
+            out.push(code);
+        }
+    }
+    out
 }
 
 /// The result for a label or barcode, which has no page of its own.
@@ -722,5 +810,67 @@ mod tests {
         assert_eq!(d.brand_name.as_deref(), Some("Bambu Lab"));
         assert_eq!(d.material_code.as_deref(), Some("PETG"));
         assert_eq!(d.color_name.as_deref(), Some("Black"));
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+    use crate::catalog::BoxCode;
+
+    /// What Tesseract read off a photo of a refill box's label.
+    const REFILL: &str = "mi Oak @1.75mm\nRefill PLA Oak @1.75mm\n03760505A 1kg\n\
+        Print Temp: 200-210°C 50 -100mm/s |\n\
+        Print Temp: 210-240°C 100-200mm/s Bed temp:50-60'C |\n\
+        Spool Temperature Resistance :  <70¢ |\nVIADE IN CHINA\n";
+
+    /// And off a Bambu Lab box, with Chinese read as noise and one
+    /// temperature misread.
+    const BAMBU: &str = "i £2 (Diameter) FIER] / o£ 0.03 in\n\
+        BTENRBE {Printing Temp} FAERIE 70 -230C\n\
+        J Bambu PLA 1% (Net Weight) 1kg\n\
+        1d Lab Matte FEMS (Filament Code) 11802\n\
+        BUEEE (Drying Conditions) 55°C,8H Dark Chocolate\n";
+
+    #[test]
+    fn refill_label() {
+        let r = parse_label_text(REFILL);
+        let d = &r.draft;
+        assert_eq!(d.material_code.as_deref(), Some("PLA"));
+        assert_eq!(d.color_name.as_deref(), Some("Oak"));
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(200), Some(240))
+        );
+        assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (Some(50), Some(60)));
+        assert_eq!(d.diameter_mm, Some(rust_decimal::Decimal::new(175, 2)));
+        assert_eq!(d.nominal_weight_g, Some(rust_decimal::Decimal::from(1000)));
+    }
+
+    #[test]
+    fn bambu_label() {
+        let r = parse_label_text(BAMBU);
+        let d = &r.draft;
+        assert_eq!(d.brand_name.as_deref(), Some("Bambu Lab"));
+        assert_eq!(d.color_name.as_deref(), Some("Dark Chocolate"));
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (None, Some(230)),
+            "a misread 70 °C isn't kept"
+        );
+        assert_eq!((d.drying_temp_c, d.drying_time_min), (Some(55), Some(480)));
+        assert_eq!(label_codes(BAMBU), [BoxCode::Other("11802".into())]);
+    }
+
+    #[test]
+    fn codes_on_labels() {
+        assert_eq!(
+            label_codes("SKU: A01-N0-1.75-1000-SPLFREE\n6977252427531"),
+            [
+                BoxCode::Other("A01-N0-1.75-1000-SPLFREE".into()),
+                BoxCode::Gtin("6977252427531".into())
+            ]
+        );
+        assert_eq!(label_codes("Print Temp: 200-210°C"), []);
     }
 }

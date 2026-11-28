@@ -3,11 +3,11 @@
 use crate::{
     AppState,
     auth::CurrentUser,
-    catalog::{BarcodeMatch, normalize_barcode},
+    catalog::{BarcodeMatch, BoxCode, normalize_code},
     error::{AppError, AppResult},
     models::Filament,
     repo::barcodes,
-    scraper::{ParseResult, llm::MAX_IMAGE_BYTES, parse_label_text},
+    scraper::{ParseResult, label_codes, llm::MAX_IMAGE_BYTES, parse_label_text},
 };
 use axum::{
     Json, Router,
@@ -66,15 +66,20 @@ struct BarcodeAnswer {
     warnings: Vec<String>,
 }
 
-/// `GET /api/scan/barcode/{code}`: a UPC or EAN code, as saved before, from
-/// the catalog, or from the online lookup.
+/// `GET /api/scan/barcode/{code}`: a code from a box, as saved before, or
+/// from the catalog (its UPC/EAN numbers and makers' article numbers). UPC
+/// and EAN numbers are also looked up online.
 async fn barcode(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     Path(raw): Path<String>,
 ) -> AppResult<Json<BarcodeAnswer>> {
-    let code = normalize_barcode(&raw)
-        .ok_or_else(|| AppError::BadRequest("That isn't a UPC or EAN barcode number.".into()))?;
+    let parsed = normalize_code(&raw).ok_or_else(|| {
+        AppError::BadRequest(
+            "That isn't a code Rollcall can look up: check the numbers, or use up to 64 letters, digits and - _ . /".into(),
+        )
+    })?;
+    let code = parsed.as_str().to_string();
     let mut answer = BarcodeAnswer {
         code: code.clone(),
         found: None,
@@ -90,7 +95,7 @@ async fn barcode(
         return Ok(Json(answer));
     }
     if s.catalog.enabled() {
-        match s.catalog.barcode(&code).await {
+        match s.catalog.code(&parsed).await {
             Ok(Some(m)) => {
                 answer.found = Some("catalog");
                 answer.catalog = Some(m);
@@ -104,6 +109,9 @@ async fn barcode(
                     .push("The filament catalog couldn't be reached.".into());
             }
         }
+    }
+    if !matches!(parsed, BoxCode::Gtin(_)) {
+        return Ok(Json(answer));
     }
     match s.scraper.lookup_barcode(&code).await {
         Ok(Some(r)) => {
@@ -122,7 +130,7 @@ async fn barcode(
 }
 
 /// `POST /api/scan/photo` with a JPEG, PNG, WebP or GIF as the body: what
-/// the label in it says. Needs `ANTHROPIC_API_KEY`.
+/// the label in it says. Needs an AI step (Settings › AI).
 async fn photo(
     State(s): State<AppState>,
     _: CurrentUser,
@@ -156,11 +164,43 @@ struct Text {
 
 /// `POST /api/scan/text` with `{"text"}`: what a label's text says, once the
 /// browser has read it from a photo.
-async fn text(_: CurrentUser, Json(body): Json<Text>) -> AppResult<Json<ParseResult>> {
+async fn text(
+    State(s): State<AppState>,
+    _: CurrentUser,
+    Json(body): Json<Text>,
+) -> AppResult<Json<LabelAnswer>> {
     if body.text.chars().count() > 20_000 {
         return Err(AppError::BadRequest(
             "That's more text than a label has.".into(),
         ));
     }
-    Ok(Json(parse_label_text(&body.text)))
+    let result = parse_label_text(&body.text);
+    // A filament code or barcode number on the label may be in the catalog.
+    let mut catalog = None;
+    if s.catalog.enabled() {
+        for code in label_codes(&body.text) {
+            match s.catalog.code(&code).await {
+                Ok(Some(m)) => {
+                    catalog = Some(m);
+                    break;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!("filament catalog: {e:#}");
+                    break;
+                }
+            }
+        }
+    }
+    Ok(Json(LabelAnswer { result, catalog }))
+}
+
+/// What a label's text says, and the catalog color it names, if any.
+#[derive(Serialize)]
+struct LabelAnswer {
+    #[serde(flatten)]
+    result: ParseResult,
+    /// The catalog color and size for a filament code or barcode number
+    /// printed on the label.
+    catalog: Option<BarcodeMatch>,
 }
