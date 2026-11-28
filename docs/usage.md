@@ -10,6 +10,7 @@ Rollcall asks you to sign in before it shows anything.
 - **Registration is off by default.** The admin can turn on **Let people create their own accounts** in **Settings › Accounts**. While it's off, the login page has no sign-up, and only the admin can add accounts.
 - **The admin manages accounts** in **Settings › Accounts**: add one, make another account an admin, reset a password, or remove an account. There's always at least one admin, and you can't remove your own account.
 - **Your account** in **Settings** changes your password (which signs out your other devices) and signs you out.
+- **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages and label photos: none, a model on your own server (such as Ollama), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
 - **API tokens**, also in **Settings › Your account**, let scripts sign in as you. Rollcall shows a new token once, so copy it then. A token can do anything your account can, so delete the ones you don't use. Scripts send it as `Authorization: Bearer <token>`.
 - **Forgot your password?** Ask the admin to reset it. If you're the only admin, run this in the container to get a new random password:
 
@@ -43,7 +44,7 @@ The catalog is the [Open Filament Database](https://openfilamentdatabase.org/), 
 On a phone, two buttons at the top of **+ Add spool** read the box or spool for you:
 
 - **Scan barcode** reads the UPC or EAN barcode on the box with the camera. Rollcall looks it up in this order: barcodes you saved before, then the community catalog (about 6,400 of its sizes, from 44 brands such as Polymaker, Bambu Lab, eSUN, Prusament, SUNLU and Spectrum, list their barcode), then an online barcode lookup. The live camera needs Rollcall on HTTPS (or `localhost`); without it, select **Take a photo of the barcode**, or type the numbers under it.
-- **Photo of label** reads the brand, material, color, weight and temperatures off a photo of the label. When `ANTHROPIC_API_KEY` is set, Claude reads the photo. Otherwise the phone reads the text itself; the first time, it downloads about 7 MB from your Rollcall server to do that.
+- **Photo of label** reads the brand, material, color, weight and temperatures off a photo of the label. When an admin has picked an AI model in **Settings › AI** (one on your own server, or Claude), it reads the photo. Otherwise the phone reads the text itself; the first time, it downloads about 7 MB from your Rollcall server to do that. See [the AI step](configuration.md#-the-ai-step).
 
 Either way you review the form before saving, as with a link. When you save a spool you scanned, Rollcall remembers its barcode for your account, so the next box like it fills in from your own filament, even when nothing else knew the code.
 
@@ -275,9 +276,11 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
 | `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
 | `GET /api/catalog?q=` | Search the community filament catalog |
+| `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
+| `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
 | `GET /api/scan` | What this server does with scans: catalog, online barcode lookup, reading photos |
 | `GET /api/scan/barcode/{code}` | A UPC or EAN barcode, as you saved it before, from the catalog, or from the online lookup |
-| `POST /api/scan/photo` | Read a label photo (JPEG, PNG, WebP or GIF body) with the LLM step |
+| `POST /api/scan/photo` | Read a label photo (JPEG, PNG, WebP or GIF body) with the AI step |
 | `POST /api/scan/text` | Read label text (`{"text"}`) that the browser got from a photo |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |

@@ -640,3 +640,25 @@ export interface BarcodeAnswer {
 	lookup: ParseResult | null;
 	warnings: string[];
 }
+
+export type AiProvider = 'none' | 'local' | 'claude';
+
+/** `GET /api/admin/ai`: which model reads product pages and label photos. */
+export interface AiSettings {
+	provider: AiProvider;
+	/** Nothing was picked in Settings, so `ANTHROPIC_API_KEY` decides. */
+	from_environment: boolean;
+	url: string | null;
+	model: string | null;
+	api_key_set: boolean;
+	/** `ANTHROPIC_API_KEY` is set on the server. */
+	environment_key: boolean;
+}
+
+/** `PUT /api/admin/ai`. Leave `api_key` out to keep the saved one; empty removes it. */
+export interface SaveAiSettings {
+	provider: AiProvider;
+	url?: string | null;
+	model?: string | null;
+	api_key?: string;
+}

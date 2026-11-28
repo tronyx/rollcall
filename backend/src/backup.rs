@@ -99,6 +99,10 @@ pub const TABLES: &[Table] = &[
             ("backup_enabled", Kind::Bool),
             ("backup_interval_hours", Kind::I32),
             ("backup_keep", Kind::I32),
+            // The AI step, but not its API key, which stays out of backups.
+            ("ai_provider", Kind::Text),
+            ("ai_url", Kind::Text),
+            ("ai_model", Kind::Text),
         ],
     },
     Table {

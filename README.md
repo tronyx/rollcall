@@ -32,7 +32,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 🧵 **Spool page**: the full weight history, and editing of the spool and its filament.
 - 🔐 **Accounts**: each account has its own inventory, and you can share a location with other accounts to view, or to edit and add spools. Sign in with a username and password. The first account is the admin, who decides whether people can register and manages the others. API tokens let scripts, such as the print logger, sign in.
 - ⚙️ **Settings**: your locations, your printers, the low-stock threshold, and the default currency.
-- 🔗 **Link parser**: reads Shopify stores, schema.org data, Amazon pages, spec tables, and the page text. A blocked page still gives you a partly filled form. An optional LLM step fills the remaining gaps. See [Link parser](docs/link-parser.md).
+- 🔗 **Link parser**: reads Shopify stores, schema.org data, Amazon pages, spec tables, and the page text. A blocked page still gives you a partly filled form. An optional AI step fills the remaining gaps: a free model on your own server (such as Ollama) or Claude with your API key, picked in Settings. See [Link parser](docs/link-parser.md).
 - 🖨️ **Print profiles**: the manufacturer's temperature ranges stored with each filament, and the HueForge TD value.
 - 📊 **Dashboard**: spool count, kilograms left, low-stock alerts (under 200 g by default), and search and filters by material, brand, color, and location.
 - 🐳 **One container**: the server and the web interface in one image for `amd64` and `arm64`. Serve it under a sub-path such as `/rollcall`, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.

@@ -1,6 +1,6 @@
 //! Optional LLM-assisted extraction through the Claude Messages API.
 //!
-//! Only runs when `ANTHROPIC_API_KEY` is set. For product pages it runs when
+//! Only runs when Claude is the AI step (Settings, or `ANTHROPIC_API_KEY`). For product pages it runs when
 //! the deterministic extractors left important fields empty, and only fills
 //! gaps; it never overrides values found in structured data. It also reads
 //! photos of spool and box labels.
@@ -20,7 +20,11 @@ pub const MAX_PAGE_CHARS: usize = 60_000;
 /// Label photos up to this size are read (the API takes about 5 MB once encoded).
 pub const MAX_IMAGE_BYTES: usize = 3 * 1024 * 1024;
 
-const SYSTEM_PROMPT: &str = "You extract 3D printer filament product data from web page text \
+/// What's asked with a label photo.
+pub(super) const PHOTO_PROMPT: &str = "This is a photo of a 3D printer filament spool or box label. \
+Extract the product data printed on it. Put the brand and product as printed into title.";
+
+pub(super) const SYSTEM_PROMPT: &str = "You extract 3D printer filament product data from web page text \
 or from a photo of a filament spool or box label. \
 Return only values that the page or label states or that are unambiguous from the product title. \
 Use null for anything not stated; do not guess typical values for the material. \
@@ -56,12 +60,7 @@ impl LlmExtractor {
                 "type": "image",
                 "source": { "type": "base64", "media_type": media_type, "data": data }
             },
-            {
-                "type": "text",
-                "text": "This is a photo of a 3D printer filament spool or box label. \
-                         Extract the product data printed on it. Put the brand and product \
-                         as printed into title."
-            }
+            { "type": "text", "text": PHOTO_PROMPT }
         ]))
         .await
     }
@@ -124,7 +123,7 @@ impl LlmExtractor {
     }
 }
 
-fn schema() -> Value {
+pub(super) fn schema() -> Value {
     let s = json!({ "type": ["string", "null"] });
     let i = json!({ "type": ["integer", "null"] });
     let n = json!({ "type": ["number", "null"] });

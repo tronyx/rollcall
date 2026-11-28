@@ -123,7 +123,9 @@ async fn restore_saved(
     if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
         return Err(AppError::NotFound("backup"));
     }
-    Ok(Json(backup::restore(&s.pool, &s.uploads, &path).await?))
+    let restored = backup::restore(&s.pool, &s.uploads, &path).await?;
+    crate::repo::ai::apply(&s.pool, &s.scraper).await?;
+    Ok(Json(restored))
 }
 
 /// The same, with the backup file as the request body.
@@ -155,5 +157,8 @@ async fn restore_upload(
     }
     .await;
     let _ = tokio::fs::remove_file(&tmp).await;
-    Ok(Json(result?))
+    let restored = result?;
+    // The backup may pick another AI step.
+    crate::repo::ai::apply(&s.pool, &s.scraper).await?;
+    Ok(Json(restored))
 }
