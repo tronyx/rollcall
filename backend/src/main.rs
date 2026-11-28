@@ -11,6 +11,7 @@ async fn main() -> anyhow::Result<()> {
             EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "rollcall=info,tower_http=info".into()),
         )
+        .with_writer(std::io::stderr)
         .init();
 
     let config = Config::from_env()?;

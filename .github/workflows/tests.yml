@@ -256,7 +256,7 @@ jobs:
           curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
           # A backup from the command line restores over a change.
           backup=$(docker exec app-sqlite rollcall backup)
-          echo "$backup" | grep -q '^/app/data/backups/rollcall-backup-.*\.zip$'
+          [[ "$backup" =~ ^/app/data/backups/rollcall-backup-[0-9-]+\.zip$ ]]
           spool=$(curl -fsS -b jar-sqlite http://localhost:8081/api/spools | jq -r '.[0].id')
           curl -fsS -b jar-sqlite -X DELETE "http://localhost:8081/api/spools/$spool"
           docker exec app-sqlite rollcall restore "$backup" | grep -q '1 spools'

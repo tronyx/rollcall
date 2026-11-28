@@ -60,7 +60,6 @@ sha2 = "0.10"
 mime_guess = "2"
 tower = { version = "0.5", features = ["util"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
-csv = "1"
 
 [dev-dependencies]
 rust_decimal_macros = "1"
