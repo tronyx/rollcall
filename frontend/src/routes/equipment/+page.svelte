@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { page } from '$app/state';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
 	import type {
@@ -104,12 +104,7 @@
 </svelte:head>
 
 <nav class="mb-4">
-	<a
-		href={resolve('/')}
-		class="text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
-	>
-		← All spools
-	</a>
+	<DashboardButton />
 </nav>
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">

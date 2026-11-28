@@ -45,6 +45,10 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - A dashboard with the spool count, kilograms left, low-stock alerts, and search and filters.
 - A Docker image for `amd64` and `arm64`, published to `ghcr.io/tronyx/rollcall` as `develop`.
 
+### Changed
+
+- The link back to the dashboard on the spool, settings, labels and equipment pages is now a **← Dashboard** button instead of "← All spools".
+
 ### Removed
 
 - Print logging from the slicer (the `rollcall-print.py` script, the **Prints** page and `/api/prints`), the **Log print** button on spools (`POST /api/spools/{id}/weight` no longer takes `kind: print`; older print events stay in the weight history), and phone scanning (**Scan barcode**, **Photo of label** and `/api/scan`), to keep Rollcall simple. **Upgrading from `develop`:** a migration for each database drops the `prints`, `print_slots`, `slicer_profiles` and `barcodes` tables. Spool weights that logged prints took off stay as they are, and so does each spool's weight history. The AI step in **Settings › AI** still reads product pages.

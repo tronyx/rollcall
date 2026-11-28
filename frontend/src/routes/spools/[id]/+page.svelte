@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -183,12 +184,7 @@
 </svelte:head>
 
 <nav class="mb-4 flex items-center justify-between gap-3">
-	<a
-		href={resolve('/')}
-		class="text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
-	>
-		← All spools
-	</a>
+	<DashboardButton />
 	{#if spool}
 		<span class="flex flex-wrap justify-end gap-2">
 			<NfcWriteButton
