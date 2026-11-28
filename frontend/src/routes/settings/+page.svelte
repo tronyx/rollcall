@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location, Printer } from '#lib/api/types.ts';
 	import AccountSettings from '#lib/components/AccountSettings.svelte';
@@ -67,12 +67,7 @@
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
 
 <nav class="mb-4">
-	<a
-		href={resolve('/')}
-		class="text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
-	>
-		← All spools
-	</a>
+	<DashboardButton />
 </nav>
 <h1 class="mb-4 text-xl font-bold tracking-tight">Settings</h1>
 

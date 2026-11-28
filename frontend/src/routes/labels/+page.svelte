@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -216,12 +217,7 @@
 
 <div class="space-y-4 print:hidden">
 	<nav>
-		<a
-			href={resolve('/')}
-			class="text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
-		>
-			← All spools
-		</a>
+		<DashboardButton />
 	</nav>
 
 	<header class="flex flex-wrap items-center justify-between gap-3">
