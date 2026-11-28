@@ -73,6 +73,17 @@ pub enum ShareAccess {
     Edit,
 }
 
+/// The type of a custom field's values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldKind {
+    Text,
+    Number,
+    Boolean,
+    Choice,
+    Date,
+}
+
 /// What the signed-in account may do with a spool or location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -101,4 +112,5 @@ crate::text_enum!(AcquisitionKind { Bought => "bought", Gift => "gift", Other =>
 crate::text_enum!(EquipmentCategory { Equipment => "equipment", Accessory => "accessory" });
 crate::text_enum!(PrintSlotStatus { Pending => "pending", Logged => "logged", Skipped => "skipped" });
 crate::text_enum!(ShareAccess { View => "view", Edit => "edit" });
+crate::text_enum!(FieldKind { Text => "text", Number => "number", Boolean => "boolean", Choice => "choice", Date => "date" });
 crate::text_enum!(Access { View => "view", Edit => "edit", Owner => "owner" });

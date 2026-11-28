@@ -232,6 +232,27 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "custom_fields",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("kind", Kind::Text),
+            ("choices", Kind::Text),
+            ("sort_order", Kind::I32),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "spool_custom_values",
+        columns: &[
+            ("field_id", Kind::Uuid),
+            ("spool_id", Kind::Uuid),
+            ("value", Kind::Text),
+        ],
+    },
+    Table {
         name: "spool_weight_events",
         columns: &[
             ("id", Kind::I64),

@@ -1,18 +1,32 @@
 <script lang="ts">
 	import { locationLabel } from '#lib/util/locations.ts';
-	import type { Brand, Location, Material, SpoolFilter } from '#lib/api/types.ts';
+	import type { Brand, CustomField, Location, Material, SpoolFilter } from '#lib/api/types.ts';
+	import CustomFieldInput from './CustomFieldInput.svelte';
 
 	let {
 		filter = $bindable(),
 		brands,
 		materials,
-		locations
+		locations,
+		fields = []
 	}: {
 		filter: SpoolFilter;
 		brands: Brand[];
 		materials: Material[];
 		locations: Location[];
+		/** Your custom fields, to filter by one of them. */
+		fields?: CustomField[];
 	} = $props();
+
+	let fieldId = $state('');
+	let fieldValue = $state('');
+	const chosen = $derived(fields.find((f) => f.id === fieldId));
+
+	// One custom field filter at a time from here.
+	$effect(() => {
+		const next = fieldId && fieldValue.trim() ? { [fieldId]: fieldValue.trim() } : undefined;
+		if (JSON.stringify(next) !== JSON.stringify(filter.fields)) filter.fields = next;
+	});
 
 	const families = $derived([...new Set(materials.map((m) => m.family))]);
 	const active = $derived(
@@ -22,7 +36,8 @@
 			filter.brand_id ||
 			filter.location_id ||
 			filter.color ||
-			filter.status
+			filter.status ||
+			filter.fields
 		)
 	);
 	const field =
@@ -58,6 +73,29 @@
 			aria-label="Color"
 		/>
 	</div>
+	{#if fields.length}
+		<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+			<select
+				bind:value={fieldId}
+				onchange={() => (fieldValue = '')}
+				class={field}
+				aria-label="Custom field"
+			>
+				<option value="">Any custom field</option>
+				{#each fields as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
+			</select>
+			{#if chosen}
+				<CustomFieldInput
+					bind:value={fieldValue}
+					kind={chosen.kind}
+					choices={chosen.choices}
+					label={chosen.name}
+					class={field}
+					anyLabel="Any"
+				/>
+			{/if}
+		</div>
+	{/if}
 	<div class="flex items-center justify-between text-sm">
 		<label class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
 			<input
@@ -71,7 +109,11 @@
 			<button
 				type="button"
 				class="font-medium text-orange-700 hover:underline dark:text-orange-400"
-				onclick={() => (filter = { include_empty: filter.include_empty })}
+				onclick={() => {
+					filter = { include_empty: filter.include_empty };
+					fieldId = '';
+					fieldValue = '';
+				}}
 			>
 				Clear filters
 			</button>

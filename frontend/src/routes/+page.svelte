@@ -3,6 +3,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Brand,
+		CustomField,
 		InventoryStats,
 		Location,
 		Material,
@@ -20,6 +21,7 @@
 	let brands = $state<Brand[]>([]);
 	let materials = $state<Material[]>([]);
 	let locations = $state<Location[]>([]);
+	let customFields = $state<CustomField[]>([]);
 	let filter = $state<SpoolFilter>({});
 	let loading = $state(true);
 	let error = $state<string | null>(null);
@@ -42,10 +44,11 @@
 	}
 
 	async function loadLookups() {
-		[brands, materials, locations] = await Promise.all([
+		[brands, materials, locations, customFields] = await Promise.all([
 			api.brands(),
 			api.materials(),
-			api.locations()
+			api.locations(),
+			api.customFields()
 		]);
 	}
 
@@ -133,7 +136,7 @@
 		lowStockActive={!!filter.low_stock}
 		onLowStock={() => (filter.low_stock = !filter.low_stock)}
 	/>
-	<FilterBar bind:filter {brands} {materials} {locations} />
+	<FilterBar bind:filter {brands} {materials} {locations} fields={customFields} />
 
 	{#if error}
 		<p

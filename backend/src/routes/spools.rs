@@ -1,7 +1,7 @@
 use crate::{
     AppState,
     auth::CurrentUser,
-    error::AppResult,
+    error::{AppError, AppResult},
     models::{
         CreateSpool, PhotoOwner, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
     },
@@ -12,7 +12,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, RawQuery, State},
     http::{StatusCode, header},
     response::IntoResponse,
     routing::{get, post},
@@ -74,8 +74,17 @@ async fn import_csv(
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
-    Query(f): Query<SpoolFilter>,
+    Query(mut f): Query<SpoolFilter>,
+    RawQuery(raw): RawQuery,
 ) -> AppResult<Json<Vec<SpoolView>>> {
+    // Custom field filters: `field.<id>=value`.
+    for (k, v) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
+        if let Some(id) = k.strip_prefix("field.") {
+            let id = Uuid::parse_str(id)
+                .map_err(|_| AppError::BadRequest(format!("unknown filter {k}")))?;
+            f.fields.push((id, v.into_owned()));
+        }
+    }
     Ok(Json(spools::list_spools(&s.pool, me.id, &f).await?))
 }
 

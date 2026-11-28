@@ -8,6 +8,8 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Custom fields: add your own fields to spools in **Settings › Custom fields** (text, number, yes or no, date, or a list of choices), fill them in on the spool page, see them on the cards, and filter the spool list by one. New endpoints: `/api/custom-fields` and `PUT /api/spools/{id}/custom`, and `field.<id>=value` on `GET /api/spools`. A migration for each database adds the tables, and backups include them. See [Usage](docs/usage.md#-custom-fields).
+
 - Spreadsheets: download your spools as a CSV file, or add spools from one, in **Settings › Spreadsheet**. An import checks every row first and adds nothing if any has a problem. New endpoints: `GET /api/spools/export.csv` and `POST /api/spools/import`. See [Usage](docs/usage.md#-spreadsheets).
 
 - Backups: every account, spool, setting and photo in one zip file, made once a day by default and kept for the last 7, in the new `BACKUP_DIR` (`/app/data/backups` in the image). Admins set the schedule, back up now, and download, restore or delete backups in **Settings › Backups**, or run `rollcall backup` and `rollcall restore FILE`. A backup restores on any of the three databases, so it also moves Rollcall from one to another. New endpoints under `/api/admin/backups` and `/api/admin/restore`. See [Docker](docs/docker.md#-backups).

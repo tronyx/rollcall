@@ -22,6 +22,7 @@ async fn query_spools(
     let pattern = f.q.as_deref().and_then(contains_pattern);
     let color = f.color.as_deref().and_then(contains_pattern);
     let access = spool_access("s.owner_id", "s.location_id", "$11");
+    let (custom_sql, custom_binds) = super::custom::filter_sql(pool, me, &f.fields, 12).await?;
     let sql = format!(
         r#"
         SELECT
@@ -40,7 +41,8 @@ async fn query_spools(
             l.id AS location_id, l.name AS location_name,
             l.kind AS location_kind,
             {access} AS access,
-            CASE WHEN s.owner_id = $11 THEN NULL ELSE u.username END AS owner_username
+            CASE WHEN s.owner_id = $11 THEN NULL ELSE u.username END AS owner_username,
+            s.owner_id
         FROM spools s
         JOIN users u          ON u.id = s.owner_id
         JOIN filaments f      ON f.id = s.filament_id
@@ -67,6 +69,7 @@ async fn query_spools(
                OR {code_like}
                OR {label_like}
                OR {notes_like})
+          {custom_sql}
         ORDER BY
             CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
                           WHEN 'empty' THEN 3 ELSE 4 END,
@@ -80,22 +83,23 @@ async fn query_spools(
         label_like = ilike("coalesce(s.label_code, '')", "$10"),
         notes_like = ilike("coalesce(s.notes, '')", "$10"),
     );
-    let rows: Vec<SpoolView> = pool
-        .all(
-            q(sql)
-                .bind(id)
-                .bind(f.material.as_deref())
-                .bind(f.material_family.as_deref())
-                .bind(f.brand_id)
-                .bind(f.location_id)
-                .bind(f.status)
-                .bind(color)
-                .bind(f.low_stock)
-                .bind(f.include_empty)
-                .bind(pattern)
-                .bind(me),
-        )
-        .await?;
+    let mut query = q(sql)
+        .bind(id)
+        .bind(f.material.as_deref())
+        .bind(f.material_family.as_deref())
+        .bind(f.brand_id)
+        .bind(f.location_id)
+        .bind(f.status)
+        .bind(color)
+        .bind(f.low_stock)
+        .bind(f.include_empty)
+        .bind(pattern)
+        .bind(me);
+    for (field, value) in custom_binds {
+        query = query.bind(field).bind(value);
+    }
+    let mut rows: Vec<SpoolView> = pool.all(query).await?;
+    super::custom::attach(pool, &mut rows).await?;
     Ok(rows
         .into_iter()
         .map(|mut s| {
