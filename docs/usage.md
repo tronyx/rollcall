@@ -97,6 +97,15 @@ Each label has a QR code, the color, brand, material and product, the print temp
 
 The browser remembers these settings. In the print dialog, choose your label printer and set the margins to none, if it asks.
 
+## 📶 NFC tags
+
+An NFC sticker on a spool works like its QR label: tap it with a phone and the spool's page opens, with no app to install. Cheap NTAG213 or NTAG215 stickers are plenty.
+
+- **Write a tag** on a spool's page with **📶 Write NFC tag**, then hold the tag to the back of your phone. The tag gets the page's address.
+- **Scan a tag** from the dashboard with **📶 Scan tag** to open its spool without leaving Rollcall. Tapping a tag with the screen on does the same through the phone's browser.
+
+Writing and scanning in Rollcall use Web NFC, which Chrome on Android has, and only over HTTPS (or `localhost`); the buttons appear only where it works. On an iPhone, or over plain HTTP, write the spool page's address to the tag with an app such as NFC Tools. Any phone with NFC opens a written tag. Rollcall also opens a tag that holds just a spool's id as text.
+
 ## 🎯 Tuned settings
 
 The filament's temperatures and speeds are the maker's ranges. **Tuned settings**, on the spool page, hold what actually works for you: nozzle and first-layer temperature, bed, speed, max volumetric speed, flow ratio, pressure advance, retraction, fan, and drying.

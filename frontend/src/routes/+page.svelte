@@ -12,6 +12,7 @@
 	} from '#lib/api/types.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
+	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
 	import StatTiles from '#lib/components/StatTiles.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -110,6 +111,9 @@
 		<img src={asset('logo-mark.svg')} alt="" class="h-8 w-auto" /> Rollcall
 	</h1>
 	<nav class="flex items-center gap-2 sm:gap-3" aria-label="Pages">
+		<NfcScanButton
+			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+		/>
 		<a
 			href={resolve('/equipment')}
 			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
