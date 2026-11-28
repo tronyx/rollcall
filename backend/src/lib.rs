@@ -5,6 +5,7 @@ pub mod backup;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod gcode;
 pub mod models;
 pub mod repo;
@@ -24,4 +25,6 @@ pub struct AppState {
     pub uploads: Arc<PathBuf>,
     /// Folder holding backups (`BACKUP_DIR`).
     pub backups: Arc<PathBuf>,
+    /// Live updates for open pages.
+    pub events: events::Events,
 }

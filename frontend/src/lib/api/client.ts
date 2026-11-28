@@ -1,4 +1,5 @@
 import { asset } from '$app/paths';
+import { newClientId } from '#lib/util/live.ts';
 import type {
 	AdminSettings,
 	BackupFile,
@@ -54,6 +55,9 @@ export function serverUrl(path: string): string {
 	return `${BASE_PATH}${path}`;
 }
 
+/** This tab's id, sent as `X-Rollcall-Client` so live updates can skip its own changes. */
+export const CLIENT_ID = newClientId();
+
 export class ApiError extends Error {
 	constructor(
 		public status: number,
@@ -69,9 +73,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 	try {
 		// FormData and Blob bodies carry their own content type.
 		const form = body instanceof FormData || body instanceof Blob;
+		const headers: Record<string, string> = { 'x-rollcall-client': CLIENT_ID };
+		if (body !== undefined && !form) headers['content-type'] = 'application/json';
 		res = await fetch(serverUrl(`/api${path}`), {
 			method,
-			headers: body === undefined || form ? undefined : { 'content-type': 'application/json' },
+			headers,
 			body: body === undefined ? undefined : form ? body : JSON.stringify(body)
 		});
 	} catch {

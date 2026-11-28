@@ -18,6 +18,8 @@
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import TunedSettingsSection from '#lib/components/TunedSettingsSection.svelte';
+	import { onLiveChange } from '#lib/state/live.ts';
+	import { onMount } from 'svelte';
 	import {
 		acquiredLine,
 		dateTime,
@@ -51,9 +53,10 @@
 
 	const HISTORY_LIMIT = 500;
 
-	async function load(spoolId: string) {
+	/** `quiet` keeps what's shown until the new data is in, for live updates. */
+	async function load(spoolId: string, quiet = false) {
 		loadError = null;
-		detailsLoaded = false;
+		if (!quiet) detailsLoaded = false;
 		try {
 			const s = await api.spool(spoolId);
 			spool = s;
@@ -82,6 +85,15 @@
 
 	$effect(() => {
 		if (id) load(id);
+	});
+
+	// Someone else changed something: reload, but not under an open form.
+	let changedElsewhere = $state(false);
+	onMount(() => onLiveChange(null, () => (changedElsewhere = true)));
+	$effect(() => {
+		if (!changedElsewhere || editing || mode || busy || confirmDelete || !id) return;
+		changedElsewhere = false;
+		load(id, true);
 	});
 
 	const pct = $derived(spool ? Math.min(100, Math.max(0, spool.remaining_pct)) : 0);
