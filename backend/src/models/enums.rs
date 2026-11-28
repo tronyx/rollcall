@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "spool_status", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpoolStatus {
     Sealed,
@@ -11,8 +10,7 @@ pub enum SpoolStatus {
     Archived,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "weight_event_kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WeightEventKind {
     Initial,
@@ -22,8 +20,7 @@ pub enum WeightEventKind {
     Correction,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "location_kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LocationKind {
     DryBox,
@@ -34,8 +31,7 @@ pub enum LocationKind {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "spec_source", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpecSource {
     #[default]
@@ -45,8 +41,7 @@ pub enum SpecSource {
 }
 
 /// How a spool (or a piece of equipment) was acquired.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "acquisition_kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AcquisitionKind {
     #[default]
@@ -55,16 +50,14 @@ pub enum AcquisitionKind {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "equipment_category", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EquipmentCategory {
     Equipment,
     Accessory,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "print_slot_status", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PrintSlotStatus {
     Pending,
@@ -73,8 +66,7 @@ pub enum PrintSlotStatus {
 }
 
 /// What another account may do in a shared location.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "share_access", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShareAccess {
     View,
@@ -91,17 +83,22 @@ pub enum Access {
 }
 
 impl Access {
-    /// From the database's `spool_access()` text.
+    /// From the `access` text a query computed.
     pub fn parse(s: Option<&str>) -> Option<Self> {
-        match s? {
-            "owner" => Some(Self::Owner),
-            "edit" => Some(Self::Edit),
-            "view" => Some(Self::View),
-            _ => None,
-        }
+        s?.parse().ok()
     }
 
     pub fn can_edit(self) -> bool {
         self >= Self::Edit
     }
 }
+
+crate::text_enum!(SpoolStatus { Sealed => "sealed", Active => "active", Drying => "drying", Empty => "empty", Archived => "archived" });
+crate::text_enum!(WeightEventKind { Initial => "initial", Print => "print", QuickAdjust => "quick_adjust", WeighIn => "weigh_in", Correction => "correction" });
+crate::text_enum!(LocationKind { DryBox => "dry_box", AmsSlot => "ams_slot", Printer => "printer", Dryer => "dryer", Shelf => "shelf", Other => "other" });
+crate::text_enum!(SpecSource { Manual => "manual", Scraped => "scraped", Llm => "llm" });
+crate::text_enum!(AcquisitionKind { Bought => "bought", Gift => "gift", Other => "other" });
+crate::text_enum!(EquipmentCategory { Equipment => "equipment", Accessory => "accessory" });
+crate::text_enum!(PrintSlotStatus { Pending => "pending", Logged => "logged", Skipped => "skipped" });
+crate::text_enum!(ShareAccess { View => "view", Edit => "edit" });
+crate::text_enum!(Access { View => "view", Edit => "edit", Owner => "owner" });

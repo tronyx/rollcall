@@ -1,4 +1,5 @@
 use crate::{
+    db::{Db, Dec, OptDec, new_id, now, q, upsert},
     error::{AppError, AppResult},
     gcode::SlicedPrint,
     models::{
@@ -8,16 +9,15 @@ use crate::{
     repo::spools,
 };
 use rust_decimal::Decimal;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 /// The same upload within this many minutes is the same print.
-const DUPLICATE_MINUTES: i32 = 10;
+const DUPLICATE_MINUTES: i64 = 10;
 
 /// Records a print and logs each slot whose spool is known.
 /// Returns the print and whether it is new (false for a repeated upload).
 pub async fn create(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     name: &str,
     sliced: &SlicedPrint,
@@ -28,51 +28,51 @@ pub async fn create(
         ));
     }
     let fingerprint = fingerprint(name, sliced);
-    let existing = sqlx::query_scalar!(
-        r#"
+    let existing: Option<Uuid> = pool
+        .scalar_opt(
+            q(r#"
         SELECT id FROM prints
-        WHERE owner_id = $3 AND fingerprint = $1
-          AND created_at > now() - make_interval(mins => $2)
+        WHERE owner_id = $3 AND fingerprint = $1 AND created_at > $2
         ORDER BY created_at DESC LIMIT 1
-        "#,
-        fingerprint,
-        DUPLICATE_MINUTES,
-        me
-    )
-    .fetch_optional(pool)
-    .await?;
+        "#)
+            .bind(&fingerprint)
+            .bind(now() - chrono::Duration::minutes(DUPLICATE_MINUTES))
+            .bind(me),
+        )
+        .await?;
     if let Some(id) = existing {
         return Ok((get(pool, me, id).await?, false));
     }
 
     let mut tx = pool.begin().await?;
-    let id = sqlx::query_scalar!(
-        r#"
-        INSERT INTO prints (name, slicer, printer_preset, fingerprint, owner_id)
-        VALUES ($1, $2, $3, $4, $5) RETURNING id
-        "#,
-        name,
-        sliced.slicer,
-        sliced.printer,
-        fingerprint,
-        me
+    let id = new_id();
+    tx.run(
+        q(r#"
+        INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "#)
+        .bind(id)
+        .bind(name)
+        .bind(&sliced.slicer)
+        .bind(&sliced.printer)
+        .bind(&fingerprint)
+        .bind(me)
+        .bind(now()),
     )
-    .fetch_one(&mut *tx)
     .await?;
     for s in &sliced.slots {
-        sqlx::query!(
-            r#"
+        tx.run(
+            q(r#"
             INSERT INTO print_slots (print_id, slot, grams, profile_name, filament_type, color_hex)
             VALUES ($1, $2, $3, $4, $5, $6)
-            "#,
-            id,
-            s.slot,
-            s.grams,
-            s.profile,
-            s.filament_type,
-            s.color_hex
+            "#)
+            .bind(id)
+            .bind(s.slot)
+            .bind(s.grams)
+            .bind(&s.profile)
+            .bind(&s.filament_type)
+            .bind(&s.color_hex),
         )
-        .execute(&mut *tx)
         .await?;
     }
     tx.commit().await?;
@@ -110,29 +110,32 @@ fn fingerprint(name: &str, p: &SlicedPrint) -> String {
 /// The spool a slicer preset prints from: the one active (or drying) spool of
 /// its filament, or failing that its one sealed spool. None when it's unclear.
 /// Only your presets, and spools you can change, count.
-pub async fn match_spool(pool: &PgPool, me: Uuid, profile: &str) -> AppResult<Option<Uuid>> {
-    let rows = sqlx::query!(
-        r#"
-        SELECT s.id, s.status AS "status: SpoolStatus"
+pub async fn match_spool(pool: &Db, me: Uuid, profile: &str) -> AppResult<Option<Uuid>> {
+    let rows: Vec<(Uuid, SpoolStatus)> = pool
+        .all(
+            q(format!(
+                r#"
+        SELECT s.id, s.status
         FROM slicer_profiles sp
         JOIN spools s ON s.filament_id = sp.filament_id
         WHERE sp.owner_id = $2 AND sp.name = $1 AND s.status IN ('active', 'drying', 'sealed')
-          AND spool_access(s.owner_id, s.location_id, $2) IN ('owner', 'edit')
+          AND {} IN ('owner', 'edit')
         "#,
-        profile,
-        me
-    )
-    .fetch_all(pool)
-    .await?;
+                super::spool_access("s.owner_id", "s.location_id", "$2")
+            ))
+            .bind(profile)
+            .bind(me),
+        )
+        .await?;
     let open: Vec<Uuid> = rows
         .iter()
-        .filter(|r| r.status != SpoolStatus::Sealed)
-        .map(|r| r.id)
+        .filter(|r| r.1 != SpoolStatus::Sealed)
+        .map(|r| r.0)
         .collect();
     let sealed: Vec<Uuid> = rows
         .iter()
-        .filter(|r| r.status == SpoolStatus::Sealed)
-        .map(|r| r.id)
+        .filter(|r| r.1 == SpoolStatus::Sealed)
+        .map(|r| r.0)
         .collect();
     Ok(match (open.as_slice(), sealed.as_slice()) {
         ([one], _) => Some(*one),
@@ -141,38 +144,31 @@ pub async fn match_spool(pool: &PgPool, me: Uuid, profile: &str) -> AppResult<Op
     })
 }
 
+#[derive(sqlx::FromRow)]
 struct SlotRow {
+    #[sqlx(try_from = "Dec")]
     grams: Decimal,
     status: PrintSlotStatus,
     print_name: String,
     weight_event_id: Option<i64>,
 }
 
-async fn slot_row(pool: &PgPool, print_id: Uuid, slot: i16) -> AppResult<SlotRow> {
-    sqlx::query_as!(
-        SlotRow,
-        r#"
-        SELECT ps.grams, ps.status AS "status: PrintSlotStatus", p.name AS print_name,
-               ps.weight_event_id
+async fn slot_row(pool: &Db, print_id: Uuid, slot: i16) -> AppResult<SlotRow> {
+    pool.opt(
+        q(r#"
+        SELECT ps.grams, ps.status, p.name AS print_name, ps.weight_event_id
         FROM print_slots ps JOIN prints p ON p.id = ps.print_id
         WHERE ps.print_id = $1 AND ps.slot = $2
-        "#,
-        print_id,
-        slot
+        "#)
+        .bind(print_id)
+        .bind(slot),
     )
-    .fetch_optional(pool)
     .await?
     .ok_or(AppError::NotFound("print slot"))
 }
 
 /// Deducts a pending slot's grams from the spool.
-async fn log_slot(
-    pool: &PgPool,
-    me: Uuid,
-    print_id: Uuid,
-    slot: i16,
-    spool_id: Uuid,
-) -> AppResult<()> {
+async fn log_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16, spool_id: Uuid) -> AppResult<()> {
     let row = slot_row(pool, print_id, slot).await?;
     if row.status != PrintSlotStatus::Pending {
         return Err(AppError::Conflict(
@@ -194,24 +190,23 @@ async fn log_slot(
         },
     )
     .await?;
-    sqlx::query!(
-        r#"
+    pool.run(
+        q(r#"
         UPDATE print_slots SET status = 'logged', spool_id = $3, weight_event_id = $4
         WHERE print_id = $1 AND slot = $2
-        "#,
-        print_id,
-        slot,
-        spool_id,
-        change.event.id
+        "#)
+        .bind(print_id)
+        .bind(slot)
+        .bind(spool_id)
+        .bind(change.event.id),
     )
-    .execute(pool)
     .await?;
     Ok(())
 }
 
 /// Picks the spool for a pending slot, or skips it.
 pub async fn assign(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     print_id: Uuid,
     slot: i16,
@@ -222,22 +217,24 @@ pub async fn assign(
         (Some(spool_id), false) => {
             log_slot(pool, me, print_id, slot, spool_id).await?;
             if body.remember.unwrap_or(true) {
-                sqlx::query!(
-                    r#"
-                    INSERT INTO slicer_profiles (name, filament_id, owner_id)
-                    SELECT ps.profile_name, s.filament_id, $4
-                    FROM print_slots ps, spools s
-                    WHERE ps.print_id = $1 AND ps.slot = $2 AND s.id = $3
-                      AND ps.profile_name IS NOT NULL
-                    ON CONFLICT (owner_id, name) DO UPDATE
-                        SET filament_id = EXCLUDED.filament_id, updated_at = now()
-                    "#,
-                    print_id,
-                    slot,
-                    spool_id,
-                    me
+                let sql = upsert(
+                    pool.backend(),
+                    "INSERT INTO slicer_profiles (name, filament_id, owner_id, updated_at) \
+                     SELECT ps.profile_name, s.filament_id, $4, $5 \
+                     FROM print_slots ps, spools s \
+                     WHERE ps.print_id = $1 AND ps.slot = $2 AND s.id = $3 \
+                       AND ps.profile_name IS NOT NULL",
+                    "owner_id, name",
+                    &["filament_id", "updated_at"],
+                );
+                pool.run(
+                    q(sql)
+                        .bind(print_id)
+                        .bind(slot)
+                        .bind(spool_id)
+                        .bind(me)
+                        .bind(now()),
                 )
-                .execute(pool)
                 .await?;
             }
         }
@@ -248,12 +245,11 @@ pub async fn assign(
                     "this filament is already logged or skipped; undo it first".into(),
                 ));
             }
-            sqlx::query!(
-                "UPDATE print_slots SET status = 'skipped' WHERE print_id = $1 AND slot = $2",
-                print_id,
-                slot
+            pool.run(
+                q("UPDATE print_slots SET status = 'skipped' WHERE print_id = $1 AND slot = $2")
+                    .bind(print_id)
+                    .bind(slot),
             )
-            .execute(pool)
             .await?;
         }
         _ => {
@@ -267,32 +263,31 @@ pub async fn assign(
 
 /// Puts a slot back to pending, adding its grams back to the spool if they
 /// were deducted.
-pub async fn undo(pool: &PgPool, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<Print> {
+pub async fn undo(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<Print> {
     get(pool, me, print_id).await?;
     undo_slot(pool, me, print_id, slot).await?;
     get(pool, me, print_id).await
 }
 
-async fn undo_slot(pool: &PgPool, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<()> {
+async fn undo_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<()> {
     let row = slot_row(pool, print_id, slot).await?;
     if row.status == PrintSlotStatus::Logged
         && let Some(event_id) = row.weight_event_id
     {
         // The event is gone if its spool was deleted; nothing to give back then.
-        let event = sqlx::query!(
-            "SELECT spool_id, delta_g FROM spool_weight_events WHERE id = $1",
-            event_id
-        )
-        .fetch_optional(pool)
-        .await?;
-        if let Some(e) = event {
+        let event: Option<(Uuid, Dec)> = pool
+            .opt(
+                q("SELECT spool_id, delta_g FROM spool_weight_events WHERE id = $1").bind(event_id),
+            )
+            .await?;
+        if let Some((spool_id, delta)) = event {
             spools::adjust_weight(
                 pool,
                 me,
-                e.spool_id,
+                spool_id,
                 WeightAdjustment {
                     kind: WeightEventKind::Correction,
-                    delta_g: Some(-e.delta_g),
+                    delta_g: Some(-delta.0),
                     gross_reading_g: None,
                     print_name: None,
                     note: Some(format!("Undo print: {}", row.print_name)),
@@ -301,46 +296,44 @@ async fn undo_slot(pool: &PgPool, me: Uuid, print_id: Uuid, slot: i16) -> AppRes
             .await?;
         }
     }
-    sqlx::query!(
-        r#"
+    pool.run(
+        q(r#"
         UPDATE print_slots SET status = 'pending', spool_id = NULL, weight_event_id = NULL
         WHERE print_id = $1 AND slot = $2
-        "#,
-        print_id,
-        slot
+        "#)
+        .bind(print_id)
+        .bind(slot),
     )
-    .execute(pool)
     .await?;
     Ok(())
 }
 
 /// Removes a print, giving back the filament it took.
-pub async fn delete(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<()> {
+pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     get(pool, me, id).await?;
-    let slots = sqlx::query_scalar!(
-        "SELECT slot FROM print_slots WHERE print_id = $1 AND status = 'logged'",
-        id
-    )
-    .fetch_all(pool)
-    .await?;
+    let slots: Vec<i16> = pool
+        .column(
+            q("SELECT slot FROM print_slots WHERE print_id = $1 AND status = 'logged'").bind(id),
+        )
+        .await?;
     for slot in slots {
         undo_slot(pool, me, id, slot).await?;
     }
-    let res = sqlx::query!("DELETE FROM prints WHERE id = $1", id)
-        .execute(pool)
+    let n = pool
+        .run(q("DELETE FROM prints WHERE id = $1").bind(id))
         .await?;
-    if res.rows_affected() == 0 {
+    if n == 0 {
         return Err(AppError::NotFound("print"));
     }
     Ok(())
 }
 
-pub async fn get(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<Print> {
+pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
     let mut found = load(pool, me, Some(id), false, 1).await?;
     found.pop().ok_or(AppError::NotFound("print"))
 }
 
-pub async fn list(pool: &PgPool, me: Uuid, f: &PrintFilter) -> AppResult<Vec<Print>> {
+pub async fn list(pool: &Db, me: Uuid, f: &PrintFilter) -> AppResult<Vec<Print>> {
     load(
         pool,
         me,
@@ -351,53 +344,90 @@ pub async fn list(pool: &PgPool, me: Uuid, f: &PrintFilter) -> AppResult<Vec<Pri
     .await
 }
 
+#[derive(sqlx::FromRow)]
+struct PrintRow {
+    id: Uuid,
+    name: String,
+    slicer: Option<String>,
+    printer_preset: Option<String>,
+    created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct SlotJoin {
+    print_id: Uuid,
+    slot: i16,
+    #[sqlx(try_from = "Dec")]
+    grams: Decimal,
+    profile_name: Option<String>,
+    filament_type: Option<String>,
+    color_hex: Option<String>,
+    status: PrintSlotStatus,
+    spool_id: Option<Uuid>,
+    weight_event_id: Option<i64>,
+    profile_filament_id: Option<Uuid>,
+    label_code: Option<String>,
+    brand_name: Option<String>,
+    material_code: Option<String>,
+    product_name: Option<String>,
+    color_name: Option<String>,
+    spool_color_hex: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    remaining_weight_g: Option<Decimal>,
+}
+
 async fn load(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     id: Option<Uuid>,
     pending: bool,
     limit: i64,
 ) -> AppResult<Vec<Print>> {
-    let prints = sqlx::query!(
-        r#"
+    let prints: Vec<PrintRow> = pool
+        .all(
+            q(r#"
         SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at
         FROM prints p
-        WHERE p.owner_id = $4 AND ($1::uuid IS NULL OR p.id = $1)
+        WHERE p.owner_id = $4 AND ($1 IS NULL OR p.id = $1)
           AND (NOT $2 OR EXISTS (SELECT 1 FROM print_slots ps
                                  WHERE ps.print_id = p.id AND ps.status = 'pending'))
         ORDER BY p.created_at DESC, p.id DESC
         LIMIT $3
-        "#,
-        id,
-        pending,
-        limit,
-        me
-    )
-    .fetch_all(pool)
-    .await?;
-    let ids: Vec<Uuid> = prints.iter().map(|p| p.id).collect();
-    let rows = sqlx::query!(
+        "#)
+            .bind(id)
+            .bind(pending)
+            .bind(limit)
+            .bind(me),
+        )
+        .await?;
+    if prints.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders: Vec<String> = (0..prints.len()).map(|i| format!("${}", i + 2)).collect();
+    let mut query = q(format!(
         r#"
         SELECT ps.print_id, ps.slot, ps.grams, ps.profile_name, ps.filament_type, ps.color_hex,
-               ps.status AS "status: PrintSlotStatus", ps.spool_id, ps.weight_event_id,
-               sp.filament_id AS "profile_filament_id?",
-               s.label_code, b.name AS "brand_name?", m.code AS "material_code?",
-               f.product_name, f.color_name AS "color_name?", f.color_hex AS spool_color_hex,
-               s.remaining_weight_g AS "remaining_weight_g?"
+               ps.status, ps.spool_id, ps.weight_event_id,
+               sp.filament_id AS profile_filament_id,
+               s.label_code, b.name AS brand_name, m.code AS material_code,
+               f.product_name, f.color_name, f.color_hex AS spool_color_hex,
+               s.remaining_weight_g
         FROM print_slots ps
-        LEFT JOIN slicer_profiles sp ON sp.name = ps.profile_name AND sp.owner_id = $2
+        LEFT JOIN slicer_profiles sp ON sp.name = ps.profile_name AND sp.owner_id = $1
         LEFT JOIN spools s    ON s.id = ps.spool_id
         LEFT JOIN filaments f ON f.id = s.filament_id
         LEFT JOIN brands b    ON b.id = f.brand_id
         LEFT JOIN materials m ON m.id = f.material_id
-        WHERE ps.print_id = ANY($1)
+        WHERE ps.print_id IN ({})
         ORDER BY ps.slot
         "#,
-        &ids,
-        me
-    )
-    .fetch_all(pool)
-    .await?;
+        placeholders.join(", ")
+    ))
+    .bind(me);
+    for p in &prints {
+        query = query.bind(p.id);
+    }
+    let rows: Vec<SlotJoin> = pool.all(query).await?;
     let slots: Vec<PrintSlot> = rows
         .into_iter()
         .map(|r| PrintSlot {
@@ -450,24 +480,21 @@ async fn load(
 }
 
 /// Records that a slicer preset is this filament (on export from Rollcall).
-pub async fn save_profile(pool: &PgPool, me: Uuid, p: &SlicerProfile) -> AppResult<SlicerProfile> {
+pub async fn save_profile(pool: &Db, me: Uuid, p: &SlicerProfile) -> AppResult<SlicerProfile> {
     let name = p.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name must not be empty".into()));
     }
     super::filaments::access(pool, me, p.filament_id).await?;
-    sqlx::query!(
-        r#"
-        INSERT INTO slicer_profiles (name, filament_id, owner_id) VALUES ($1, $2, $3)
-        ON CONFLICT (owner_id, name) DO UPDATE
-            SET filament_id = EXCLUDED.filament_id, updated_at = now()
-        "#,
-        name,
-        p.filament_id,
-        me
-    )
-    .execute(pool)
-    .await?;
+    let sql = upsert(
+        pool.backend(),
+        "INSERT INTO slicer_profiles (name, filament_id, owner_id, updated_at) \
+         VALUES ($1, $2, $3, $4)",
+        "owner_id, name",
+        &["filament_id", "updated_at"],
+    );
+    pool.run(q(sql).bind(name).bind(p.filament_id).bind(me).bind(now()))
+        .await?;
     Ok(SlicerProfile {
         name: name.to_string(),
         filament_id: p.filament_id,
@@ -475,33 +502,32 @@ pub async fn save_profile(pool: &PgPool, me: Uuid, p: &SlicerProfile) -> AppResu
 }
 
 pub async fn profiles(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     filament_id: Option<Uuid>,
 ) -> AppResult<Vec<SlicerProfile>> {
-    Ok(sqlx::query_as!(
-        SlicerProfile,
-        r#"
+    Ok(pool
+        .all(
+            q(r#"
         SELECT name, filament_id FROM slicer_profiles
-        WHERE owner_id = $2 AND ($1::uuid IS NULL OR filament_id = $1)
+        WHERE owner_id = $2 AND ($1 IS NULL OR filament_id = $1)
         ORDER BY name
-        "#,
-        filament_id,
-        me
-    )
-    .fetch_all(pool)
-    .await?)
+        "#)
+            .bind(filament_id)
+            .bind(me),
+        )
+        .await?)
 }
 
-pub async fn delete_profile(pool: &PgPool, me: Uuid, name: &str) -> AppResult<()> {
-    let res = sqlx::query!(
-        "DELETE FROM slicer_profiles WHERE name = $1 AND owner_id = $2",
-        name,
-        me
-    )
-    .execute(pool)
-    .await?;
-    if res.rows_affected() == 0 {
+pub async fn delete_profile(pool: &Db, me: Uuid, name: &str) -> AppResult<()> {
+    let n = pool
+        .run(
+            q("DELETE FROM slicer_profiles WHERE name = $1 AND owner_id = $2")
+                .bind(name)
+                .bind(me),
+        )
+        .await?;
+    if n == 0 {
         return Err(AppError::NotFound("slicer profile"));
     }
     Ok(())

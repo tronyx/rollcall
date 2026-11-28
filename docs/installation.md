@@ -2,18 +2,19 @@
 
 [← All documentation](README.md)
 
-Rollcall is one container (the API server with the web interface built in) plus a PostgreSQL 18 database.
+Rollcall is one container (the API server with the web interface built in) plus a database: PostgreSQL, SQLite, or MySQL/MariaDB. SQLite is a single file in a volume, so it needs no second container. PostgreSQL is the one the examples use and the one Rollcall was first built on; all three run the same tests.
 
 ## 📋 Requirements
 
 - To run it: Docker with Docker Compose.
+- A database: PostgreSQL 18, MySQL 8.0 or newer, MariaDB 10.6 or newer, or none at all with SQLite.
 - To build it from source: Rust (stable, 1.85 or newer), Node.js 26, and Docker for the database.
 
 The image runs on `amd64` and `arm64`, so a Raspberry Pi 4 or 5, or a NAS with an ARM processor, works too.
 
 ## 🐳 With Docker Compose
 
-Save this as `docker-compose.yml` and change the password:
+This uses PostgreSQL. For SQLite or MySQL/MariaDB, see [other databases](#%EF%B8%8F-other-databases) below. Save this as `docker-compose.yml` and change the password:
 
 ```yaml
 services:
@@ -62,13 +63,78 @@ Open <http://localhost:8080>. Rollcall creates and updates its tables when it st
 >
 > The `uploads` volume holds the photos you upload. Without it, they are lost when the container is replaced.
 
+## 🗄️ Other databases
+
+### SQLite
+
+No database container: the data is one file in the `data` volume.
+
+```yaml
+services:
+  rollcall:
+    image: ghcr.io/tronyx/rollcall:develop
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: sqlite:///app/data/rollcall.db
+    ports:
+      - "8080:8080"
+    volumes:
+      - data:/app/data
+      - uploads:/app/uploads
+
+volumes:
+  data:
+  uploads:
+```
+
+### MariaDB or MySQL
+
+```yaml
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: rollcall
+      MARIADB_USER: rollcall
+      MARIADB_PASSWORD: change-me
+      MARIADB_ROOT_PASSWORD: change-me-too
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 10
+
+  rollcall:
+    image: ghcr.io/tronyx/rollcall:develop
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql://rollcall:change-me@db:3306/rollcall
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/app/uploads
+
+volumes:
+  dbdata:
+  uploads:
+```
+
+For MySQL, use `image: mysql:8.4`, rename the `MARIADB_` variables to `MYSQL_`, and use `test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]` as the health check. To use a server you already run, create a database with `CREATE DATABASE rollcall CHARACTER SET utf8mb4` and a user that can create tables in it.
+
+[Configuration](configuration.md#%EF%B8%8F-the-database) has the `DATABASE_URL` format for each database.
+
 ## 🛠️ From source
 
 ```bash
 git clone https://github.com/tronyx/rollcall.git
 cd rollcall
 
-# 1. Database
+# 1. Database (or set DATABASE_URL=sqlite://rollcall.db in backend/.env and skip the container)
 docker compose up -d db
 cp .env.example backend/.env
 

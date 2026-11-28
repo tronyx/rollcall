@@ -14,7 +14,7 @@ It helps to include:
 
 - what an attacker could do, and what they'd need first (for example, access to the web interface on your network);
 - how to reproduce it: the request, the product link, or the steps in the web interface;
-- how you run Rollcall (Docker image and its digest, `docker image inspect --format '{{.Id}}' tronyx/rollcall`, or the commit you built), and your PostgreSQL version.
+- how you run Rollcall (Docker image and its digest, `docker image inspect --format '{{.Id}}' tronyx/rollcall`, or the commit you built), and your database and its version.
 
 If you can't use the form, [open an issue](https://github.com/tronyx/rollcall/issues) asking for a private way to get in touch, with no details of the problem.
 
@@ -37,6 +37,6 @@ Rollcall is meant to run on a home network, without user accounts. Anyone who ca
 
 Out of scope:
 
-- vulnerabilities in PostgreSQL, Rust, Node.js or the base images themselves; please report those to their own projects;
+- vulnerabilities in PostgreSQL, SQLite, MySQL, MariaDB, Rust, Node.js or the base images themselves; please report those to their own projects;
 - anything that needs an attacker who can already change the server's configuration or database;
 - the lack of user accounts, which is a known design choice (see above).

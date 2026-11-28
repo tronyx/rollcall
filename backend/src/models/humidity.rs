@@ -4,12 +4,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// One hygrometer reading for a spool.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct HumidityReading {
     pub id: Uuid,
     pub spool_id: Uuid,
     pub measured_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::db::Dec")]
     pub humidity_pct: Decimal,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub temperature_c: Option<Decimal>,
     pub note: Option<String>,
 }

@@ -6,16 +6,22 @@ use uuid::Uuid;
 
 /// One spool as shown in the inventory list: spool fields plus the joined
 /// filament, brand, material and location names needed for cards and filters.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct SpoolView {
     pub id: Uuid,
     pub label_code: Option<String>,
     pub status: SpoolStatus,
+    #[sqlx(try_from = "crate::db::Dec")]
     pub initial_weight_g: Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
     pub remaining_weight_g: Decimal,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub tare_weight_g: Option<Decimal>,
+    /// Computed after loading (`repo::spools`).
+    #[sqlx(skip)]
     pub remaining_pct: Decimal,
     pub is_low_stock: bool,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub purchase_price: Option<Decimal>,
     pub currency: String,
     pub purchase_date: Option<NaiveDate>,
@@ -36,6 +42,7 @@ pub struct SpoolView {
     pub color_name: String,
     pub color_hex: Option<String>,
     pub color_hex_secondary: Option<String>,
+    #[sqlx(try_from = "crate::db::Dec")]
     pub diameter_mm: Decimal,
     pub image_url: Option<String>,
     pub brand_id: Uuid,
@@ -145,13 +152,16 @@ pub struct WeightAdjustment {
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct WeightEvent {
     pub id: i64,
     pub spool_id: Uuid,
     pub kind: WeightEventKind,
+    #[sqlx(try_from = "crate::db::Dec")]
     pub delta_g: Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
     pub weight_after_g: Decimal,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub gross_reading_g: Option<Decimal>,
     pub print_name: Option<String>,
     pub note: Option<String>,

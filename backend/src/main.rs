@@ -16,6 +16,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let pool = db::connect(&config.database_url).await?;
     db::migrate(&pool).await?;
+    tracing::info!("using {}", pool.backend().name());
 
     // `rollcall reset-password USERNAME`: for a locked-out account.
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,7 +55,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 /// Gives the account a new random password, prints it, and signs it out everywhere.
-async fn reset_password(pool: &sqlx::PgPool, username: &str) -> anyhow::Result<()> {
+async fn reset_password(pool: &db::Db, username: &str) -> anyhow::Result<()> {
     let user = rollcall::repo::accounts::find_by_username(pool, username)
         .await?
         .with_context(|| format!("no account named {username}"))?;

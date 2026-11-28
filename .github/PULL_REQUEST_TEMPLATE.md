@@ -10,7 +10,7 @@
 - [ ] I've tested my change and added or updated tests for it.
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass in `backend/`.
 - [ ] `npm run lint`, `npm run check`, `npm test` and `npm run build` pass in `frontend/`.
-- [ ] If I changed a query or a migration, I ran `cargo sqlx prepare -- --all-targets` and committed `backend/.sqlx/`.
+- [ ] If I changed a query or the schema, the API tests pass on PostgreSQL, SQLite and MySQL/MariaDB, and each has its migration.
 - [ ] I'm willing to help maintain this change if problems come up later.
 - [ ] I'm giving this submission freely and claim no ownership of it.
 

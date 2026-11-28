@@ -3,26 +3,27 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Brand {
     pub id: Uuid,
     pub name: String,
     pub website: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Material {
     pub id: Uuid,
     pub code: String,
     pub display_name: String,
     pub family: String,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub density_g_cm3: Option<Decimal>,
     pub default_drying_temp_c: Option<i16>,
     pub default_drying_time_min: Option<i32>,
     pub is_abrasive: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Location {
     pub id: Uuid,
     pub name: String,
@@ -38,7 +39,7 @@ pub struct Location {
 }
 
 /// An account a location is shared with.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct LocationShare {
     pub user_id: Uuid,
     pub username: String,
@@ -66,11 +67,12 @@ fn default_location_kind() -> LocationKind {
     LocationKind::Other
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Printer {
     pub id: Uuid,
     pub name: String,
     pub model: Option<String>,
+    #[sqlx(try_from = "crate::db::Dec")]
     pub nozzle_diameter_mm: Decimal,
     pub is_default: bool,
     pub notes: Option<String>,
@@ -94,8 +96,9 @@ fn default_nozzle() -> Decimal {
 }
 
 /// Your own settings.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct AppSettings {
+    #[sqlx(try_from = "crate::db::Dec")]
     pub low_stock_threshold_g: Decimal,
     pub default_currency: String,
 }

@@ -53,15 +53,15 @@ Found a security vulnerability? Please don't open an issue: see the [security po
    npm run build
    ```
 
-   `cargo test` needs `DATABASE_URL` (from `backend/.env`): each database test gets a fresh database of its own and runs the migrations in it. The parser tests use saved pages in `backend/tests/fixtures/` and never go online.
+   `cargo test` needs `TEST_DATABASE_URL` (or `DATABASE_URL`, from `backend/.env`): each API test gets a fresh database of its own and runs the migrations in it. The parser tests use saved pages in `backend/tests/fixtures/` and never go online.
 
-   If you add a migration or change a query, update the saved query metadata so CI and the Docker build can compile without a database, and commit it:
+   Rollcall runs on PostgreSQL, SQLite and MySQL/MariaDB with the same queries. If you change a query or the schema, run the API tests on each; [How it is tested](../docs/testing.md#-backend) has the URLs. SQLite needs no server:
 
    ```bash
-   cargo install sqlx-cli --no-default-features --features rustls,postgres
-   cd backend
-   cargo sqlx prepare -- --all-targets
+   TEST_DATABASE_URL=sqlite: cargo test --test api
    ```
+
+   A schema change needs a migration for each database, in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
 
    GitHub also lints the workflows ([actionlint](https://github.com/rhysd/actionlint)), the `Dockerfile` ([hadolint](https://github.com/hadolint/hadolint), set up in `.hadolint.yaml`) and the Markdown files ([markdownlint](https://github.com/DavidAnson/markdownlint-cli2), set up in `.markdownlint.json`). If you change any of those, you can run the same checks locally:
 
@@ -89,7 +89,7 @@ Found a security vulnerability? Please don't open an issue: see the [security po
 
 - **Formatting is automatic.** `cargo fmt` for Rust and Prettier (`npm run format`) for the frontend. CI checks both.
 - **No warnings.** Clippy runs with `-D warnings` and `svelte-check` with `--fail-on-warnings`. Fix the code rather than silencing a lint.
-- **SQL lives in `backend/src/repo/`**, written with sqlx's checked macros (`query!`, `query_as!`), never built from strings. Routes stay thin.
+- **SQL lives in `backend/src/repo/`**, written once for all three databases with `db::q(...).bind(...)`. Values are always bound, never pasted into the SQL. Routes stay thin.
 - **Schema changes are new migrations.** Never edit a migration that has been released; add a new file in `backend/migrations/`.
 - **The parser never fails because data is missing.** A new extractor fills only the fields it is sure of, and gets a saved fixture page and a test in `backend/tests/fixtures/`.
 - **Mobile first.** The interface is used next to a printer, on a phone. Check new screens at phone width, with large enough tap targets, and in dark mode.

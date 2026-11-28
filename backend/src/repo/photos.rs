@@ -1,14 +1,24 @@
 use crate::{
+    db::{Db, now, q},
     error::{AppError, AppResult},
     models::{Access, Photo, PhotoOwner, trim_opt},
 };
-use sqlx::PgPool;
 use std::{collections::HashSet, path::Path};
 use uuid::Uuid;
 
+const COLUMNS: &str = "id, spool_id, filament_id, equipment_id, content_type, size_bytes, \
+                       original_name, caption, created_at";
+
+#[derive(sqlx::FromRow)]
+struct PhotoRow {
+    #[sqlx(flatten)]
+    photo: Photo,
+    file_name: String,
+}
+
 /// What you may do with the photos of a spool, filament or piece of
 /// equipment: what you may do with the thing itself. Not found if you can't see it.
-async fn access(pool: &PgPool, me: Uuid, owner: &PhotoOwner) -> AppResult<Access> {
+async fn access(pool: &Db, me: Uuid, owner: &PhotoOwner) -> AppResult<Access> {
     if owner.count() != 1 {
         return Err(AppError::BadRequest(
             "give exactly one of spool_id, filament_id or equipment_id".into(),
@@ -27,7 +37,7 @@ async fn access(pool: &PgPool, me: Uuid, owner: &PhotoOwner) -> AppResult<Access
 
 /// Adding or changing photos: an editor of a shared spool may; a
 /// filament or equipment only takes photos from its owner.
-async fn require_edit(pool: &PgPool, me: Uuid, owner: &PhotoOwner) -> AppResult<()> {
+async fn require_edit(pool: &Db, me: Uuid, owner: &PhotoOwner) -> AppResult<()> {
     let access = access(pool, me, owner).await?;
     let ok = if owner.spool_id.is_some() {
         access.can_edit()
@@ -43,67 +53,48 @@ async fn require_edit(pool: &PgPool, me: Uuid, owner: &PhotoOwner) -> AppResult<
 }
 
 /// Photos of one spool, filament or piece of equipment, oldest first.
-pub async fn list(pool: &PgPool, me: Uuid, owner: &PhotoOwner) -> AppResult<Vec<Photo>> {
+pub async fn list(pool: &Db, me: Uuid, owner: &PhotoOwner) -> AppResult<Vec<Photo>> {
     access(pool, me, owner).await?;
-    Ok(sqlx::query_as!(
-        Photo,
-        r#"
-        SELECT id, spool_id, filament_id, equipment_id, content_type, size_bytes,
-               original_name, caption, created_at,
-               '/api/photos/' || id || '/file' AS "url!"
-        FROM photos
-        WHERE spool_id = $1 OR filament_id = $2 OR equipment_id = $3
-        ORDER BY created_at, id
-        "#,
-        owner.spool_id,
-        owner.filament_id,
-        owner.equipment_id
-    )
-    .fetch_all(pool)
-    .await?)
+    let rows: Vec<Photo> = pool
+        .all(
+            q(format!(
+                "SELECT {COLUMNS} FROM photos \
+                 WHERE spool_id = $1 OR filament_id = $2 OR equipment_id = $3 \
+                 ORDER BY created_at, id"
+            ))
+            .bind(owner.spool_id)
+            .bind(owner.filament_id)
+            .bind(owner.equipment_id),
+        )
+        .await?;
+    Ok(rows.into_iter().map(Photo::with_url).collect())
 }
 
 /// A photo you can see, with its file name.
-pub async fn get(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<(Photo, String)> {
+pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<(Photo, String)> {
     let found = fetch(pool, id).await?;
     access(pool, me, &found.0.owner()).await?;
     Ok(found)
 }
 
-async fn fetch(pool: &PgPool, id: Uuid) -> AppResult<(Photo, String)> {
-    let row = sqlx::query!(
-        r#"
-        SELECT id, spool_id, filament_id, equipment_id, content_type, size_bytes,
-               original_name, caption, created_at, file_name
-        FROM photos WHERE id = $1
-        "#,
-        id
-    )
-    .fetch_optional(pool)
-    .await?
-    .ok_or(AppError::NotFound("photo"))?;
-    Ok((
-        Photo {
-            id: row.id,
-            spool_id: row.spool_id,
-            filament_id: row.filament_id,
-            equipment_id: row.equipment_id,
-            content_type: row.content_type,
-            size_bytes: row.size_bytes,
-            original_name: row.original_name,
-            caption: row.caption,
-            created_at: row.created_at,
-            url: format!("/api/photos/{}/file", row.id),
-        },
-        row.file_name,
-    ))
+async fn fetch(pool: &Db, id: Uuid) -> AppResult<(Photo, String)> {
+    let row: PhotoRow = pool
+        .opt(
+            q(format!(
+                "SELECT {COLUMNS}, file_name FROM photos WHERE id = $1"
+            ))
+            .bind(id),
+        )
+        .await?
+        .ok_or(AppError::NotFound("photo"))?;
+    Ok((row.photo.with_url(), row.file_name))
 }
 
 /// Saves the image as `<id>.<ext>` in `dir`, then records it. The owner must
 /// exist (404 otherwise); the file is removed again if the insert fails.
 #[allow(clippy::too_many_arguments)]
 pub async fn add(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     dir: &Path,
     owner: &PhotoOwner,
@@ -122,24 +113,25 @@ pub async fn add(
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("saving {}: {e}", path.display())))?;
     let size = i32::try_from(bytes.len()).unwrap_or(i32::MAX);
-    let inserted = sqlx::query!(
-        r#"
+    let inserted = pool
+        .run(
+            q(r#"
         INSERT INTO photos (id, spool_id, filament_id, equipment_id, file_name, content_type,
-                            size_bytes, original_name, caption)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        "#,
-        id,
-        owner.spool_id,
-        owner.filament_id,
-        owner.equipment_id,
-        file_name,
-        content_type,
-        size,
-        trim_opt(original_name),
-        trim_opt(caption)
-    )
-    .execute(pool)
-    .await;
+                            size_bytes, original_name, caption, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        "#)
+            .bind(id)
+            .bind(owner.spool_id)
+            .bind(owner.filament_id)
+            .bind(owner.equipment_id)
+            .bind(file_name)
+            .bind(content_type)
+            .bind(size)
+            .bind(trim_opt(original_name))
+            .bind(trim_opt(caption))
+            .bind(now()),
+        )
+        .await;
     if let Err(e) = inserted {
         let _ = tokio::fs::remove_file(&path).await;
         return Err(e.into());
@@ -148,41 +140,43 @@ pub async fn add(
 }
 
 pub async fn set_caption(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     id: Uuid,
     caption: Option<String>,
 ) -> AppResult<Photo> {
     require_edit(pool, me, &get(pool, me, id).await?.0.owner()).await?;
-    let res = sqlx::query!(
-        "UPDATE photos SET caption = $2 WHERE id = $1",
-        id,
-        trim_opt(caption)
-    )
-    .execute(pool)
-    .await?;
-    if res.rows_affected() == 0 {
+    let n = pool
+        .run(
+            q("UPDATE photos SET caption = $2 WHERE id = $1")
+                .bind(id)
+                .bind(trim_opt(caption)),
+        )
+        .await?;
+    if n == 0 {
         return Err(AppError::NotFound("photo"));
     }
     Ok(fetch(pool, id).await?.0)
 }
 
 /// Deletes the row, then the file. A file that's already gone is fine.
-pub async fn delete(pool: &PgPool, me: Uuid, dir: &Path, id: Uuid) -> AppResult<()> {
+pub async fn delete(pool: &Db, me: Uuid, dir: &Path, id: Uuid) -> AppResult<()> {
     require_edit(pool, me, &get(pool, me, id).await?.0.owner()).await?;
-    let file_name = sqlx::query_scalar!("DELETE FROM photos WHERE id = $1 RETURNING file_name", id)
-        .fetch_optional(pool)
+    let file_name: String = pool
+        .scalar_opt(q("SELECT file_name FROM photos WHERE id = $1").bind(id))
         .await?
         .ok_or(AppError::NotFound("photo"))?;
+    pool.run(q("DELETE FROM photos WHERE id = $1").bind(id))
+        .await?;
     let _ = tokio::fs::remove_file(dir.join(file_name)).await;
     Ok(())
 }
 
 /// Removes files in `dir` that no photo row names: left behind when a spool or
 /// piece of equipment was deleted (the rows go with it). Returns how many.
-pub async fn remove_orphan_files(pool: &PgPool, dir: &Path) -> anyhow::Result<usize> {
-    let known: HashSet<String> = sqlx::query_scalar!("SELECT file_name FROM photos")
-        .fetch_all(pool)
+pub async fn remove_orphan_files(pool: &Db, dir: &Path) -> anyhow::Result<usize> {
+    let known: HashSet<String> = pool
+        .column::<String>(q("SELECT file_name FROM photos"))
         .await?
         .into_iter()
         .collect();
@@ -204,15 +198,15 @@ pub async fn remove_orphan_files(pool: &PgPool, dir: &Path) -> anyhow::Result<us
 
 /// The files of one owner's photos, read before deleting the owner so they
 /// can be removed after the rows cascade away.
-pub async fn file_names(pool: &PgPool, owner: &PhotoOwner) -> AppResult<Vec<String>> {
-    Ok(sqlx::query_scalar!(
-        "SELECT file_name FROM photos WHERE spool_id = $1 OR filament_id = $2 OR equipment_id = $3",
-        owner.spool_id,
-        owner.filament_id,
-        owner.equipment_id
-    )
-    .fetch_all(pool)
-    .await?)
+pub async fn file_names(pool: &Db, owner: &PhotoOwner) -> AppResult<Vec<String>> {
+    Ok(pool
+        .column(
+            q("SELECT file_name FROM photos WHERE spool_id = $1 OR filament_id = $2 OR equipment_id = $3")
+                .bind(owner.spool_id)
+                .bind(owner.filament_id)
+                .bind(owner.equipment_id),
+        )
+        .await?)
 }
 
 /// Removes these files, ignoring any that are already gone.

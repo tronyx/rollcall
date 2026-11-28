@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A piece of equipment or an accessory, with its brand and printer names.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Equipment {
     pub id: Uuid,
     pub category: EquipmentCategory,
@@ -21,6 +21,7 @@ pub struct Equipment {
     pub acquisition: AcquisitionKind,
     pub acquired_on: Option<NaiveDate>,
     pub acquired_from: Option<String>,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub price: Option<Decimal>,
     pub currency: String,
     pub discounted: bool,
@@ -29,7 +30,11 @@ pub struct Equipment {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// The first photo, for the card: `/api/photos/{id}/file`.
+    #[sqlx(skip)]
     pub photo_url: Option<String>,
+    /// The first photo, which `photo_url` points at.
+    #[serde(skip)]
+    pub photo_id: Option<Uuid>,
 }
 
 /// `POST /api/equipment` and `PUT /api/equipment/{id}`. The brand is given by

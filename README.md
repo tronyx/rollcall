@@ -3,7 +3,7 @@
 ![Rollcall logo](frontend/static/logo.svg)
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/tronyx/rollcall/tests.yml?branch=develop&label=tests)](https://github.com/tronyx/rollcall/actions/workflows/tests.yml?query=branch%3Adevelop)
-[![PostgreSQL 18](https://img.shields.io/badge/postgresql-18-blue)](docs/installation.md#-requirements)
+[![Databases](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite%20%7C%20MySQL%2FMariaDB-blue)](docs/configuration.md#%EF%B8%8F-the-database)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE.md)
 
 Rollcall is a self-hosted inventory for 3D printer filament. It tracks every spool, how much is left, where it lives, and the print settings that work for you.
@@ -29,13 +29,14 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 🔗 **Link parser**: reads Shopify stores, schema.org data, Amazon pages, spec tables, and the page text. A blocked page still gives you a partly filled form. An optional LLM step fills the remaining gaps. See [Link parser](docs/link-parser.md).
 - 🖨️ **Print profiles**: the manufacturer's temperature ranges stored with each filament, and the HueForge TD value.
 - 📊 **Dashboard**: spool count, kilograms left, low-stock alerts (under 200 g by default), and search and filters by material, brand, color, and location.
-- 🐳 **One container**: the server and the web interface in one image for `amd64` and `arm64`, next to PostgreSQL 18.
+- 🐳 **One container**: the server and the web interface in one image for `amd64` and `arm64`.
+- 🗄️ **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](docs/configuration.md#%EF%B8%8F-the-database).
 
 ## 🚀 Quick start
 
 ### 🐳 With Docker
 
-The image is on Docker Hub as `tronyx/rollcall` and on GitHub as `ghcr.io/tronyx/rollcall`, for `amd64` and `arm64`. [Installation](docs/installation.md#-with-docker-compose) has a complete `docker-compose.yml` with the database. Then:
+The image is on Docker Hub as `tronyx/rollcall` and on GitHub as `ghcr.io/tronyx/rollcall`, for `amd64` and `arm64`. [Installation](docs/installation.md#-with-docker-compose) has a complete `docker-compose.yml` for each database. Then:
 
 ```bash
 docker compose up -d
@@ -78,7 +79,7 @@ You can send bug reports, ideas, and pull requests. The [contributing guide](.gi
 
 ## 🤖 A note on how this was built
 
-Rollcall was largely written with [Claude](https://claude.ai), Anthropic's AI coding assistant. I described what I needed, directed the design, and asked for changes across many iterations rather than writing most of the code by hand. The backend has API tests against a real PostgreSQL 18 database and parser tests on saved product pages, and every change runs them, plus a build and test of the Docker image, before it lands.
+Rollcall was largely written with [Claude](https://claude.ai), Anthropic's AI coding assistant. I described what I needed, directed the design, and asked for changes across many iterations rather than writing most of the code by hand. The backend has API tests against real PostgreSQL 18, SQLite, MariaDB and MySQL databases and parser tests on saved product pages, and every change runs them, plus a build and test of the Docker image, before it lands.
 
 I'd rather say that plainly than let it pass as fully hand-written. There's a lot of AI-generated code floating around that hasn't been reviewed or tested and ends up breaking people's setups, and I don't want this to be mistaken for that. If something looks off, please [open an issue](https://github.com/tronyx/rollcall/issues).
 
