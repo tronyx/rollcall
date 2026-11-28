@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- NFC tags: write a spool's address to an NFC sticker from its page, and tap the tag with a phone to open the spool. The dashboard can scan a tag too. Uses Web NFC (Chrome on Android, over HTTPS); other phones open a written tag by themselves. See [Usage](docs/usage.md#-nfc-tags).
 - Live updates: the dashboard, spool page and prints page reload by themselves when you change something in another tab or device, or someone you share a location with does. New endpoint: `GET /api/events` (server-sent events). See [Usage](docs/usage.md#-live-updates).
 - Custom fields: add your own fields to spools in **Settings › Custom fields** (text, number, yes or no, date, or a list of choices), fill them in on the spool page, see them on the cards, and filter the spool list by one. New endpoints: `/api/custom-fields` and `PUT /api/spools/{id}/custom`, and `field.<id>=value` on `GET /api/spools`. A migration for each database adds the tables, and backups include them. See [Usage](docs/usage.md#-custom-fields).
 

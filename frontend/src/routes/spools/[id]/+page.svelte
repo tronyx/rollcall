@@ -16,6 +16,7 @@
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
+	import NfcWriteButton from '#lib/components/NfcWriteButton.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import TunedSettingsSection from '#lib/components/TunedSettingsSection.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -52,6 +53,8 @@
 	let confirmDelete = $state(false);
 
 	const HISTORY_LIMIT = 500;
+	const navButton =
+		'rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800';
 
 	/** `quiet` keeps what's shown until the new data is in, for live updates. */
 	async function load(spoolId: string, quiet = false) {
@@ -196,12 +199,13 @@
 		← All spools
 	</a>
 	{#if spool}
-		<a
-			href="{resolve('/labels')}?ids={spool.id}"
-			class="rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-		>
-			🏷️ Print label
-		</a>
+		<span class="flex flex-wrap justify-end gap-2">
+			<NfcWriteButton
+				url={window.location.origin + resolve('/spools/[id]', { id: spool.id })}
+				class={navButton}
+			/>
+			<a href="{resolve('/labels')}?ids={spool.id}" class={navButton}>🏷️ Print label</a>
+		</span>
 	{/if}
 </nav>
 
