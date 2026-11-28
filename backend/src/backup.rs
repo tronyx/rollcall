@@ -264,6 +264,15 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "barcodes",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("code", Kind::Text),
+            ("filament_id", Kind::Uuid),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "spool_weight_events",
         columns: &[
             ("id", Kind::I64),

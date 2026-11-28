@@ -27,6 +27,7 @@ mod labels;
 mod lookups;
 mod photos;
 mod prints;
+mod scan;
 mod settings;
 mod spools;
 mod stats;
@@ -51,6 +52,7 @@ pub fn api(state: AppState) -> Router {
         .merge(prints::routes())
         .merge(labels::routes())
         .merge(catalog::routes())
+        .merge(scan::routes())
         .route("/events", get(crate::events::stream))
         // Layers added later run first, so `announce` sees the signed-in user.
         .route_layer(middleware::from_fn_with_state(

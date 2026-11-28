@@ -38,6 +38,15 @@ Select **+ Add spool**. The quickest way is **Search the community catalog**: ty
 
 The catalog is the [Open Filament Database](https://openfilamentdatabase.org/), a community list of about 16,000 colors from almost 200 brands. Rollcall downloads it (about 3.5 MB) the first time someone searches, keeps a copy, and refreshes it once a day. See [configuration](configuration.md#-the-filament-catalog) to point it somewhere else or turn it off.
 
+### 📱 From a phone
+
+On a phone, two buttons at the top of **+ Add spool** read the box or spool for you:
+
+- **Scan barcode** reads the UPC or EAN barcode on the box with the camera. Rollcall looks it up in this order: barcodes you saved before, then the community catalog (about 6,400 of its sizes, from 44 brands such as Polymaker, Bambu Lab, eSUN, Prusament, SUNLU and Spectrum, list their barcode), then an online barcode lookup. The live camera needs Rollcall on HTTPS (or `localhost`); without it, select **Take a photo of the barcode**, or type the numbers under it.
+- **Photo of label** reads the brand, material, color, weight and temperatures off a photo of the label. When `ANTHROPIC_API_KEY` is set, Claude reads the photo. Otherwise the phone reads the text itself; the first time, it downloads about 7 MB from your Rollcall server to do that.
+
+Either way you review the form before saving, as with a link. When you save a spool you scanned, Rollcall remembers its barcode for your account, so the next box like it fills in from your own filament, even when nothing else knew the code.
+
 Or paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
 
 - Fields that Rollcall guessed are amber.
@@ -266,6 +275,10 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
 | `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
 | `GET /api/catalog?q=` | Search the community filament catalog |
+| `GET /api/scan` | What this server does with scans: catalog, online barcode lookup, reading photos |
+| `GET /api/scan/barcode/{code}` | A UPC or EAN barcode, as you saved it before, from the catalog, or from the online lookup |
+| `POST /api/scan/photo` | Read a label photo (JPEG, PNG, WebP or GIF body) with the LLM step |
+| `POST /api/scan/text` | Read label text (`{"text"}`) that the browser got from a photo |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |

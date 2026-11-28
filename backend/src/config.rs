@@ -69,6 +69,29 @@ pub struct ScraperConfig {
     pub max_body_bytes: usize,
     /// Allow fetching private/loopback addresses. Off by default to prevent SSRF.
     pub allow_private_hosts: bool,
+    /// Where barcodes the catalog doesn't know are looked up: an address in
+    /// UPCitemdb's format with `{code}` where the barcode goes. `None` turns
+    /// it off.
+    pub barcode_lookup: Option<String>,
+}
+
+/// UPCitemdb's free lookup, which needs no key and answers about 100 a day.
+pub const BARCODE_LOOKUP_URL: &str = "https://api.upcitemdb.com/prod/trial/lookup?upc={code}";
+
+/// `BARCODE_LOOKUP_URL`: unset for UPCitemdb, `off` for none, or another
+/// address with `{code}` in it.
+pub fn barcode_lookup(raw: Option<&str>) -> Result<Option<String>> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(Some(BARCODE_LOOKUP_URL.into())),
+        Some(v) if v.eq_ignore_ascii_case("off") => Ok(None),
+        Some(v) => {
+            anyhow::ensure!(
+                (v.starts_with("https://") || v.starts_with("http://")) && v.contains("{code}"),
+                "BARCODE_LOOKUP_URL must be an http(s) address with {{code}} in it, or off"
+            );
+            Ok(Some(v.into()))
+        }
+    }
 }
 
 impl Default for ScraperConfig {
@@ -80,6 +103,7 @@ impl Default for ScraperConfig {
             timeout: Duration::from_secs(12),
             max_body_bytes: 4 * 1024 * 1024,
             allow_private_hosts: false,
+            barcode_lookup: None,
         }
     }
 }
@@ -104,6 +128,7 @@ impl Config {
                 .unwrap_or(defaults.timeout),
             max_body_bytes: defaults.max_body_bytes,
             allow_private_hosts: env_flag("SCRAPER_ALLOW_PRIVATE_HOSTS")?,
+            barcode_lookup: barcode_lookup(var("BARCODE_LOOKUP_URL")?.as_deref())?,
         };
         let llm = match var("ANTHROPIC_API_KEY")?.filter(|k| !k.trim().is_empty()) {
             Some(api_key) => Some(LlmConfig {
@@ -192,6 +217,23 @@ mod tests {
             catalog_urls(Some("https://a.example/x.gz, /data/all.json")),
             ["https://a.example/x.gz", "/data/all.json"]
         );
+    }
+
+    #[test]
+    fn barcode_lookup_is_read() {
+        assert_eq!(
+            barcode_lookup(None).unwrap().as_deref(),
+            Some(BARCODE_LOOKUP_URL)
+        );
+        assert_eq!(barcode_lookup(Some("off")).unwrap(), None);
+        assert_eq!(
+            barcode_lookup(Some("https://upc.example/q?c={code}"))
+                .unwrap()
+                .as_deref(),
+            Some("https://upc.example/q?c={code}")
+        );
+        assert!(barcode_lookup(Some("https://upc.example/q")).is_err());
+        assert!(barcode_lookup(Some("ftp://x/{code}")).is_err());
     }
 
     #[test]

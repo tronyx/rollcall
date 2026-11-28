@@ -3116,3 +3116,209 @@ async fn filament_catalog_keeps_a_copy() {
     );
     assert!(nothing.search("orange", 5).await.is_err());
 }
+
+/// A stand-in for UPCitemdb and the Claude API, on a local port. It knows
+/// one barcode, and reads every label photo as the same Polymaker spool.
+async fn scan_services() -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    use axum::{Json, extract::Query, routing::get, routing::post};
+    use std::collections::HashMap;
+    let seen: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();
+    let log = seen.clone();
+    let app = Router::new()
+        .route(
+            "/lookup",
+            get(|Query(p): Query<HashMap<String, String>>| async move {
+                if p.get("upc").map(String::as_str) != Some("0012345678905") {
+                    return (StatusCode::NOT_FOUND, Json(json!({ "code": "INVALID_UPC" })));
+                }
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "code": "OK",
+                        "items": [{
+                            "title": "SUNLU PLA+ Filament 1.75mm 1kg Spool, Black",
+                            "brand": "SUNLU",
+                            "description": "Printing Temperature: 200-230°C. Bed Temperature: 50-65°C.",
+                            "images": ["http://img.example/a.jpg", "https://img.example/b.jpg"]
+                        }]
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/v1/messages",
+            post(move |Json(body): Json<Value>| async move {
+                log.lock().unwrap().push(body);
+                let draft = json!({
+                    "title": "Polymaker PolyTerra PLA Charcoal Black",
+                    "brand_name": "Polymaker", "material_code": "PLA",
+                    "product_name": "PolyTerra PLA", "color_name": "Charcoal Black",
+                    "nozzle_temp_min_c": 190, "nozzle_temp_max_c": 230,
+                    "bed_temp_min_c": 25, "bed_temp_max_c": 60,
+                    "nominal_weight_g": 1000, "diameter_mm": 1.75
+                });
+                Json(json!({
+                    "stop_reason": "end_turn",
+                    "content": [{ "type": "text", "text": draft.to_string() }]
+                }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), seen)
+}
+
+#[tokio::test]
+async fn scanning_barcodes_and_labels() {
+    let pool = test_db().await;
+    let (base, seen) = scan_services().await;
+    let scraper = ScraperConfig {
+        barcode_lookup: Some(format!("{base}/lookup?upc={{code}}")),
+        ..Default::default()
+    };
+    let llm = rollcall::config::LlmConfig {
+        api_key: "test".into(),
+        model: "claude-opus-5-5".into(),
+        base_url: base.clone(),
+    };
+    let st = AppState {
+        scraper: Arc::new(ScraperService::new(&scraper, Some(llm)).unwrap()),
+        ..state(pool.clone())
+    };
+    let (app, _) = as_user_in(st.clone(), "alice").await;
+
+    let (status, r) = call(&app, Method::GET, "/scan", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        r,
+        json!({ "catalog": true, "barcode_lookup": true, "photos": true })
+    );
+
+    // A UPC the catalog lists, written either way, with the size it's for.
+    for code in ["793897749366", "0793897749366"] {
+        let (status, r) = call(&app, Method::GET, &format!("/scan/barcode/{code}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        assert_eq!(r["code"], "0793897749366");
+        assert_eq!(r["found"], "catalog");
+        assert_eq!(r["catalog"]["entry"]["color_name"], "Galaxy Black");
+        assert_eq!(
+            r["catalog"]["size"],
+            json!({ "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false })
+        );
+    }
+    let (_, r) = call(&app, Method::GET, "/scan/barcode/5060665813013", None).await;
+    assert_eq!(r["catalog"]["entry"]["brand_name"], "eSUN");
+
+    // One only the online lookup knows.
+    let (_, r) = call(&app, Method::GET, "/scan/barcode/012345678905", None).await;
+    assert_eq!(r["found"], "lookup", "{r}");
+    let d = &r["lookup"]["draft"];
+    assert_eq!(d["brand_name"], "SUNLU");
+    assert_eq!(d["material_code"], "PLA+");
+    assert_eq!(d["color_name"], "Black");
+    assert_eq!(d["nominal_weight_g"], 1000.0);
+    assert_eq!(
+        (&d["nozzle_temp_min_c"], &d["nozzle_temp_max_c"]),
+        (&json!(200), &json!(230))
+    );
+    assert_eq!(d["bed_temp_min_c"], 50);
+    assert_eq!(d["image_url"], "https://img.example/b.jpg");
+
+    // One nobody knows, and something that isn't a barcode.
+    let unknown = "/scan/barcode/036000291452";
+    let (_, r) = call(&app, Method::GET, unknown, None).await;
+    assert_eq!(r["found"], Value::Null, "{r}");
+    assert_eq!(r["warnings"], json!([]));
+    for bad in ["12345", "036000291453", "abcdefabcdef"] {
+        let (status, _) = call(&app, Method::GET, &format!("/scan/barcode/{bad}"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    // Saving a spool from a scan remembers the code, for this account only.
+    let mut body = new_spool("Black", "#000000", 1000.0);
+    body["barcode"] = json!("036000291452");
+    let (status, spool) = call(&app, Method::POST, "/spools", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    let (_, r) = call(&app, Method::GET, unknown, None).await;
+    assert_eq!(r["found"], "saved");
+    assert_eq!(r["filament"]["id"], spool["filament_id"]);
+    assert_eq!(r["filament"]["brand_name"], "Bambu Lab");
+    // Saved again as another filament, the newer one wins.
+    let mut other = new_spool("White", "#FFFFFF", 1000.0);
+    other["barcode"] = json!("0036000291452");
+    let (_, white) = call(&app, Method::POST, "/spools", Some(other)).await;
+    let (_, r) = call(&app, Method::GET, unknown, None).await;
+    assert_eq!(r["filament"]["id"], white["filament_id"]);
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    let (_, r) = call(&bob, Method::GET, unknown, None).await;
+    assert_eq!(r["found"], Value::Null);
+    body["barcode"] = json!("not a code");
+    let (status, _) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Text the browser read off a label.
+    let text = "eSUN\nPLA+\n1.75mm  1kg\nCold White\nNozzle Temp: 205-225°C\nBed Temp: 60-80°C";
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/scan/text",
+        Some(json!({ "text": text })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let d = &r["draft"];
+    assert_eq!(d["brand_name"], "eSUN");
+    assert_eq!(d["material_code"], "PLA+");
+    assert_eq!(d["diameter_mm"], 1.75);
+    assert_eq!(d["nominal_weight_g"], 1000.0);
+    assert_eq!(
+        (&d["nozzle_temp_min_c"], &d["bed_temp_max_c"]),
+        (&json!(205), &json!(80))
+    );
+    assert_eq!(r["sources"]["brand_name"], "page_text");
+
+    // A photo goes to the AI step as an image.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/scan/photo")
+        .header("content-type", "image/png")
+        .body(Body::from(vec![0x89, b'P', b'N', b'G']))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let r: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(r["draft"]["brand_name"], "Polymaker");
+    assert_eq!(r["draft"]["color_name"], "Charcoal Black");
+    assert_eq!(r["sources"]["brand_name"], "llm");
+    assert_eq!(r["complete"], true);
+    let sent = seen.lock().unwrap().pop().unwrap();
+    let image = &sent["messages"][0]["content"][0];
+    assert_eq!(image["type"], "image");
+    assert_eq!(image["source"]["media_type"], "image/png");
+    assert_eq!(image["source"]["data"], "iVBORw==");
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/scan/photo")
+        .header("content-type", "text/plain")
+        .body(Body::from("hello"))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Without an API key, photos are read in the browser instead.
+    let plain = self::app(test_db().await).await;
+    let (_, r) = call(&plain, Method::GET, "/scan", None).await;
+    assert_eq!(r["photos"], false);
+    assert_eq!(r["barcode_lookup"], false);
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/scan/photo")
+        .header("content-type", "image/png")
+        .body(Body::from(vec![1, 2, 3]))
+        .unwrap();
+    let resp = plain.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}

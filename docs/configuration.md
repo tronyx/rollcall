@@ -22,7 +22,8 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks |
 | `CATALOG_URLS` | the Open Filament Database, then its GitHub releases | Where the community filament catalog is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
-| `ANTHROPIC_API_KEY` | unset | Turns on the optional LLM step in the link parser |
+| `BARCODE_LOOKUP_URL` | UPCitemdb's free lookup | Where barcodes the catalog doesn't know are looked up, or `off`. See [barcodes](#-barcodes) |
+| `ANTHROPIC_API_KEY` | unset | Turns on the optional LLM step in the link parser, and reading label photos |
 | `LLM_MODEL` | `claude-opus-5-5` | Model for that step |
 
 ## 🗄️ The database
@@ -85,6 +86,14 @@ A newline at the end of the file is ignored.
 
 If none answers, Rollcall keeps using the copy it has. An entry can also be a file on the server, such as `/app/data/all.json.gz`, for an install with no internet access. Set `CATALOG_URLS=off` to turn the catalog off; the search box then doesn't appear.
 
+## 🔖 Barcodes
+
+**Scan barcode** looks a box's barcode up in the barcodes your account saved, then in the filament catalog, and last online. The online lookup is [UPCitemdb](https://www.upcitemdb.com/)'s free one, `https://api.upcitemdb.com/prod/trial/lookup?upc={code}`, which needs no key and answers about 100 lookups a day for each server. Only the barcode number is sent. Its product names are general, so Rollcall reads what it can from them and marks the rest for you to fill in. How many filament barcodes it knows hasn't been checked.
+
+Set `BARCODE_LOOKUP_URL=off` to only use your saved barcodes and the catalog, or give another address with `{code}` in it that answers in the same format.
+
 ## 🤖 The LLM step
 
 When `ANTHROPIC_API_KEY` is set and a page still leaves important fields empty, Rollcall asks Claude to read the page text and fill only those gaps. It never overwrites a value that the parser found. Without a key, this step is skipped. See [Link parser](link-parser.md).
+
+With a key, **Photo of label** sends the photo (shrunk to 1,600 pixels on its long side) to Claude to read. Without one, the browser reads the label's text with [Tesseract](https://github.com/naptha/tesseract.js), served by Rollcall itself, and Rollcall reads the details from that text.

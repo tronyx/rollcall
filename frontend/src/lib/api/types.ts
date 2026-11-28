@@ -196,6 +196,8 @@ export interface CreateSpool {
 	discounted?: boolean;
 	discount_note?: string | null;
 	notes?: string | null;
+	/** The box's barcode, when the spool was added by scanning it. */
+	barcode?: string | null;
 }
 
 export interface WeightAdjustment {
@@ -618,4 +620,23 @@ export interface CatalogSearch {
 		fetched_at: string | null;
 		entries: number;
 	};
+}
+
+/** `GET /api/scan`: what this server can do with a scan. */
+export interface ScanStatus {
+	catalog: boolean;
+	barcode_lookup: boolean;
+	/** Label photos are read on the server; otherwise in the browser. */
+	photos: boolean;
+}
+
+/** `GET /api/scan/barcode/{code}`. */
+export interface BarcodeAnswer {
+	/** The code as 8 or 13 digits. */
+	code: string;
+	found: 'saved' | 'catalog' | 'lookup' | null;
+	filament: Filament | null;
+	catalog: { entry: CatalogEntry; size: CatalogSize | null } | null;
+	lookup: ParseResult | null;
+	warnings: string[];
 }

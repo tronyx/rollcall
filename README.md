@@ -19,6 +19,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - ⚖️ **Quick weight updates**: `−10g`, `−50g`, and **Log print** buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
 - 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/)'s 16,000 colors when you add a spool, and the form fills itself in.
 - 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens that spool's page.
+- 📱 **Scan from a phone**: scan the barcode on a box, or take a photo of the label, and the form fills itself in. Barcodes you save are remembered for next time.
 - 📶 **NFC tags**: write a spool's address to an NFC sticker and tap it with your phone to open the spool.
 - 🧩 **Custom fields**: add your own fields to spools, such as the dryer you use, and filter by them.
 - 🔄 **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
@@ -92,4 +93,4 @@ I'd rather say that plainly than let it pass as fully hand-written. There's a lo
 
 The license is MIT. See [LICENSE.md](LICENSE.md).
 
-The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, under the MIT license. Rollcall downloads it when it runs and doesn't include a copy.
+The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, under the MIT license. Rollcall downloads it when it runs and doesn't include a copy. Barcodes are read with [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) and [barcode-detector](https://github.com/Sec-ant/barcode-detector) (MIT), and label text with [Tesseract.js](https://github.com/naptha/tesseract.js) and its English data (Apache 2.0).
