@@ -693,6 +693,10 @@ fn read_data(path: &Path) -> Result<Data> {
     Ok(data)
 }
 
+/// Tables that older versions backed up and this one no longer has (print
+/// logging and phone scanning). A backup that has them restores without them.
+const RETIRED: &[&str] = &["prints", "print_slots", "slicer_profiles", "barcodes"];
+
 /// Each table's columns and rows, as values ready to insert.
 type Rows = Vec<(&'static Table, Vec<&'static str>, Vec<Vec<Arg>>)>;
 
@@ -700,7 +704,7 @@ type Rows = Vec<(&'static Table, Vec<&'static str>, Vec<Vec<Arg>>)>;
 /// doesn't know. Columns the backup lacks get their defaults.
 fn check(data: &Data) -> Result<Rows> {
     for name in data.tables.keys() {
-        if !TABLES.iter().any(|t| t.name == name) {
+        if !TABLES.iter().any(|t| t.name == name) && !RETIRED.contains(&name.as_str()) {
             bail!(
                 "this backup has a table this version of Rollcall doesn't know ({name}); update Rollcall first"
             );
@@ -934,4 +938,37 @@ pub fn spawn_schedule(db: Db, uploads: PathBuf, dir: PathBuf) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data(tables: &[&str]) -> Data {
+        Data {
+            format: "rollcall".into(),
+            version: 1,
+            created_at: Utc::now(),
+            database: "sqlite".into(),
+            tables: tables.iter().map(|t| (t.to_string(), Vec::new())).collect(),
+        }
+    }
+
+    #[test]
+    fn retired_tables_are_skipped() {
+        // These backups have no accounts, so both fail, but only the
+        // unknown table is refused for being unknown.
+        let unknown = |tables: &[&str]| match check(&data(tables)) {
+            Ok(_) => false,
+            Err(e) => e.to_string().contains("doesn't know"),
+        };
+        assert!(!unknown(&[
+            "spools",
+            "prints",
+            "print_slots",
+            "slicer_profiles",
+            "barcodes"
+        ]));
+        assert!(unknown(&["spools", "mystery"]));
+    }
 }
