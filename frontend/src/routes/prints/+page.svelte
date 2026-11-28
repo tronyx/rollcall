@@ -6,6 +6,7 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import { dateTime, grams } from '#lib/util/format.ts';
 	import { gcodeSummary, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
 
 	let prints = $state<Print[]>([]);
@@ -41,7 +42,10 @@
 		}
 	}
 
-	onMount(load);
+	onMount(() => {
+		load();
+		return onLiveChange(['prints', 'spools', 'filaments', 'slicer-profiles'], load);
+	});
 
 	const pendingCount = $derived(
 		prints.filter((p) => p.slots.some((s) => s.status === 'pending')).length

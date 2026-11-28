@@ -217,6 +217,10 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 The top of the page shows the spool count, the kilograms left, and the spools that are low (under 200 g by default). Search and filter by material, brand, color, and location.
 
+## 🔄 Live updates
+
+Open pages keep up by themselves. When you change something in another tab or on your phone, or someone you share a location with changes one of its spools, the dashboard, the spool page and the prints page reload what changed within a moment. A spool page waits while you're editing, weighing or logging a print, and reloads once you're done.
+
 ## 🔌 API
 
 The web interface uses a JSON API under `/api`. The main endpoints are:
@@ -224,6 +228,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | Method and path | What it does |
 | --- | --- |
 | `GET /api/spools`, `POST /api/spools` | List or add spools |
+| `GET /api/events` | Live updates as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events): a `change` event with `{"topic": "spools", "client": "..."}` after any change you can see, where `topic` is the first part of the changed path and `client` is the `X-Rollcall-Client` header the change was sent with. Topic `*` means some were missed |
 | `GET`, `POST /api/custom-fields`; `PUT`, `DELETE /api/custom-fields/{id}` | Your custom fields |
 | `PUT /api/spools/{id}/custom` | Set a spool's custom values: `{ "<field id>": "value" or null }`. Filter the spool list with `field.<field id>=value` |
 | `GET /api/spools/export.csv`, `POST /api/spools/import` | Your spools as CSV, or add spools from CSV sent as the request body |

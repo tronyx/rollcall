@@ -47,6 +47,12 @@ pub fn api(state: AppState) -> Router {
         .merge(equipment::routes())
         .merge(photos::routes())
         .merge(prints::routes())
+        .route("/events", get(crate::events::stream))
+        // Layers added later run first, so `announce` sees the signed-in user.
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::events::announce,
+        ))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             crate::auth::require_user,

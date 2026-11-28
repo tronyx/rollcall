@@ -14,6 +14,7 @@
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
 	import StatTiles from '#lib/components/StatTiles.svelte';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
 
 	let spools = $state<Spool[]>([]);
@@ -27,6 +28,19 @@
 	let error = $state<string | null>(null);
 	let addOpen = $state(false);
 	let pendingPrints = $state(0);
+
+	const LIVE_TOPICS = [
+		'spools',
+		'filaments',
+		'locations',
+		'brands',
+		'materials',
+		'settings',
+		'custom-fields',
+		'prints',
+		'photos',
+		'users'
+	];
 
 	async function loadSpools(f: SpoolFilter) {
 		try {
@@ -52,13 +66,24 @@
 		]);
 	}
 
-	onMount(() => {
-		loadLookups().catch(() => {});
-		refreshStats();
+	function loadPendingPrints() {
 		api
 			.prints({ pending: true })
 			.then((p) => (pendingPrints = p.length))
 			.catch(() => {});
+	}
+
+	onMount(() => {
+		loadLookups().catch(() => {});
+		refreshStats();
+		loadPendingPrints();
+		// Someone else changed something: show it.
+		return onLiveChange(LIVE_TOPICS, () => {
+			loadSpools($state.snapshot(filter) as SpoolFilter);
+			refreshStats();
+			loadLookups().catch(() => {});
+			loadPendingPrints();
+		});
 	});
 
 	// Reload when filters change, debounced so typing in search doesn't spam the API.

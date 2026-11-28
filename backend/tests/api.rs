@@ -63,6 +63,7 @@ fn state(pool: Db) -> AppState {
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(test_upload_dir()),
         backups: Arc::new(test_upload_dir()),
+        events: Default::default(),
     }
 }
 
@@ -367,6 +368,7 @@ async fn serves_frontend_with_spa_fallback() {
             scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
             uploads: Arc::new(config.upload_dir.clone()),
             backups: Arc::new(config.backup_dir.clone()),
+            events: Default::default(),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));
@@ -1087,6 +1089,7 @@ async fn photos() {
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(dir.clone()),
         backups: Arc::new(test_upload_dir()),
+        events: Default::default(),
     })
     .await;
     let files = || std::fs::read_dir(&dir).unwrap().count();
@@ -1792,6 +1795,12 @@ async fn accounts_and_sign_in() {
 
 /// The API signed in as a new account (the first one made is the admin).
 async fn as_user(pool: &Db, username: &str) -> (Router, String) {
+    as_user_in(state(pool.clone()), username).await
+}
+
+/// Like `as_user`, sharing `state` (and its live updates) with other accounts.
+async fn as_user_in(state: AppState, username: &str) -> (Router, String) {
+    let pool = &state.pool;
     let hash = rollcall::auth::hash_password("test password")
         .await
         .unwrap();
@@ -1808,7 +1817,8 @@ async fn as_user(pool: &Db, username: &str) -> (Router, String) {
     .await
     .unwrap();
     let bearer = HeaderValue::from_str(&format!("Bearer {secret}")).unwrap();
-    let app = routes::api(state(pool.clone())).layer(axum::middleware::map_request(
+    let id = user.id.to_string();
+    let app = routes::api(state).layer(axum::middleware::map_request(
         move |mut req: Request<Body>| {
             let bearer = bearer.clone();
             async move {
@@ -1817,7 +1827,7 @@ async fn as_user(pool: &Db, username: &str) -> (Router, String) {
             }
         },
     ));
-    (app, user.id.to_string())
+    (app, id)
 }
 
 #[tokio::test]
@@ -2773,4 +2783,143 @@ async fn custom_fields() {
     assert_eq!(names, vec!["Shop note", "Hours printed"]);
     let (_, list) = call(&app, Method::GET, "/custom-fields", None).await;
     assert_eq!(list.as_array().unwrap().len(), 2);
+}
+
+/// The next live update on an `/events` stream, skipping keep-alives, or
+/// None if nothing comes within half a second.
+async fn next_change(body: &mut Body) -> Option<Value> {
+    let read = async {
+        loop {
+            let frame = body.frame().await?.unwrap();
+            let Ok(data) = frame.into_data() else {
+                continue;
+            };
+            let text = String::from_utf8(data.to_vec()).unwrap();
+            if let Some(json) = text
+                .lines()
+                .find_map(|l| l.strip_prefix("data: "))
+                .map(|d| serde_json::from_str::<Value>(d).unwrap())
+            {
+                assert!(text.contains("event: change"), "{text}");
+                return Some(json);
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_millis(500), read)
+        .await
+        .ok()
+        .flatten()
+}
+
+async fn open_events(app: &Router) -> Body {
+    let req = Request::builder()
+        .uri("/events")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["content-type"], "text/event-stream");
+    resp.into_body()
+}
+
+#[tokio::test]
+async fn live_updates() {
+    let pool = test_db().await;
+    let st = state(pool);
+    let (alice, _) = as_user_in(st.clone(), "alice").await;
+    let (bob, bob_id) = as_user_in(st.clone(), "bob").await;
+    let (carol, _) = as_user_in(st.clone(), "carol").await;
+
+    let anyone = Request::builder()
+        .uri("/events")
+        .body(Body::empty())
+        .unwrap();
+    let resp = routes::api(st.clone()).oneshot(anyone).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    let mut to_alice = open_events(&alice).await;
+    let mut to_bob = open_events(&bob).await;
+    let mut to_carol = open_events(&carol).await;
+
+    // Alice's change reaches her, with the tab that made it.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/locations")
+        .header("content-type", "application/json")
+        .header("x-rollcall-client", "tab-1")
+        .body(Body::from(
+            json!({ "name": "Shelf", "kind": "shelf" }).to_string(),
+        ))
+        .unwrap();
+    let resp = alice.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let shelf: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let shelf_id = shelf["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        next_change(&mut to_alice).await,
+        Some(json!({ "topic": "locations", "client": "tab-1" }))
+    );
+    assert_eq!(next_change(&mut to_bob).await, None);
+
+    // Once she shares a location with Bob, he hears about her changes too.
+    let shares = format!("/locations/{shelf_id}/shares");
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &shares,
+        Some(json!({ "username": "bob", "access": "view" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let change = json!({ "topic": "locations", "client": null });
+    assert_eq!(next_change(&mut to_alice).await, Some(change.clone()));
+    assert_eq!(next_change(&mut to_bob).await, Some(change));
+    let (status, _) = call(
+        &alice,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "f00", 900.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let change = json!({ "topic": "spools", "client": null });
+    assert_eq!(next_change(&mut to_alice).await, Some(change.clone()));
+    assert_eq!(next_change(&mut to_bob).await, Some(change));
+
+    // A failed change, a read, or signing in tells no one.
+    let (status, _) = call(
+        &alice,
+        Method::DELETE,
+        &format!("/spools/{}", uuid::Uuid::new_v4()),
+        None,
+    )
+    .await;
+    assert!(status.is_client_error());
+    let (status, _) = call(&alice, Method::GET, "/spools", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(next_change(&mut to_alice).await, None);
+
+    // Unsharing still reaches Bob, so his page drops her spools; after that he
+    // hears nothing more from her.
+    let (status, _) = call(
+        &alice,
+        Method::DELETE,
+        &format!("{shares}/{}", bob_id),
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "{status}");
+    assert!(next_change(&mut to_bob).await.is_some());
+    let (status, _) = call(
+        &alice,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "00f", 900.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert!(next_change(&mut to_alice).await.is_some());
+    assert_eq!(next_change(&mut to_bob).await, None);
+    assert_eq!(next_change(&mut to_carol).await, None);
 }
