@@ -114,6 +114,9 @@ pub struct CreateSpool {
     pub discount_note: Option<String>,
     pub lot_number: Option<String>,
     pub notes: Option<String>,
+    /// The box's barcode, when the spool was added by scanning it. Saving
+    /// remembers it, so the next scan fills in this filament.
+    pub barcode: Option<String>,
 }
 
 fn default_status() -> SpoolStatus {

@@ -9,12 +9,17 @@
 		ParseResult,
 		CatalogEntry,
 		CatalogSize,
+		BarcodeAnswer,
+		Filament,
+		ScanStatus,
 		Spool,
 		SpoolStatus,
 		AcquisitionKind
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from './AcquisitionFields.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
+	import BarcodeScanner from './BarcodeScanner.svelte';
+	import { readLabelText, shrinkPhoto } from '#lib/util/scan.ts';
 	import { storeName } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 
@@ -94,7 +99,7 @@
 	});
 
 	let dialog: HTMLDialogElement | undefined = $state();
-	let step = $state<'url' | 'review'>('url');
+	let step = $state<'url' | 'scan' | 'review'>('url');
 	let url = $state('');
 	let parsing = $state(false);
 	let saving = $state(false);
@@ -104,6 +109,24 @@
 	let hexTouched = $state(false);
 	// The catalog color the form was filled from, if any.
 	let fromCatalog = $state<CatalogEntry | null>(null);
+	// The box's barcode, remembered with the spool when it's saved.
+	let barcode = $state<string | null>(null);
+	// The filament this account saved the scanned barcode as before.
+	let fromSaved = $state<Filament | null>(null);
+	// Where `parsed` came from: a product page, a barcode lookup, or a label photo.
+	let parsedFrom = $state<'page' | 'barcode' | 'label'>('page');
+	let scanNote = $state<string | null>(null);
+	let lookingUp = $state(false);
+	let readingLabel = $state<string | null>(null);
+	let scan = $state<ScanStatus | null>(null);
+
+	$effect(() => {
+		if (open && !scan)
+			api.scanStatus().then(
+				(s) => (scan = s),
+				() => {}
+			);
+	});
 
 	$effect(() => {
 		if (!dialog) return;
@@ -118,6 +141,11 @@
 		error = null;
 		hexTouched = false;
 		fromCatalog = null;
+		barcode = null;
+		fromSaved = null;
+		parsedFrom = 'page';
+		scanNote = null;
+		readingLabel = null;
 		form = emptyForm();
 	}
 
@@ -142,6 +170,7 @@
 		try {
 			const res = await api.parseUrl(url.trim());
 			parsed = res;
+			parsedFrom = 'page';
 			applyDraft(res.draft, res.final_url);
 			step = 'review';
 		} catch (err) {
@@ -184,6 +213,7 @@
 
 	function applyCatalog(e: CatalogEntry, size: CatalogSize | null) {
 		parsed = null;
+		fromSaved = null;
 		applyDraft(
 			{
 				...e,
@@ -200,6 +230,87 @@
 		hexTouched = !!e.color_hex;
 		fromCatalog = e;
 		step = 'review';
+	}
+
+	/** Fills the form from a filament saved before, minus what was paid. */
+	function applyFilament(f: Filament) {
+		parsed = null;
+		fromCatalog = null;
+		applyDraft({ ...f, title: null, price: null, currency: null }, null);
+		form.tare_weight_g = f.typical_tare_g;
+		hexTouched = !!f.color_hex;
+		fromSaved = f;
+		step = 'review';
+	}
+
+	async function onBarcode(code: string) {
+		step = 'url';
+		lookingUp = true;
+		error = null;
+		scanNote = null;
+		try {
+			const a: BarcodeAnswer = await api.barcode(code);
+			barcode = a.code;
+			if (a.filament) {
+				applyFilament(a.filament);
+			} else if (a.catalog) {
+				applyCatalog(a.catalog.entry, a.catalog.size);
+			} else if (a.lookup) {
+				fromCatalog = null;
+				parsed = a.lookup;
+				parsedFrom = 'barcode';
+				applyDraft(a.lookup.draft, null);
+				step = 'review';
+			} else {
+				scanNote = [
+					`Nothing knows barcode ${a.code} yet.`,
+					...a.warnings,
+					'Take a photo of the label, search the catalog, or enter it yourself. Rollcall will remember the barcode when you save.'
+				].join(' ');
+			}
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : "Couldn't look up that barcode.";
+		} finally {
+			lookingUp = false;
+		}
+	}
+
+	async function onLabelPhoto(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		error = null;
+		readingLabel = 'Reading the label…';
+		try {
+			const photo = await shrinkPhoto(file);
+			let res: ParseResult | null = null;
+			if (scan?.photos) {
+				res = await api.readLabelPhoto(photo).catch(() => null);
+			}
+			if (!res) {
+				// Read in the browser when the server can't read photos.
+				readingLabel = 'Reading the label on this phone…';
+				const text = await readLabelText(photo, (p) => {
+					readingLabel = `Reading the label on this phone… ${Math.round(p * 100)}%`;
+				});
+				if (!text.trim()) throw new Error('no text');
+				res = await api.readLabelText(text);
+			}
+			fromCatalog = null;
+			fromSaved = null;
+			parsed = res;
+			parsedFrom = 'label';
+			applyDraft(res.draft, null);
+			step = 'review';
+		} catch (err) {
+			error =
+				err instanceof ApiError
+					? err.message
+					: "Couldn't read that label. Try a sharper photo, closer and straight on.";
+		} finally {
+			readingLabel = null;
+		}
 	}
 
 	const ESSENTIALS: (keyof ParseDraft)[] = [
@@ -243,9 +354,15 @@
 					drying_time_min: form.drying_time_h ? Math.round(form.drying_time_h * 60) : null,
 					source_url: parsed?.final_url ?? (text(url) || null),
 					image_url: text(form.image_url),
-					density_g_cm3: fromCatalog?.density_g_cm3 ?? null,
-					typical_tare_g: fromCatalog ? num(form.tare_weight_g) : null,
-					spec_source: parsed ? (usedLlm ? 'llm' : 'scraped') : fromCatalog ? 'scraped' : 'manual',
+					density_g_cm3: fromCatalog?.density_g_cm3 ?? fromSaved?.density_g_cm3 ?? null,
+					typical_tare_g: fromCatalog || fromSaved ? num(form.tare_weight_g) : null,
+					spec_source: parsed
+						? usedLlm
+							? 'llm'
+							: 'scraped'
+						: fromCatalog
+							? 'scraped'
+							: (fromSaved?.spec_source ?? 'manual'),
 					scrape_raw: parsed ?? undefined
 				},
 				initial_weight_g: form.initial_weight_g,
@@ -261,7 +378,8 @@
 				location_id: form.location_id || null,
 				status: form.status,
 				label_code: text(form.label_code),
-				notes: text(form.notes)
+				notes: text(form.notes),
+				barcode
 			});
 			onCreated(spool);
 			close();
@@ -324,7 +442,7 @@
 		class="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
 	>
 		<h2 id="add-spool-title" class="text-lg font-semibold">
-			{step === 'url' ? 'Add spool' : 'Review and save'}
+			{step === 'url' ? 'Add spool' : step === 'scan' ? 'Scan barcode' : 'Review and save'}
 		</h2>
 		<button
 			type="button"
@@ -336,8 +454,55 @@
 		</button>
 	</div>
 
-	{#if step === 'url'}
+	{#if step === 'scan'}
+		<BarcodeScanner onfound={onBarcode} oncancel={() => (step = 'url')} />
+	{:else if step === 'url'}
 		<div class="space-y-4 p-4">
+			<div class="grid grid-cols-2 gap-2">
+				<button
+					type="button"
+					onclick={() => {
+						error = null;
+						step = 'scan';
+					}}
+					disabled={lookingUp || !!readingLabel}
+					class="rounded-xl bg-white px-3 py-3 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-60 dark:bg-slate-800 dark:ring-slate-700"
+				>
+					{lookingUp ? 'Looking up…' : 'Scan barcode'}
+					<span class="block text-xs font-normal text-slate-500 dark:text-slate-400">
+						on the box
+					</span>
+				</button>
+				<label
+					class="cursor-pointer rounded-xl bg-white px-3 py-3 text-center text-sm font-semibold ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-slate-700 {readingLabel ||
+					lookingUp
+						? 'pointer-events-none opacity-60'
+						: ''}"
+				>
+					{readingLabel ? 'Reading…' : 'Photo of label'}
+					<span class="block text-xs font-normal text-slate-500 dark:text-slate-400">
+						on the spool or box
+					</span>
+					<input
+						type="file"
+						accept="image/*"
+						capture="environment"
+						class="sr-only"
+						onchange={onLabelPhoto}
+					/>
+				</label>
+			</div>
+			{#if readingLabel}<p class="text-sm text-slate-600 dark:text-slate-300" role="status">
+					{readingLabel}
+				</p>{/if}
+			{#if scanNote}
+				<p
+					class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+					role="status"
+				>
+					{scanNote}
+				</p>
+			{/if}
 			<CatalogSearch onpick={applyCatalog} />
 			<div class="flex items-center gap-3 text-xs text-slate-500 uppercase">
 				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>or
@@ -392,7 +557,14 @@
 						/>
 					{/if}
 					<div class="min-w-0 text-sm">
-						<p class="line-clamp-2 font-medium">{parsed.draft.title ?? parsed.url}</p>
+						<p class="line-clamp-2 font-medium">
+							{parsed.draft.title ??
+								(parsedFrom === 'label'
+									? 'Read from the label photo'
+									: parsedFrom === 'barcode'
+										? `Barcode ${barcode}`
+										: parsed.url)}
+						</p>
 						<p
 							class="mt-1 text-xs {parsed.complete
 								? 'text-emerald-700 dark:text-emerald-400'
@@ -418,6 +590,19 @@
 					Filled in from the Open Filament Database: {fromCatalog.brand_name}
 					{fromCatalog.product_name}, {fromCatalog.color_name}. Check the weight and add what you
 					paid.
+				</p>
+			{:else if fromSaved}
+				<p
+					class="rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
+				>
+					You've scanned this box before: {fromSaved.brand_name}
+					{fromSaved.product_name ?? fromSaved.material_code}, {fromSaved.color_name}. Add what you
+					paid and where it goes.
+				</p>
+			{/if}
+			{#if barcode}
+				<p class="text-xs text-slate-500 dark:text-slate-400">
+					Barcode {barcode} is remembered when you save, so the next box like this fills in by itself.
 				</p>
 			{/if}
 
