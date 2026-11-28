@@ -10,7 +10,7 @@ Rollcall asks you to sign in before it shows anything.
 - **Registration is off by default.** The admin can turn on **Let people create their own accounts** in **Settings › Accounts**. While it's off, the login page has no sign-up, and only the admin can add accounts.
 - **The admin manages accounts** in **Settings › Accounts**: add one, make another account an admin, reset a password, or remove an account. There's always at least one admin, and you can't remove your own account.
 - **Your account** in **Settings** changes your password (which signs out your other devices) and signs you out.
-- **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages and label photos: none, a model on your own server (such as Ollama), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
+- **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages: none, a model on your own server (such as Ollama), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
 - **API tokens**, also in **Settings › Your account**, let scripts sign in as you. Rollcall shows a new token once, so copy it then. A token can do anything your account can, so delete the ones you don't use. Scripts send it as `Authorization: Bearer <token>`.
 - **Forgot your password?** Ask the admin to reset it. If you're the only admin, run this in the container to get a new random password:
 
@@ -22,12 +22,12 @@ A sign-in lasts 30 days from the last time you used it. Behind an HTTPS reverse 
 
 ## 🤝 Your inventory and sharing
 
-Each account has its own spools, filaments, locations, printers, equipment, prints, and settings. Other accounts can't see them. Brands and materials are one list for everyone.
+Each account has its own spools, filaments, locations, printers, equipment, and settings. Other accounts can't see them. Brands and materials are one list for everyone.
 
 To let someone else see some of your spools, share a location with them. In **Settings › Locations**, select **Share** next to the location, then enter their username and pick an access level:
 
 - **Can view**: they see the spools in that location, with their weight history, humidity, photos, and tuned settings, but can't change anything.
-- **Can edit and add**: they can also log weight and prints, edit the spools, add humidity readings and photos, and add new spools to that location. Spools they add are still yours.
+- **Can edit and add**: they can also log weight, edit the spools, add humidity readings and photos, and add new spools to that location. Spools they add are still yours.
 
 Shared spools show the owner's name on the card. Only the owner can delete a spool, edit its filament or tuned settings, or take it out of the shared location. Someone with edit access can move a spool only between your locations that they can edit. A location shared with you is listed under **Shared with you**, where you can **Leave** it.
 
@@ -39,16 +39,7 @@ Select **+ Add spool**. The quickest way is **Search the community catalog**: ty
 
 The catalog is the [Open Filament Database](https://openfilamentdatabase.org/), a community list of about 16,000 colors from almost 200 brands. Rollcall downloads it (about 3.5 MB) the first time someone searches, keeps a copy, and refreshes it once a day. See [configuration](configuration.md#-the-filament-catalog) to point it somewhere else or turn it off.
 
-### 📱 From a phone
-
-On a phone, two buttons at the top of **+ Add spool** read the box or spool for you:
-
-- **Scan barcode** reads the UPC or EAN barcode on the box with the camera. Rollcall looks it up in this order: barcodes you saved before, then the community catalog (about 6,400 of its sizes, from 44 brands such as Polymaker, Bambu Lab, eSUN, Prusament, SUNLU and Spectrum, list their barcode), then an online barcode lookup. The live camera needs Rollcall on HTTPS (or `localhost`); without it, select **Take a photo of the barcode**, or type the numbers under it.
-- **Photo of label** reads the brand, material, color, weight and temperatures off a photo of the label. When an admin has picked an AI model in **Settings › AI** (one on your own server, or Claude), it reads the photo. Otherwise the phone reads the text itself; the first time, it downloads about 7 MB from your Rollcall server to do that. See [the AI step](configuration.md#-the-ai-step).
-
-Either way you review the form before saving, as with a link. When you save a spool you scanned, Rollcall remembers its barcode for your account, so the next box like it fills in from your own filament, even when nothing else knew the code.
-
-Or paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
+You can also paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
 
 - Fields that Rollcall guessed are amber.
 - Fields that it did not find are red.
@@ -65,7 +56,6 @@ Each spool card has these buttons:
 | Button | What it does |
 | --- | --- |
 | `−10g`, `−50g` | Subtract that amount |
-| **Log print** | Subtract the grams that a print used |
 | **Undo** | Reverse the last change |
 
 Every change is written to the spool's history.
@@ -149,34 +139,6 @@ Select **Export** on a set of tuned settings to download it as a filament preset
 - **Based on**: the slicer's own generic preset for the material, such as `Generic PLA @System` in OrcaSlicer, or `Generic PLA @BBL A1` in Bambu Studio for an A1. The preset keeps everything else from it, such as cooling and start G-code. Rollcall suggests one from the material and the printer's name or model. If your slicer doesn't have that preset, it skips the import, so pick one it has, or leave the field empty for a standalone preset.
 - The preset gets the nozzle and first-layer temperatures, the bed temperature for the textured and smooth PEI plates, max volumetric speed, flow ratio, pressure advance, retraction, fan, the maker's temperature range, the brand, type, color, diameter, and density. Empty tuned values use the maker's, as the summary shows. Print speed and drying have no filament setting in the slicers, so they aren't exported.
 - Rollcall remembers which slicer you picked last.
-- Rollcall also remembers the preset name, so [prints](#-prints-from-your-slicer) made with it are taken from this filament's spool.
-
-## 🧾 Prints from your slicer
-
-Rollcall can take the filament each print uses off the right spool by itself. OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
-
-### Set it up once
-
-1. On the **Prints** page, open **Log prints from your slicer automatically** and download `rollcall-print.py`. It needs Python 3 and nothing else.
-2. Create an [API token](#-accounts-and-signing-in) under **Settings › Your account**, and copy it.
-3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the script's path and your token. For example:
-
-   ```text
-   "/usr/bin/python3" "/home/me/rollcall-print.py" --url http://rollcall.local:8080 --token rc_...
-   ```
-
-   On Windows, use the full path to `python.exe`. Save the process preset so every print uses it. Instead of `--token`, you can set the `ROLLCALL_TOKEN` environment variable.
-4. Tell Rollcall which filament each slicer preset is. Either [export the preset](#-export-to-your-slicer) from Rollcall and use it in the slicer, or pick the spool on the **Prints** page the first time a preset shows up. Rollcall remembers it after that.
-
-The script sends only the slicer's comment lines, a few kilobytes, and never changes the G-code. If Rollcall can't be reached, the script says so and lets the slicer finish the export.
-
-### What Rollcall does with a print
-
-- For each filament the print uses, Rollcall looks up the slicer preset. If its filament has exactly one open spool (active or drying), or no open spool and exactly one sealed one, the grams are taken from that spool, as a **print** in its weight history.
-- Otherwise the print waits under **Needs a spool**, and the dashboard says how many prints are waiting. Pick the spool, or **Skip** a filament you didn't use. The list puts the likeliest spools first: the preset's filament, then the same material, then the closest color.
-- **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took. The slicer runs the script when you export or send, so use this for a print you didn't make.
-- The same upload twice within 10 minutes counts once.
-- **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer.
 
 ## 💧 Humidity
 
@@ -254,7 +216,7 @@ The top of the page shows the spool count, the kilograms left, and the spools th
 
 ## 🔄 Live updates
 
-Open pages keep up by themselves. When you change something in another tab or on your phone, or someone you share a location with changes one of its spools, the dashboard, the spool page and the prints page reload what changed within a moment. A spool page waits while you're editing, weighing or logging a print, and reloads once you're done.
+Open pages keep up by themselves. When you change something in another tab or on your phone, or someone you share a location with changes one of its spools, the dashboard and the spool page reload what changed within a moment. A spool page waits while you're editing or weighing, and reloads once you're done.
 
 ## 🔌 API
 
@@ -278,10 +240,6 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET /api/catalog?q=` | Search the community filament catalog |
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
-| `GET /api/scan` | What this server does with scans: catalog, online barcode lookup, reading photos |
-| `GET /api/scan/barcode/{code}` | A UPC or EAN barcode, as you saved it before, from the catalog, or from the online lookup |
-| `POST /api/scan/photo` | Read a label photo (JPEG, PNG, WebP or GIF body) with the AI step |
-| `POST /api/scan/text` | Read label text (`{"text"}`) that the browser got from a photo |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |
@@ -301,8 +259,5 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories. Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
-| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body |
-| `GET`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`) or skip it (`skip: true`); undo one |
-| `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is |
 | `GET /api/stats` | Dashboard numbers |
 | `GET /api/health` | Health check |

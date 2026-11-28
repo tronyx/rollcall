@@ -196,8 +196,6 @@ export interface CreateSpool {
 	discounted?: boolean;
 	discount_note?: string | null;
 	notes?: string | null;
-	/** The box's barcode, when the spool was added by scanning it. */
-	barcode?: string | null;
 }
 
 export interface WeightAdjustment {
@@ -457,55 +455,6 @@ export interface Photo {
 	url: string;
 }
 
-export type PrintSlotStatus = 'pending' | 'logged' | 'skipped';
-
-/** A print logged from OrcaSlicer or Bambu Studio. */
-export interface Print {
-	id: string;
-	name: string;
-	slicer: string | null;
-	printer_preset: string | null;
-	created_at: string;
-	slots: PrintSlot[];
-}
-
-/** One filament a print used, and the spool it came from. */
-export interface PrintSlot {
-	/** 1-based, as the slicer numbers its filaments. */
-	slot: number;
-	grams: number;
-	/** The slicer's filament preset. */
-	profile_name: string | null;
-	filament_type: string | null;
-	color_hex: string | null;
-	status: PrintSlotStatus;
-	spool_id: string | null;
-	weight_event_id: number | null;
-	/** The Rollcall filament this preset is known to be. */
-	profile_filament_id: string | null;
-	spool: {
-		label_code: string | null;
-		brand_name: string;
-		material_code: string;
-		product_name: string | null;
-		color_name: string;
-		color_hex: string | null;
-		remaining_weight_g: number;
-	} | null;
-}
-
-export interface AssignSlot {
-	spool_id?: string;
-	skip?: boolean;
-	/** Remember the preset as this spool's filament. Defaults to true. */
-	remember?: boolean;
-}
-
-export interface SlicerProfile {
-	name: string;
-	filament_id: string;
-}
-
 export interface User {
 	id: string;
 	username: string;
@@ -622,28 +571,9 @@ export interface CatalogSearch {
 	};
 }
 
-/** `GET /api/scan`: what this server can do with a scan. */
-export interface ScanStatus {
-	catalog: boolean;
-	barcode_lookup: boolean;
-	/** Label photos are read on the server; otherwise in the browser. */
-	photos: boolean;
-}
-
-/** `GET /api/scan/barcode/{code}`. */
-export interface BarcodeAnswer {
-	/** The code as 8 or 13 digits. */
-	code: string;
-	found: 'saved' | 'catalog' | 'lookup' | null;
-	filament: Filament | null;
-	catalog: { entry: CatalogEntry; size: CatalogSize | null } | null;
-	lookup: ParseResult | null;
-	warnings: string[];
-}
-
 export type AiProvider = 'none' | 'local' | 'claude';
 
-/** `GET /api/admin/ai`: which model reads product pages and label photos. */
+/** `GET /api/admin/ai`: which model reads product pages. */
 export interface AiSettings {
 	provider: AiProvider;
 	/** Nothing was picked in Settings, so `ANTHROPIC_API_KEY` decides. */

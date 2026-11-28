@@ -2,8 +2,7 @@
 //!
 //! Only runs when Claude is the AI step (Settings, or `ANTHROPIC_API_KEY`). For product pages it runs when
 //! the deterministic extractors left important fields empty, and only fills
-//! gaps; it never overrides values found in structured data. It also reads
-//! photos of spool and box labels.
+//! gaps; it never overrides values found in structured data.
 
 use super::draft::Draft;
 use crate::config::LlmConfig;
@@ -17,16 +16,8 @@ const API_VERSION: &str = "2026-10-21";
 /// text; capping keeps requests fast and cheap.
 pub const MAX_PAGE_CHARS: usize = 60_000;
 
-/// Label photos up to this size are read (the API takes about 5 MB once encoded).
-pub const MAX_IMAGE_BYTES: usize = 3 * 1024 * 1024;
-
-/// What's asked with a label photo.
-pub(super) const PHOTO_PROMPT: &str = "This is a photo of a 3D printer filament spool or box label. \
-Extract the product data printed on it. Put the brand and product as printed into title.";
-
-pub(super) const SYSTEM_PROMPT: &str = "You extract 3D printer filament product data from web page text \
-or from a photo of a filament spool or box label. \
-Return only values that the page or label states or that are unambiguous from the product title. \
+pub(super) const SYSTEM_PROMPT: &str = "You extract 3D printer filament product data from web page text. \
+Return only values that the page states or that are unambiguous from the product title. \
 Use null for anything not stated; do not guess typical values for the material. \
 material_code must be one of: PLA, PLA+, PLA-SILK, PLA-MATTE, PLA-CF, PETG, PETG-CF, ABS, ASA, \
 TPU, PA, PA-CF, PC, HIPS, PVA, or null. Temperatures are in °C, speeds in mm/s, \
@@ -50,21 +41,6 @@ impl LlmExtractor {
         .await
     }
 
-    /// Reads a photo of a spool or box label. `media_type` is one of
-    /// `image/jpeg`, `image/png`, `image/gif` or `image/webp`.
-    pub async fn extract_image(&self, media_type: &str, image: &[u8]) -> Result<Draft> {
-        use base64::Engine;
-        let data = base64::engine::general_purpose::STANDARD.encode(image);
-        self.ask(json!([
-            {
-                "type": "image",
-                "source": { "type": "base64", "media_type": media_type, "data": data }
-            },
-            { "type": "text", "text": PHOTO_PROMPT }
-        ]))
-        .await
-    }
-
     async fn ask(&self, content: Value) -> Result<Draft> {
         let schema = schema();
         let supports_fallbacks = ["claude-opus-5", "claude-fable-5", "claude-sonnet-5-5"]
@@ -79,7 +55,10 @@ impl LlmExtractor {
                 "effort": "low",
                 "format": { "type": "json_schema", "schema": schema }
             },
-            "messages": [{ "role": "user", "content": content }]
+            "messages": [{
+                "role": "user",
+                "content": content
+            }]
         });
         let mut req = self
             .client

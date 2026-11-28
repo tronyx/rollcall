@@ -77,7 +77,7 @@
 		{
 			value: 'none',
 			title: 'None',
-			text: 'Links are read by Rollcall’s own parser, and label photos on the phone. Free, and nothing leaves your server.'
+			text: 'Links are read by Rollcall’s own parser only. Free, and nothing leaves your server.'
 		},
 		{
 			value: 'local',
@@ -115,8 +115,7 @@
 
 <h2 class="font-semibold">AI</h2>
 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-	Reads what Rollcall's parser misses on product pages, and the text on label photos. You always
-	check the result before saving.
+	Reads what Rollcall's parser misses on product pages. You always check the result before saving.
 </p>
 
 {#if saved}
@@ -164,12 +163,12 @@
 				</label>
 				<label>
 					<span class={label}>Model</span>
-					<input bind:value={model} required placeholder="qwen2.5vl:7b" class={input} />
+					<input bind:value={model} required placeholder="qwen2.5:7b" class={input} />
 				</label>
 			</div>
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				For label photos, pick a model that reads images, such as <code>qwen2.5vl</code> or
-				<code>llama3.2-vision</code> in Ollama. The address is as Rollcall's server sees it.
+				Any chat model works, such as <code>qwen2.5</code> or <code>llama3.2</code> in Ollama. The address
+				is as Rollcall's server sees it.
 			</p>
 		{:else if provider === 'claude'}
 			<label class="block sm:w-1/2">

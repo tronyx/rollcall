@@ -106,15 +106,7 @@ pub async fn create_user(
 
 /// Gives every row that has no owner yet to `owner`.
 pub async fn adopt_unowned(tx: &mut Tx, owner: Uuid) -> AppResult<()> {
-    for table in [
-        "locations",
-        "printers",
-        "filaments",
-        "spools",
-        "equipment",
-        "prints",
-        "slicer_profiles",
-    ] {
+    for table in ["locations", "printers", "filaments", "spools", "equipment"] {
         tx.run(
             q(format!(
                 "UPDATE {table} SET owner_id = $1 WHERE owner_id IS NULL"

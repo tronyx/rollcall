@@ -180,13 +180,6 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         .map(|c| c.trim().to_ascii_uppercase())
         .filter(|c| !c.is_empty());
 
-    let barcode = match input.barcode.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(c) => Some(crate::catalog::normalize_barcode(c).ok_or_else(|| {
-            AppError::BadRequest("that isn't a UPC or EAN barcode number".into())
-        })?),
-    };
-
     let owner = match input.location_id {
         Some(loc) => lookups::editable_location_owner(pool, me, loc).await?,
         None => me,
@@ -255,10 +248,6 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         .bind(now()),
     )
     .await?;
-
-    if let Some(code) = barcode {
-        super::barcodes::remember(&mut tx, me, &code, filament_id).await?;
-    }
 
     tx.commit().await?;
     get_spool(pool, me, spool_id).await
@@ -550,13 +539,19 @@ pub fn compute_new_weight(
                 "initial events are created automatically".into(),
             ));
         }
-        WeightEventKind::Print | WeightEventKind::QuickAdjust | WeightEventKind::Correction => {
+        WeightEventKind::Print => {
+            // Older weight histories have these; new ones are quick_adjust.
+            return Err(AppError::BadRequest(
+                "print events are no longer logged; use quick_adjust".into(),
+            ));
+        }
+        WeightEventKind::QuickAdjust | WeightEventKind::Correction => {
             let delta = delta
                 .filter(|d| !d.is_zero())
                 .ok_or_else(|| AppError::BadRequest("delta_g must be a non-zero number".into()))?;
             if kind != WeightEventKind::Correction && delta > Decimal::ZERO {
                 return Err(AppError::BadRequest(
-                    "print and quick_adjust deduct weight; send a negative delta_g".into(),
+                    "quick_adjust deducts weight; send a negative delta_g".into(),
                 ));
             }
             current + delta
@@ -622,10 +617,20 @@ mod tests {
     }
 
     #[test]
-    fn print_rejects_positive_delta() {
+    fn quick_adjust_rejects_positive_delta() {
         assert!(
             compute_new_weight(
                 WeightEventKind::Print,
+                dec!(900),
+                None,
+                Some(dec!(-10)),
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            compute_new_weight(
+                WeightEventKind::QuickAdjust,
                 dec!(900),
                 None,
                 Some(dec!(10)),
