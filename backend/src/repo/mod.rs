@@ -3,6 +3,7 @@
 //! against each of them.
 
 pub mod accounts;
+pub mod ai;
 pub mod barcodes;
 pub mod custom;
 pub mod equipment;

@@ -2,6 +2,8 @@ import { asset } from '$app/paths';
 import { newClientId } from '#lib/util/live.ts';
 import type {
 	AdminSettings,
+	AiSettings,
+	SaveAiSettings,
 	BackupFile,
 	BackupOverview,
 	BackupSettings,
@@ -39,6 +41,7 @@ import type {
 	SlicerProfile,
 	PhotoOwner,
 	ParseResult,
+	ParseDraft,
 	Printer,
 	SaveEquipment,
 	SaveTunedSettings,
@@ -146,6 +149,10 @@ export const api = {
 	updateAdminSettings: (body: AdminSettings) =>
 		request<AdminSettings>('PUT', '/admin/settings', body),
 	backups: () => request<BackupOverview>('GET', '/admin/backups'),
+	aiSettings: () => request<AiSettings>('GET', '/admin/ai'),
+	saveAiSettings: (body: SaveAiSettings) => request<AiSettings>('PUT', '/admin/ai', body),
+	/** Asks the chosen model to read a short sample. */
+	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test'),
 	updateBackupSettings: (body: BackupSettings) =>
 		request<BackupSettings>('PUT', '/admin/backups/settings', body),
 	createBackup: () => request<BackupFile>('POST', '/admin/backups'),

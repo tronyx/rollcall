@@ -16,6 +16,7 @@ use tower_http::{
     trace::TraceLayer,
 };
 
+mod ai;
 mod auth;
 mod backups;
 mod catalog;
@@ -38,6 +39,7 @@ mod tuned;
 pub fn api(state: AppState) -> Router {
     let protected = Router::new()
         .merge(auth::routes())
+        .merge(ai::routes())
         .merge(backups::routes())
         .merge(spools::routes())
         .merge(custom::routes())

@@ -10,7 +10,8 @@
 //! 5. OpenGraph and meta tags
 //! 6. Regex over the product title
 //! 7. Regex over visible page text
-//! 8. Optional LLM pass (only if configured and essentials are still missing)
+//! 8. Optional AI pass, Claude or a local model (only if one is chosen and
+//!    essentials are still missing)
 //! 9. URL and domain hints
 //! 10. Derived values (swatch hex from the color name)
 //!
@@ -23,6 +24,7 @@ pub mod draft;
 pub mod fetch;
 pub mod heuristics;
 pub mod llm;
+pub mod local;
 pub mod sites;
 pub mod structured;
 
@@ -33,7 +35,10 @@ use crate::{
 use draft::{Draft, FieldSource};
 use scraper::Html;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, RwLock},
+};
 use url::Url;
 
 const MATERIAL_CODES: &[&str] = &[
@@ -74,8 +79,50 @@ pub struct ParseResult {
 pub struct ScraperService {
     client: reqwest::Client,
     cfg: ScraperConfig,
-    llm: Option<llm::LlmExtractor>,
+    /// The AI step the admin chose, if any.
+    ai: RwLock<Option<Arc<Ai>>>,
+    /// Claude from `ANTHROPIC_API_KEY`, used unless the admin chose otherwise.
+    env_llm: Option<LlmConfig>,
 }
+
+/// The model that reads pages and photos.
+pub enum Ai {
+    Claude(llm::LlmExtractor),
+    Local(local::LocalExtractor),
+}
+
+impl Ai {
+    pub async fn extract(&self, url: &str, page_text: &str) -> anyhow::Result<Draft> {
+        match self {
+            Ai::Claude(c) => c.extract(url, page_text).await,
+            Ai::Local(l) => l.extract(url, page_text).await,
+        }
+    }
+
+    pub async fn extract_image(&self, media_type: &str, image: &[u8]) -> anyhow::Result<Draft> {
+        match self {
+            Ai::Claude(c) => c.extract_image(media_type, image).await,
+            Ai::Local(l) => l.extract_image(media_type, image).await,
+        }
+    }
+}
+
+/// Which AI step to use, as the admin set it in Settings.
+#[derive(Debug, Clone)]
+pub enum AiChoice {
+    /// Nothing chosen: Claude if `ANTHROPIC_API_KEY` is set, else none.
+    Environment,
+    None,
+    /// Claude, with this key (or else `ANTHROPIC_API_KEY`) and model.
+    Claude {
+        api_key: Option<String>,
+        model: Option<String>,
+    },
+    Local(local::LocalConfig),
+}
+
+/// Claude's model when none is given.
+pub const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-5-5";
 
 /// Everything pulled from the HTML in one synchronous pass (`Html` is not `Send`).
 struct HtmlLayers {
@@ -90,8 +137,62 @@ impl ScraperService {
         Ok(Self {
             client: fetch::build_client(cfg)?,
             cfg: cfg.clone(),
-            llm: llm.map(llm::LlmExtractor::new).transpose()?,
+            ai: RwLock::new(
+                llm.clone()
+                    .map(llm::LlmExtractor::new)
+                    .transpose()?
+                    .map(|c| Arc::new(Ai::Claude(c))),
+            ),
+            env_llm: llm,
         })
+    }
+
+    /// Switches the AI step to `choice`.
+    pub fn set_ai(&self, choice: &AiChoice) -> anyhow::Result<()> {
+        let ai = match choice {
+            AiChoice::None => None,
+            AiChoice::Environment => self
+                .env_llm
+                .clone()
+                .map(|c| Ok::<_, anyhow::Error>(Ai::Claude(llm::LlmExtractor::new(c)?)))
+                .transpose()?,
+            AiChoice::Claude { api_key, model } => {
+                let env = self.env_llm.clone();
+                let Some(api_key) = api_key
+                    .clone()
+                    .filter(|k| !k.is_empty())
+                    .or_else(|| env.as_ref().map(|e| e.api_key.clone()))
+                else {
+                    anyhow::bail!("Claude needs an API key");
+                };
+                let model = model
+                    .clone()
+                    .filter(|m| !m.is_empty())
+                    .or_else(|| env.as_ref().map(|e| e.model.clone()))
+                    .unwrap_or_else(|| DEFAULT_CLAUDE_MODEL.into());
+                let base_url = env
+                    .map(|e| e.base_url)
+                    .unwrap_or_else(|| "https://api.anthropic.com".into());
+                Some(Ai::Claude(llm::LlmExtractor::new(LlmConfig {
+                    api_key,
+                    model,
+                    base_url,
+                })?))
+            }
+            AiChoice::Local(cfg) => Some(Ai::Local(local::LocalExtractor::new(cfg.clone())?)),
+        };
+        *self.ai.write().expect("ai lock") = ai.map(Arc::new);
+        Ok(())
+    }
+
+    /// The AI step now, if there is one.
+    pub fn ai(&self) -> Option<Arc<Ai>> {
+        self.ai.read().expect("ai lock").clone()
+    }
+
+    /// Whether `ANTHROPIC_API_KEY` is set, so Claude works without a key in Settings.
+    pub fn env_has_claude(&self) -> bool {
+        self.env_llm.is_some()
     }
 
     pub async fn parse(&self, raw_url: &str) -> AppResult<ParseResult> {
@@ -160,7 +261,7 @@ impl ScraperService {
             draft.fill_from(layer, src, &mut sources);
         }
 
-        if let Some(llm) = &self.llm {
+        if let Some(llm) = self.ai() {
             if !draft.has_essentials() && !page_text.trim().is_empty() {
                 let text = truncate(&page_text, llm::MAX_PAGE_CHARS);
                 match llm.extract(final_url.as_str(), text).await {
@@ -197,9 +298,9 @@ impl ScraperService {
         })
     }
 
-    /// Whether label photos can be read here (an API key is set).
+    /// Whether label photos are read here (there's an AI step).
     pub fn reads_photos(&self) -> bool {
-        self.llm.is_some()
+        self.ai().is_some()
     }
 
     /// Whether barcodes the catalog doesn't know are looked up online.
@@ -209,7 +310,7 @@ impl ScraperService {
 
     /// Reads a photo of a spool or box label with the AI step.
     pub async fn parse_photo(&self, media_type: &str, image: &[u8]) -> AppResult<ParseResult> {
-        let Some(llm) = &self.llm else {
+        let Some(llm) = self.ai() else {
             return Err(AppError::NotFound("label photo reading"));
         };
         let layer = llm.extract_image(media_type, image).await.map_err(|e| {

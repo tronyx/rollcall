@@ -3,6 +3,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location, Printer } from '#lib/api/types.ts';
 	import AccountSettings from '#lib/components/AccountSettings.svelte';
+	import AiSettingsSection from '#lib/components/AiSettingsSection.svelte';
 	import BackupsSettings from '#lib/components/BackupsSettings.svelte';
 	import CustomFieldsSettings from '#lib/components/CustomFieldsSettings.svelte';
 	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
@@ -146,6 +147,9 @@
 			</section>
 			<section class="{card} lg:col-span-2">
 				<BackupsSettings />
+			</section>
+			<section class="{card} lg:col-span-2">
+				<AiSettingsSection />
 			</section>
 		{/if}
 	</div>

@@ -31,7 +31,7 @@ During development the SvelteKit dev server (port 5173) proxies `/api` to the ba
 7. **OpenGraph and meta tags**.
 8. **Title regex**: brand, material, color phrase ("Galaxy Blue"), weight, diameter.
 9. **Visible page text regex** (scripts and styles excluded): temperature ranges, speeds, drying conditions.
-10. **Optional LLM pass** with structured output, only when `ANTHROPIC_API_KEY` is set and essentials are still missing. It only fills gaps.
+10. **Optional AI pass** with structured output, Claude or an OpenAI-compatible local model as picked in **Settings › AI** (or `ANTHROPIC_API_KEY`), only when essentials are still missing. It only fills gaps.
 11. **URL hints**: brand from the store domain, material and color from the slug.
 12. **Derived**: swatch hex from the color name, canonical brand spelling, product name from a short title.
 

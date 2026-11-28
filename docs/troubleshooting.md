@@ -14,7 +14,7 @@ A volume made by PostgreSQL 17 or older, mounted at `/var/lib/postgresql/data`, 
 
 - The store probably blocked the request. The form shows a warning when it did. Try the manufacturer's own product page, or fill in the form by hand.
 - A link to a server on your own network is refused unless you set `SCRAPER_ALLOW_PRIVATE_HOSTS=true`.
-- Set `ANTHROPIC_API_KEY` to let the LLM step fill the gaps on pages that the parser can reach but can't fully read.
+- Pick an AI model in **Settings › AI** (one on your own server, or Claude) to fill the gaps on pages that the parser can reach but can't fully read.
 
 ## 🧱 Rollcall started with an empty inventory after changing `DATABASE_URL`
 

@@ -3322,3 +3322,192 @@ async fn scanning_barcodes_and_labels() {
     let resp = plain.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
+
+/// A stand-in for a local model server (Ollama and others) speaking the
+/// OpenAI chat API. It reads everything as the same eSUN spool.
+type Seen = Arc<std::sync::Mutex<Vec<(Option<String>, Value)>>>;
+
+async fn local_model() -> (String, Seen) {
+    use axum::{Json, routing::post};
+    let seen: Seen = Default::default();
+    let log = seen.clone();
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move |headers: HeaderMap, Json(body): Json<Value>| async move {
+            let auth = headers
+                .get(header::AUTHORIZATION)
+                .map(|v| v.to_str().unwrap().to_string());
+            log.lock().unwrap().push((auth, body));
+            let draft = json!({
+                "title": "eSUN PLA+ Cold White", "brand_name": "eSUN", "material_code": "PLA+",
+                "color_name": "Cold White", "nozzle_temp_min_c": 205, "nozzle_temp_max_c": 225,
+                "bed_temp_min_c": 60, "bed_temp_max_c": 80
+            });
+            Json(json!({
+                "choices": [{
+                    "finish_reason": "stop",
+                    "message": { "role": "assistant", "content": format!("```json\n{draft}\n```") }
+                }]
+            }))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), seen)
+}
+
+#[tokio::test]
+async fn choosing_the_ai_step() {
+    let pool = test_db().await;
+    let (base, seen) = local_model().await;
+    let st = state(pool.clone());
+    let (admin, _) = as_user_in(st.clone(), "chris").await;
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+
+    // Nothing chosen and no ANTHROPIC_API_KEY: no AI step.
+    let (status, r) = call(&admin, Method::GET, "/admin/ai", None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["provider"], "none");
+    assert_eq!(r["from_environment"], true);
+    assert_eq!(r["environment_key"], false);
+    let (status, _) = call(&bob, Method::GET, "/admin/ai", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, r) = call(&admin, Method::GET, "/scan", None).await;
+    assert_eq!(r["photos"], false);
+
+    // Claude needs a key; a local model needs an address and a name.
+    for (body, why) in [
+        (json!({ "provider": "claude" }), "no key"),
+        (
+            json!({ "provider": "local", "model": "qwen2.5vl" }),
+            "no address",
+        ),
+        (
+            json!({ "provider": "local", "url": "ftp://x", "model": "m" }),
+            "not http",
+        ),
+        (json!({ "provider": "local", "url": base }), "no model"),
+        (json!({ "provider": "openai" }), "unknown"),
+    ] {
+        let (status, _) = call(&admin, Method::PUT, "/admin/ai", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    }
+    let (status, _) = call(
+        &bob,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "none" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // A local model, with a key for the server.
+    let (status, r) = call(
+        &admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "local", "url": format!("{base}/"), "model": "qwen2.5vl:7b", "api_key": "sk-local" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["provider"], "local");
+    assert_eq!(r["from_environment"], false);
+    assert_eq!(r["api_key_set"], true);
+    assert_eq!(r["url"], format!("{base}/"));
+    assert!(r.get("api_key").is_none(), "the key isn't sent back");
+
+    let (status, r) = call(&admin, Method::POST, "/admin/ai/test", None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["draft"]["brand_name"], "eSUN");
+    // The local server's key isn't Claude's.
+    let (status, _) = call(
+        &admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "claude" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (auth, body) = seen.lock().unwrap().pop().unwrap();
+    assert_eq!(auth.as_deref(), Some("Bearer sk-local"));
+    assert_eq!(body["model"], "qwen2.5vl:7b");
+    assert_eq!(body["response_format"]["type"], "json_schema");
+
+    // Label photos now go to it, as an image.
+    let (_, r) = call(&admin, Method::GET, "/scan", None).await;
+    assert_eq!(r["photos"], true);
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/scan/photo")
+        .header("content-type", "image/jpeg")
+        .body(Body::from(vec![0xff, 0xd8, 0xff]))
+        .unwrap();
+    let resp = admin.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let r: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(r["draft"]["material_code"], "PLA+");
+    assert_eq!(r["sources"]["brand_name"], "llm");
+    let (_, body) = seen.lock().unwrap().pop().unwrap();
+    assert_eq!(
+        body["messages"][1]["content"][1]["image_url"]["url"],
+        "data:image/jpeg;base64,/9j/"
+    );
+
+    // Saving without a key keeps it; an empty one removes it.
+    let (_, r) = call(
+        &admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "local", "url": base, "model": "llava" })),
+    )
+    .await;
+    assert_eq!(r["api_key_set"], true);
+    let (_, r) = call(
+        &admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "local", "url": base, "model": "llava", "api_key": "" })),
+    )
+    .await;
+    assert_eq!(r["api_key_set"], false);
+    call(&admin, Method::POST, "/admin/ai/test", None).await;
+    let (auth, _) = seen.lock().unwrap().pop().unwrap();
+    assert_eq!(auth, None);
+
+    // Claude with a key of its own.
+    let (status, r) = call(
+        &admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "claude", "api_key": "sk-ant-test" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["provider"], "claude");
+
+    // Turned off, and the choice is kept for the next start.
+    let (_, r) = call(
+        &admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "none" })),
+    )
+    .await;
+    assert_eq!(r["provider"], "none");
+    let (status, _) = call(&admin, Method::POST, "/admin/ai/test", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let restarted = ScraperService::new(&ScraperConfig::default(), None).unwrap();
+    rollcall::repo::ai::apply(&pool, &restarted).await.unwrap();
+    assert!(!restarted.reads_photos());
+    call(
+        &admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "local", "url": base, "model": "llava" })),
+    )
+    .await;
+    rollcall::repo::ai::apply(&pool, &restarted).await.unwrap();
+    assert!(restarted.reads_photos());
+}

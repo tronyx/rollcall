@@ -17,7 +17,7 @@ The parser runs these steps from the most to the least trustworthy. Each field g
 7. **OpenGraph and meta tags.**
 8. **The title**: brand, material, color name, weight, and diameter.
 9. **The page text**: temperature ranges, speeds, and drying conditions.
-10. **The optional LLM step**, only when `ANTHROPIC_API_KEY` is set and important fields are still empty. It only fills gaps.
+10. **The optional AI step**, only when a model is picked in **Settings › AI** (a model on your own server, or Claude; `ANTHROPIC_API_KEY` picks Claude until then) and important fields are still empty. It only fills gaps.
 11. **The link itself**: the brand from the store's domain, and the material and color from the path.
 12. **Derived values**: a swatch color from the color name, the usual spelling of the brand, and a short product name.
 

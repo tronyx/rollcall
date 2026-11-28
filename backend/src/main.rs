@@ -72,6 +72,7 @@ async fn main() -> anyhow::Result<()> {
         catalog: Arc::new(rollcall::catalog::Catalog::new(config.catalog.clone())?),
         events: Default::default(),
     };
+    rollcall::repo::ai::apply(&state.pool, &state.scraper).await?;
     rollcall::backup::spawn_schedule(
         state.pool.clone(),
         config.upload_dir.clone(),

@@ -23,8 +23,8 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `CATALOG_URLS` | the Open Filament Database, then its GitHub releases | Where the community filament catalog is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
 | `BARCODE_LOOKUP_URL` | UPCitemdb's free lookup | Where barcodes the catalog doesn't know are looked up, or `off`. See [barcodes](#-barcodes) |
-| `ANTHROPIC_API_KEY` | unset | Turns on the optional LLM step in the link parser, and reading label photos |
-| `LLM_MODEL` | `claude-opus-5-5` | Model for that step |
+| `ANTHROPIC_API_KEY` | unset | Turns on Claude for the AI step, until an admin picks something else in **Settings › AI**. See [the AI step](#-the-ai-step) |
+| `LLM_MODEL` | `claude-opus-5-5` | Claude's model for that step |
 
 ## 🗄️ The database
 
@@ -92,8 +92,34 @@ If none answers, Rollcall keeps using the copy it has. An entry can also be a fi
 
 Set `BARCODE_LOOKUP_URL=off` to only use your saved barcodes and the catalog, or give another address with `{code}` in it that answers in the same format.
 
-## 🤖 The LLM step
+## 🤖 The AI step
 
-When `ANTHROPIC_API_KEY` is set and a page still leaves important fields empty, Rollcall asks Claude to read the page text and fill only those gaps. It never overwrites a value that the parser found. Without a key, this step is skipped. See [Link parser](link-parser.md).
+An optional AI model does two jobs: when a product page still leaves important fields empty, it reads the page text and fills only those gaps (it never overwrites a value the parser found; see [Link parser](link-parser.md)), and it reads **Photo of label** photos, shrunk to 1,600 pixels on their long side. Either way you check the form before saving.
 
-With a key, **Photo of label** sends the photo (shrunk to 1,600 pixels on its long side) to Claude to read. Without one, the browser reads the label's text with [Tesseract](https://github.com/naptha/tesseract.js), served by Rollcall itself, and Rollcall reads the details from that text.
+An admin picks the model in **Settings › AI**:
+
+| Choice | What it is |
+| --- | --- |
+| **None** | No AI. Links are read by Rollcall's own parser, and label photos by [Tesseract](https://github.com/naptha/tesseract.js) in the phone's browser, served by Rollcall itself. Free, and nothing leaves your server. |
+| **A model on your own server** | Any server with an OpenAI-compatible chat API: [Ollama](https://ollama.com/), llama.cpp, LM Studio, vLLM and others. Give its address as Rollcall's server sees it (such as `http://ollama:11434`), the model's name, and a key only if the server wants one. For label photos, pick a model that reads images, such as `qwen2.5vl` or `llama3.2-vision`; if it can't, the phone reads the photo instead. Free, and photos stay on your network. |
+| **Claude** | Anthropic's model, with an API key from [the Anthropic Console](https://console.anthropic.com/). Usually the most accurate on labels, and billed by Anthropic. |
+
+**Test** asks the model to read a short sample, so a wrong address, model name or key shows up right away. The key is kept in the database and never shown again; backups leave it out, so enter it again after restoring on a new server.
+
+Until an admin picks something, `ANTHROPIC_API_KEY` decides, as before: Claude when it's set, none when it isn't. With it set, **Claude** works without a key in Settings.
+
+To run Ollama next to Rollcall with Docker Compose, add it as a service and pull a vision model once:
+
+```yaml
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+```
+
+```bash
+docker compose exec ollama ollama pull qwen2.5vl:7b
+```
+
+Then pick **A model on your own server** with the address `http://ollama:11434` and the model `qwen2.5vl:7b`, and add `ollama:` under `volumes:` at the bottom of the file. A 7B vision model wants roughly 8 GB of memory, and is much faster on a GPU than on a CPU.
