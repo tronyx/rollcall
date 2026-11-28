@@ -2,8 +2,9 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Filament, Spool } from '#lib/api/types.ts';
+	import type { CustomField, Filament, LabelTemplate, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import LabelDesigner from '#lib/components/LabelDesigner.svelte';
 	import SpoolLabel from '#lib/components/SpoolLabel.svelte';
 	import {
 		LABEL_SIZES,
@@ -13,6 +14,8 @@
 		validBase,
 		type LabelLayout
 	} from '#lib/util/label.ts';
+	import { normalizeDesign, STANDARD_DESIGN, type LabelDesign } from '#lib/util/labelDesign.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
 
 	// The print settings are remembered in this browser only.
@@ -30,6 +33,17 @@
 	let layout = $state<LabelLayout>('printer');
 	let base = $state('');
 
+	// Saved designs; 'standard' is the built-in one, at the size chosen above.
+	let templates = $state<LabelTemplate[]>([]);
+	let customFields = $state<CustomField[]>([]);
+	let templateId = $state('standard');
+	let designing = $state(false);
+	let draft = $state<LabelDesign>(STANDARD_DESIGN);
+	let draftName = $state('');
+	let designBusy = $state(false);
+	let designError = $state<string | null>(null);
+	let confirmDeleteTemplate = $state(false);
+
 	onMount(() => {
 		base = window.location.origin;
 		try {
@@ -37,14 +51,29 @@
 			if (typeof saved.sizeId === 'string') sizeId = labelSize(saved.sizeId).id;
 			if (saved.layout === 'printer' || saved.layout === 'sheet') layout = saved.layout;
 			if (typeof saved.base === 'string' && validBase(saved.base)) base = saved.base;
+			if (typeof saved.templateId === 'string') templateId = saved.templateId;
 		} catch {
 			// Private windows and blocked storage just use the defaults.
 		}
 		load();
+		loadTemplates();
+		api
+			.customFields()
+			.then((f) => (customFields = f))
+			.catch(() => {});
+		return onLiveChange(['label-templates'], loadTemplates);
 	});
 
+	async function loadTemplates() {
+		try {
+			templates = await api.labelTemplates();
+		} catch {
+			// The standard design still works.
+		}
+	}
+
 	$effect(() => {
-		const settings = JSON.stringify({ sizeId, layout, base });
+		const settings = JSON.stringify({ sizeId, layout, base, templateId });
 		try {
 			localStorage.setItem(STORE_KEY, settings);
 		} catch {
@@ -75,7 +104,9 @@
 
 	// Fetches each chosen filament once, for the print temperatures.
 	$effect(() => {
-		const missing = [...new Set(chosen.map((s) => s.filament_id))].filter((id) => !filaments[id]);
+		const missing = [...new Set(previewed.map((s) => s.filament_id))].filter(
+			(id) => !filaments[id]
+		);
 		if (!missing.length) return;
 		Promise.all(missing.map((id) => api.filament(id).catch(() => null))).then((found) => {
 			const next = { ...filaments };
@@ -85,6 +116,59 @@
 	});
 
 	const size = $derived(labelSize(sizeId));
+	const template = $derived(templates.find((t) => t.id === templateId) ?? null);
+	// What the labels look like: the design being edited, a saved one, or the standard one.
+	const design = $derived.by<LabelDesign>(() => {
+		if (designing) return normalizeDesign($state.snapshot(draft));
+		if (template) return normalizeDesign(template.design);
+		return { ...STANDARD_DESIGN, width_mm: size.width_mm, height_mm: size.height_mm };
+	});
+	// While designing with nothing chosen, preview the first spool.
+	const previewed = $derived(designing && !chosen.length ? spools.slice(0, 1) : chosen);
+
+	function startDesign() {
+		draft = structuredClone($state.snapshot(design));
+		draftName = template?.name ?? '';
+		designError = null;
+		confirmDeleteTemplate = false;
+		designing = true;
+	}
+
+	async function saveDesign(asNew: boolean) {
+		designBusy = true;
+		designError = null;
+		try {
+			const body = { name: draftName.trim(), design: normalizeDesign($state.snapshot(draft)) };
+			const saved =
+				template && !asNew
+					? await api.updateLabelTemplate(template.id, body)
+					: await api.createLabelTemplate(body);
+			await loadTemplates();
+			templateId = saved.id;
+			designing = false;
+		} catch (e) {
+			designError = e instanceof ApiError ? e.message : 'Could not save the template.';
+		} finally {
+			designBusy = false;
+		}
+	}
+
+	async function deleteTemplate() {
+		if (!template) return;
+		designBusy = true;
+		designError = null;
+		try {
+			await api.deleteLabelTemplate(template.id);
+			templates = templates.filter((t) => t.id !== template.id);
+			templateId = 'standard';
+			designing = false;
+		} catch (e) {
+			designError = e instanceof ApiError ? e.message : 'Could not delete the template.';
+		} finally {
+			designBusy = false;
+			confirmDeleteTemplate = false;
+		}
+	}
 	const baseOk = $derived(validBase(base));
 	const isLocal = $derived(/^https?:\/\/(localhost|127\.|\[::1\])/i.test(base.trim()));
 
@@ -111,7 +195,7 @@
 	// cut lines on ordinary paper.
 	const pageStyle = $derived(
 		layout === 'printer'
-			? `<style>@page { size: ${size.width_mm}mm ${size.height_mm}mm; margin: 0; }
+			? `<style>@page { size: ${design.width_mm}mm ${design.height_mm}mm; margin: 0; }
 				@media print { .label-sheet { display: block; } .label-sheet > :not(:last-child) { break-after: page; } }</style>`
 			: `<style>@page { margin: 10mm; }
 				@media print { .label-sheet .spool-label { outline: 0.2mm dashed #94a3b8; } }</style>`
@@ -155,13 +239,41 @@
 
 	<section class="{card} grid gap-3 sm:grid-cols-3">
 		<div>
-			<label class={label} for="label-size">Label size</label>
-			<select id="label-size" bind:value={sizeId} class={input}>
-				{#each LABEL_SIZES as s (s.id)}
-					<option value={s.id}>{s.name}</option>
-				{/each}
-			</select>
+			<label class={label} for="label-template">Design</label>
+			<div class="flex gap-2">
+				<select
+					id="label-template"
+					bind:value={templateId}
+					class={input}
+					disabled={designing}
+					onchange={() => (designing = false)}
+				>
+					<option value="standard">Standard</option>
+					{#each templates as t (t.id)}
+						<option value={t.id}>{t.name}</option>
+					{/each}
+				</select>
+				{#if !designing}
+					<button
+						type="button"
+						onclick={startDesign}
+						class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+					>
+						✏️ {template ? 'Edit' : 'Design your own'}
+					</button>
+				{/if}
+			</div>
 		</div>
+		{#if !template && !designing}
+			<div>
+				<label class={label} for="label-size">Label size</label>
+				<select id="label-size" bind:value={sizeId} class={input}>
+					{#each LABEL_SIZES as s (s.id)}
+						<option value={s.id}>{s.name}</option>
+					{/each}
+				</select>
+			</div>
+		{/if}
 		<div>
 			<label class={label} for="label-layout">Print on</label>
 			<select id="label-layout" bind:value={layout} class={input}>
@@ -190,6 +302,85 @@
 			</p>
 		{/if}
 	</section>
+
+	{#if designing}
+		<section class="{card} space-y-4">
+			<div class="flex flex-wrap items-end gap-3">
+				<div class="min-w-48 flex-1">
+					<label class={label} for="design-name">Template name</label>
+					<input
+						id="design-name"
+						bind:value={draftName}
+						maxlength="60"
+						placeholder="Like “Small shelf labels”"
+						class={input}
+					/>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<button
+						type="button"
+						disabled={designBusy || !draftName.trim()}
+						onclick={() => saveDesign(false)}
+						class="rounded-lg bg-orange-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+					>
+						{template ? 'Save' : 'Save template'}
+					</button>
+					{#if template}
+						<button
+							type="button"
+							disabled={designBusy || !draftName.trim()}
+							onclick={() => saveDesign(true)}
+							class="rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+						>
+							Save as new
+						</button>
+						{#if confirmDeleteTemplate}
+							<button
+								type="button"
+								disabled={designBusy}
+								onclick={deleteTemplate}
+								class="rounded-lg bg-red-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+							>
+								Delete “{template.name}”
+							</button>
+						{:else}
+							<button
+								type="button"
+								onclick={() => (confirmDeleteTemplate = true)}
+								class="rounded-lg px-3 py-2 text-sm font-medium text-red-700 ring-1 ring-slate-300 hover:bg-red-50 dark:text-red-400 dark:ring-slate-700 dark:hover:bg-red-950"
+							>
+								Delete
+							</button>
+						{/if}
+					{/if}
+					<button
+						type="button"
+						onclick={() => (designing = false)}
+						class="rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+					>
+						Cancel
+					</button>
+				</div>
+			</div>
+			{#if designError}<p class="text-sm text-red-600" role="alert">{designError}</p>{/if}
+			<div class="grid gap-4 lg:grid-cols-[1fr_auto]">
+				<LabelDesigner bind:design={draft} {customFields} />
+				{#if previewed[0] && baseOk}
+					<div class="lg:sticky lg:top-4 lg:self-start">
+						<span class={label}>Preview</span>
+						<div class="inline-block shadow-sm ring-1 ring-slate-300">
+							<SpoolLabel
+								spool={previewed[0]}
+								filament={filaments[previewed[0].filament_id] ?? null}
+								link={spoolLink(base, resolve('/spools/[id]', { id: previewed[0].id }))}
+								{design}
+							/>
+						</div>
+					</div>
+				{/if}
+			</div>
+		</section>
+	{/if}
 
 	{#if error}
 		<p
@@ -278,20 +469,20 @@
 		{/if}
 	</section>
 
-	{#if chosen.length}
+	{#if previewed.length}
 		<h2 class="font-semibold">Preview, at the printed size</h2>
 	{/if}
 </div>
 
 {#if baseOk}
 	<div class="label-sheet flex flex-wrap gap-3 print:gap-0">
-		{#each chosen as s (s.id)}
+		{#each previewed as s (s.id)}
 			<div class="shadow-sm ring-1 ring-slate-300 print:shadow-none print:ring-0">
 				<SpoolLabel
 					spool={s}
 					filament={filaments[s.filament_id] ?? null}
 					link={spoolLink(base, resolve('/spools/[id]', { id: s.id }))}
-					{size}
+					{design}
 				/>
 			</div>
 		{/each}

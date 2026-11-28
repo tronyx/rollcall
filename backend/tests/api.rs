@@ -2164,6 +2164,8 @@ async fn snapshot(app: &Router) -> Value {
         "/stats",
         "/users",
         "/admin/settings",
+        "/custom-fields",
+        "/label-templates",
     ] {
         let (status, mut body) = call(app, Method::GET, path, None).await;
         assert_eq!(status, StatusCode::OK, "{path}: {body}");
@@ -2266,6 +2268,14 @@ async fn backup_and_restore() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/label-templates",
+        Some(json!({ "name": "Small", "design": { "width_mm": 40, "lines": [] } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
     let (status, photo) = upload(
         &app,
         &[("spool_id", &id), ("caption", "Top")],
@@ -2922,4 +2932,84 @@ async fn live_updates() {
     assert!(next_change(&mut to_alice).await.is_some());
     assert_eq!(next_change(&mut to_bob).await, None);
     assert_eq!(next_change(&mut to_carol).await, None);
+}
+
+#[tokio::test]
+async fn label_templates() {
+    let pool = test_db().await;
+    let st = state(pool);
+    let (alice, _) = as_user_in(st.clone(), "alice").await;
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+
+    let design = json!({ "width_mm": 50, "height_mm": 30, "qr": "left", "lines": [{ "field": "color", "size": "lg", "bold": true }] });
+    let (status, t) = call(
+        &alice,
+        Method::POST,
+        "/label-templates",
+        Some(json!({ "name": " Shelf ", "design": design })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{t}");
+    assert_eq!(t["name"], "Shelf");
+    assert_eq!(t["design"], design);
+    let uri = format!("/label-templates/{}", t["id"].as_str().unwrap());
+
+    for (body, want) in [
+        (
+            json!({ "name": "shelf", "design": {} }),
+            StatusCode::CONFLICT,
+        ),
+        (
+            json!({ "name": " ", "design": {} }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "name": "List", "design": [1, 2] }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "name": "Big", "design": { "x": "y".repeat(20_000) } }),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, err) = call(&alice, Method::POST, "/label-templates", Some(body)).await;
+        assert_eq!(status, want, "{err}");
+    }
+
+    // Each account has its own.
+    let (_, list) = call(&bob, Method::GET, "/label-templates", None).await;
+    assert_eq!(list, json!([]));
+    let (status, _) = call(
+        &bob,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "Mine", "design": {} })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        "/label-templates",
+        Some(json!({ "name": "Shelf", "design": {} })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, t) = call(
+        &alice,
+        Method::PUT,
+        &uri,
+        Some(json!({ "name": "Drawer", "design": { "qr": "none" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+    let (_, list) = call(&alice, Method::GET, "/label-templates", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["name"], "Drawer");
+    assert_eq!(list[0]["design"], json!({ "qr": "none" }));
+    let (status, _) = call(&alice, Method::DELETE, &uri, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = call(&alice, Method::GET, "/label-templates", None).await;
+    assert_eq!(list, json!([]));
 }

@@ -54,7 +54,7 @@ rollcall/
 ├── backend/
 │   ├── Cargo.toml
 │   ├── migrations/
-│   │   ├── postgres/            # 0001..0009, applied in order
+│   │   ├── postgres/            # 0001..0012, applied in order
 │   │   ├── sqlite/              # the same schema for SQLite
 │   │   └── mysql/               # the same schema for MySQL/MariaDB
 │   ├── src/
@@ -126,5 +126,6 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **Times are UTC**, set by the app (`db::now`) rather than the database, so every backend stores the same values: `TIMESTAMPTZ`, `DATETIME(6)`, or RFC 3339 text on SQLite.
 - **One set of queries.** They're written once, with `$1` placeholders, in SQL all three databases understand (no `ILIKE`, `FILTER`, `RETURNING`, or `::` casts). `db::Query` collects the values and binds them with each driver's types; for MySQL, `$N` becomes `?`. The few statements that differ, such as upserts, come from helpers in `db`. Rows decode with `sqlx::FromRow`, and `db::Dec` reads `NUMERIC` columns on SQLite, which has no decimal type.
 - **TD value** (HueForge transmission distance) is stored per filament.
+- **Label designs** (`label_templates`) are JSON the labels page writes and reads (`frontend/src/lib/util/labelDesign.ts`); the server checks only that each is a JSON object of at most 16 KB.
 - **Live updates** need no table. After a signed-in change succeeds, `events::announce` sends the first part of its path (the topic) and the tab's `X-Rollcall-Client` id to the accounts that can see it: the actor and everyone they share locations with in either direction, counted before and after the change so an unshare reaches the other account. `GET /api/events` passes on the ones for the signed-in account. They live in memory, so one Rollcall process serves them; a page that reconnects reloads everything.
 - **Dashboard** totals are counted over the spools you can see; each spool is low by its owner's threshold in `user_settings` (default 200 g).
