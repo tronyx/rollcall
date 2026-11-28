@@ -13,6 +13,8 @@ export interface Spool {
 	initial_weight_g: number;
 	remaining_weight_g: number;
 	tare_weight_g: number | null;
+	/** Filament without a spool of its own. */
+	is_refill: boolean;
 	remaining_pct: number;
 	is_low_stock: boolean;
 	purchase_price: number | null;
@@ -167,6 +169,7 @@ export interface UpdateSpool {
 	status: SpoolStatus;
 	initial_weight_g: number;
 	tare_weight_g: number | null;
+	is_refill: boolean;
 	purchase_price: number | null;
 	currency: string;
 	purchase_date: string | null;
@@ -188,6 +191,7 @@ export interface CreateSpool {
 	initial_weight_g: number;
 	remaining_weight_g?: number | null;
 	tare_weight_g?: number | null;
+	is_refill?: boolean;
 	purchase_price?: number | null;
 	currency?: string | null;
 	purchase_date?: string | null;

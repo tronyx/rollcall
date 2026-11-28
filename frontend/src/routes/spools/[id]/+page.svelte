@@ -412,7 +412,9 @@
 					<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
 						<dt class="text-slate-500">Net weight</dt>
 						<dd>{grams(spool.initial_weight_g)}</dd>
-						<dt class="text-slate-500">Empty spool</dt>
+						<dt class="text-slate-500">Comes as</dt>
+						<dd>{spool.is_refill ? 'Refill' : 'Spool'}</dd>
+						<dt class="text-slate-500">{spool.is_refill ? 'Reusable spool' : 'Empty spool'}</dt>
 						<dd>{spool.tare_weight_g != null ? grams(spool.tare_weight_g) : '—'}</dd>
 						<dt class="text-slate-500">Acquired</dt>
 						<dd>{acquiredLine(spool) ?? '—'}</dd>

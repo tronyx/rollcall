@@ -14,6 +14,7 @@
 		AcquisitionKind
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from './AcquisitionFields.svelte';
+	import SpoolKindField from './SpoolKindField.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
 	import { storeName } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
@@ -49,6 +50,7 @@
 		initial_weight_g: number | null;
 		remaining_weight_g: number | null;
 		tare_weight_g: number | null;
+		is_refill: boolean;
 		purchase_price: number | null;
 		purchase_date: string;
 		vendor: string;
@@ -81,6 +83,7 @@
 		initial_weight_g: 1000,
 		remaining_weight_g: null,
 		tare_weight_g: null,
+		is_refill: false,
 		purchase_price: null,
 		purchase_date: today(),
 		vendor: '',
@@ -104,6 +107,15 @@
 	let hexTouched = $state(false);
 	// The catalog color the form was filled from, if any.
 	let fromCatalog = $state<CatalogEntry | null>(null);
+	// The empty spool weight the catalog gave, if any.
+	let catalogTare: number | null = null;
+
+	/** A refill has no spool of its own, so the maker's spool weight doesn't apply. */
+	function kindChanged(refill: boolean) {
+		if (catalogTare == null) return;
+		if (refill && form.tare_weight_g === catalogTare) form.tare_weight_g = null;
+		if (!refill && form.tare_weight_g == null) form.tare_weight_g = catalogTare;
+	}
 
 	$effect(() => {
 		if (!dialog) return;
@@ -196,7 +208,9 @@
 			},
 			null
 		);
-		form.tare_weight_g = size?.tare_g ?? null;
+		// The maker's empty spool; a refill doesn't come with one.
+		catalogTare = size?.tare_g ?? null;
+		form.tare_weight_g = form.is_refill ? null : catalogTare;
 		hexTouched = !!e.color_hex;
 		fromCatalog = e;
 		step = 'review';
@@ -244,13 +258,14 @@
 					source_url: parsed?.final_url ?? (text(url) || null),
 					image_url: text(form.image_url),
 					density_g_cm3: fromCatalog?.density_g_cm3 ?? null,
-					typical_tare_g: fromCatalog ? num(form.tare_weight_g) : null,
+					typical_tare_g: fromCatalog ? catalogTare : null,
 					spec_source: parsed ? (usedLlm ? 'llm' : 'scraped') : fromCatalog ? 'scraped' : 'manual',
 					scrape_raw: parsed ?? undefined
 				},
 				initial_weight_g: form.initial_weight_g,
 				remaining_weight_g: num(form.remaining_weight_g),
 				tare_weight_g: num(form.tare_weight_g),
+				is_refill: form.is_refill,
 				purchase_price: num(form.purchase_price),
 				currency: parsed?.draft.currency ?? null,
 				purchase_date: form.purchase_date || null,
@@ -528,6 +543,7 @@
 
 			<section class="grid grid-cols-2 gap-3">
 				<h3 class="col-span-2 text-sm font-semibold">This spool</h3>
+				<SpoolKindField bind:refill={form.is_refill} onchange={kindChanged} {label} />
 				<label>
 					<span class={label}>Net weight (g) *</span>
 					<input
@@ -551,12 +567,14 @@
 					/>
 				</label>
 				<label>
-					<span class={label}>Empty spool weight (g)</span>
+					<span class={label}>
+						{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
+					</span>
 					<input
 						type="number"
 						inputmode="decimal"
 						min="0"
-						placeholder="for weigh-ins"
+						placeholder={form.is_refill ? 'if you weigh it on one' : 'for weigh-ins'}
 						bind:value={form.tare_weight_g}
 						class={input}
 					/>

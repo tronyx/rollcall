@@ -74,6 +74,13 @@
 				<span class="rounded-full px-2 py-0.5 text-xs font-medium {statusStyles[spool.status]}">
 					{spool.status}
 				</span>
+				{#if spool.is_refill}
+					<span
+						class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
+					>
+						refill
+					</span>
+				{/if}
 			</div>
 			<p class="truncate text-sm text-slate-600 dark:text-slate-400">
 				{spool.brand_name} · {spool.material_code}{spool.product_name

@@ -802,6 +802,25 @@ async fn acquisition_and_discount() {
     assert!(g["purchase_price"].is_null());
     assert_eq!(g["discounted"], false);
     assert!(g["discount_note"].is_null());
+    assert_eq!(g["is_refill"], false);
+
+    // A refill, then edited back to a spool.
+    assert_eq!(plain["is_refill"], false);
+    let mut body = new_spool("Green", "#00FF00", 1000.0);
+    body["is_refill"] = json!(true);
+    let (status, r) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{r}");
+    assert_eq!(r["is_refill"], true);
+    let rid = r["id"].as_str().unwrap();
+    let (_, r) = call(&app, Method::GET, &format!("/spools/{rid}"), None).await;
+    assert_eq!(r["is_refill"], true);
+    let edit = json!({
+        "filament_id": r["filament_id"], "status": "sealed", "initial_weight_g": 1000,
+        "currency": "USD", "is_refill": false
+    });
+    let (status, r) = call(&app, Method::PUT, &format!("/spools/{rid}"), Some(edit)).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["is_refill"], false);
 }
 
 #[tokio::test]
@@ -2365,10 +2384,10 @@ async fn spools_csv_import_and_export() {
             .contains("colour")
     );
 
-    let good = "\u{feff}brand,material,product,color,color_hex,status,location,initial_weight_g,remaining_weight_g,purchase_price,currency,purchase_date,discounted,discount_note,notes\n\
-        polymaker,pla,PolyTerra,Charcoal Black,222,active,Dry box 1,1000,640.5,19.99,usd,2026-10-01,yes,Black Friday,\"Note, with a comma\"\n\
-        Esun,PETG,,Blue,,,,\"1,000\",,,,,,,\n\
-        ,,,,,,,,,,,,,,\n";
+    let good = "\u{feff}brand,material,product,color,color_hex,status,location,initial_weight_g,remaining_weight_g,purchase_price,currency,purchase_date,discounted,discount_note,notes,refill\n\
+        polymaker,pla,PolyTerra,Charcoal Black,222,active,Dry box 1,1000,640.5,19.99,usd,2026-10-01,yes,Black Friday,\"Note, with a comma\",yes\n\
+        Esun,PETG,,Blue,,,,\"1,000\",,,,,,,,\n\
+        ,,,,,,,,,,,,,,,\n";
     let (status, body) = post_text(&app, "/spools/import", good).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["created"], 2);
@@ -2386,10 +2405,12 @@ async fn spools_csv_import_and_export() {
     assert_eq!(pt["remaining_weight_g"], 640.5);
     assert_eq!(pt["currency"], "USD");
     assert_eq!(pt["discounted"], true);
+    assert_eq!(pt["is_refill"], true);
     assert_eq!(pt["notes"], "Note, with a comma");
     let blue = list.iter().find(|s| s["color_name"] == "Blue").unwrap();
     assert_eq!(blue["initial_weight_g"], 1000.0);
     assert_eq!(blue["status"], "sealed");
+    assert_eq!(blue["is_refill"], false);
 
     // Out again: a header and one line per spool, which imports as it is.
     let (status, csv) = get_text(&app, "/spools/export.csv").await;
@@ -2397,7 +2418,7 @@ async fn spools_csv_import_and_export() {
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(lines.len(), 3, "{csv}");
     assert!(lines[0].starts_with("label_code,brand,material,product,color,"));
-    assert!(csv.contains("Polymaker,PLA,PolyTerra,Charcoal Black,#222222,1.75,active,Dry box 1,1000,640.5,,19.99,USD,2026-10-01,,bought,true,Black Friday,,\"Note, with a comma\""), "{csv}");
+    assert!(csv.contains("Polymaker,PLA,PolyTerra,Charcoal Black,#222222,1.75,active,Dry box 1,1000,640.5,,true,19.99,USD,2026-10-01,,bought,true,Black Friday,,\"Note, with a comma\""), "{csv}");
 
     let (status, body) = post_text(&app, "/spools/import", &csv).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

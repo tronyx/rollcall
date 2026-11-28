@@ -47,6 +47,8 @@ You can also paste a product link from Amazon or a manufacturer's store and sele
 
 You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location.
 
+Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. A refill is filament sold without a spool of its own, to put on a reusable spool. For a refill, the empty spool weight is that reusable spool's, for weighing it on one, and the catalog's spool weight isn't filled in. Refills have a **refill** tag on their card.
+
 [Link parser](link-parser.md) explains how a page is read.
 
 ## ⚖️ Updating the weight
@@ -78,7 +80,7 @@ Select a spool's color name to open its page. It has:
   - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight, so set that first.
   - **Set remaining**: type the remaining weight directly. Rollcall logs the difference as a correction.
 - The full weight history, with **Undo** on the latest change.
-- **This spool**: edit the status, location, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
+- **This spool**: edit the status, location, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
 - **Filament**: edit the brand, material, color, swatch, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
 - **Humidity**: hygrometer readings for this spool. See below.
 - **Tuned settings**: what you've dialed in for this filament on each printer. See below.
@@ -204,6 +206,7 @@ To add many spools at once, fill in a CSV file with the same columns and choose 
 | `product`, `color_hex`, `diameter_mm` | `color_hex` like `#1A2B3C`; `diameter_mm` 1.75 (the default), 2.85 or 3 |
 | `status`, `location` | `sealed` (the default), `active`, `drying`, `empty` or `archived`. A location you don't have yet is created |
 | `remaining_weight_g`, `tare_weight_g` | `remaining_weight_g` defaults to `initial_weight_g` |
+| `refill` | `true` for a refill (filament without a spool of its own), `false` (the default) for a spool |
 | `purchase_price`, `currency`, `purchase_date`, `vendor` | `purchase_date` like `2026-11-28`; `currency` like `USD` |
 | `acquisition`, `discounted`, `discount_note` | `bought` (the default), `gift` or `other`; `discounted` is `true` or `false` |
 | `label_code`, `lot_number`, `notes` | |

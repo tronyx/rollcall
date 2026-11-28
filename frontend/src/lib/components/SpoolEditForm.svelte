@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { locationLabel, placeable } from '#lib/util/locations.ts';
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
+	import SpoolKindField from '#lib/components/SpoolKindField.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Location, Spool, SpoolStatus } from '#lib/api/types.ts';
 	import { fromLocalInput, toLocalInput } from '#lib/util/format.ts';
@@ -26,6 +27,7 @@
 		status: start.status,
 		initial_weight_g: start.initial_weight_g as number | null,
 		tare_weight_g: start.tare_weight_g,
+		is_refill: start.is_refill,
 		purchase_price: start.purchase_price,
 		currency: start.currency,
 		purchase_date: start.purchase_date ?? '',
@@ -62,6 +64,7 @@
 				status: form.status,
 				initial_weight_g: initial,
 				tare_weight_g: num(form.tare_weight_g),
+				is_refill: form.is_refill,
 				purchase_price: num(form.purchase_price),
 				currency: form.currency.trim() || 'USD',
 				purchase_date: form.purchase_date || null,
@@ -106,8 +109,11 @@
 		<span class={label}>Net weight (g) *</span>
 		<input type="number" min="1" step="0.1" bind:value={form.initial_weight_g} class={input} />
 	</label>
+	<SpoolKindField bind:refill={form.is_refill} {label} />
 	<label>
-		<span class={label}>Empty spool weight (g)</span>
+		<span class={label}>
+			{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
+		</span>
 		<input type="number" min="0" step="0.1" bind:value={form.tare_weight_g} class={input} />
 	</label>
 	<AcquisitionFields
