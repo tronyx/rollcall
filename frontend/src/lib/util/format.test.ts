@@ -39,6 +39,7 @@ describe('format', () => {
 			'?q=pla&include_empty=true'
 		);
 		expect(toQuery({})).toBe('');
+		expect(toQuery({ fields: { abc: 'Sunlu S4', def: '' } })).toBe('?field.abc=Sunlu+S4');
 	});
 
 	it('formats signed grams for the weight history', () => {

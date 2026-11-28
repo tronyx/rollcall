@@ -13,6 +13,8 @@ import type {
 	AppSettings,
 	Brand,
 	CreateSpool,
+	CustomField,
+	SaveCustomField,
 	Equipment,
 	EquipmentFilter,
 	Filament,
@@ -100,6 +102,13 @@ export function toQuery(params: object): string {
 	const q = new URLSearchParams();
 	for (const [k, v] of Object.entries(params)) {
 		if (v === undefined || v === null || v === '' || v === false) continue;
+		if (k === 'fields' && typeof v === 'object') {
+			// Custom field filters go as `field.<id>=value`.
+			for (const [id, value] of Object.entries(v as Record<string, string>)) {
+				if (value !== '') q.set(`field.${id}`, value);
+			}
+			continue;
+		}
 		q.set(k, String(v));
 	}
 	const s = q.toString();
@@ -145,6 +154,15 @@ export const api = {
 	/** Where the browser downloads your spools as CSV. */
 	spoolsCsvUrl: () => serverUrl('/api/spools/export.csv'),
 	updateSpool: (id: string, body: UpdateSpool) => request<Spool>('PUT', `/spools/${id}`, body),
+	/** Sets custom field values by field id; null clears one. */
+	setCustomValues: (id: string, values: Record<string, string | null>) =>
+		request<Spool>('PUT', `/spools/${id}/custom`, values),
+	customFields: () => request<CustomField[]>('GET', '/custom-fields'),
+	createCustomField: (body: SaveCustomField) =>
+		request<CustomField>('POST', '/custom-fields', body),
+	updateCustomField: (id: string, body: SaveCustomField) =>
+		request<CustomField>('PUT', `/custom-fields/${id}`, body),
+	deleteCustomField: (id: string) => request<void>('DELETE', `/custom-fields/${id}`),
 	deleteSpool: (id: string) => request<void>('DELETE', `/spools/${id}`),
 	adjustWeight: (id: string, body: WeightAdjustment) =>
 		request<WeightChange>('POST', `/spools/${id}/weight`, body),

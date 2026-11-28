@@ -47,6 +47,36 @@ export interface Spool {
 	access: Access;
 	/** The owner's username, when the spool isn't yours. */
 	owner_username: string | null;
+	/** The owner's custom fields, each with this spool's value or null. */
+	custom: CustomValue[];
+}
+
+export type FieldKind = 'text' | 'number' | 'boolean' | 'choice' | 'date';
+
+/** A field you add to your spools. */
+export interface CustomField {
+	id: string;
+	name: string;
+	kind: FieldKind;
+	/** For kind `choice`. */
+	choices: string[];
+	sort_order: number;
+}
+
+export interface SaveCustomField {
+	name: string;
+	/** Only when creating; a field's kind can't change. */
+	kind?: FieldKind;
+	choices?: string[];
+	sort_order?: number;
+}
+
+export interface CustomValue {
+	field_id: string;
+	name: string;
+	kind: FieldKind;
+	choices: string[];
+	value: string | null;
 }
 
 export interface SpoolFilter {
@@ -59,6 +89,8 @@ export interface SpoolFilter {
 	color?: string;
 	low_stock?: boolean;
 	include_empty?: boolean;
+	/** Custom field filters, by field id. */
+	fields?: Record<string, string>;
 }
 
 export interface FilamentSpecs {

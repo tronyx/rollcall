@@ -184,9 +184,16 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 - **Locations**: add, rename, reorder, and delete the places where your spools live. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location.
 - **Printers**: add your printers with their nozzle size, and pick one as the default. Tuned print settings per printer will use these.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
+- **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
 - **Accounts** (admins only): turn registration on or off, and manage accounts.
 - **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. See [Docker](docker.md#-backups).
+
+## 🧩 Custom fields
+
+Add your own fields to every spool in **Settings › Custom fields**: text, a number, yes or no, a date, or a list of choices, such as the dryer you use or a shop note. Fill them in under **Custom fields** on a spool's page; the ones with a value show on the spool's card too. On the spool list, pick a field under **Any custom field** to show only the spools with a value: text matches any part of it, and the others match exactly.
+
+The order number sets the order the fields appear in. A field's type can't change after you add it, and deleting a field deletes its values on every spool. People you share a location with see your fields on your spools there, and can fill them in if they can edit.
 
 ## 📑 Spreadsheets
 
@@ -217,6 +224,8 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | Method and path | What it does |
 | --- | --- |
 | `GET /api/spools`, `POST /api/spools` | List or add spools |
+| `GET`, `POST /api/custom-fields`; `PUT`, `DELETE /api/custom-fields/{id}` | Your custom fields |
+| `PUT /api/spools/{id}/custom` | Set a spool's custom values: `{ "<field id>": "value" or null }`. Filter the spool list with `field.<field id>=value` |
 | `GET /api/spools/export.csv`, `POST /api/spools/import` | Your spools as CSV, or add spools from CSV sent as the request body |
 | `GET`, `PUT`, `DELETE /api/spools/{id}` | Read, change, or delete a spool |
 | `POST /api/spools/{id}/weight` | Adjust the weight, log a print, or record a weigh-in |

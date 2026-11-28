@@ -14,6 +14,7 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import FilamentEditForm from '#lib/components/FilamentEditForm.svelte';
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
+	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import TunedSettingsSection from '#lib/components/TunedSettingsSection.svelte';
@@ -534,6 +535,8 @@
 			{#if filament}
 				<TunedSettingsSection {filament} {card} readonly={!isOwner} />
 			{/if}
+
+			<CustomFieldsSection bind:spool {card} readonly={!canEdit} />
 
 			<HumiditySection spoolId={spool.id} {card} readonly={!canEdit} />
 

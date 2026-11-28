@@ -4,6 +4,7 @@
 	import type { AppSettings, Location, Printer } from '#lib/api/types.ts';
 	import AccountSettings from '#lib/components/AccountSettings.svelte';
 	import BackupsSettings from '#lib/components/BackupsSettings.svelte';
+	import CustomFieldsSettings from '#lib/components/CustomFieldsSettings.svelte';
 	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
 	import PrintersSettings from '#lib/components/PrintersSettings.svelte';
 	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
@@ -132,6 +133,9 @@
 		</section>
 		<section class="{card} lg:col-span-2">
 			<AccountSettings />
+		</section>
+		<section class="{card} lg:col-span-2">
+			<CustomFieldsSettings />
 		</section>
 		<section class="{card} lg:col-span-2">
 			<SpoolCsvSettings />

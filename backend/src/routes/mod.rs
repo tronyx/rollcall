@@ -18,6 +18,7 @@ use tower_http::{
 
 mod auth;
 mod backups;
+mod custom;
 mod equipment;
 mod filaments;
 mod humidity;
@@ -36,6 +37,7 @@ pub fn api(state: AppState) -> Router {
         .merge(auth::routes())
         .merge(backups::routes())
         .merge(spools::routes())
+        .merge(custom::routes())
         .merge(filaments::routes())
         .merge(lookups::routes())
         .merge(stats::routes())

@@ -108,6 +108,16 @@
 				{#if spool.label_code}<span class="font-mono">#{spool.label_code}</span>{/if}
 				{#if Number(spool.diameter_mm) !== 1.75}<span>{spool.diameter_mm} mm</span>{/if}
 			</p>
+			{#if spool.custom?.some((c) => c.value !== null)}
+				<p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
+					{#each spool.custom.filter((c) => c.value !== null) as c (c.field_id)}
+						<span>
+							{c.name}:
+							{c.kind === 'boolean' ? (c.value === 'true' ? 'yes' : 'no') : c.value}
+						</span>
+					{/each}
+				</p>
+			{/if}
 		</div>
 	</header>
 

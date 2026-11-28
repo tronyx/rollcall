@@ -56,6 +56,11 @@ pub struct SpoolView {
     pub access: String,
     /// The owner's username, when the spool isn't yours.
     pub owner_username: Option<String>,
+    #[serde(skip)]
+    pub owner_id: Uuid,
+    /// The owner's custom fields, each with this spool's value or null.
+    #[sqlx(skip)]
+    pub custom: Vec<super::CustomValue>,
 }
 
 /// Query-string filters for `GET /api/spools`.
@@ -77,6 +82,9 @@ pub struct SpoolFilter {
     /// Include empty and archived spools. Off by default.
     #[serde(default)]
     pub include_empty: bool,
+    /// Custom field filters, from `field.<id>=value` in the query string.
+    #[serde(skip)]
+    pub fields: Vec<(Uuid, String)>,
 }
 
 /// `POST /api/spools`. Give either `filament_id` (existing product) or

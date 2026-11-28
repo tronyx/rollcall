@@ -3,6 +3,7 @@
 //! against each of them.
 
 pub mod accounts;
+pub mod custom;
 pub mod equipment;
 pub mod filaments;
 pub mod humidity;

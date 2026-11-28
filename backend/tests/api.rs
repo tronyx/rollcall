@@ -2240,6 +2240,22 @@ async fn backup_and_restore() {
     let (status, t) = call(&app, Method::PUT, &format!("/filaments/{fil}/tuned"), Some(json!({ "printer_id": printer["id"], "nozzle_temp_c": 215, "flow_ratio": 0.98, "verified": true }))).await;
     assert_eq!(status, StatusCode::OK, "{t}");
     let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR fake png body";
+    let (_, field) = call(
+        &app,
+        Method::POST,
+        "/custom-fields",
+        Some(json!({ "name": "Dryer", "kind": "text" })),
+    )
+    .await;
+    let field_id = field["id"].as_str().unwrap();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{id}/custom"),
+        Some(json!({ field_id: "Sunlu" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
     let (status, photo) = upload(
         &app,
         &[("spool_id", &id), ("caption", "Top")],
@@ -2565,4 +2581,196 @@ async fn spools_csv_import_and_export() {
     let mut b: Vec<&str> = lines[1..].to_vec();
     b.sort();
     assert_eq!(a, b);
+}
+
+/// Custom fields: define them, set values on spools, filter by them, and
+/// they come back from a backup.
+#[tokio::test]
+async fn custom_fields() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+
+    let (status, dryer) = call(&app, Method::POST, "/custom-fields", Some(json!({ "name": "Dryer", "kind": "choice", "choices": ["Sunlu S4", "Polymaker PolyDryer", "sunlu s4", " "] }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{dryer}");
+    assert_eq!(dryer["choices"], json!(["Sunlu S4", "Polymaker PolyDryer"]));
+    let (_, hours) = call(
+        &app,
+        Method::POST,
+        "/custom-fields",
+        Some(json!({ "name": "Print hours", "kind": "number", "sort_order": 1 })),
+    )
+    .await;
+    let (_, shop) = call(
+        &app,
+        Method::POST,
+        "/custom-fields",
+        Some(json!({ "name": "Shop note", "kind": "text", "sort_order": 2 })),
+    )
+    .await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/custom-fields",
+        Some(json!({ "name": "dryer", "kind": "text" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/custom-fields",
+        Some(json!({ "name": "Empty", "kind": "choice" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (_, a) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Black", "#000000", 1000.0)),
+    )
+    .await;
+    let (_, b) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("White", "#ffffff", 1000.0)),
+    )
+    .await;
+    let (a, b) = (
+        a["id"].as_str().unwrap().to_string(),
+        b["id"].as_str().unwrap().to_string(),
+    );
+    let (dryer_id, hours_id, shop_id) = (
+        dryer["id"].as_str().unwrap(),
+        hours["id"].as_str().unwrap(),
+        shop["id"].as_str().unwrap(),
+    );
+
+    let (status, s) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{a}/custom"),
+        Some(json!({ dryer_id: "sunlu s4", hours_id: "12.50", shop_id: "Bought at the Fair" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    let custom = s["custom"].as_array().unwrap();
+    assert_eq!(custom.len(), 3);
+    assert_eq!(custom[0]["name"], "Dryer");
+    assert_eq!(custom[0]["value"], "Sunlu S4");
+    assert_eq!(custom[1]["value"], "12.5");
+    let (_, s) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{b}/custom"),
+        Some(json!({ dryer_id: "Polymaker PolyDryer", hours_id: 3 })),
+    )
+    .await;
+    assert_eq!(s["custom"][2]["value"], Value::Null);
+
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{a}/custom"),
+        Some(json!({ dryer_id: "Oven" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{a}/custom"),
+        Some(json!({ hours_id: "lots" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Filters.
+    let ids = |v: &Value| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let (_, l) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?field.{dryer_id}=SUNLU%20S4"),
+        None,
+    )
+    .await;
+    assert_eq!(ids(&l), vec![a.clone()]);
+    let (_, l) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?field.{hours_id}=3.0"),
+        None,
+    )
+    .await;
+    assert_eq!(ids(&l), vec![b.clone()]);
+    let (_, l) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?field.{shop_id}=fair&field.{hours_id}=12.5"),
+        None,
+    )
+    .await;
+    assert_eq!(ids(&l), vec![a.clone()]);
+    let (_, l) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?field.{shop_id}=nope"),
+        None,
+    )
+    .await;
+    assert_eq!(ids(&l).len(), 0);
+    let (status, _) = call(&app, Method::GET, "/spools?field.not-an-id=1", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Clearing a value, renaming, and deleting a field.
+    let (_, s) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{a}/custom"),
+        Some(json!({ shop_id: null })),
+    )
+    .await;
+    assert_eq!(s["custom"][2]["value"], Value::Null);
+    let (status, f) = call(
+        &app,
+        Method::PUT,
+        &format!("/custom-fields/{hours_id}"),
+        Some(json!({ "name": "Hours printed", "sort_order": 5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/custom-fields/{hours_id}"),
+        Some(json!({ "name": "Hours", "kind": "text" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/custom-fields/{dryer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{a}"), None).await;
+    let names: Vec<&str> = s["custom"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["Shop note", "Hours printed"]);
+    let (_, list) = call(&app, Method::GET, "/custom-fields", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
 }
