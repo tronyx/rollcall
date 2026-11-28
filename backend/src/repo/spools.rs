@@ -1,47 +1,46 @@
-use super::{contains_pattern, filaments, lookups};
+use super::{contains_pattern, filaments, lookups, spool_access};
 use crate::{
+    db::{Db, Dec, OptDec, Tx, ilike, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Access, AcquisitionKind, CreateSpool, LocationKind, SpoolFilter, SpoolStatus, SpoolView,
-        UpdateSpool, WeightAdjustment, WeightEvent, WeightEventKind, trim_opt,
+        Access, CreateSpool, SpoolFilter, SpoolStatus, SpoolView, UpdateSpool, WeightAdjustment,
+        WeightEvent, WeightEventKind, trim_opt,
     },
 };
-use rust_decimal::Decimal;
-use sqlx::PgPool;
+use rust_decimal::{Decimal, RoundingStrategy};
 use uuid::Uuid;
 
 /// Weigh-ins may read a little over the label weight; matches the DB check.
 const MAX_OVERFILL: Decimal = Decimal::from_parts(110, 0, 0, false, 2); // 1.10
 
 async fn query_spools(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     id: Option<Uuid>,
     f: &SpoolFilter,
 ) -> AppResult<Vec<SpoolView>> {
-    let q = f.q.as_deref().and_then(contains_pattern);
+    let pattern = f.q.as_deref().and_then(contains_pattern);
     let color = f.color.as_deref().and_then(contains_pattern);
-    let rows = sqlx::query_as!(
-        SpoolView,
+    let access = spool_access("s.owner_id", "s.location_id", "$11");
+    let sql = format!(
         r#"
         SELECT
-            s.id, s.label_code, s.status AS "status: SpoolStatus",
+            s.id, s.label_code, s.status,
             s.initial_weight_g, s.remaining_weight_g, s.tare_weight_g,
-            round(100 * s.remaining_weight_g / s.initial_weight_g, 1) AS "remaining_pct!",
             (s.status NOT IN ('empty', 'archived')
-                AND s.remaining_weight_g < st.low_stock_threshold_g) AS "is_low_stock!",
+                AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock,
             s.purchase_price, s.currency, s.purchase_date, s.vendor,
-            s.acquisition AS "acquisition: AcquisitionKind", s.discounted, s.discount_note,
+            s.acquisition, s.discounted, s.discount_note,
             s.lot_number,
             s.opened_at, s.last_dried_at, s.emptied_at, s.notes, s.created_at, s.updated_at,
             f.id AS filament_id, f.product_name, f.color_name, f.color_hex, f.color_hex_secondary,
             f.diameter_mm, f.image_url,
             b.id AS brand_id, b.name AS brand_name,
             m.id AS material_id, m.code AS material_code,
-            l.id AS "location_id?", l.name AS "location_name?",
-            l.kind AS "location_kind?: LocationKind",
-            spool_access(s.owner_id, s.location_id, $11) AS "access!",
-            CASE WHEN s.owner_id = $11 THEN NULL ELSE u.username END AS "owner_username?"
+            l.id AS location_id, l.name AS location_name,
+            l.kind AS location_kind,
+            {access} AS access,
+            CASE WHEN s.owner_id = $11 THEN NULL ELSE u.username END AS owner_username
         FROM spools s
         JOIN users u          ON u.id = s.owner_id
         JOIN filaments f      ON f.id = s.filament_id
@@ -49,56 +48,70 @@ async fn query_spools(
         JOIN materials m      ON m.id = f.material_id
         LEFT JOIN locations l ON l.id = s.location_id
         JOIN user_settings st ON st.user_id = s.owner_id
-        WHERE spool_access(s.owner_id, s.location_id, $11) IS NOT NULL
-          AND ($1::uuid IS NULL OR s.id = $1)
-          AND ($2::text IS NULL OR m.code = upper($2))
-          AND ($3::text IS NULL OR m.family = upper($3) OR m.code = upper($3))
-          AND ($4::uuid IS NULL OR f.brand_id = $4)
-          AND ($5::uuid IS NULL OR s.location_id = $5)
-          AND ($6::spool_status IS NULL OR s.status = $6)
-          AND ($7::text IS NULL OR f.color_name ILIKE $7)
+        WHERE {access} IS NOT NULL
+          AND ($1 IS NULL OR s.id = $1)
+          AND ($2 IS NULL OR m.code = upper($2))
+          AND ($3 IS NULL OR m.family = upper($3) OR m.code = upper($3))
+          AND ($4 IS NULL OR f.brand_id = $4)
+          AND ($5 IS NULL OR s.location_id = $5)
+          AND ($6 IS NULL OR s.status = $6)
+          AND ($7 IS NULL OR {color_like})
           AND (NOT $8 OR (s.status NOT IN ('empty', 'archived')
                           AND s.remaining_weight_g < st.low_stock_threshold_g))
-          AND ($9 OR $1::uuid IS NOT NULL OR $6::spool_status IS NOT NULL
+          AND ($9 OR $1 IS NOT NULL OR $6 IS NOT NULL
                OR s.status NOT IN ('empty', 'archived'))
-          AND ($10::text IS NULL
-               OR b.name ILIKE $10
-               OR f.color_name ILIKE $10
-               OR coalesce(f.product_name, '') ILIKE $10
-               OR m.code ILIKE $10
-               OR coalesce(s.label_code, '') ILIKE $10
-               OR coalesce(s.notes, '') ILIKE $10)
+          AND ($10 IS NULL
+               OR {brand_like}
+               OR {color_like10}
+               OR {product_like}
+               OR {code_like}
+               OR {label_like}
+               OR {notes_like})
         ORDER BY
             CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
                           WHEN 'empty' THEN 3 ELSE 4 END,
             lower(b.name), m.code, lower(f.color_name), s.created_at
         "#,
-        id,
-        f.material.as_deref(),
-        f.material_family.as_deref(),
-        f.brand_id,
-        f.location_id,
-        f.status as Option<SpoolStatus>,
-        color,
-        f.low_stock,
-        f.include_empty,
-        q,
-        me,
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
+        color_like = ilike("f.color_name", "$7"),
+        brand_like = ilike("b.name", "$10"),
+        color_like10 = ilike("f.color_name", "$10"),
+        product_like = ilike("coalesce(f.product_name, '')", "$10"),
+        code_like = ilike("m.code", "$10"),
+        label_like = ilike("coalesce(s.label_code, '')", "$10"),
+        notes_like = ilike("coalesce(s.notes, '')", "$10"),
+    );
+    let rows: Vec<SpoolView> = pool
+        .all(
+            q(sql)
+                .bind(id)
+                .bind(f.material.as_deref())
+                .bind(f.material_family.as_deref())
+                .bind(f.brand_id)
+                .bind(f.location_id)
+                .bind(f.status)
+                .bind(color)
+                .bind(f.low_stock)
+                .bind(f.include_empty)
+                .bind(pattern)
+                .bind(me),
+        )
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|mut s| {
+            // Here rather than in SQL, so it rounds the same on every backend.
+            s.remaining_pct = (Decimal::ONE_HUNDRED * s.remaining_weight_g / s.initial_weight_g)
+                .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
+            s
+        })
+        .collect())
 }
 
-pub async fn list_spools(
-    pool: &PgPool,
-    me: Uuid,
-    filter: &SpoolFilter,
-) -> AppResult<Vec<SpoolView>> {
+pub async fn list_spools(pool: &Db, me: Uuid, filter: &SpoolFilter) -> AppResult<Vec<SpoolView>> {
     query_spools(pool, me, None, filter).await
 }
 
-pub async fn get_spool(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<SpoolView> {
+pub async fn get_spool(pool: &Db, me: Uuid, id: Uuid) -> AppResult<SpoolView> {
     query_spools(pool, me, Some(id), &SpoolFilter::default())
         .await?
         .into_iter()
@@ -107,24 +120,24 @@ pub async fn get_spool(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<SpoolView
 }
 
 /// What you may do with a spool, and who owns it. Not found if you can't see it.
-pub async fn access(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<(Access, Uuid)> {
-    let row = sqlx::query!(
-        r#"
-        SELECT spool_access(owner_id, location_id, $2) AS access, owner_id AS "owner_id!"
-        FROM spools WHERE id = $1 AND owner_id IS NOT NULL
-        "#,
-        id,
-        me
-    )
-    .fetch_optional(pool)
-    .await?
-    .ok_or(AppError::NotFound("spool"))?;
-    let access = Access::parse(row.access.as_deref()).ok_or(AppError::NotFound("spool"))?;
-    Ok((access, row.owner_id))
+pub async fn access(pool: &Db, me: Uuid, id: Uuid) -> AppResult<(Access, Uuid)> {
+    let (access, owner): (Option<String>, Uuid) = pool
+        .opt(
+            q(format!(
+                "SELECT {} AS access, owner_id FROM spools WHERE id = $1 AND owner_id IS NOT NULL",
+                spool_access("owner_id", "location_id", "$2")
+            ))
+            .bind(id)
+            .bind(me),
+        )
+        .await?
+        .ok_or(AppError::NotFound("spool"))?;
+    let access = Access::parse(access.as_deref()).ok_or(AppError::NotFound("spool"))?;
+    Ok((access, owner))
 }
 
 /// The spool's owner, if you may change the spool.
-pub async fn require_edit(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<Uuid> {
+pub async fn require_edit(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Uuid> {
     let (access, owner) = access(pool, me, id).await?;
     if !access.can_edit() {
         return Err(AppError::Forbidden(
@@ -135,14 +148,14 @@ pub async fn require_edit(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<Uuid> 
 }
 
 /// A filament must belong to the spool's owner.
-async fn check_filament_owner(pool: &PgPool, filament_id: Uuid, owner: Uuid) -> AppResult<()> {
-    let ok = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM filaments WHERE id = $1 AND owner_id = $2) AS "ok!""#,
-        filament_id,
-        owner
-    )
-    .fetch_one(pool)
-    .await?;
+async fn check_filament_owner(pool: &Db, filament_id: Uuid, owner: Uuid) -> AppResult<()> {
+    let ok: bool = pool
+        .scalar(
+            q("SELECT EXISTS (SELECT 1 FROM filaments WHERE id = $1 AND owner_id = $2)")
+                .bind(filament_id)
+                .bind(owner),
+        )
+        .await?;
     if !ok {
         return Err(AppError::NotFound("filament"));
     }
@@ -151,7 +164,7 @@ async fn check_filament_owner(pool: &PgPool, filament_id: Uuid, owner: Uuid) -> 
 
 /// A spool in a location shared with you to edit belongs to the location's
 /// owner; any other new spool is yours.
-pub async fn create_spool(pool: &PgPool, me: Uuid, input: CreateSpool) -> AppResult<SpoolView> {
+pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<SpoolView> {
     if input.initial_weight_g <= Decimal::ZERO {
         return Err(AppError::BadRequest(
             "initial_weight_g must be positive".into(),
@@ -182,52 +195,54 @@ pub async fn create_spool(pool: &PgPool, me: Uuid, input: CreateSpool) -> AppRes
         }
     };
 
-    let spool_id = sqlx::query_scalar!(
-        r#"
+    let spool_id = new_id();
+    tx.run(
+        q(r#"
         INSERT INTO spools (
             filament_id, label_code, location_id, status, initial_weight_g, remaining_weight_g,
             tare_weight_g, purchase_price, currency, purchase_date, vendor, lot_number, notes,
-            acquisition, discounted, discount_note, opened_at, emptied_at, owner_id
+            acquisition, discounted, discount_note, opened_at, emptied_at, owner_id,
+            id, created_at, updated_at
         ) VALUES (
-            $1, $2, $3, $4::spool_status, $5, $6, $7, $8,
+            $1, $2, $3, $4, $5, $6, $7, $8,
             coalesce($9, (SELECT default_currency FROM user_settings WHERE user_id = $17)),
-            $10, $11, $12, $13, $14::acquisition_kind, $15, CASE WHEN $15 THEN $16 END,
-            CASE WHEN $4::spool_status IN ('active', 'drying') THEN now() END,
-            CASE WHEN $4::spool_status = 'empty' THEN now() END,
-            $17
+            $10, $11, $12, $13, $14, $15, CASE WHEN $15 THEN $16 END,
+            CASE WHEN $4 IN ('active', 'drying') THEN $19 END,
+            CASE WHEN $4 = 'empty' THEN $19 END,
+            $17, $18, $19, $19
         )
-        RETURNING id
-        "#,
-        filament_id,
-        trim_opt(input.label_code),
-        input.location_id,
-        input.status as SpoolStatus,
-        input.initial_weight_g,
-        remaining,
-        input.tare_weight_g,
-        input.purchase_price,
-        currency,
-        input.purchase_date,
-        trim_opt(input.vendor),
-        trim_opt(input.lot_number),
-        trim_opt(input.notes),
-        input.acquisition as AcquisitionKind,
-        input.discounted,
-        trim_opt(input.discount_note),
-        owner,
+        "#)
+        .bind(filament_id)
+        .bind(trim_opt(input.label_code))
+        .bind(input.location_id)
+        .bind(input.status)
+        .bind(input.initial_weight_g)
+        .bind(remaining)
+        .bind(input.tare_weight_g)
+        .bind(input.purchase_price)
+        .bind(currency)
+        .bind(input.purchase_date)
+        .bind(trim_opt(input.vendor))
+        .bind(trim_opt(input.lot_number))
+        .bind(trim_opt(input.notes))
+        .bind(input.acquisition)
+        .bind(input.discounted)
+        .bind(trim_opt(input.discount_note))
+        .bind(owner)
+        .bind(spool_id)
+        .bind(now()),
     )
-    .fetch_one(&mut *tx)
     .await?;
 
-    sqlx::query!(
-        r#"
-        INSERT INTO spool_weight_events (spool_id, kind, delta_g, weight_after_g)
-        VALUES ($1, 'initial', $2, $2)
-        "#,
-        spool_id,
-        remaining
+    tx.run(
+        q(r#"
+        INSERT INTO spool_weight_events (spool_id, kind, delta_g, weight_after_g, created_at)
+        VALUES ($1, 'initial', $2, $2, $3)
+        "#)
+        .bind(spool_id)
+        .bind(remaining)
+        .bind(now()),
     )
-    .execute(&mut *tx)
     .await?;
 
     tx.commit().await?;
@@ -237,7 +252,7 @@ pub async fn create_spool(pool: &PgPool, me: Uuid, input: CreateSpool) -> AppRes
 /// Someone with edit access can move a spool only between the owner's
 /// locations that are shared with them to edit.
 pub async fn update_spool(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     id: Uuid,
     input: UpdateSpool,
@@ -259,13 +274,14 @@ pub async fn update_spool(
         }
         None => {}
     }
-    let res = sqlx::query!(
-        r#"
+    let n = pool
+        .run(
+            q(r#"
         UPDATE spools SET
             filament_id      = $2,
             label_code       = $3,
             location_id      = $4,
-            status           = $5::spool_status,
+            status           = $5,
             initial_weight_g = $6,
             tare_weight_g    = $7,
             purchase_price   = $8,
@@ -275,51 +291,52 @@ pub async fn update_spool(
             lot_number       = $12,
             last_dried_at    = $13,
             notes            = $14,
-            acquisition      = $15::acquisition_kind,
+            acquisition      = $15,
             discounted       = $16,
             discount_note    = CASE WHEN $16 THEN $17 END,
-            opened_at  = CASE WHEN $5::spool_status IN ('active', 'drying', 'empty')
-                              THEN coalesce(opened_at, now()) ELSE opened_at END,
-            emptied_at = CASE WHEN $5::spool_status = 'empty' THEN coalesce(emptied_at, now()) END
+            opened_at  = CASE WHEN $5 IN ('active', 'drying', 'empty')
+                              THEN coalesce(opened_at, $18) ELSE opened_at END,
+            emptied_at = CASE WHEN $5 = 'empty' THEN coalesce(emptied_at, $18) END,
+            updated_at = $18
         WHERE id = $1
-        "#,
-        id,
-        input.filament_id,
-        trim_opt(input.label_code),
-        input.location_id,
-        input.status as SpoolStatus,
-        input.initial_weight_g,
-        input.tare_weight_g,
-        input.purchase_price,
-        input.currency.trim(),
-        input.purchase_date,
-        trim_opt(input.vendor),
-        trim_opt(input.lot_number),
-        input.last_dried_at,
-        trim_opt(input.notes),
-        input.acquisition as AcquisitionKind,
-        input.discounted,
-        trim_opt(input.discount_note),
-    )
-    .execute(pool)
-    .await?;
-    if res.rows_affected() == 0 {
+        "#)
+            .bind(id)
+            .bind(input.filament_id)
+            .bind(trim_opt(input.label_code))
+            .bind(input.location_id)
+            .bind(input.status)
+            .bind(input.initial_weight_g)
+            .bind(input.tare_weight_g)
+            .bind(input.purchase_price)
+            .bind(input.currency.trim())
+            .bind(input.purchase_date)
+            .bind(trim_opt(input.vendor))
+            .bind(trim_opt(input.lot_number))
+            .bind(input.last_dried_at)
+            .bind(trim_opt(input.notes))
+            .bind(input.acquisition)
+            .bind(input.discounted)
+            .bind(trim_opt(input.discount_note))
+            .bind(now()),
+        )
+        .await?;
+    if n == 0 {
         return Err(AppError::NotFound("spool"));
     }
     get_spool(pool, me, id).await
 }
 
 /// Only the owner can delete a spool.
-pub async fn delete_spool(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<()> {
+pub async fn delete_spool(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     if access(pool, me, id).await?.0 != Access::Owner {
         return Err(AppError::Forbidden(
             "Only the spool's owner can delete it.".into(),
         ));
     }
-    let res = sqlx::query!("DELETE FROM spools WHERE id = $1", id)
-        .execute(pool)
+    let n = pool
+        .run(q("DELETE FROM spools WHERE id = $1").bind(id))
         .await?;
-    if res.rows_affected() == 0 {
+    if n == 0 {
         return Err(AppError::NotFound("spool"));
     }
     Ok(())
@@ -332,27 +349,48 @@ pub struct WeightChange {
     pub event: WeightEvent,
 }
 
+#[derive(sqlx::FromRow)]
+struct CurrentWeight {
+    #[sqlx(try_from = "Dec")]
+    remaining_weight_g: Decimal,
+    #[sqlx(try_from = "Dec")]
+    initial_weight_g: Decimal,
+    #[sqlx(try_from = "OptDec")]
+    tare_weight_g: Option<Decimal>,
+    status: SpoolStatus,
+}
+
+const EVENT_COLUMNS: &str = "id, spool_id, kind, delta_g, weight_after_g, gross_reading_g, \
+                             print_name, note, created_at";
+
 /// Applies a deduction, correction or scale reading in one transaction,
 /// logging the event and moving the status along (sealed → active → empty).
 pub async fn adjust_weight(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     spool_id: Uuid,
     input: WeightAdjustment,
 ) -> AppResult<WeightChange> {
     require_edit(pool, me, spool_id).await?;
     let mut tx = pool.begin().await?;
-    let cur = sqlx::query!(
-        r#"
-        SELECT remaining_weight_g, initial_weight_g, tare_weight_g,
-               status AS "status: SpoolStatus"
-        FROM spools WHERE id = $1 FOR UPDATE
-        "#,
-        spool_id
+    let at = now();
+    // Writing the row first locks it until the transaction ends.
+    tx.run(
+        q("UPDATE spools SET updated_at = $2 WHERE id = $1")
+            .bind(spool_id)
+            .bind(at),
     )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(AppError::NotFound("spool"))?;
+    .await?;
+    let cur: CurrentWeight = tx
+        .opt(
+            q(r#"
+        SELECT remaining_weight_g, initial_weight_g, tare_weight_g, status
+        FROM spools WHERE id = $1
+        "#)
+            .bind(spool_id),
+        )
+        .await?
+        .ok_or(AppError::NotFound("spool"))?;
 
     let target = compute_new_weight(
         input.kind,
@@ -371,42 +409,43 @@ pub async fn adjust_weight(
     let delta = target - cur.remaining_weight_g;
     let new_status = next_status(cur.status, target, delta);
 
-    sqlx::query!(
-        r#"
+    tx.run(
+        q(r#"
         UPDATE spools SET
             remaining_weight_g = $2,
-            status     = $3::spool_status,
-            opened_at  = CASE WHEN $3::spool_status IN ('active', 'drying', 'empty')
-                              THEN coalesce(opened_at, now()) ELSE opened_at END,
-            emptied_at = CASE WHEN $3::spool_status = 'empty' THEN coalesce(emptied_at, now()) END
+            status     = $3,
+            opened_at  = CASE WHEN $3 IN ('active', 'drying', 'empty')
+                              THEN coalesce(opened_at, $4) ELSE opened_at END,
+            emptied_at = CASE WHEN $3 = 'empty' THEN coalesce(emptied_at, $4) END,
+            updated_at = $4
         WHERE id = $1
-        "#,
-        spool_id,
-        target,
-        new_status as SpoolStatus,
+        "#)
+        .bind(spool_id)
+        .bind(target)
+        .bind(new_status)
+        .bind(at),
     )
-    .execute(&mut *tx)
     .await?;
 
-    let event = sqlx::query_as!(
-        WeightEvent,
-        r#"
-        INSERT INTO spool_weight_events
-            (spool_id, kind, delta_g, weight_after_g, gross_reading_g, print_name, note)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        RETURNING id, spool_id, kind AS "kind: WeightEventKind", delta_g, weight_after_g,
-                  gross_reading_g, print_name, note, created_at
-        "#,
+    let event_id = log_event(
+        &mut tx,
         spool_id,
-        input.kind as WeightEventKind,
+        input.kind,
         delta,
         target,
         input.gross_reading_g,
         trim_opt(input.print_name),
         trim_opt(input.note),
     )
-    .fetch_one(&mut *tx)
     .await?;
+    let event = tx
+        .one(
+            q(format!(
+                "SELECT {EVENT_COLUMNS} FROM spool_weight_events WHERE id = $1"
+            ))
+            .bind(event_id),
+        )
+        .await?;
 
     tx.commit().await?;
     Ok(WeightChange {
@@ -415,28 +454,62 @@ pub async fn adjust_weight(
     })
 }
 
+/// Adds a row to the weight log and returns its id. Call inside the
+/// transaction that changed the spool, which keeps the spool row locked.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn log_event(
+    tx: &mut Tx,
+    spool_id: Uuid,
+    kind: WeightEventKind,
+    delta: Decimal,
+    weight_after: Decimal,
+    gross_reading: Option<Decimal>,
+    print_name: Option<String>,
+    note: Option<String>,
+) -> AppResult<i64> {
+    tx.run(
+        q(r#"
+        INSERT INTO spool_weight_events
+            (spool_id, kind, delta_g, weight_after_g, gross_reading_g, print_name, note, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        "#)
+        .bind(spool_id)
+        .bind(kind)
+        .bind(delta)
+        .bind(weight_after)
+        .bind(gross_reading)
+        .bind(print_name)
+        .bind(note)
+        .bind(now()),
+    )
+    .await?;
+    Ok(tx
+        .scalar(q("SELECT max(id) FROM spool_weight_events WHERE spool_id = $1").bind(spool_id))
+        .await?)
+}
+
 pub async fn weight_history(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     spool_id: Uuid,
     limit: i64,
 ) -> AppResult<Vec<WeightEvent>> {
     access(pool, me, spool_id).await?;
-    Ok(sqlx::query_as!(
-        WeightEvent,
-        r#"
-        SELECT id, spool_id, kind AS "kind: WeightEventKind", delta_g, weight_after_g,
-               gross_reading_g, print_name, note, created_at
+    Ok(pool
+        .all(
+            q(format!(
+                r#"
+        SELECT {EVENT_COLUMNS}
         FROM spool_weight_events
         WHERE spool_id = $1
         ORDER BY created_at DESC, id DESC
         LIMIT $2
-        "#,
-        spool_id,
-        limit.clamp(1, 500)
-    )
-    .fetch_all(pool)
-    .await?)
+        "#
+            ))
+            .bind(spool_id)
+            .bind(limit.clamp(1, 500)),
+        )
+        .await?)
 }
 
 /// Pure weight math, kept separate so it is unit-testable without a database.

@@ -1,5 +1,7 @@
 # Local development: `docker compose up -d db` starts PostgreSQL 18 only.
 # Full stack (API + built frontend): `docker compose --profile full up -d --build`.
+# MariaDB instead: `docker compose --profile mariadb up -d mariadb`, then
+# DATABASE_URL=mysql://rollcall:rollcall@localhost:3306/rollcall. SQLite needs no service.
 services:
   db:
     image: postgres:18
@@ -16,6 +18,25 @@ services:
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rollcall -d rollcall"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mariadb:
+    profiles: ["mariadb"]
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: rollcall
+      MARIADB_USER: rollcall
+      MARIADB_PASSWORD: rollcall
+      MARIADB_ROOT_PASSWORD: rollcall
+    ports:
+      - "3306:3306"
+    volumes:
+      - mariadbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -40,4 +61,5 @@ services:
 
 volumes:
   pgdata:
+  mariadbdata:
   uploads:

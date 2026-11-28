@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A photo you uploaded. Exactly one of the three owner ids is set.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Photo {
     pub id: Uuid,
     pub spool_id: Option<Uuid>,
@@ -15,6 +15,7 @@ pub struct Photo {
     pub caption: Option<String>,
     pub created_at: DateTime<Utc>,
     /// Where the image is served: `/api/photos/{id}/file`.
+    #[sqlx(skip)]
     pub url: String,
 }
 
@@ -77,6 +78,12 @@ pub fn sniff_image(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
 }
 
 impl Photo {
+    /// Fills in `url` after loading the row.
+    pub fn with_url(mut self) -> Self {
+        self.url = format!("/api/photos/{}/file", self.id);
+        self
+    }
+
     /// The spool, filament or equipment this photo belongs to.
     pub fn owner(&self) -> PhotoOwner {
         PhotoOwner {

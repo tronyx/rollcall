@@ -1,6 +1,11 @@
-//! End-to-end API tests. `#[sqlx::test]` creates a fresh database per test
-//! and applies the migrations, so these need `DATABASE_URL` pointing at a
-//! PostgreSQL 18 server (CI provides one).
+//! End-to-end API tests. Each test gets a fresh database with the migrations
+//! applied, on the server `TEST_DATABASE_URL` (or `DATABASE_URL`) names:
+//!
+//! - `postgres://user:pass@host/` or `mysql://user:pass@host/`: a new database
+//!   `rc_test_<random>` on that server, so the user needs CREATE DATABASE.
+//! - `sqlite:` (anything after the colon is ignored): a new file in the temp folder.
+//!
+//! CI runs them once for each backend.
 
 use axum::{
     Router,
@@ -8,11 +13,42 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
+use rollcall::db::Db;
 use rollcall::{AppState, config::ScraperConfig, routes, scraper::ScraperService};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use std::sync::Arc;
 use tower::ServiceExt;
+
+/// A new, migrated database for one test.
+async fn test_db() -> Db {
+    let base = std::env::var("TEST_DATABASE_URL")
+        .or_else(|_| std::env::var("DATABASE_URL"))
+        .expect("set TEST_DATABASE_URL (or DATABASE_URL) to run the API tests");
+    let name = format!("rc_test_{}", uuid::Uuid::new_v4().simple());
+    let url = match rollcall::db::Backend::from_url(&base).unwrap() {
+        rollcall::db::Backend::Sqlite => {
+            let path = std::env::temp_dir().join(format!("{name}.db"));
+            format!("sqlite://{}", path.display())
+        }
+        backend => {
+            let admin = rollcall::db::connect(&base).await.unwrap();
+            let create = match backend {
+                rollcall::db::Backend::MySql => {
+                    format!("CREATE DATABASE {name} CHARACTER SET utf8mb4")
+                }
+                _ => format!("CREATE DATABASE {name}"),
+            };
+            admin.run(rollcall::db::q(create)).await.unwrap();
+            admin.close().await;
+            let mut url = url::Url::parse(&base).unwrap();
+            url.set_path(&name);
+            url.to_string()
+        }
+    };
+    let db = rollcall::db::connect(&url).await.unwrap();
+    rollcall::db::migrate(&db).await.unwrap();
+    db
+}
 
 /// A fresh, empty folder for one test's uploads.
 fn test_upload_dir() -> std::path::PathBuf {
@@ -21,7 +57,7 @@ fn test_upload_dir() -> std::path::PathBuf {
     dir
 }
 
-fn state(pool: PgPool) -> AppState {
+fn state(pool: Db) -> AppState {
     AppState {
         pool,
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
@@ -29,7 +65,7 @@ fn state(pool: PgPool) -> AppState {
     }
 }
 
-async fn app(pool: PgPool) -> Router {
+async fn app(pool: Db) -> Router {
     signed_in(state(pool)).await
 }
 
@@ -101,8 +137,9 @@ fn new_spool(color: &str, hex: &str, weight: f64) -> Value {
     })
 }
 
-#[sqlx::test]
-async fn spool_lifecycle(pool: PgPool) {
+#[tokio::test]
+async fn spool_lifecycle() {
+    let pool = test_db().await;
     let app = app(pool).await;
 
     let (status, spool) = call(
@@ -196,8 +233,9 @@ async fn spool_lifecycle(pool: PgPool) {
     assert_eq!(kinds, ["print", "weigh_in", "quick_adjust", "initial"]);
 }
 
-#[sqlx::test]
-async fn filters_and_search(pool: PgPool) {
+#[tokio::test]
+async fn filters_and_search() {
+    let pool = test_db().await;
     let app = app(pool).await;
     let (_, loc) = call(
         &app,
@@ -240,8 +278,9 @@ async fn filters_and_search(pool: PgPool) {
     assert_eq!(count(&r), 0);
 }
 
-#[sqlx::test]
-async fn validation_errors(pool: PgPool) {
+#[tokio::test]
+async fn validation_errors() {
+    let pool = test_db().await;
     let app = app(pool).await;
     let mut bad = new_spool("Blue", "#0000FF", 1000.0);
     bad["filament"]["material_code"] = json!("UNOBTAINIUM");
@@ -291,8 +330,9 @@ async fn validation_errors(pool: PgPool) {
 
 /// The built frontend is served from STATIC_DIR, and any other path that
 /// isn't a file gets index.html with 200, so links to client routes work.
-#[sqlx::test]
-async fn serves_frontend_with_spa_fallback(pool: PgPool) {
+#[tokio::test]
+async fn serves_frontend_with_spa_fallback() {
+    let pool = test_db().await;
     let dir = std::env::temp_dir().join(format!("rollcall-static-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("_app")).unwrap();
     std::fs::write(dir.join("index.html"), "<title>Rollcall</title>").unwrap();
@@ -332,8 +372,9 @@ async fn serves_frontend_with_spa_fallback(pool: PgPool) {
     std::fs::remove_dir_all(dir).ok();
 }
 
-#[sqlx::test]
-async fn edit_filament(pool: PgPool) {
+#[tokio::test]
+async fn edit_filament() {
+    let pool = test_db().await;
     let app = app(pool).await;
     let (status, spool) = call(
         &app,
@@ -397,8 +438,9 @@ async fn edit_filament(pool: PgPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test]
-async fn settings_printers_and_locations(pool: PgPool) {
+#[tokio::test]
+async fn settings_printers_and_locations() {
+    let pool = test_db().await;
     let app = app(pool).await;
 
     // Settings: defaults, update, and the dashboard follows the threshold.
@@ -535,8 +577,9 @@ async fn settings_printers_and_locations(pool: PgPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test]
-async fn tuned_settings_per_printer(pool: PgPool) {
+#[tokio::test]
+async fn tuned_settings_per_printer() {
+    let pool = test_db().await;
     let app = app(pool).await;
     let (_, spool) = call(
         &app,
@@ -650,8 +693,9 @@ async fn tuned_settings_per_printer(pool: PgPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-#[sqlx::test]
-async fn acquisition_and_discount(pool: PgPool) {
+#[tokio::test]
+async fn acquisition_and_discount() {
+    let pool = test_db().await;
     let app = app(pool).await;
 
     // Defaults: bought, no discount.
@@ -692,8 +736,9 @@ async fn acquisition_and_discount(pool: PgPool) {
     assert!(g["discount_note"].is_null());
 }
 
-#[sqlx::test]
-async fn humidity_readings(pool: PgPool) {
+#[tokio::test]
+async fn humidity_readings() {
+    let pool = test_db().await;
     let app = app(pool).await;
     let (_, spool) = call(
         &app,
@@ -777,8 +822,9 @@ async fn humidity_readings(pool: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
-#[sqlx::test]
-async fn equipment_and_accessories(pool: PgPool) {
+#[tokio::test]
+async fn equipment_and_accessories() {
+    let pool = test_db().await;
     let app = app(pool).await;
     let (_, x1) = call(
         &app,
@@ -993,8 +1039,9 @@ async fn upload(
     )
 }
 
-#[sqlx::test]
-async fn photos(pool: PgPool) {
+#[tokio::test]
+async fn photos() {
+    let pool = test_db().await;
     let dir = test_upload_dir();
     let app = signed_in(AppState {
         pool: pool.clone(),
@@ -1206,8 +1253,9 @@ fn orca_gcode(slots: &[(&str, &str)]) -> String {
     )
 }
 
-#[sqlx::test]
-async fn prints_from_the_slicer(pool: PgPool) {
+#[tokio::test]
+async fn prints_from_the_slicer() {
+    let pool = test_db().await;
     let app = app(pool).await;
     let weight = |s: &Value| s["remaining_weight_g"].as_f64().unwrap();
     let (_, red) = call(
@@ -1427,8 +1475,9 @@ fn cookie(headers: &HeaderMap) -> (header::HeaderName, String) {
     (header::COOKIE, set.split(';').next().unwrap().to_string())
 }
 
-#[sqlx::test]
-async fn accounts_and_sign_in(pool: PgPool) {
+#[tokio::test]
+async fn accounts_and_sign_in() {
+    let pool = test_db().await;
     let app = routes::api(state(pool));
     let creds = |u: &str, p: &str| Some(json!({ "username": u, "password": p }));
 
@@ -1702,7 +1751,7 @@ async fn accounts_and_sign_in(pool: PgPool) {
 }
 
 /// The API signed in as a new account (the first one made is the admin).
-async fn as_user(pool: &PgPool, username: &str) -> (Router, String) {
+async fn as_user(pool: &Db, username: &str) -> (Router, String) {
     let hash = rollcall::auth::hash_password("test password")
         .await
         .unwrap();
@@ -1731,13 +1780,20 @@ async fn as_user(pool: &PgPool, username: &str) -> (Router, String) {
     (app, user.id.to_string())
 }
 
-#[sqlx::test]
-async fn separate_inventories_and_shared_locations(pool: PgPool) {
+#[tokio::test]
+async fn separate_inventories_and_shared_locations() {
+    let pool = test_db().await;
     // Data from before accounts belongs to the first account.
-    sqlx::query("INSERT INTO locations (name, kind) VALUES ('Old shelf', 'shelf')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO locations (id, name, kind, created_at, updated_at) \
+             VALUES ($1, 'Old shelf', 'shelf', $2, $2)",
+        )
+        .bind(rollcall::db::new_id())
+        .bind(rollcall::db::now()),
+    )
+    .await
+    .unwrap();
     let (alice, _) = as_user(&pool, "alice").await;
     let (bob, bob_id) = as_user(&pool, "bob").await;
     let (_, locs) = call(&alice, Method::GET, "/locations", None).await;
@@ -1977,4 +2033,40 @@ async fn separate_inventories_and_shared_locations(pool: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, list) = call(&bob, Method::GET, "/spools", None).await;
     assert_eq!(list.as_array().unwrap().len(), 1);
+}
+
+/// SQLite keeps NUMERIC values as floating point; the numbers the API shows
+/// must still round like PostgreSQL's NUMERIC on every backend.
+#[tokio::test]
+async fn numbers_round_the_same_on_every_database() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    for (color, weight) in [("Black", 1000.0), ("White", 5.0)] {
+        let mut body = new_spool(color, "#000000", weight);
+        body["initial_weight_g"] = json!(1000);
+        let (status, _) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (_, stats) = call(&app, Method::GET, "/stats", None).await;
+    // 1005 g is 1.005 kg, which rounds up.
+    assert_eq!(stats["remaining_kg"], 1.01);
+
+    let mut body = new_spool("Grey", "#808080", 100.0);
+    body["initial_weight_g"] = json!(300);
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(spool["remaining_pct"], 33.3);
+    let id = spool["id"].as_str().unwrap();
+    // 0.1 + 0.2 is not 0.3 in floating point.
+    for delta in [-0.1, -0.2] {
+        call(
+            &app,
+            Method::POST,
+            &format!("/spools/{id}/weight"),
+            Some(json!({ "kind": "quick_adjust", "delta_g": delta })),
+        )
+        .await;
+    }
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"], 99.7);
+    assert_eq!(spool["remaining_pct"], 33.2);
 }

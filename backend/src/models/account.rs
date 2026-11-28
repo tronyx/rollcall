@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 /// An account. Every account sees the same inventory; admins also manage
 /// accounts and whether new ones can register.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct User {
     pub id: Uuid,
     pub username: String,
@@ -49,7 +49,7 @@ pub struct AdminSettings {
     pub registration_enabled: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct ApiToken {
     pub id: Uuid,
     pub name: String,

@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 /// Manufacturer-recommended print specs. Shared by the filament row, the
 /// create request and the URL parser output so the shapes always match.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
 pub struct FilamentSpecs {
     pub nozzle_temp_min_c: Option<i16>,
     pub nozzle_temp_max_c: Option<i16>,
@@ -16,13 +16,15 @@ pub struct FilamentSpecs {
     pub print_speed_max_mm_s: Option<i16>,
     pub drying_temp_c: Option<i16>,
     pub drying_time_min: Option<i32>,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub density_g_cm3: Option<Decimal>,
     /// HueForge transmission distance (mm).
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub td_value: Option<Decimal>,
 }
 
 /// A filament product joined with its brand and material names.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Filament {
     pub id: Uuid,
     pub brand_id: Uuid,
@@ -33,10 +35,14 @@ pub struct Filament {
     pub color_name: String,
     pub color_hex: Option<String>,
     pub color_hex_secondary: Option<String>,
+    #[sqlx(try_from = "crate::db::Dec")]
     pub diameter_mm: Decimal,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub nominal_weight_g: Option<Decimal>,
+    #[sqlx(try_from = "crate::db::OptDec")]
     pub typical_tare_g: Option<Decimal>,
     #[serde(flatten)]
+    #[sqlx(flatten)]
     pub specs: FilamentSpecs,
     pub source_url: Option<String>,
     pub image_url: Option<String>,

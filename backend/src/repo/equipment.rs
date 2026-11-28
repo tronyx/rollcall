@@ -1,15 +1,13 @@
 use super::{contains_pattern, lookups::upsert_brand};
 use crate::{
+    db::{Db, ilike, new_id, now, q},
     error::{AppError, AppResult},
-    models::{
-        AcquisitionKind, Equipment, EquipmentCategory, EquipmentFilter, SaveEquipment, trim_opt,
-    },
+    models::{Equipment, EquipmentFilter, SaveEquipment, trim_opt},
 };
-use sqlx::PgPool;
 use uuid::Uuid;
 
 async fn query(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     id: Option<Uuid>,
     f: &EquipmentFilter,
@@ -26,52 +24,64 @@ async fn query(
             false,
         ),
     };
-    let q = f.q.as_deref().and_then(contains_pattern);
-    Ok(sqlx::query_as!(
-        Equipment,
+    let pattern = f.q.as_deref().and_then(contains_pattern);
+    let sql = format!(
         r#"
-        SELECT e.id, e.category AS "category: EquipmentCategory", e.kind, e.name,
-               e.brand_id, b.name AS "brand_name?", e.printer_id, p.name AS "printer_name?",
+        SELECT e.id, e.category, e.kind, e.name,
+               e.brand_id, b.name AS brand_name, e.printer_id, p.name AS printer_name,
                e.model, e.quantity, e.retired,
-               e.acquisition AS "acquisition: AcquisitionKind", e.acquired_on, e.acquired_from,
+               e.acquisition, e.acquired_on, e.acquired_from,
                e.price, e.currency, e.discounted, e.discount_note, e.notes,
                e.created_at, e.updated_at,
-               (SELECT '/api/photos/' || ph.id || '/file' FROM photos ph
-                WHERE ph.equipment_id = e.id ORDER BY ph.created_at, ph.id LIMIT 1) AS photo_url
+               (SELECT ph.id FROM photos ph WHERE ph.equipment_id = e.id
+                ORDER BY ph.created_at, ph.id LIMIT 1) AS photo_id
         FROM equipment e
         LEFT JOIN brands b   ON b.id = e.brand_id
         LEFT JOIN printers p ON p.id = e.printer_id
         WHERE e.owner_id = $8
-          AND ($1::uuid IS NULL OR e.id = $1)
-          AND ($2::equipment_category IS NULL OR e.category = $2)
-          AND ($3::uuid IS NULL OR e.brand_id = $3)
-          AND ($4::uuid IS NULL OR e.printer_id = $4)
+          AND ($1 IS NULL OR e.id = $1)
+          AND ($2 IS NULL OR e.category = $2)
+          AND ($3 IS NULL OR e.brand_id = $3)
+          AND ($4 IS NULL OR e.printer_id = $4)
           AND (NOT $5 OR e.printer_id IS NULL)
-          AND ($6 OR $1::uuid IS NOT NULL OR NOT e.retired)
-          AND ($7::text IS NULL
-               OR e.name ILIKE $7 OR coalesce(e.kind, '') ILIKE $7
-               OR coalesce(e.model, '') ILIKE $7 OR coalesce(b.name, '') ILIKE $7
-               OR coalesce(e.notes, '') ILIKE $7)
+          AND ($6 OR $1 IS NOT NULL OR NOT e.retired)
+          AND ($7 IS NULL
+               OR {} OR {} OR {} OR {} OR {})
         ORDER BY e.retired, e.category, lower(coalesce(e.kind, '')), lower(e.name), e.created_at
         "#,
-        id,
-        f.category as Option<EquipmentCategory>,
-        f.brand_id,
-        printer_id,
-        no_printer,
-        f.include_retired,
-        q,
-        me,
-    )
-    .fetch_all(pool)
-    .await?)
+        ilike("e.name", "$7"),
+        ilike("coalesce(e.kind, '')", "$7"),
+        ilike("coalesce(e.model, '')", "$7"),
+        ilike("coalesce(b.name, '')", "$7"),
+        ilike("coalesce(e.notes, '')", "$7"),
+    );
+    let rows: Vec<Equipment> = pool
+        .all(
+            q(sql)
+                .bind(id)
+                .bind(f.category)
+                .bind(f.brand_id)
+                .bind(printer_id)
+                .bind(no_printer)
+                .bind(f.include_retired)
+                .bind(pattern)
+                .bind(me),
+        )
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|mut e| {
+            e.photo_url = e.photo_id.map(|p| format!("/api/photos/{p}/file"));
+            e
+        })
+        .collect())
 }
 
-pub async fn list(pool: &PgPool, me: Uuid, filter: &EquipmentFilter) -> AppResult<Vec<Equipment>> {
+pub async fn list(pool: &Db, me: Uuid, filter: &EquipmentFilter) -> AppResult<Vec<Equipment>> {
     query(pool, me, None, filter).await
 }
 
-pub async fn get(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<Equipment> {
+pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Equipment> {
     query(pool, me, Some(id), &EquipmentFilter::default())
         .await?
         .into_iter()
@@ -81,7 +91,7 @@ pub async fn get(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<Equipment> {
 
 /// Inserts (`id` is None) or replaces an item.
 pub async fn save(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     id: Option<Uuid>,
     input: SaveEquipment,
@@ -96,24 +106,29 @@ pub async fn save(
         .filter(|c| !c.is_empty());
     let mut tx = pool.begin().await?;
     if let Some(id) = id {
-        sqlx::query_scalar!(
-            "SELECT id FROM equipment WHERE id = $1 AND owner_id = $2 FOR UPDATE",
-            id,
-            me
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AppError::NotFound("equipment"))?;
+        let n = tx
+            .run(
+                q("UPDATE equipment SET updated_at = $3 WHERE id = $1 AND owner_id = $2")
+                    .bind(id)
+                    .bind(me)
+                    .bind(now()),
+            )
+            .await?;
+        if n == 0 {
+            return Err(AppError::NotFound("equipment"));
+        }
     }
     if let Some(printer) = input.printer_id {
-        sqlx::query_scalar!(
-            "SELECT id FROM printers WHERE id = $1 AND owner_id = $2",
-            printer,
-            me
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AppError::NotFound("printer"))?;
+        let mine: bool = tx
+            .scalar(
+                q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1 AND owner_id = $2)")
+                    .bind(printer)
+                    .bind(me),
+            )
+            .await?;
+        if !mine {
+            return Err(AppError::NotFound("printer"));
+        }
     }
     let brand_id = match trim_opt(input.brand_name) {
         Some(b) => Some(upsert_brand(&mut tx, &b).await?),
@@ -124,61 +139,66 @@ pub async fn save(
     } else {
         None
     };
-    let saved = sqlx::query_scalar!(
+    let sql = if id.is_some() {
+        r#"
+        UPDATE equipment SET
+            category = $2, kind = $3, name = $4, brand_id = $5, printer_id = $6, model = $7,
+            quantity = $8, retired = $9, acquisition = $10, acquired_on = $11,
+            acquired_from = $12, price = $13,
+            currency = coalesce($14, (SELECT default_currency FROM user_settings WHERE user_id = $18)),
+            discounted = $15, discount_note = $16, notes = $17, updated_at = $19
+        WHERE id = $1 AND owner_id = $18
+        "#
+    } else {
         r#"
         INSERT INTO equipment (
             id, category, kind, name, brand_id, printer_id, model, quantity, retired,
             acquisition, acquired_on, acquired_from, price, currency, discounted, discount_note,
-            notes, owner_id
+            notes, owner_id, created_at, updated_at
         ) VALUES (
-            coalesce($1, uuidv7()), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
             coalesce($14, (SELECT default_currency FROM user_settings WHERE user_id = $18)),
-            $15, $16, $17, $18
+            $15, $16, $17, $18, $19, $19
         )
-        ON CONFLICT (id) DO UPDATE SET
-            category = EXCLUDED.category, kind = EXCLUDED.kind, name = EXCLUDED.name,
-            brand_id = EXCLUDED.brand_id, printer_id = EXCLUDED.printer_id,
-            model = EXCLUDED.model, quantity = EXCLUDED.quantity, retired = EXCLUDED.retired,
-            acquisition = EXCLUDED.acquisition, acquired_on = EXCLUDED.acquired_on,
-            acquired_from = EXCLUDED.acquired_from, price = EXCLUDED.price,
-            currency = EXCLUDED.currency, discounted = EXCLUDED.discounted,
-            discount_note = EXCLUDED.discount_note, notes = EXCLUDED.notes
-        RETURNING id
-        "#,
-        id,
-        input.category as EquipmentCategory,
-        trim_opt(input.kind),
-        name,
-        brand_id,
-        input.printer_id,
-        trim_opt(input.model),
-        input.quantity,
-        input.retired,
-        input.acquisition as AcquisitionKind,
-        input.acquired_on,
-        trim_opt(input.acquired_from),
-        input.price,
-        currency,
-        input.discounted,
-        discount_note,
-        trim_opt(input.notes),
-        me,
+        "#
+    };
+    let saved = id.unwrap_or_else(new_id);
+    tx.run(
+        q(sql)
+            .bind(saved)
+            .bind(input.category)
+            .bind(trim_opt(input.kind))
+            .bind(name)
+            .bind(brand_id)
+            .bind(input.printer_id)
+            .bind(trim_opt(input.model))
+            .bind(input.quantity)
+            .bind(input.retired)
+            .bind(input.acquisition)
+            .bind(input.acquired_on)
+            .bind(trim_opt(input.acquired_from))
+            .bind(input.price)
+            .bind(currency)
+            .bind(input.discounted)
+            .bind(discount_note)
+            .bind(trim_opt(input.notes))
+            .bind(me)
+            .bind(now()),
     )
-    .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
     get(pool, me, saved).await
 }
 
-pub async fn delete(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<()> {
-    let res = sqlx::query!(
-        "DELETE FROM equipment WHERE id = $1 AND owner_id = $2",
-        id,
-        me
-    )
-    .execute(pool)
-    .await?;
-    if res.rows_affected() == 0 {
+pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    let n = pool
+        .run(
+            q("DELETE FROM equipment WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    if n == 0 {
         return Err(AppError::NotFound("equipment"));
     }
     Ok(())

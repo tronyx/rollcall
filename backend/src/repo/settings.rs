@@ -1,62 +1,52 @@
 use crate::{
+    db::{Db, new_id, now, q},
     error::{AppError, AppResult},
     models::{AppSettings, NewPrinter, Printer, trim_opt},
 };
-use sqlx::PgPool;
 use uuid::Uuid;
 
-pub async fn get_settings(pool: &PgPool, me: Uuid) -> AppResult<AppSettings> {
-    Ok(sqlx::query_as!(
-        AppSettings,
-        r#"
-        SELECT low_stock_threshold_g, default_currency AS "default_currency!"
-        FROM user_settings WHERE user_id = $1
-        "#,
-        me
-    )
-    .fetch_one(pool)
-    .await?)
+const PRINTER_COLUMNS: &str = "id, name, model, nozzle_diameter_mm, is_default, notes";
+
+pub async fn get_settings(pool: &Db, me: Uuid) -> AppResult<AppSettings> {
+    Ok(pool
+        .one(
+            q("SELECT low_stock_threshold_g, default_currency FROM user_settings WHERE user_id = $1")
+                .bind(me),
+        )
+        .await?)
 }
 
-pub async fn update_settings(
-    pool: &PgPool,
-    me: Uuid,
-    input: AppSettings,
-) -> AppResult<AppSettings> {
-    Ok(sqlx::query_as!(
-        AppSettings,
-        r#"
-        UPDATE user_settings SET low_stock_threshold_g = $2, default_currency = upper(btrim($3))
+pub async fn update_settings(pool: &Db, me: Uuid, input: AppSettings) -> AppResult<AppSettings> {
+    pool.run(
+        q(r#"
+        UPDATE user_settings SET low_stock_threshold_g = $2, default_currency = $3, updated_at = $4
         WHERE user_id = $1
-        RETURNING low_stock_threshold_g, default_currency AS "default_currency!"
-        "#,
-        me,
-        input.low_stock_threshold_g,
-        input.default_currency
+        "#)
+        .bind(me)
+        .bind(input.low_stock_threshold_g)
+        .bind(input.default_currency.trim().to_uppercase())
+        .bind(now()),
     )
-    .fetch_one(pool)
-    .await?)
+    .await?;
+    get_settings(pool, me).await
 }
 
-pub async fn list_printers(pool: &PgPool, me: Uuid) -> AppResult<Vec<Printer>> {
-    Ok(sqlx::query_as!(
-        Printer,
-        r#"
-        SELECT id, name, model, nozzle_diameter_mm, is_default, notes
-        FROM printers
-        WHERE owner_id = $1
-        ORDER BY is_default DESC, lower(name)
-        "#,
-        me
-    )
-    .fetch_all(pool)
-    .await?)
+pub async fn list_printers(pool: &Db, me: Uuid) -> AppResult<Vec<Printer>> {
+    Ok(pool
+        .all(
+            q(format!(
+                "SELECT {PRINTER_COLUMNS} FROM printers WHERE owner_id = $1 \
+                 ORDER BY is_default DESC, lower(name)"
+            ))
+            .bind(me),
+        )
+        .await?)
 }
 
 /// Inserts (`id` is None) or replaces a printer. Making it the default
 /// clears the flag on the others in the same transaction.
 pub async fn save_printer(
-    pool: &PgPool,
+    pool: &Db,
     me: Uuid,
     id: Option<Uuid>,
     input: NewPrinter,
@@ -67,71 +57,88 @@ pub async fn save_printer(
     }
     let model = trim_opt(input.model);
     let notes = trim_opt(input.notes);
+    let at = now();
     let mut tx = pool.begin().await?;
     if input.is_default {
-        sqlx::query!(
-            r#"
-            UPDATE printers SET is_default = false
-            WHERE is_default AND owner_id = $2 AND id IS DISTINCT FROM $1
-            "#,
-            id,
-            me
+        tx.run(
+            q(r#"
+            UPDATE printers SET is_default = false, updated_at = $3
+            WHERE is_default AND owner_id = $2 AND ($1 IS NULL OR id <> $1)
+            "#)
+            .bind(id)
+            .bind(me)
+            .bind(at),
         )
-        .execute(&mut *tx)
         .await?;
     }
-    let printer = match id {
+    let id = match id {
         None => {
-            sqlx::query_as!(
-                Printer,
-                r#"
-                INSERT INTO printers (owner_id, name, model, nozzle_diameter_mm, is_default, notes)
-                VALUES ($6, $1, $2, $3, $4, $5)
-                RETURNING id, name, model, nozzle_diameter_mm, is_default, notes
-                "#,
-                name,
-                model,
-                input.nozzle_diameter_mm,
-                input.is_default,
-                notes,
-                me
+            let id = new_id();
+            tx.run(
+                q(r#"
+                INSERT INTO printers
+                    (id, owner_id, name, model, nozzle_diameter_mm, is_default, notes,
+                     created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+                "#)
+                .bind(id)
+                .bind(me)
+                .bind(&name)
+                .bind(&model)
+                .bind(input.nozzle_diameter_mm)
+                .bind(input.is_default)
+                .bind(&notes)
+                .bind(at),
             )
-            .fetch_one(&mut *tx)
-            .await?
+            .await?;
+            id
         }
-        Some(id) => sqlx::query_as!(
-            Printer,
-            r#"
+        Some(id) => {
+            let n = tx
+                .run(
+                    q(r#"
             UPDATE printers
-            SET name = $2, model = $3, nozzle_diameter_mm = $4, is_default = $5, notes = $6
+            SET name = $2, model = $3, nozzle_diameter_mm = $4, is_default = $5, notes = $6,
+                updated_at = $8
             WHERE id = $1 AND owner_id = $7
-            RETURNING id, name, model, nozzle_diameter_mm, is_default, notes
-            "#,
-            id,
-            name,
-            model,
-            input.nozzle_diameter_mm,
-            input.is_default,
-            notes,
-            me
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AppError::NotFound("printer"))?,
+            "#)
+                    .bind(id)
+                    .bind(&name)
+                    .bind(&model)
+                    .bind(input.nozzle_diameter_mm)
+                    .bind(input.is_default)
+                    .bind(&notes)
+                    .bind(me)
+                    .bind(at),
+                )
+                .await?;
+            if n == 0 {
+                return Err(AppError::NotFound("printer"));
+            }
+            id
+        }
     };
+    let printer = tx
+        .one(
+            q(format!(
+                "SELECT {PRINTER_COLUMNS} FROM printers WHERE id = $1"
+            ))
+            .bind(id),
+        )
+        .await?;
     tx.commit().await?;
     Ok(printer)
 }
 
-pub async fn delete_printer(pool: &PgPool, me: Uuid, id: Uuid) -> AppResult<()> {
-    let res = sqlx::query!(
-        "DELETE FROM printers WHERE id = $1 AND owner_id = $2",
-        id,
-        me
-    )
-    .execute(pool)
-    .await?;
-    if res.rows_affected() == 0 {
+pub async fn delete_printer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    let n = pool
+        .run(
+            q("DELETE FROM printers WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    if n == 0 {
         return Err(AppError::NotFound("printer"));
     }
     Ok(())

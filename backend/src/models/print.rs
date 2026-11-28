@@ -66,7 +66,7 @@ pub struct AssignSlot {
 }
 
 /// `PUT /api/slicer-profiles`: this slicer preset is this filament.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct SlicerProfile {
     pub name: String,
     pub filament_id: Uuid,

@@ -57,18 +57,15 @@ jobs:
             **/*.md
             !**/node_modules/**
 
+  # Builds and lints once, then runs the API tests against each database
+  # Rollcall supports: PostgreSQL, SQLite, MariaDB and MySQL. Every test
+  # makes its own database on the server TEST_DATABASE_URL names.
   backend:
     name: Backend (Rust)
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
-    env:
-      DATABASE_URL: postgres://rollcall:rollcall@localhost:5432/rollcall
-      # Compile the queries against the committed .sqlx metadata, so a stale
-      # copy fails the build. The tests still use DATABASE_URL at runtime:
-      # #[sqlx::test] creates a fresh database for each test and migrates it.
-      SQLX_OFFLINE: "true"
     services:
       postgres:
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
@@ -80,6 +77,23 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U rollcall"
           --health-interval 5s --health-timeout 3s --health-retries 10
+      # The current LTS releases. Pinned by digest; Dependabot can't update them.
+      mariadb:
+        image: mariadb:11.4@sha256:3142de550b6cd60c30636e2b260eb2f923fe10a5675e88dc86a8ea09eacda8c5
+        env:
+          MARIADB_ROOT_PASSWORD: rollcall
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      mysql:
+        image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+        env:
+          MYSQL_ROOT_PASSWORD: rollcall
+        ports: ["3308:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -prollcall --silent"
+          --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v7
       # rustup is on GitHub's runners already, so no third-party action.
@@ -101,8 +115,22 @@ jobs:
         run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Test
+      - name: Test on PostgreSQL
         run: cargo test --locked
+        env:
+          TEST_DATABASE_URL: postgres://rollcall:rollcall@localhost:5432/rollcall
+      - name: Test on SQLite
+        run: cargo test --locked --test api
+        env:
+          TEST_DATABASE_URL: "sqlite:"
+      - name: Test on MariaDB
+        run: cargo test --locked --test api
+        env:
+          TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3307/
+      - name: Test on MySQL
+        run: cargo test --locked --test api
+        env:
+          TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3308/
 
   frontend:
     name: Frontend (SvelteKit)
@@ -208,9 +236,28 @@ jobs:
           curl -fsS -b jar http://localhost:8080/api/stats | grep -q '"spools_in_stock":1'
           docker exec app rollcall reset-password ci | grep -q 'New password for ci'
           test "$(curl -s -o /dev/null -w '%{http_code}' -b jar http://localhost:8080/api/stats)" = "401"
+      # The same image on SQLite, with no database server: the file goes in
+      # the /app/data volume.
+      - name: Run the image on SQLite
+        run: |
+          docker run -d --name app-sqlite -p 8081:8080 \
+            -e DATABASE_URL=sqlite:///app/data/rollcall.db "$IMAGE"
+          for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
+          echo
+          curl -fsS -c jar-sqlite -X POST http://localhost:8081/api/auth/register -H 'content-type: application/json' \
+            -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
+          curl -fsS -b jar-sqlite -X POST http://localhost:8081/api/spools -H 'content-type: application/json' \
+            -d '{"filament":{"brand_name":"CI","material_code":"PLA","color_name":"Black"},"initial_weight_g":1000}' \
+            | grep -q '"brand_name":"CI"'
+          docker restart app-sqlite
+          for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
+          echo
+          curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
       - name: Server log
         if: always()
-        run: docker logs app 2>&1 | tail -50 || true
+        run: |
+          docker logs app 2>&1 | tail -50 || true
+          docker logs app-sqlite 2>&1 | tail -20 || true
       # Known vulnerabilities in the image's packages that have a fix: all of
       # them listed here and, except for pull requests, in the Security tab;
       # a critical one fails the job, so the image isn't published. Scanned

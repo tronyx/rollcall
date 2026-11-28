@@ -9,10 +9,10 @@ Self-hosted 3D printer filament inventory. One user per instance (no accounts in
 | Area | Choice | Why |
 | --- | --- | --- |
 | Backend | Rust, `axum` 0.8, `tokio`, `serde`, `tower-http` (CORS, tracing, static files) | Small binary, low memory on a home server or Pi |
-| DB access | `sqlx` with `query!`/`query_as!` macros, offline mode (`.sqlx/` committed) | Compile-time checked SQL; CI builds without a live DB via `SQLX_OFFLINE=true` |
-| Database | PostgreSQL 18 | `uuidv7()` time-ordered keys (new in 18), `UNIQUE NULLS NOT DISTINCT`, `pg_trgm` search |
+| DB access | `sqlx` with the PostgreSQL, SQLite and MySQL drivers, behind `db::Db` | One set of queries for every database; checked by running the API tests on each in CI |
+| Database | PostgreSQL 18, SQLite, or MySQL 8.0+/MariaDB 10.6+, picked by `DATABASE_URL` | PostgreSQL for a server; SQLite for one container with nothing else to run; MySQL/MariaDB where one already runs |
 | Scraping | `reqwest` (rustls) + `scraper` | Pure Rust, no OpenSSL headaches in Docker |
-| Frontend | SvelteKit 3 + Svelte 5 (runes) + TypeScript 6 + Tailwind 4 + Vite 8, `adapter-static` SPA | Built to static files and served by the Rust binary, so deployment is one container plus Postgres |
+| Frontend | SvelteKit 3 + Svelte 5 (runes) + TypeScript 6 + Tailwind 4 + Vite 8, `adapter-static` SPA | Built to static files and served by the Rust binary, so deployment is one container plus a database (or none, with SQLite) |
 | Errors | `thiserror` for domain errors, a single `AppError` mapped to JSON responses | Consistent `{ "error": { "code", "message" } }` |
 | Config | env vars via `dotenvy` + a typed `Config` struct | `DATABASE_URL`, `BIND_ADDR`, `STATIC_DIR`, scraper settings, optional `ANTHROPIC_API_KEY` |
 
@@ -53,13 +53,14 @@ rollcall/
 │   └── CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
 ├── backend/
 │   ├── Cargo.toml
-│   ├── .sqlx/                   # sqlx offline query metadata (committed)
 │   ├── migrations/
-│   │   └── 0001_initial_schema.sql
+│   │   ├── postgres/            # 0001..0009, applied in order
+│   │   ├── sqlite/              # the same schema for SQLite
+│   │   └── mysql/               # the same schema for MySQL/MariaDB
 │   ├── src/
 │   │   ├── main.rs              # boot: config, tracing, pool, migrate, serve
 │   │   ├── config.rs
-│   │   ├── db.rs                # PgPool setup, sqlx::migrate!()
+│   │   ├── db.rs                # Db (one pool per backend), queries and their values, migrations
 │   │   ├── error.rs             # AppError -> IntoResponse
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
 │   │   ├── routes/              # one module per resource
@@ -82,7 +83,7 @@ rollcall/
 │   │       └── sites/           # amazon.rs, shopify.rs, spec_table.rs
 │   ├── examples/parse_file.rs   # run the parser on a saved page
 │   └── tests/
-│       ├── api.rs               # #[sqlx::test] end-to-end API tests
+│       ├── api.rs               # end-to-end API tests, on the database TEST_DATABASE_URL names
 │       └── fixtures/            # saved pages for scraper tests (no live network in CI)
 ├── frontend/
 │   ├── package.json             # #lib/* subpath import for src/lib
@@ -106,17 +107,19 @@ rollcall/
 
 ## 🗃️ Data model
 
-See [`backend/migrations/0001_initial_schema.sql`](../backend/migrations/0001_initial_schema.sql). Key choices:
+See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the single-file schema for [SQLite](../backend/migrations/sqlite/0001_initial_schema.sql) and [MySQL/MariaDB](../backend/migrations/mysql/0001_initial_schema.sql). Key choices:
 
 - **Filament vs spool.** `filaments` is the product (brand, material, color, manufacturer specs, scraped source). `spools` is a physical roll with its own weight, price, location and status. A second roll of the same color reuses the filament row and its specs.
-- **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. Status and event kinds are enums because code branches on them.
-- **Weights are net grams** (`NUMERIC(8,1)`). Tare is stored per spool so a scale weigh-in can be converted: `remaining = gross - tare`.
+- **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. Status and event kinds are a fixed list of text values, kept by a `CHECK`, because code branches on them.
+- **Weights are net grams** (`NUMERIC(8,1)`; SQLite keeps them as numbers without a fixed scale). Tare is stored per spool so a scale weigh-in can be converted: `remaining = gross - tare`.
 - **Weight log** (`spool_weight_events`) records every deduction or weigh-in, written in the same transaction as the update to `spools.remaining_weight_g`.
 - **Tuned overrides** (`tuned_settings`) are per filament per printer, with an optional "any printer" row. The spool page shows a tuned value next to the manufacturer value it overrides.
-- **Photos** (`photos`) belong to exactly one spool, filament, or piece of equipment (a `CHECK` on `num_nonnulls`) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.
+- **Photos** (`photos`) belong to exactly one spool, filament, or piece of equipment (a `CHECK` on PostgreSQL and SQLite; the app checks it on MySQL, which won't put a `CHECK` on columns whose foreign keys cascade) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.
 - **Prints** (`prints`, `print_slots`) are what a slicer upload used, per filament slot. A logged slot points at the weight event that took its grams, so undo can give back exactly that. `slicer_profiles` maps a slicer preset name to a filament. The G-code parser is `backend/src/gcode.rs`.
-- **Accounts** (`users`, `sessions`, `api_tokens`; `0007_accounts.sql`). Passwords are Argon2id hashes. A browser session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and an API token is sent as `Authorization: Bearer`; the database keeps only the SHA-256 of either. `auth::require_user` guards every API route but `/health` and `/auth/*`. `app_settings.registration_enabled` decides whether anyone but the first account can register. Changes that could remove the last admin take an advisory lock.
-- **Per-account inventory** (`0008_per_account_inventory.sql`). `locations`, `printers`, `filaments`, `spools`, `equipment`, `prints`, and `slicer_profiles` have an `owner_id`; their unique names and codes are unique per owner. Rows from before accounts get the first admin, or, on an install with no account yet, are adopted by the first account (`adopt_unowned`). Per-account settings are in `user_settings`; `app_settings` holds the defaults for new accounts. `location_shares` gives another account `view` or `edit` access to a location's spools, and the SQL function `spool_access(owner, location, me)` returns `owner`, `edit`, `view`, or NULL. Every query filters by the signed-in account; repo functions take `me`.
-- **Keys are UUIDv7** (`uuidv7()`, PostgreSQL 18), so new rows sort by creation time and index inserts stay local.
+- **Accounts** (`users`, `sessions`, `api_tokens`; `0007_accounts.sql`). Passwords are Argon2id hashes. A browser session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and an API token is sent as `Authorization: Bearer`; the database keeps only the SHA-256 of either. `auth::require_user` guards every API route but `/health` and `/auth/*`. `app_settings.registration_enabled` decides whether anyone but the first account can register. Changes that could remove the last admin first write the single `app_settings` row, so they run one at a time.
+- **Per-account inventory** (`0008_per_account_inventory.sql`). `locations`, `printers`, `filaments`, `spools`, `equipment`, `prints`, and `slicer_profiles` have an `owner_id`; their unique names and codes are unique per owner. Rows from before accounts get the first admin, or, on an install with no account yet, are adopted by the first account (`repo::accounts::adopt_unowned`). Per-account settings are in `user_settings`; `app_settings` holds the defaults for new accounts. `location_shares` gives another account `view` or `edit` access to a location's spools, and `repo::spool_access` builds the SQL that gives `owner`, `edit`, `view`, or NULL for a spool. Every query filters by the signed-in account; repo functions take `me`.
+- **Keys are UUIDv7**, made by the app (`db::new_id`), so new rows sort by creation time and index inserts stay local. They're `UUID` on PostgreSQL and 16 bytes (`BLOB`, `BINARY(16)`) on the others.
+- **Times are UTC**, set by the app (`db::now`) rather than the database, so every backend stores the same values: `TIMESTAMPTZ`, `DATETIME(6)`, or RFC 3339 text on SQLite.
+- **One set of queries.** They're written once, with `$1` placeholders, in SQL all three databases understand (no `ILIKE`, `FILTER`, `RETURNING`, or `::` casts). `db::Query` collects the values and binds them with each driver's types; for MySQL, `$N` becomes `?`. The few statements that differ, such as upserts, come from helpers in `db`. Rows decode with `sqlx::FromRow`, and `db::Dec` reads `NUMERIC` columns on SQLite, which has no decimal type.
 - **TD value** (HueForge transmission distance) is stored per filament.
 - **Dashboard** totals are counted over the spools you can see; each spool is low by its owner's threshold in `user_settings` (default 200 g).

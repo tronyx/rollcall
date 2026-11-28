@@ -4,7 +4,7 @@
 
 ## 🐘 The server can't connect to the database
 
-Check `DATABASE_URL`. In Docker Compose the host is the service name (`db`), not `localhost`. The server tries to connect once when it starts and exits if the database isn't ready, so start the database first, or use `restart: unless-stopped` and the `depends_on` health check from [Installation](installation.md#-with-docker-compose).
+Check `DATABASE_URL`, including its start (`postgres://`, `mysql://`, `mariadb://` or `sqlite://`). In Docker Compose the host is the service name (`db`), not `localhost`. The server tries to connect once when it starts and exits if the database isn't ready, so start the database first, or use `restart: unless-stopped` and the `depends_on` health check from [Installation](installation.md#-with-docker-compose).
 
 ## 📂 PostgreSQL 18 won't start with an old volume
 
@@ -16,9 +16,17 @@ A volume made by PostgreSQL 17 or older, mounted at `/var/lib/postgresql/data`, 
 - A link to a server on your own network is refused unless you set `SCRAPER_ALLOW_PRIVATE_HOSTS=true`.
 - Set `ANTHROPIC_API_KEY` to let the LLM step fill the gaps on pages that the parser can reach but can't fully read.
 
-## 🧱 `cargo build` fails with "relation does not exist" or a query error
+## 🧱 Rollcall started with an empty inventory after changing `DATABASE_URL`
 
-sqlx checks queries against a live database when `DATABASE_URL` is set. Either run the migrations on that database first (`cargo run` does it), or build against the committed metadata with `SQLX_OFFLINE=true`.
+Each database keeps its own data. Pointing `DATABASE_URL` at another database, or at another kind (say from PostgreSQL to SQLite), starts with empty tables; nothing is copied over. Point it back to see your data again.
+
+## 🗄️ MySQL or MariaDB: "Incorrect string value" or garbled names
+
+The database was created with a character set other than `utf8mb4`. Create it again with `CREATE DATABASE rollcall CHARACTER SET utf8mb4`, or change it with `ALTER DATABASE rollcall CHARACTER SET utf8mb4` before Rollcall first starts.
+
+## 🔒 SQLite: "unable to open database file"
+
+The folder for the file must exist and be writable by the server (UID 10001 in the image). In Docker, put the file in the `/app/data` volume: `DATABASE_URL=sqlite:///app/data/rollcall.db`.
 
 ## 🔐 Locked out
 
