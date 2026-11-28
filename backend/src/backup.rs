@@ -253,6 +253,17 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "label_templates",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("design", Kind::Text),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "spool_weight_events",
         columns: &[
             ("id", Kind::I64),

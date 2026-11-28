@@ -89,13 +89,25 @@ Print a label for each spool, and scan it with your phone's camera to open that 
 - **One spool**: select **🏷️ Print label** on its page.
 - **Several spools**: select **🏷️ Labels** on the dashboard. Every spool that isn't `empty` or `archived` starts out chosen; select **Choose spools** to change that.
 
-Each label has a QR code, the color, brand, material and product, the print temperatures, a swatch, and the label code (or the diameter, if the spool has no code). Choose:
+The **Standard** design has a QR code, the color, brand, material and product, the print temperatures, a swatch, and the label code (or the diameter, if the spool has no code). Choose:
 
-- **Label size**: 40 × 30, 50 × 30, 62 × 29 (Brother DK), or 70 × 40 mm.
+- **Design**: Standard, or one of your own (see [designing labels](#-designing-labels)).
+- **Label size**, for the Standard design: 40 × 30, 50 × 30, 62 × 29 (Brother DK), or 70 × 40 mm.
 - **Print on**: a label printer, which prints one label per page at the label's size, or paper, which prints a sheet with cut lines.
 - **QR codes open**: the address your phone opens Rollcall at, such as `http://192.168.1.20:8080`. It starts out as the address in your browser, so change it if that's `localhost`.
 
 The browser remembers these settings. In the print dialog, choose your label printer and set the margins to none, if it asks.
+
+### 🎨 Designing labels
+
+Select **✏️ Design your own** next to **Design** to make a label of your own, starting from the one shown. You choose:
+
+- **Size**: one of the sizes above, or any width from 15 to 150 mm and height from 10 to 100 mm.
+- **QR code**: on the left, on the right, or none.
+- **Lines**, top to bottom, up to 8: each shows one thing, such as the color, brand, location, remaining weight, lot number, purchase date, a [custom field](#-custom-fields), or your own text, in one of four sizes, bold or not. A line with nothing to show for a spool is left out.
+- **Bottom corner**: one more thing, such as the label code, next to an optional color dot.
+
+The preview updates as you go. Give the design a name and save it; it's saved with your account, so it's there on your phone too. **✏️ Edit** changes a saved design, and can save it as a new one or delete it.
 
 ## 📶 NFC tags
 
@@ -237,6 +249,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | Method and path | What it does |
 | --- | --- |
 | `GET /api/spools`, `POST /api/spools` | List or add spools |
+| `GET`, `POST /api/label-templates`; `PUT`, `DELETE /api/label-templates/{id}` | Your saved label designs: `{ "name", "design" }`, where `design` is the JSON the labels page writes |
 | `GET /api/events` | Live updates as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events): a `change` event with `{"topic": "spools", "client": "..."}` after any change you can see, where `topic` is the first part of the changed path and `client` is the `X-Rollcall-Client` header the change was sent with. Topic `*` means some were missed |
 | `GET`, `POST /api/custom-fields`; `PUT`, `DELETE /api/custom-fields/{id}` | Your custom fields |
 | `PUT /api/spools/{id}/custom` | Set a spool's custom values: `{ "<field id>": "value" or null }`. Filter the spool list with `field.<field id>=value` |

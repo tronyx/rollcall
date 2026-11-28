@@ -6,6 +6,8 @@ import type {
 	BackupOverview,
 	BackupSettings,
 	Restored,
+	LabelTemplate,
+	SaveLabelTemplate,
 	ApiToken,
 	AuthStatus,
 	Credentials,
@@ -169,6 +171,12 @@ export const api = {
 	updateCustomField: (id: string, body: SaveCustomField) =>
 		request<CustomField>('PUT', `/custom-fields/${id}`, body),
 	deleteCustomField: (id: string) => request<void>('DELETE', `/custom-fields/${id}`),
+	labelTemplates: () => request<LabelTemplate[]>('GET', '/label-templates'),
+	createLabelTemplate: (body: SaveLabelTemplate) =>
+		request<LabelTemplate>('POST', '/label-templates', body),
+	updateLabelTemplate: (id: string, body: SaveLabelTemplate) =>
+		request<LabelTemplate>('PUT', `/label-templates/${id}`, body),
+	deleteLabelTemplate: (id: string) => request<void>('DELETE', `/label-templates/${id}`),
 	deleteSpool: (id: string) => request<void>('DELETE', `/spools/${id}`),
 	adjustWeight: (id: string, body: WeightAdjustment) =>
 		request<WeightChange>('POST', `/spools/${id}/weight`, body),

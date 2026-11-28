@@ -566,3 +566,16 @@ export interface Restored {
 	spools: number;
 	photos: number;
 }
+
+/** A label design you saved; `design` is read with `normalizeDesign`. */
+export interface LabelTemplate {
+	id: string;
+	name: string;
+	design: unknown;
+	updated_at: string;
+}
+
+export interface SaveLabelTemplate {
+	name: string;
+	design: object;
+}
