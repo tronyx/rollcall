@@ -7,6 +7,7 @@ import type {
 	BackupSettings,
 	Restored,
 	LabelTemplate,
+	CatalogSearch,
 	SaveLabelTemplate,
 	ApiToken,
 	AuthStatus,
@@ -171,6 +172,9 @@ export const api = {
 	updateCustomField: (id: string, body: SaveCustomField) =>
 		request<CustomField>('PUT', `/custom-fields/${id}`, body),
 	deleteCustomField: (id: string) => request<void>('DELETE', `/custom-fields/${id}`),
+	/** Colors from the community filament catalog matching every word of `q`. */
+	catalog: (q: string, limit = 20) =>
+		request<CatalogSearch>('GET', `/catalog${toQuery({ q, limit })}`),
 	labelTemplates: () => request<LabelTemplate[]>('GET', '/label-templates'),
 	createLabelTemplate: (body: SaveLabelTemplate) =>
 		request<LabelTemplate>('POST', '/label-templates', body),

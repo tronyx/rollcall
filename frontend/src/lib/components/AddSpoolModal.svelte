@@ -7,11 +7,14 @@
 		Material,
 		ParseDraft,
 		ParseResult,
+		CatalogEntry,
+		CatalogSize,
 		Spool,
 		SpoolStatus,
 		AcquisitionKind
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from './AcquisitionFields.svelte';
+	import CatalogSearch from './CatalogSearch.svelte';
 	import { storeName } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 
@@ -99,6 +102,8 @@
 	let parsed = $state<ParseResult | null>(null);
 	let form = $state<Form>(emptyForm());
 	let hexTouched = $state(false);
+	// The catalog color the form was filled from, if any.
+	let fromCatalog = $state<CatalogEntry | null>(null);
 
 	$effect(() => {
 		if (!dialog) return;
@@ -112,6 +117,7 @@
 		parsed = null;
 		error = null;
 		hexTouched = false;
+		fromCatalog = null;
 		form = emptyForm();
 	}
 
@@ -176,6 +182,26 @@
 		hexTouched = !!d.color_hex;
 	}
 
+	function applyCatalog(e: CatalogEntry, size: CatalogSize | null) {
+		parsed = null;
+		applyDraft(
+			{
+				...e,
+				title: null,
+				image_url: null,
+				diameter_mm: size?.diameter_mm ?? null,
+				nominal_weight_g: size?.weight_g ?? null,
+				price: null,
+				currency: null
+			},
+			null
+		);
+		form.tare_weight_g = size?.tare_g ?? null;
+		hexTouched = !!e.color_hex;
+		fromCatalog = e;
+		step = 'review';
+	}
+
 	const ESSENTIALS: (keyof ParseDraft)[] = [
 		'brand_name',
 		'material_code',
@@ -217,7 +243,9 @@
 					drying_time_min: form.drying_time_h ? Math.round(form.drying_time_h * 60) : null,
 					source_url: parsed?.final_url ?? (text(url) || null),
 					image_url: text(form.image_url),
-					spec_source: parsed ? (usedLlm ? 'llm' : 'scraped') : 'manual',
+					density_g_cm3: fromCatalog?.density_g_cm3 ?? null,
+					typical_tare_g: fromCatalog ? num(form.tare_weight_g) : null,
+					spec_source: parsed ? (usedLlm ? 'llm' : 'scraped') : fromCatalog ? 'scraped' : 'manual',
 					scrape_raw: parsed ?? undefined
 				},
 				initial_weight_g: form.initial_weight_g,
@@ -309,7 +337,14 @@
 	</div>
 
 	{#if step === 'url'}
-		<form onsubmit={parse} class="space-y-4 p-4">
+		<div class="space-y-4 p-4">
+			<CatalogSearch onpick={applyCatalog} />
+			<div class="flex items-center gap-3 text-xs text-slate-500 uppercase">
+				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>or
+				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>
+			</div>
+		</div>
+		<form onsubmit={parse} class="space-y-4 px-4 pb-4">
 			<label class="block">
 				<span class={label}>Product link (Amazon or manufacturer page)</span>
 				<input
@@ -376,6 +411,14 @@
 						{w}
 					</p>
 				{/each}
+			{:else if fromCatalog}
+				<p
+					class="rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
+				>
+					Filled in from the Open Filament Database: {fromCatalog.brand_name}
+					{fromCatalog.product_name}, {fromCatalog.color_name}. Check the weight and add what you
+					paid.
+				</p>
 			{/if}
 
 			<section class="grid grid-cols-2 gap-3">

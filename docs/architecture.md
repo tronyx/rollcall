@@ -63,6 +63,7 @@ rollcall/
 │   │   ├── web.rs               # the built frontend, served from memory with BASE_PATH filled in
 │   │   ├── db.rs                # Db (one pool per backend), queries and their values, migrations
 │   │   ├── error.rs             # AppError -> IntoResponse
+│   │   ├── catalog.rs           # the Open Filament Database: download, cache, in-memory search
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
 │   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events)

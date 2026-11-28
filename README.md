@@ -17,7 +17,12 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 
 - 📦 **Inventory**: brand, material, color swatch, weights, how you got it (bought or gifted, when, where from, price, and any discount), storage location (dry box, AMS slot), and status (sealed, active, drying, empty, archived).
 - ⚖️ **Quick weight updates**: `−10g`, `−50g`, and **Log print** buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
-- 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper. Scanning one opens that spool's page.
+- 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/)'s 16,000 colors when you add a spool, and the form fills itself in.
+- 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens that spool's page.
+- 📶 **NFC tags**: write a spool's address to an NFC sticker and tap it with your phone to open the spool.
+- 🧩 **Custom fields**: add your own fields to spools, such as the dryer you use, and filter by them.
+- 🔄 **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
+- 💾 **Backups**: scheduled and on-demand backups of everything, restorable on any supported database, plus CSV export and import of your spools.
 - 🎯 **Tuned settings**: save the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, next to the maker's values, and export them as OrcaSlicer or Bambu Studio filament presets.
 - 💧 **Humidity log**: record hygrometer readings for each spool, with a dry, OK, or humid tag and a trend line.
 - 🧰 **Equipment and accessories**: nozzles, AMS units, dryers, build plates, tools, and spares, with brand, printer, quantity, and how you got them, filtered by brand and printer.
@@ -86,3 +91,5 @@ I'd rather say that plainly than let it pass as fully hand-written. There's a lo
 ## 📄 License
 
 The license is MIT. See [LICENSE.md](LICENSE.md).
+
+The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, under the MIT license. Rollcall downloads it when it runs and doesn't include a copy.

@@ -18,6 +18,48 @@ pub struct Config {
     pub base_path: String,
     pub scraper: ScraperConfig,
     pub llm: Option<LlmConfig>,
+    pub catalog: CatalogConfig,
+}
+
+/// Where the community filament catalog comes from.
+#[derive(Debug, Clone)]
+pub struct CatalogConfig {
+    /// Addresses (or local files) of the Open Filament Database's
+    /// `all.json.gz`, tried in order. Empty turns the catalog off.
+    pub urls: Vec<String>,
+    /// Where the last download is kept, so a restart doesn't need the network.
+    pub cache: PathBuf,
+}
+
+/// The Open Filament Database's daily build, and the same file attached to
+/// its GitHub releases.
+pub const CATALOG_URLS: &[&str] = &[
+    "https://api.openfilamentdatabase.org/json/all.json.gz",
+    "https://github.com/OpenFilamentCollective/open-filament-database/releases/latest/download/all.json.gz",
+];
+
+impl Default for CatalogConfig {
+    fn default() -> Self {
+        Self {
+            urls: CATALOG_URLS.iter().map(|u| u.to_string()).collect(),
+            cache: PathBuf::from("catalog.json.gz"),
+        }
+    }
+}
+
+/// `CATALOG_URLS`: unset for the defaults, `off` for none, or a list
+/// separated by commas or spaces.
+pub fn catalog_urls(raw: Option<&str>) -> Vec<String> {
+    match raw.map(str::trim) {
+        None | Some("") => CatalogConfig::default().urls,
+        Some(v) if v.eq_ignore_ascii_case("off") => Vec::new(),
+        Some(v) => v
+            .split([',', ' ', '\n'])
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(String::from)
+            .collect(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +129,12 @@ impl Config {
             base_path: base_path(var("BASE_PATH")?.as_deref().unwrap_or(""))?,
             scraper,
             llm,
+            catalog: CatalogConfig {
+                urls: catalog_urls(var("CATALOG_URLS")?.as_deref()),
+                cache: var("CATALOG_CACHE")?
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| CatalogConfig::default().cache),
+            },
         })
     }
 }
@@ -134,6 +182,17 @@ fn env_flag(name: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_urls_are_read() {
+        assert_eq!(catalog_urls(None).len(), CATALOG_URLS.len());
+        assert_eq!(catalog_urls(Some(" ")).len(), CATALOG_URLS.len());
+        assert!(catalog_urls(Some("OFF")).is_empty());
+        assert_eq!(
+            catalog_urls(Some("https://a.example/x.gz, /data/all.json")),
+            ["https://a.example/x.gz", "/data/all.json"]
+        );
+    }
 
     #[test]
     fn base_path_is_normalized() {

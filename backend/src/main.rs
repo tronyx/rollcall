@@ -69,6 +69,7 @@ async fn main() -> anyhow::Result<()> {
         scraper: Arc::new(ScraperService::new(&config.scraper, config.llm.clone())?),
         uploads: Arc::new(config.upload_dir.clone()),
         backups: Arc::new(config.backup_dir.clone()),
+        catalog: Arc::new(rollcall::catalog::Catalog::new(config.catalog.clone())?),
         events: Default::default(),
     };
     rollcall::backup::spawn_schedule(

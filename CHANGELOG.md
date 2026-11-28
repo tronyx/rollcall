@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Community filament catalog: **+ Add spool** can search the [Open Filament Database](https://openfilamentdatabase.org/) and fill in the form from the color you pick, including its size and empty spool weight. Rollcall downloads the catalog when first searched, keeps a copy, refreshes it daily, and falls back to the copy on the database's GitHub releases. New settings `CATALOG_URLS` and `CATALOG_CACHE`, and endpoint `GET /api/catalog`. See [Usage](docs/usage.md#-adding-a-spool).
 - Label designer: design your own labels on the labels page (size, QR code position, up to 8 lines from the spool's details, custom fields or your own text, and a corner field) and save them with your account. New endpoints: `/api/label-templates`. A migration for each database adds the table, and backups include it. See [Usage](docs/usage.md#-designing-labels).
 - NFC tags: write a spool's address to an NFC sticker from its page, and tap the tag with a phone to open the spool. The dashboard can scan a tag too. Uses Web NFC (Chrome on Android, over HTTPS); other phones open a written tag by themselves. See [Usage](docs/usage.md#-nfc-tags).
 - Live updates: the dashboard, spool page and prints page reload by themselves when you change something in another tab or device, or someone you share a location with does. New endpoint: `GET /api/events` (server-sent events). See [Usage](docs/usage.md#-live-updates).

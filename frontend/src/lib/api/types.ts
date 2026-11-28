@@ -114,6 +114,7 @@ export interface NewFilament extends FilamentSpecs {
 	color_hex: string | null;
 	diameter_mm: number;
 	nominal_weight_g: number | null;
+	typical_tare_g?: number | null;
 	source_url: string | null;
 	image_url: string | null;
 	spec_source: SpecSource;
@@ -578,4 +579,43 @@ export interface LabelTemplate {
 export interface SaveLabelTemplate {
 	name: string;
 	design: object;
+}
+
+/** One color from the community filament catalog (the Open Filament Database). */
+export interface CatalogEntry {
+	id: string;
+	brand_name: string;
+	material_code: string;
+	product_name: string;
+	color_name: string;
+	color_hex: string | null;
+	nozzle_temp_min_c: number | null;
+	nozzle_temp_max_c: number | null;
+	bed_temp_min_c: number | null;
+	bed_temp_max_c: number | null;
+	print_speed_min_mm_s: number | null;
+	print_speed_max_mm_s: number | null;
+	drying_temp_c: number | null;
+	drying_time_min: number | null;
+	density_g_cm3: number | null;
+	discontinued: boolean;
+	sizes: CatalogSize[];
+}
+
+export interface CatalogSize {
+	weight_g: number;
+	diameter_mm: number;
+	/** The empty spool's weight, when known. */
+	tare_g: number | null;
+	discontinued: boolean;
+}
+
+export interface CatalogSearch {
+	results: CatalogEntry[];
+	status: {
+		version: string | null;
+		generated_at: string | null;
+		fetched_at: string | null;
+		entries: number;
+	};
 }

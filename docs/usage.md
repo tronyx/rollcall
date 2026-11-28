@@ -34,7 +34,11 @@ When an admin removes an account, its whole inventory is removed with it.
 
 ## ➕ Adding a spool
 
-Select **+ Add spool**. Paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
+Select **+ Add spool**. The quickest way is **Search the community catalog**: type the brand, material and color, such as `Polymaker PETG blue`, and pick the color (or one of its sizes, when it comes in several). Rollcall fills in the brand, material, color, temperatures, drying, weight, diameter, and the empty spool's weight when it's known, and you check the form before saving.
+
+The catalog is the [Open Filament Database](https://openfilamentdatabase.org/), a community list of about 16,000 colors from almost 200 brands. Rollcall downloads it (about 3.5 MB) the first time someone searches, keeps a copy, and refreshes it once a day. See [configuration](configuration.md#-the-filament-catalog) to point it somewhere else or turn it off.
+
+Or paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
 
 - Fields that Rollcall guessed are amber.
 - Fields that it did not find are red.
@@ -261,6 +265,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it) |
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
 | `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
+| `GET /api/catalog?q=` | Search the community filament catalog |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |

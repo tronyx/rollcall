@@ -1831,6 +1831,7 @@ dependencies = [
  "chrono",
  "csv",
  "dotenvy",
+ "flate2",
  "futures-util",
  "http-body-util",
  "mime_guess",
