@@ -19,7 +19,6 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - ⚖️ **Quick weight updates**: `−10g`, `−50g`, and **Log print** buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
 - 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/)'s 16,000 colors when you add a spool, and the form fills itself in.
 - 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens that spool's page.
-- 📱 **Scan from a phone**: scan the barcode on a box, or take a photo of the label, and the form fills itself in. Barcodes you save are remembered for next time.
 - 📶 **NFC tags**: write a spool's address to an NFC sticker and tap it with your phone to open the spool.
 - 🧩 **Custom fields**: add your own fields to spools, such as the dryer you use, and filter by them.
 - 🔄 **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
@@ -28,9 +27,8 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 💧 **Humidity log**: record hygrometer readings for each spool, with a dry, OK, or humid tag and a trend line.
 - 🧰 **Equipment and accessories**: nozzles, AMS units, dryers, build plates, tools, and spares, with brand, printer, quantity, and how you got them, filtered by brand and printer.
 - 📷 **Photos**: add your own photos to spools, filaments, equipment, and accessories, with captions.
-- 🧾 **Print logging**: OrcaSlicer and Bambu Studio send each print's filament use to Rollcall, which takes it off the right spool.
 - 🧵 **Spool page**: the full weight history, and editing of the spool and its filament.
-- 🔐 **Accounts**: each account has its own inventory, and you can share a location with other accounts to view, or to edit and add spools. Sign in with a username and password. The first account is the admin, who decides whether people can register and manages the others. API tokens let scripts, such as the print logger, sign in.
+- 🔐 **Accounts**: each account has its own inventory, and you can share a location with other accounts to view, or to edit and add spools. Sign in with a username and password. The first account is the admin, who decides whether people can register and manages the others. API tokens let scripts sign in.
 - ⚙️ **Settings**: your locations, your printers, the low-stock threshold, and the default currency.
 - 🔗 **Link parser**: reads Shopify stores, schema.org data, Amazon pages, spec tables, and the page text. A blocked page still gives you a partly filled form. An optional AI step fills the remaining gaps: a free model on your own server (such as Ollama) or Claude with your API key, picked in Settings. See [Link parser](docs/link-parser.md).
 - 🖨️ **Print profiles**: the manufacturer's temperature ranges stored with each filament, and the HueForge TD value.
@@ -93,4 +91,4 @@ I'd rather say that plainly than let it pass as fully hand-written. There's a lo
 
 The license is MIT. See [LICENSE.md](LICENSE.md).
 
-The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, under the MIT license. Rollcall downloads it when it runs and doesn't include a copy. Barcodes are read with [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) and [barcode-detector](https://github.com/Sec-ant/barcode-detector) (MIT), and label text with [Tesseract.js](https://github.com/naptha/tesseract.js) and its English data (Apache 2.0).
+The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, under the MIT license. Rollcall downloads it when it runs and doesn't include a copy.

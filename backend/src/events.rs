@@ -65,7 +65,7 @@ impl Events {
 
 /// Topics whose changes no page shows.
 fn quiet(topic: &str) -> bool {
-    matches!(topic, "" | "auth" | "events" | "scan")
+    matches!(topic, "" | "auth" | "events")
 }
 
 /// The id a tab sent, if it looks like one.

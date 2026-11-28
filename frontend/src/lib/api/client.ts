@@ -10,8 +10,6 @@ import type {
 	Restored,
 	LabelTemplate,
 	CatalogSearch,
-	BarcodeAnswer,
-	ScanStatus,
 	SaveLabelTemplate,
 	ApiToken,
 	AuthStatus,
@@ -36,9 +34,6 @@ import type {
 	NewLocation,
 	NewPrinter,
 	Photo,
-	Print,
-	AssignSlot,
-	SlicerProfile,
 	PhotoOwner,
 	ParseResult,
 	ParseDraft,
@@ -199,13 +194,6 @@ export const api = {
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }),
-	scanStatus: () => request<ScanStatus>('GET', '/scan'),
-	barcode: (code: string) =>
-		request<BarcodeAnswer>('GET', `/scan/barcode/${encodeURIComponent(code)}`),
-	/** A label photo, read by the server's AI step. */
-	readLabelPhoto: (image: Blob) => request<ParseResult>('POST', '/scan/photo', image),
-	/** Text read off a label in the browser. */
-	readLabelText: (text: string) => request<ParseResult>('POST', '/scan/text', { text }),
 	brands: () => request<Brand[]>('GET', '/brands'),
 	materials: () => request<Material[]>('GET', '/materials'),
 	locations: () => request<Location[]>('GET', '/locations'),
@@ -243,24 +231,6 @@ export const api = {
 	setPhotoCaption: (id: string, caption: string | null) =>
 		request<Photo>('PATCH', `/photos/${id}`, { caption }),
 	deletePhoto: (id: string) => request<void>('DELETE', `/photos/${id}`),
-	prints: (filter: { pending?: boolean; limit?: number } = {}) =>
-		request<Print[]>('GET', `/prints${toQuery(filter)}`),
-	/** G-code, or just its comment lines (see `gcodeSummary`). */
-	logPrint: (name: string, gcode: string) =>
-		request<Print>(
-			'POST',
-			`/prints${toQuery({ name })}`,
-			new Blob([gcode], { type: 'text/plain' })
-		),
-	assignPrintSlot: (id: string, slot: number, body: AssignSlot) =>
-		request<Print>('PUT', `/prints/${id}/slots/${slot}`, body),
-	undoPrintSlot: (id: string, slot: number) =>
-		request<Print>('POST', `/prints/${id}/slots/${slot}/undo`),
-	deletePrint: (id: string) => request<void>('DELETE', `/prints/${id}`),
-	slicerProfiles: (filamentId?: string) =>
-		request<SlicerProfile[]>('GET', `/slicer-profiles${toQuery({ filament_id: filamentId })}`),
-	saveSlicerProfile: (body: SlicerProfile) =>
-		request<SlicerProfile>('PUT', '/slicer-profiles', body),
 	tuned: (filamentId: string) => request<TunedSettings[]>('GET', `/filaments/${filamentId}/tuned`),
 	saveTuned: (filamentId: string, body: SaveTunedSettings) =>
 		request<TunedSettings>('PUT', `/filaments/${filamentId}/tuned`, body),

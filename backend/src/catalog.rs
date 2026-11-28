@@ -82,51 +82,8 @@ pub struct Status {
 
 struct Loaded {
     entries: Vec<Entry>,
-    /// Barcode (as [`normalize_barcode`] gives it) to the color and the size.
-    barcodes: HashMap<String, (usize, f64, f64)>,
     status: Status,
     fetched: SystemTime,
-}
-
-/// What a barcode is in the catalog: one color, in one size.
-#[derive(Debug, Clone, Serialize)]
-pub struct BarcodeMatch {
-    pub entry: Entry,
-    pub size: Option<Size>,
-}
-
-/// The digits of a UPC or EAN code, as 13 digits when it's a UPC-A, EAN-13
-/// or GTIN-14 with a leading zero, so the same box matches however it was
-/// written. `None` if it isn't a barcode number with a valid check digit.
-pub fn normalize_barcode(code: &str) -> Option<String> {
-    let digits: String = code
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .collect();
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let code = match digits.len() {
-        8 | 13 => digits,
-        12 => format!("0{digits}"),
-        14 if digits.starts_with('0') => digits[1..].to_string(),
-        14 => digits,
-        _ => return None,
-    };
-    check_digit_ok(&code).then_some(code)
-}
-
-/// The GS1 check digit: the last digit makes the weighted sum a multiple of 10.
-fn check_digit_ok(code: &str) -> bool {
-    let d: Vec<u32> = code.bytes().map(|b| u32::from(b - b'0')).collect();
-    let (body, check) = d.split_at(d.len() - 1);
-    let sum: u32 = body
-        .iter()
-        .rev()
-        .enumerate()
-        .map(|(i, v)| if i % 2 == 0 { v * 3 } else { *v })
-        .sum();
-    (10 - sum % 10) % 10 == check[0]
 }
 
 pub struct Catalog {
@@ -235,12 +192,11 @@ impl Catalog {
         bail!("{}", errors.join("; "))
     }
 
-    fn set(&self, (entries, barcodes, mut status): Parsed, fetched: SystemTime) -> Result<()> {
+    fn set(&self, (entries, mut status): (Vec<Entry>, Status), fetched: SystemTime) -> Result<()> {
         status.entries = entries.len();
         status.fetched_at = Some(DateTime::<Utc>::from(fetched));
         *self.loaded.write().expect("catalog lock") = Some(Arc::new(Loaded {
             entries,
-            barcodes,
             status,
             fetched,
         }));
@@ -261,21 +217,6 @@ impl Catalog {
             }
         }
         Ok(body)
-    }
-
-    /// The color and size a box's barcode belongs to, if the catalog knows it.
-    /// `code` is already normalized.
-    pub async fn barcode(self: &Arc<Self>, code: &str) -> Result<Option<BarcodeMatch>> {
-        let c = self.get().await?;
-        Ok(c.barcodes.get(code).map(|&(i, weight, diameter)| {
-            let entry = c.entries[i].clone();
-            let size = entry
-                .sizes
-                .iter()
-                .find(|s| s.weight_g == weight && s.diameter_mm == diameter)
-                .cloned();
-            BarcodeMatch { entry, size }
-        }))
     }
 
     /// Up to `limit` colors matching every word of `query`, best first.
@@ -418,16 +359,12 @@ struct SizeRow {
     filament_weight: Option<f64>,
     diameter: Option<f64>,
     empty_spool_weight: Option<f64>,
-    gtin: Option<String>,
-    barcode_identifier: Option<String>,
     #[serde(default)]
     discontinued: bool,
 }
 
-type Parsed = (Vec<Entry>, HashMap<String, (usize, f64, f64)>, Status);
-
 /// Unpacks (if gzipped) and reads a catalog file into one entry per color.
-fn parse(bytes: &[u8]) -> Result<Parsed> {
+fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
     let json: All = if bytes.starts_with(&[0x1f, 0x8b]) {
         let mut text = Vec::new();
         GzDecoder::new(bytes)
@@ -453,22 +390,10 @@ fn parse(bytes: &[u8]) -> Result<Parsed> {
     let filaments: HashMap<&str, &Filament> =
         json.filaments.iter().map(|f| (f.id.as_str(), f)).collect();
     let mut sizes: HashMap<&str, Vec<Size>> = HashMap::new();
-    // Barcode to variant and size, before the variants have their index.
-    let mut codes: HashMap<String, (&str, f64, f64)> = HashMap::new();
     for s in &json.sizes {
         let (Some(weight_g), Some(diameter_mm)) = (s.filament_weight, s.diameter) else {
             continue;
         };
-        for code in [&s.gtin, &s.barcode_identifier]
-            .into_iter()
-            .flatten()
-            .filter_map(|c| normalize_barcode(c))
-        {
-            // The first listing of a code wins.
-            codes
-                .entry(code)
-                .or_insert((s.variant_id.as_str(), weight_g, diameter_mm));
-        }
         sizes.entry(s.variant_id.as_str()).or_default().push(Size {
             weight_g,
             diameter_mm,
@@ -482,7 +407,6 @@ fn parse(bytes: &[u8]) -> Result<Parsed> {
             .map(|v| v.round() as i32)
     };
     let mut entries = Vec::with_capacity(json.variants.len());
-    let mut index: HashMap<&str, usize> = HashMap::new();
     for v in &json.variants {
         let Some(f) = filaments.get(v.filament_id.as_str()) else {
             continue;
@@ -511,7 +435,6 @@ fn parse(bytes: &[u8]) -> Result<Parsed> {
         });
         sizes.dedup_by(|b, a| a.weight_g == b.weight_g && a.diameter_mm == b.diameter_mm);
         let haystack = format!("{brand} {material} {product} {}", v.name).to_lowercase();
-        index.insert(v.id.as_str(), entries.len());
         entries.push(Entry {
             id: v.id.clone(),
             brand_name: brand.to_string(),
@@ -554,17 +477,13 @@ fn parse(bytes: &[u8]) -> Result<Parsed> {
     if entries.is_empty() {
         bail!("the catalog has no filaments");
     }
-    let barcodes = codes
-        .into_iter()
-        .filter_map(|(code, (variant, w, d))| Some((code, (*index.get(variant)?, w, d))))
-        .collect();
     let status = Status {
         version: json.version,
         generated_at: json.generated_at,
         fetched_at: None,
         entries: 0,
     };
-    Ok((entries, barcodes, status))
+    Ok((entries, status))
 }
 
 /// The filament's name without the brand in front: "Prusament PLA Blend"
@@ -601,31 +520,5 @@ mod tests {
         );
         assert_eq!(product_name("eSUN", "PLA+"), "PLA+");
         assert_eq!(product_name("Sunlu", "Sunlu"), "Sunlu");
-    }
-
-    #[test]
-    fn barcodes_normalize() {
-        // A UPC-A and the same code as EAN-13 and GTIN-14.
-        assert_eq!(
-            normalize_barcode("793897749366").as_deref(),
-            Some("0793897749366")
-        );
-        assert_eq!(
-            normalize_barcode("0793897749366").as_deref(),
-            Some("0793897749366")
-        );
-        assert_eq!(
-            normalize_barcode("00793897749366").as_deref(),
-            Some("0793897749366")
-        );
-        assert_eq!(
-            normalize_barcode(" 5060665813013 ").as_deref(),
-            Some("5060665813013")
-        );
-        assert_eq!(normalize_barcode("96385074").as_deref(), Some("96385074"));
-        // Wrong check digit, letters, wrong length.
-        assert_eq!(normalize_barcode("793897749367"), None);
-        assert_eq!(normalize_barcode("79389774936A"), None);
-        assert_eq!(normalize_barcode("12345"), None);
     }
 }

@@ -1,4 +1,4 @@
-//! Settings › AI: which model reads product pages and label photos.
+//! Settings › AI: which model reads product pages.
 
 use crate::{
     AppState,

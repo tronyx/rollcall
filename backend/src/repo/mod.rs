@@ -4,7 +4,6 @@
 
 pub mod accounts;
 pub mod ai;
-pub mod barcodes;
 pub mod custom;
 pub mod equipment;
 pub mod filaments;
@@ -12,7 +11,6 @@ pub mod humidity;
 pub mod labels;
 pub mod lookups;
 pub mod photos;
-pub mod prints;
 pub mod settings;
 pub mod spool_csv;
 pub mod spools;

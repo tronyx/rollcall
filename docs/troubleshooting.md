@@ -32,9 +32,6 @@ The folder for the file must exist and be writable by the server. In Docker, put
 
 Another admin can reset your password in **Settings › Accounts**. If there's no one else, run `docker compose exec rollcall rollcall reset-password USERNAME`. It prints a new random password and signs the account out everywhere.
 
-## 🧾 The slicer script says HTTP 401
-
-The script needs an API token. Create one under **Settings › Your account** and add `--token` with it to the script's line in the slicer, or set `ROLLCALL_TOKEN`.
 
 ## 🔄 Pages don't update by themselves
 

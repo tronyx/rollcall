@@ -268,15 +268,6 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
-        name: "barcodes",
-        columns: &[
-            ("owner_id", Kind::Uuid),
-            ("code", Kind::Text),
-            ("filament_id", Kind::Uuid),
-            ("updated_at", Kind::Time),
-        ],
-    },
-    Table {
         name: "spool_weight_events",
         columns: &[
             ("id", Kind::I64),
@@ -340,41 +331,6 @@ pub const TABLES: &[Table] = &[
             ("original_name", Kind::Text),
             ("caption", Kind::Text),
             ("created_at", Kind::Time),
-        ],
-    },
-    Table {
-        name: "prints",
-        columns: &[
-            ("id", Kind::Uuid),
-            ("name", Kind::Text),
-            ("slicer", Kind::Text),
-            ("printer_preset", Kind::Text),
-            ("fingerprint", Kind::Text),
-            ("created_at", Kind::Time),
-            ("owner_id", Kind::Uuid),
-        ],
-    },
-    Table {
-        name: "print_slots",
-        columns: &[
-            ("print_id", Kind::Uuid),
-            ("slot", Kind::I16),
-            ("grams", Kind::Dec),
-            ("profile_name", Kind::Text),
-            ("filament_type", Kind::Text),
-            ("color_hex", Kind::Text),
-            ("status", Kind::Text),
-            ("spool_id", Kind::Uuid),
-            ("weight_event_id", Kind::I64),
-        ],
-    },
-    Table {
-        name: "slicer_profiles",
-        columns: &[
-            ("name", Kind::Text),
-            ("filament_id", Kind::Uuid),
-            ("updated_at", Kind::Time),
-            ("owner_id", Kind::Uuid),
         ],
     },
 ];

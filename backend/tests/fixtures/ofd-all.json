@@ -2,152 +2,45 @@
   "version": "2026.11.28",
   "generated_at": "2026-11-28T03:53:08Z",
   "brands": [
-    {
-      "id": "b-prusa",
-      "name": "Prusament",
-      "slug": "prusament",
-      "origin": "CZ"
-    },
-    {
-      "id": "b-esun",
-      "name": "eSUN",
-      "slug": "esun",
-      "origin": "CN"
-    }
+    { "id": "b-prusa", "name": "Prusament", "slug": "prusament", "origin": "CZ" },
+    { "id": "b-esun", "name": "eSUN", "slug": "esun", "origin": "CN" }
   ],
   "materials": [
-    {
-      "id": "m-prusa-pla",
-      "brand_id": "b-prusa",
-      "material": "PLA",
-      "slug": "PLA"
-    },
-    {
-      "id": "m-prusa-petg",
-      "brand_id": "b-prusa",
-      "material": "PETG",
-      "slug": "PETG"
-    },
-    {
-      "id": "m-esun-pla",
-      "brand_id": "b-esun",
-      "material": "pla",
-      "slug": "PLA"
-    }
+    { "id": "m-prusa-pla", "brand_id": "b-prusa", "material": "PLA", "slug": "PLA" },
+    { "id": "m-prusa-petg", "brand_id": "b-prusa", "material": "PETG", "slug": "PETG" },
+    { "id": "m-esun-pla", "brand_id": "b-esun", "material": "pla", "slug": "PLA" }
   ],
   "filaments": [
     {
-      "id": "f-prusa-pla",
-      "brand_id": "b-prusa",
-      "material_id": "m-prusa-pla",
-      "name": "Prusament PLA",
-      "density": 1.24,
-      "min_print_temperature": 205,
-      "max_print_temperature": 225,
-      "min_bed_temperature": 40,
-      "max_bed_temperature": 60,
-      "dry_temperature": 50,
-      "dry_time": 4,
-      "slicer_settings": {
-        "prusaslicer": {
-          "profile_name": "Prusament PLA"
-        }
-      }
+      "id": "f-prusa-pla", "brand_id": "b-prusa", "material_id": "m-prusa-pla", "name": "Prusament PLA",
+      "density": 1.24, "min_print_temperature": 205, "max_print_temperature": 225,
+      "min_bed_temperature": 40, "max_bed_temperature": 60, "dry_temperature": 50, "dry_time": 4,
+      "slicer_settings": { "prusaslicer": { "profile_name": "Prusament PLA" } }
     },
     {
-      "id": "f-prusa-petg",
-      "brand_id": "b-prusa",
-      "material_id": "m-prusa-petg",
-      "name": "PETG",
-      "min_print_temperature": 240,
-      "max_print_temperature": 260,
-      "min_bed_temperature": 70,
-      "max_bed_temperature": 90
+      "id": "f-prusa-petg", "brand_id": "b-prusa", "material_id": "m-prusa-petg", "name": "PETG",
+      "min_print_temperature": 240, "max_print_temperature": 260, "min_bed_temperature": 70, "max_bed_temperature": 90
     },
     {
-      "id": "f-esun-pla",
-      "brand_id": "b-esun",
-      "material_id": "m-esun-pla",
-      "name": "PLA+",
-      "min_print_temperature": 205,
-      "max_print_temperature": 225,
-      "min_bed_temperature": 0,
-      "max_bed_temperature": 60,
-      "min_print_speed": 40,
-      "max_print_speed": 100
+      "id": "f-esun-pla", "brand_id": "b-esun", "material_id": "m-esun-pla", "name": "PLA+",
+      "min_print_temperature": 205, "max_print_temperature": 225, "min_bed_temperature": 0, "max_bed_temperature": 60,
+      "min_print_speed": 40, "max_print_speed": 100
     }
   ],
   "variants": [
-    {
-      "id": "v-galaxy-black",
-      "filament_id": "f-prusa-pla",
-      "name": "Galaxy Black",
-      "color_hex": "#3d3e3d",
-      "discontinued": false
-    },
-    {
-      "id": "v-old-black",
-      "filament_id": "f-prusa-pla",
-      "name": "Galaxy Black Old",
-      "color_hex": "#3D3E3D",
-      "discontinued": true
-    },
-    {
-      "id": "v-orange",
-      "filament_id": "f-prusa-petg",
-      "name": "Prusa Orange",
-      "color_hex": "#EA5E1A"
-    },
-    {
-      "id": "v-esun-black",
-      "filament_id": "f-esun-pla",
-      "name": "Black",
-      "color_hex": "black"
-    },
-    {
-      "id": "v-orphan",
-      "filament_id": "f-missing",
-      "name": "Nobody"
-    }
+    { "id": "v-galaxy-black", "filament_id": "f-prusa-pla", "name": "Galaxy Black", "color_hex": "#3d3e3d", "discontinued": false },
+    { "id": "v-old-black", "filament_id": "f-prusa-pla", "name": "Galaxy Black Old", "color_hex": "#3D3E3D", "discontinued": true },
+    { "id": "v-orange", "filament_id": "f-prusa-petg", "name": "Prusa Orange", "color_hex": "#EA5E1A" },
+    { "id": "v-esun-black", "filament_id": "f-esun-pla", "name": "Black", "color_hex": "black" },
+    { "id": "v-orphan", "filament_id": "f-missing", "name": "Nobody" }
   ],
   "sizes": [
-    {
-      "variant_id": "v-galaxy-black",
-      "filament_weight": 2000,
-      "diameter": 1.75,
-      "empty_spool_weight": 0
-    },
-    {
-      "variant_id": "v-galaxy-black",
-      "filament_weight": 1000,
-      "diameter": 1.75,
-      "empty_spool_weight": 193,
-      "gtin": "793897749366"
-    },
-    {
-      "variant_id": "v-galaxy-black",
-      "filament_weight": 1000,
-      "diameter": 2.85
-    },
-    {
-      "variant_id": "v-galaxy-black",
-      "filament_weight": 1000,
-      "diameter": 1.75,
-      "gtin": "793897749366"
-    },
-    {
-      "variant_id": "v-orange",
-      "filament_weight": 1000,
-      "diameter": 1.75,
-      "discontinued": true
-    },
-    {
-      "variant_id": "v-esun-black",
-      "filament_weight": 1000,
-      "diameter": 1.75,
-      "empty_spool_weight": 165,
-      "gtin": "5060665813013"
-    }
+    { "variant_id": "v-galaxy-black", "filament_weight": 2000, "diameter": 1.75, "empty_spool_weight": 0 },
+    { "variant_id": "v-galaxy-black", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 193 },
+    { "variant_id": "v-galaxy-black", "filament_weight": 1000, "diameter": 2.85 },
+    { "variant_id": "v-galaxy-black", "filament_weight": 1000, "diameter": 1.75 },
+    { "variant_id": "v-orange", "filament_weight": 1000, "diameter": 1.75, "discontinued": true },
+    { "variant_id": "v-esun-black", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 165 }
   ],
   "stores": [],
   "purchase_links": []

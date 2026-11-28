@@ -4,7 +4,7 @@
 
 use super::{
     draft::Draft,
-    llm::{PHOTO_PROMPT, SYSTEM_PROMPT, schema},
+    llm::{SYSTEM_PROMPT, schema},
 };
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::Client;
@@ -27,7 +27,7 @@ pub struct LocalExtractor {
 
 impl LocalExtractor {
     pub fn new(cfg: LocalConfig) -> Result<Self> {
-        // A model on a home server can take a while, more so with a photo.
+        // A model on a home server can take a while.
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(300))
@@ -39,18 +39,6 @@ impl LocalExtractor {
         self.ask(json!(format!(
             "Product page URL: {url}\n\nPage text:\n{page_text}"
         )))
-        .await
-    }
-
-    /// Reads a photo of a spool or box label. The model has to take images
-    /// (a vision model, such as Qwen2.5-VL or Llama 3.2 Vision).
-    pub async fn extract_image(&self, media_type: &str, image: &[u8]) -> Result<Draft> {
-        use base64::Engine;
-        let data = base64::engine::general_purpose::STANDARD.encode(image);
-        self.ask(json!([
-            { "type": "text", "text": PHOTO_PROMPT },
-            { "type": "image_url", "image_url": { "url": format!("data:{media_type};base64,{data}") } }
-        ]))
         .await
     }
 

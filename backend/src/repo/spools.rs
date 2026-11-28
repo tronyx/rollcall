@@ -180,13 +180,6 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         .map(|c| c.trim().to_ascii_uppercase())
         .filter(|c| !c.is_empty());
 
-    let barcode = match input.barcode.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(c) => Some(crate::catalog::normalize_barcode(c).ok_or_else(|| {
-            AppError::BadRequest("that isn't a UPC or EAN barcode number".into())
-        })?),
-    };
-
     let owner = match input.location_id {
         Some(loc) => lookups::editable_location_owner(pool, me, loc).await?,
         None => me,
@@ -255,10 +248,6 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         .bind(now()),
     )
     .await?;
-
-    if let Some(code) = barcode {
-        super::barcodes::remember(&mut tx, me, &code, filament_id).await?;
-    }
 
     tx.commit().await?;
     get_spool(pool, me, spool_id).await

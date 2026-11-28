@@ -85,7 +85,7 @@ pub struct ScraperService {
     env_llm: Option<LlmConfig>,
 }
 
-/// The model that reads pages and photos.
+/// The model that reads product pages.
 pub enum Ai {
     Claude(llm::LlmExtractor),
     Local(local::LocalExtractor),
@@ -96,13 +96,6 @@ impl Ai {
         match self {
             Ai::Claude(c) => c.extract(url, page_text).await,
             Ai::Local(l) => l.extract(url, page_text).await,
-        }
-    }
-
-    pub async fn extract_image(&self, media_type: &str, image: &[u8]) -> anyhow::Result<Draft> {
-        match self {
-            Ai::Claude(c) => c.extract_image(media_type, image).await,
-            Ai::Local(l) => l.extract_image(media_type, image).await,
         }
     }
 }
@@ -298,69 +291,6 @@ impl ScraperService {
         })
     }
 
-    /// Whether label photos are read here (there's an AI step).
-    pub fn reads_photos(&self) -> bool {
-        self.ai().is_some()
-    }
-
-    /// Whether barcodes the catalog doesn't know are looked up online.
-    pub fn looks_up_barcodes(&self) -> bool {
-        self.cfg.barcode_lookup.is_some()
-    }
-
-    /// Reads a photo of a spool or box label with the AI step.
-    pub async fn parse_photo(&self, media_type: &str, image: &[u8]) -> AppResult<ParseResult> {
-        let Some(llm) = self.ai() else {
-            return Err(AppError::NotFound("label photo reading"));
-        };
-        let layer = llm.extract_image(media_type, image).await.map_err(|e| {
-            tracing::warn!(error = %e, "reading a label photo failed");
-            AppError::Unavailable(
-                "The photo couldn't be read right now. Try again, or enter the details yourself."
-                    .into(),
-            )
-        })?;
-        let mut draft = Draft::default();
-        let mut sources = BTreeMap::new();
-        draft.fill_from(layer, FieldSource::Llm, &mut sources);
-        if let Some(title) = draft.title.clone() {
-            draft.fill_from(title_layer(&title), FieldSource::Title, &mut sources);
-        }
-        Ok(label_result(draft, sources))
-    }
-
-    /// Looks a barcode up online, if that's turned on. `None` when it's off
-    /// or the lookup doesn't know the code; an error when it can't be reached.
-    pub async fn lookup_barcode(&self, code: &str) -> anyhow::Result<Option<ParseResult>> {
-        let Some(template) = &self.cfg.barcode_lookup else {
-            return Ok(None);
-        };
-        let url = template.replace("{code}", code);
-        let res = self
-            .client
-            .get(&url)
-            .header("accept", "application/json")
-            .send()
-            .await?;
-        // UPCitemdb answers 404 for a code it doesn't know, and 429 once the
-        // day's lookups are used up.
-        if res.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-        if res.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            anyhow::bail!("the barcode lookup's daily limit is used up");
-        }
-        let body: UpcLookup = res.error_for_status()?.json().await?;
-        let Some(item) = body
-            .items
-            .into_iter()
-            .find(|i| i.title.as_deref().is_some_and(|t| !t.trim().is_empty()))
-        else {
-            return Ok(None);
-        };
-        Ok(Some(lookup_result(item)))
-    }
-
     async fn shopify_layer(&self, page_url: &Url) -> Option<(FieldSource, Draft)> {
         let json_url = sites::shopify::json_url(page_url)?;
         let resp = fetch::get(&self.client, &json_url, self.cfg.max_body_bytes)
@@ -374,100 +304,6 @@ impl ScraperService {
         let specs = heuristics::extract(&text);
         d.fill_from(specs, FieldSource::ShopifyJson, &mut BTreeMap::new());
         Some((FieldSource::ShopifyJson, d))
-    }
-}
-
-/// A barcode lookup's answer, in UPCitemdb's format.
-#[derive(serde::Deserialize)]
-struct UpcLookup {
-    #[serde(default)]
-    items: Vec<UpcItem>,
-}
-
-#[derive(serde::Deserialize)]
-struct UpcItem {
-    title: Option<String>,
-    brand: Option<String>,
-    description: Option<String>,
-    #[serde(default)]
-    images: Vec<String>,
-}
-
-fn lookup_result(item: UpcItem) -> ParseResult {
-    let title = item.title.unwrap_or_default().trim().to_string();
-    let mut draft = Draft::default();
-    let mut sources = BTreeMap::new();
-    draft.fill_from(
-        Draft {
-            title: Some(title.clone()),
-            brand_name: item.brand.filter(|b| !b.trim().is_empty()),
-            image_url: item.images.into_iter().find(|u| u.starts_with("https://")),
-            ..Default::default()
-        },
-        FieldSource::MetaTags,
-        &mut sources,
-    );
-    draft.fill_from(title_layer(&title), FieldSource::Title, &mut sources);
-    if let Some(text) = item.description {
-        let mut d = heuristics::extract(&text);
-        // Descriptions mention other materials; trust the title for that.
-        d.material_code = None;
-        draft.fill_from(d, FieldSource::PageText, &mut sources);
-    }
-    let mut r = label_result(draft, sources);
-    if !r.complete {
-        r.warnings = vec![
-            "The barcode lookup only knew the product's name. Check the highlighted fields.".into(),
-        ];
-    }
-    r
-}
-
-/// What the text on a label says, as read in the browser (OCR). Each line is
-/// read on its own as well, since a label is a list of short facts.
-pub fn parse_label_text(text: &str) -> ParseResult {
-    let mut draft = Draft::default();
-    let mut sources = BTreeMap::new();
-    let lines: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let mut layer = heuristics::extract(text);
-    layer.brand_name = lines
-        .iter()
-        .find_map(|l| brands::find_in_text(l))
-        .map(String::from);
-    layer.color_name = lines.iter().find_map(|l| colors::find_in_title(l));
-    if layer.material_code.is_none() {
-        layer.material_code = lines
-            .iter()
-            .find_map(|l| heuristics::detect_material(l))
-            .map(String::from);
-    }
-    draft.fill_from(layer, FieldSource::PageText, &mut sources);
-    label_result(draft, sources)
-}
-
-/// The result for a label or barcode, which has no page of its own.
-fn label_result(mut draft: Draft, mut sources: BTreeMap<String, FieldSource>) -> ParseResult {
-    finalize(&mut draft, &mut sources);
-    let missing = draft.missing();
-    let complete = draft.has_essentials();
-    let mut warnings = Vec::new();
-    if !complete {
-        warnings.push("Some details weren't found. Check the highlighted fields.".into());
-    }
-    ParseResult {
-        url: String::new(),
-        final_url: None,
-        fetched: false,
-        blocked: false,
-        complete,
-        draft,
-        sources,
-        missing,
-        warnings,
     }
 }
 
