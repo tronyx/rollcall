@@ -63,6 +63,7 @@ rollcall/
 │   │   ├── web.rs               # the built frontend, served from memory with BASE_PATH filled in
 │   │   ├── db.rs                # Db (one pool per backend), queries and their values, migrations
 │   │   ├── error.rs             # AppError -> IntoResponse
+│   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
 │   │   ├── routes/              # one module per resource
 │   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH

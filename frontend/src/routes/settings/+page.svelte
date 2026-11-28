@@ -3,6 +3,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location, Printer } from '#lib/api/types.ts';
 	import AccountSettings from '#lib/components/AccountSettings.svelte';
+	import BackupsSettings from '#lib/components/BackupsSettings.svelte';
 	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
 	import PrintersSettings from '#lib/components/PrintersSettings.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
@@ -134,6 +135,9 @@
 		{#if session.user?.is_admin}
 			<section class="{card} lg:col-span-2">
 				<UsersSettings />
+			</section>
+			<section class="{card} lg:col-span-2">
+				<BackupsSettings />
 			</section>
 		{/if}
 	</div>

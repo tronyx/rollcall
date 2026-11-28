@@ -254,6 +254,15 @@ jobs:
           for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
           echo
           curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
+          # A backup from the command line restores over a change.
+          backup=$(docker exec app-sqlite rollcall backup)
+          [[ "$backup" =~ ^/app/data/backups/rollcall-backup-[0-9-]+\.zip$ ]]
+          spool=$(curl -fsS -b jar-sqlite http://localhost:8081/api/spools | jq -r '.[0].id')
+          curl -fsS -b jar-sqlite -X DELETE "http://localhost:8081/api/spools/$spool"
+          docker exec app-sqlite rollcall restore "$backup" | grep -q '1 spools'
+          curl -fsS -c jar-sqlite -X POST http://localhost:8081/api/auth/login -H 'content-type: application/json' \
+            -d '{"username":"ci","password":"ci password"}' >/dev/null
+          curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
       # PUID/PGID, BASE_PATH, and a variable read from a file (Docker secrets).
       - name: Run the image under a sub-path as another user
         run: |

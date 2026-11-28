@@ -16,6 +16,8 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
+	// Set after restoring a backup, which signs everyone out.
+	const restored = page.url.searchParams.get('restored');
 	const next = $derived(safeNext(page.url.searchParams.get('next'), resolve('/')));
 	const setup = $derived(status?.setup_needed ?? false);
 	const registering = $derived(setup || mode === 'register');
@@ -70,6 +72,14 @@
 		<h1 class="text-2xl font-bold tracking-tight">Rollcall</h1>
 	</div>
 
+	{#if restored}
+		<p
+			class="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
+			role="status"
+		>
+			Restored the backup from {restored}. Sign in with an account from the backup.
+		</p>
+	{/if}
 	{#if status}
 		<form
 			onsubmit={submit}

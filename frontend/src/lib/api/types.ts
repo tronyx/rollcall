@@ -505,3 +505,32 @@ export interface NewApiToken extends ApiToken {
 export interface AdminSettings {
 	registration_enabled: boolean;
 }
+
+/** How often Rollcall backs up by itself, and how many backups it keeps. */
+export interface BackupSettings {
+	enabled: boolean;
+	interval_hours: number;
+	keep: number;
+	last_backup_at?: string | null;
+}
+
+export interface BackupFile {
+	name: string;
+	size_bytes: number;
+	created_at: string;
+}
+
+export interface BackupOverview {
+	settings: BackupSettings;
+	/** The server's BACKUP_DIR. */
+	folder: string;
+	backups: BackupFile[];
+}
+
+/** What a restore put back. */
+export interface Restored {
+	created_at: string;
+	users: number;
+	spools: number;
+	photos: number;
+}

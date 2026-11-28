@@ -62,6 +62,7 @@ fn state(pool: Db) -> AppState {
         pool,
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(test_upload_dir()),
+        backups: Arc::new(test_upload_dir()),
     }
 }
 
@@ -87,6 +88,11 @@ async fn signed_in(state: AppState) -> Router {
     )
     .await
     .unwrap();
+    with_token(state, &secret)
+}
+
+/// The API, sending this API token on every request.
+fn with_token(state: AppState, secret: &str) -> Router {
     let bearer = HeaderValue::from_str(&format!("Bearer {secret}")).unwrap();
     routes::api(state).layer(axum::middleware::map_request(
         move |mut req: Request<Body>| {
@@ -354,11 +360,13 @@ async fn serves_frontend_with_spa_fallback() {
             scraper: ScraperConfig::default(),
             llm: None,
             upload_dir: test_upload_dir(),
+            backup_dir: test_upload_dir(),
         };
         let state = AppState {
             pool: pool.clone(),
             scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
             uploads: Arc::new(config.upload_dir.clone()),
+            backups: Arc::new(config.backup_dir.clone()),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));
@@ -1078,6 +1086,7 @@ async fn photos() {
         pool: pool.clone(),
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(dir.clone()),
+        backups: Arc::new(test_upload_dir()),
     })
     .await;
     let files = || std::fs::read_dir(&dir).unwrap().count();
@@ -2100,4 +2109,364 @@ async fn numbers_round_the_same_on_every_database() {
     let (_, spool) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
     assert_eq!(spool["remaining_weight_g"], 99.7);
     assert_eq!(spool["remaining_pct"], 33.2);
+}
+
+/// Panics listing where two JSON values differ.
+fn assert_same(a: &Value, b: &Value) {
+    fn walk(path: String, a: &Value, b: &Value, out: &mut Vec<String>) {
+        match (a, b) {
+            (Value::Object(x), Value::Object(y)) => {
+                for k in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
+                    let n = Value::Null;
+                    walk(
+                        format!("{path}.{k}"),
+                        x.get(k).unwrap_or(&n),
+                        y.get(k).unwrap_or(&n),
+                        out,
+                    );
+                }
+            }
+            (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+                for (i, (p, q)) in x.iter().zip(y).enumerate() {
+                    walk(format!("{path}[{i}]"), p, q, out);
+                }
+            }
+            _ if a != b => out.push(format!("{path}: {a} != {b}")),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(String::new(), a, b, &mut out);
+    assert!(out.is_empty(), "differences:\n{}", out.join("\n"));
+}
+
+/// Everything an account sees, for comparing before and after a restore.
+async fn snapshot(app: &Router) -> Value {
+    let mut out = serde_json::Map::new();
+    for path in [
+        "/spools",
+        "/locations",
+        "/printers",
+        "/settings",
+        "/equipment",
+        "/brands",
+        "/materials",
+        "/stats",
+        "/users",
+        "/admin/settings",
+    ] {
+        let (status, mut body) = call(app, Method::GET, path, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        // Shared lists sort by name, and collations differ between databases.
+        if let ("/brands" | "/materials", Some(list)) = (path, body.as_array_mut()) {
+            list.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        }
+        out.insert(path.into(), body);
+    }
+    let spools = out["/spools"].as_array().unwrap().clone();
+    for s in spools {
+        let id = s["id"].as_str().unwrap();
+        for sub in ["weight-events", "humidity"] {
+            let path = format!("/spools/{id}/{sub}");
+            let (status, body) = call(app, Method::GET, &path, None).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            out.insert(path, body);
+        }
+        let fil = s["filament_id"].as_str().unwrap();
+        let path = format!("/filaments/{fil}/tuned");
+        out.insert(path.clone(), call(app, Method::GET, &path, None).await.1);
+        let path = format!("/photos?spool_id={id}");
+        out.insert(path.clone(), call(app, Method::GET, &path, None).await.1);
+    }
+    Value::Object(out)
+}
+
+/// A backup holds every table and photo; restoring it puts back exactly
+/// what was there, after later changes, and the weight-event ids carry on.
+#[tokio::test]
+async fn backup_and_restore() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    let app = signed_in(st).await;
+
+    // Some of everything.
+    let (_, loc) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Dry box", "kind": "dry_box" })),
+    )
+    .await;
+    let mut spool = new_spool("Galaxy Black", "#101010", 1000.0);
+    spool["location_id"] = loc["id"].clone();
+    spool["purchase_price"] = json!(24.99);
+    spool["purchase_date"] = json!("2026-10-01");
+    let (status, s1) = call(&app, Method::POST, "/spools", Some(spool)).await;
+    assert_eq!(status, StatusCode::CREATED, "{s1}");
+    let id = s1["id"].as_str().unwrap().to_string();
+    let (_, _) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("White", "#ffffff", 750.0)),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -12.5 })),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/humidity"),
+        Some(json!({ "humidity_pct": 23.5, "temperature_c": 21.2 })),
+    )
+    .await;
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C", "is_default": true })),
+    )
+    .await;
+    let fil = s1["filament_id"].as_str().unwrap();
+    let (status, t) = call(&app, Method::PUT, &format!("/filaments/{fil}/tuned"), Some(json!({ "printer_id": printer["id"], "nozzle_temp_c": 215, "flow_ratio": 0.98, "verified": true }))).await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+    let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR fake png body";
+    let (status, photo) = upload(
+        &app,
+        &[("spool_id", &id), ("caption", "Top")],
+        Some(("a.png", png)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{photo}");
+
+    let before = snapshot(&app).await;
+
+    // Back up, then change things.
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap().to_string();
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["backups"][0]["name"], name);
+    assert!(overview["settings"]["last_backup_at"].is_string());
+
+    call(&app, Method::DELETE, &format!("/spools/{id}"), None).await;
+    call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 500.0)),
+    )
+    .await;
+    assert_ne!(snapshot(&app).await, before);
+
+    // Restore from the list.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["spools"], 2);
+    assert_eq!(r["photos"], 1);
+    assert_eq!(snapshot(&app).await, before);
+    let photo_file = format!("/photos/{}/file", photo["id"].as_str().unwrap());
+    let req = Request::builder()
+        .uri(&photo_file)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        &resp.into_body().collect().await.unwrap().to_bytes()[..],
+        png
+    );
+
+    // New weight events get new ids after a restore.
+    let (status, w) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{w}");
+
+    // Restore by upload, too; a file that isn't a backup changes nothing.
+    let zip = std::fs::read(backups.join(&name)).unwrap();
+    for (body, expected) in [
+        (b"not a zip".to_vec(), StatusCode::BAD_REQUEST),
+        (zip, StatusCode::OK),
+    ] {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/admin/restore")
+            .header("content-type", "application/zip")
+            .body(Body::from(body))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), expected);
+    }
+    assert_eq!(snapshot(&app).await, before);
+
+    // Download and delete.
+    let req = Request::builder()
+        .uri(format!("/admin/backups/{name}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["content-type"], "application/zip");
+    let (status, _) = call(&app, Method::GET, "/admin/backups/..%2Fsecret.zip", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/admin/backups/{name}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // The schedule's settings.
+    let (status, s) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/settings",
+        Some(json!({ "enabled": false, "interval_hours": 12, "keep": 3 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["keep"], 3);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/settings",
+        Some(json!({ "enabled": true, "interval_hours": 0, "keep": 3 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// Only the newest backups are kept.
+#[tokio::test]
+async fn backups_are_pruned() {
+    let pool = test_db().await;
+    let uploads = test_upload_dir();
+    let dir = test_upload_dir();
+    for _ in 0..3 {
+        rollcall::backup::run_now(&pool, &uploads, &dir)
+            .await
+            .unwrap();
+    }
+    rollcall::backup::update_settings(
+        &pool,
+        &rollcall::backup::BackupSettings {
+            enabled: true,
+            interval_hours: 24,
+            keep: 2,
+            last_backup_at: None,
+        },
+    )
+    .await
+    .unwrap();
+    rollcall::backup::run_now(&pool, &uploads, &dir)
+        .await
+        .unwrap();
+    assert_eq!(rollcall::backup::list(&dir).await.unwrap().len(), 2);
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A backup from one database restores into another: here between the
+/// server under test and SQLite, both ways.
+#[tokio::test]
+async fn backup_moves_between_databases() {
+    let source = test_db().await;
+    let sqlite_path =
+        std::env::temp_dir().join(format!("rc_move_{}.db", uuid::Uuid::new_v4().simple()));
+    let target = rollcall::db::connect(&format!("sqlite://{}", sqlite_path.display()))
+        .await
+        .unwrap();
+    rollcall::db::migrate(&target).await.unwrap();
+
+    let hash = rollcall::auth::hash_password("test password")
+        .await
+        .unwrap();
+    let user = rollcall::repo::accounts::create_user(&source, "mover", &hash, false)
+        .await
+        .unwrap();
+    let secret = rollcall::auth::new_secret();
+    rollcall::repo::accounts::create_token(
+        &source,
+        user.id,
+        "tests",
+        &rollcall::auth::hash_secret(&secret),
+    )
+    .await
+    .unwrap();
+
+    let uploads = test_upload_dir();
+    let dir = test_upload_dir();
+    let mut st = state(source.clone());
+    st.uploads = Arc::new(uploads.clone());
+    let a = with_token(st, &secret);
+    let mut spool = new_spool("Galaxy Black", "#101010", 1000.0);
+    spool["purchase_price"] = json!(19.99);
+    let (_, s1) = call(&a, Method::POST, "/spools", Some(spool)).await;
+    let id = s1["id"].as_str().unwrap();
+    call(
+        &a,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -12.5 })),
+    )
+    .await;
+    call(
+        &a,
+        Method::POST,
+        &format!("/spools/{id}/humidity"),
+        Some(json!({ "humidity_pct": 41.5 })),
+    )
+    .await;
+    let before = snapshot(&a).await;
+
+    let file = rollcall::backup::create(&source, &uploads, &dir)
+        .await
+        .unwrap();
+    rollcall::backup::restore(&target, &uploads, &dir.join(&file.name))
+        .await
+        .unwrap();
+    let mut st = state(target.clone());
+    st.uploads = Arc::new(uploads.clone());
+    let b = with_token(st, &secret);
+    assert_same(&snapshot(&b).await, &before);
+
+    // And back again, over the original.
+    call(&a, Method::DELETE, &format!("/spools/{id}"), None).await;
+    let file = rollcall::backup::create(&target, &uploads, &dir)
+        .await
+        .unwrap();
+    rollcall::backup::restore(&source, &uploads, &dir.join(&file.name))
+        .await
+        .unwrap();
+    assert_eq!(snapshot(&a).await, before);
+
+    target.close().await;
+    std::fs::remove_file(sqlite_path).ok();
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(dir).ok();
 }

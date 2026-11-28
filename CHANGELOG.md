@@ -8,6 +8,9 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Backups: every account, spool, setting and photo in one zip file, made once a day by default and kept for the last 7, in the new `BACKUP_DIR` (`/app/data/backups` in the image). Admins set the schedule, back up now, and download, restore or delete backups in **Settings › Backups**, or run `rollcall backup` and `rollcall restore FILE`. A backup restores on any of the three databases, so it also moves Rollcall from one to another. New endpoints under `/api/admin/backups` and `/api/admin/restore`. See [Docker](docs/docker.md#-backups).
+- **Upgrading:** a new migration adds the backup settings, on every database. The first automatic backup is made a minute after Rollcall starts.
+
 - Deployment options: `BASE_PATH` serves Rollcall under a sub-path such as `/rollcall` behind a reverse proxy; `PUID` and `PGID` pick the user the image runs as, and the image hands its folders to that user; and every variable can be read from a file with `NAME_FILE`, for Docker secrets. See [Configuration](docs/configuration.md#-a-sub-path) and [Docker](docs/docker.md#-the-container).
 - **Upgrading:** the image now starts as root and drops to UID 10001 (or `PUID`) before Rollcall starts, so nothing changes for existing volumes. If you run it with `user:` set, it keeps running as that user.
 

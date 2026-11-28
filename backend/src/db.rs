@@ -203,6 +203,128 @@ impl From<&[u8]> for Arg {
     }
 }
 
+/// A column's type, for reading rows column by column ([`Db::rows`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Uuid,
+    Text,
+    Bool,
+    I16,
+    I32,
+    I64,
+    Dec,
+    Time,
+    Date,
+    Json,
+    Bytes,
+}
+
+/// Reads a row's columns into [`Arg`]s, one per kind.
+trait ReadArgs {
+    fn read_args(&self, kinds: &[Kind]) -> Result<Vec<Arg>, sqlx::Error>;
+}
+
+fn int<T: TryFrom<i64>>(i: usize, v: Option<i64>) -> Result<Option<T>, sqlx::Error> {
+    v.map(|v| {
+        T::try_from(v).map_err(|_| sqlx::Error::ColumnDecode {
+            index: i.to_string(),
+            source: format!("{v} is out of range").into(),
+        })
+    })
+    .transpose()
+}
+
+fn json_text(i: usize, v: Option<String>) -> Result<Option<serde_json::Value>, sqlx::Error> {
+    v.map(|t| {
+        serde_json::from_str(&t).map_err(|e| sqlx::Error::ColumnDecode {
+            index: i.to_string(),
+            source: Box::new(e),
+        })
+    })
+    .transpose()
+}
+
+impl ReadArgs for PgRow {
+    fn read_args(&self, kinds: &[Kind]) -> Result<Vec<Arg>, sqlx::Error> {
+        use sqlx::Row as _;
+        kinds
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                Ok(match k {
+                    Kind::Uuid => Arg::Uuid(self.try_get(i)?),
+                    Kind::Text => Arg::Text(self.try_get(i)?),
+                    Kind::Bool => Arg::Bool(self.try_get(i)?),
+                    Kind::I16 => Arg::I16(self.try_get(i)?),
+                    Kind::I32 => Arg::I32(self.try_get(i)?),
+                    Kind::I64 => Arg::I64(self.try_get(i)?),
+                    Kind::Dec => Arg::Dec(self.try_get(i)?),
+                    Kind::Time => Arg::Time(self.try_get(i)?),
+                    Kind::Date => Arg::Date(self.try_get(i)?),
+                    Kind::Json => Arg::Json(
+                        self.try_get::<Option<Json<serde_json::Value>>, _>(i)?
+                            .map(|j| j.0),
+                    ),
+                    Kind::Bytes => Arg::Bytes(self.try_get(i)?),
+                })
+            })
+            .collect()
+    }
+}
+
+impl ReadArgs for SqliteRow {
+    fn read_args(&self, kinds: &[Kind]) -> Result<Vec<Arg>, sqlx::Error> {
+        use sqlx::Row as _;
+        kinds
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                Ok(match k {
+                    Kind::Uuid => Arg::Uuid(self.try_get(i)?),
+                    Kind::Text => Arg::Text(self.try_get(i)?),
+                    Kind::Bool => Arg::Bool(self.try_get(i)?),
+                    Kind::I16 => Arg::I16(int(i, self.try_get(i)?)?),
+                    Kind::I32 => Arg::I32(int(i, self.try_get(i)?)?),
+                    Kind::I64 => Arg::I64(self.try_get(i)?),
+                    Kind::Dec => Arg::Dec(self.try_get::<OptDec, _>(i)?.0),
+                    Kind::Time => Arg::Time(self.try_get(i)?),
+                    Kind::Date => Arg::Date(self.try_get(i)?),
+                    Kind::Json => Arg::Json(json_text(i, self.try_get(i)?)?),
+                    Kind::Bytes => Arg::Bytes(self.try_get(i)?),
+                })
+            })
+            .collect()
+    }
+}
+
+impl ReadArgs for MySqlRow {
+    fn read_args(&self, kinds: &[Kind]) -> Result<Vec<Arg>, sqlx::Error> {
+        use sqlx::Row as _;
+        kinds
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                Ok(match k {
+                    Kind::Uuid => Arg::Uuid(self.try_get(i)?),
+                    Kind::Text => Arg::Text(self.try_get(i)?),
+                    Kind::Bool => Arg::Bool(self.try_get(i)?),
+                    Kind::I16 => Arg::I16(int(i, self.try_get(i)?)?),
+                    Kind::I32 => Arg::I32(int(i, self.try_get(i)?)?),
+                    Kind::I64 => Arg::I64(self.try_get(i)?),
+                    Kind::Dec => Arg::Dec(self.try_get(i)?),
+                    Kind::Time => Arg::Time(self.try_get(i)?),
+                    Kind::Date => Arg::Date(self.try_get(i)?),
+                    Kind::Json => Arg::Json(
+                        self.try_get::<Option<Json<serde_json::Value>>, _>(i)?
+                            .map(|j| j.0),
+                    ),
+                    Kind::Bytes => Arg::Bytes(self.try_get(i)?),
+                })
+            })
+            .collect()
+    }
+}
+
 /// SQL plus its values. Build with [`q`] and [`Query::bind`].
 #[derive(Debug, Clone)]
 pub struct Query {
@@ -447,6 +569,20 @@ macro_rules! query_methods {
             })
         }
 
+        /// Every row as one value per column, read as `kinds` says. For
+        /// copying tables whole, as backups do.
+        pub async fn rows(
+            &mut self,
+            query: Query,
+            kinds: &[Kind],
+        ) -> Result<Vec<Vec<Arg>>, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                let rows = sqlx::query_with(sql, args).fetch_all(ex).await?;
+                rows.iter().map(|r| ReadArgs::read_args(r, kinds)).collect()
+            })
+        }
+
         /// Runs a statement and returns how many rows it changed.
         pub async fn run(&mut self, query: Query) -> Result<u64, sqlx::Error> {
             let mut conn = self.target().await?;
@@ -537,6 +673,9 @@ impl Db {
     }
     pub async fn run(&self, query: Query) -> Result<u64, sqlx::Error> {
         self.pooled().run(query).await
+    }
+    pub async fn rows(&self, query: Query, kinds: &[Kind]) -> Result<Vec<Vec<Arg>>, sqlx::Error> {
+        self.pooled().rows(query, kinds).await
     }
 
     /// Closes every connection (tests, shutdown).

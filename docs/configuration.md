@@ -11,6 +11,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `DATABASE_URL` | required | Which database to use and how to reach it. See [the database](#%EF%B8%8F-the-database) |
 | `BIND_ADDR` | `0.0.0.0:8080` | Listen address |
 | `STATIC_DIR` | unset (`/app/static` in the image) | Serve the built frontend from this folder |
+| `BACKUP_DIR` | `backups` (`/app/data/backups` in the image) | Where backups are saved. See [Docker](docker.md#-backups) |
 | `UPLOAD_DIR` | `uploads` (`/app/uploads` in the image) | Where uploaded photos are saved. Created if it's missing |
 | `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site |
 | `BASE_PATH` | unset | Serve Rollcall under a sub-path, such as `/rollcall`. See [a sub-path](#-a-sub-path) |
@@ -34,7 +35,7 @@ Rollcall runs on PostgreSQL, SQLite, or MySQL/MariaDB. The start of `DATABASE_UR
 
 Special characters in a password, such as `@`, `:` or `/`, need percent-encoding in the URL: `p@ss` becomes `p%40ss`.
 
-Rollcall creates and updates its tables when it starts, on any of them. Each database keeps its own data: switching `DATABASE_URL` to another one starts with an empty Rollcall, and nothing moves over by itself.
+Rollcall creates and updates its tables when it starts, on any of them. Each database keeps its own data: switching `DATABASE_URL` to another one starts with an empty Rollcall. To bring your data along, restore a backup on the new one; see [moving to another database](docker.md#-moving-to-another-database).
 
 Names are compared without regard to case on all three. On MySQL and MariaDB, the default collation also ignores accents, so two brands or locations whose names differ only by an accent count as the same name.
 
