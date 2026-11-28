@@ -69,7 +69,7 @@ rollcall/
 │   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events)
 │   │   ├── routes/              # one module per resource
 │   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH
-│   │   │   ├── spools.rs        # CRUD, POST /spools/{id}/weight (quick adjust, log print, weigh-in)
+│   │   │   ├── spools.rs        # CRUD, POST /spools/{id}/weight (quick adjust, weigh-in, correction)
 │   │   │   ├── filaments.rs     # list/get, POST /filaments/parse-url
 │   │   │   ├── lookups.rs       # brands, materials, locations
 │   │   │   └── stats.rs         # dashboard

@@ -47,9 +47,8 @@
 	let editing = $state<'spool' | 'filament' | null>(null);
 	let busy = $state(false);
 	let actionError = $state<string | null>(null);
-	let mode = $state<'print' | 'weigh' | 'set' | null>(null);
+	let mode = $state<'weigh' | 'set' | null>(null);
 	let amount = $state<number | null>(null);
-	let printName = $state('');
 	let confirmDelete = $state(false);
 
 	const HISTORY_LIMIT = 500;
@@ -121,7 +120,6 @@
 	function openMode(m: typeof mode) {
 		mode = mode === m ? null : m;
 		amount = m === 'set' && spool ? spool.remaining_weight_g : null;
-		printName = '';
 		actionError = null;
 	}
 
@@ -129,14 +127,7 @@
 		e.preventDefault();
 		if (!spool || amount === null || Number.isNaN(amount)) return;
 		let ok = false;
-		if (mode === 'print') {
-			if (amount <= 0) return;
-			ok = await adjust({
-				kind: 'print',
-				delta_g: -amount,
-				print_name: printName.trim() || undefined
-			});
-		} else if (mode === 'weigh') {
+		if (mode === 'weigh') {
 			ok = await adjust({ kind: 'weigh_in', gross_reading_g: amount });
 		} else if (mode === 'set') {
 			const delta = Math.round((amount - spool.remaining_weight_g) * 10) / 10;
@@ -296,9 +287,6 @@
 					>
 						−50g
 					</button>
-					<button type="button" class={btn} disabled={busy} onclick={() => openMode('print')}>
-						Log print
-					</button>
 					<button
 						type="button"
 						class={btn}
@@ -321,30 +309,13 @@
 							type="number"
 							inputmode="decimal"
 							step="0.1"
-							min={mode === 'print' ? 0.1 : 0}
+							min="0"
 							bind:value={amount}
 							class="{input} w-40"
-							aria-label={mode === 'print'
-								? 'Grams used'
-								: mode === 'weigh'
-									? 'Scale reading in grams'
-									: 'Remaining grams'}
-							placeholder={mode === 'print'
-								? 'Grams used'
-								: mode === 'weigh'
-									? 'Scale reading (g)'
-									: 'Remaining (g)'}
+							aria-label={mode === 'weigh' ? 'Scale reading in grams' : 'Remaining grams'}
+							placeholder={mode === 'weigh' ? 'Scale reading (g)' : 'Remaining (g)'}
 							required
 						/>
-						{#if mode === 'print'}
-							<input
-								type="text"
-								bind:value={printName}
-								placeholder="Print name (optional)"
-								aria-label="Print name"
-								class="{input} min-w-0 flex-1"
-							/>
-						{/if}
 						<button
 							type="submit"
 							disabled={busy}

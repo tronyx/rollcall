@@ -218,12 +218,22 @@ async fn spool_lifecycle() {
     assert_eq!(stats["low_stock_count"], 1);
     assert_eq!(stats["remaining_kg"], 0.55);
 
-    // Logging a print larger than what's left empties the spool.
+    // Print events are no longer logged.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "print", "delta_g": -5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Taking off more than what's left empties the spool.
     let (_, change) = call(
         &app,
         Method::POST,
         &format!("/spools/{id}/weight"),
-        Some(json!({ "kind": "print", "delta_g": -500, "print_name": "Benchy" })),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -500 })),
     )
     .await;
     assert_eq!(change["spool"]["status"], "empty");
@@ -249,7 +259,10 @@ async fn spool_lifecycle() {
         .iter()
         .map(|e| e["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["print", "weigh_in", "quick_adjust", "initial"]);
+    assert_eq!(
+        kinds,
+        ["quick_adjust", "weigh_in", "quick_adjust", "initial"]
+    );
 }
 
 #[tokio::test]
@@ -332,7 +345,7 @@ async fn validation_errors() {
         &app,
         Method::POST,
         &format!("/spools/{}/weight", spool["id"].as_str().unwrap()),
-        Some(json!({ "kind": "print", "delta_g": 25 })),
+        Some(json!({ "kind": "quick_adjust", "delta_g": 25 })),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");

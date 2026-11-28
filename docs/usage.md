@@ -56,7 +56,6 @@ Each spool card has these buttons:
 | Button | What it does |
 | --- | --- |
 | `−10g`, `−50g` | Subtract that amount |
-| **Log print** | Subtract the grams that a print used |
 | **Undo** | Reverse the last change |
 
 Every change is written to the spool's history.
