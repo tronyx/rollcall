@@ -10,7 +10,10 @@ export default defineConfig({
 		sveltekit({
 			preprocess: vitePreprocess(),
 			// Built as a single-page app and served by the Rust backend.
-			adapter: adapter({ fallback: 'index.html' })
+			adapter: adapter({ fallback: 'index.html' }),
+			// The Docker image builds with a placeholder base path, which the
+			// backend swaps for BASE_PATH when it starts.
+			paths: { base: (process.env.ROLLCALL_BUILD_BASE ?? '') as '' | `/${string}` }
 		})
 	],
 	server: {

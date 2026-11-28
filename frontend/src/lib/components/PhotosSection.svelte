@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, ApiError } from '#lib/api/client.ts';
+	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
 	import type { Photo, PhotoOwner } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
 	import { fileSize, photoProblem } from '#lib/util/photos.ts';
@@ -180,7 +180,12 @@
 						onclick={() => show(i)}
 						aria-label={p.caption ?? `Photo ${i + 1}`}
 					>
-						<img src={p.url} alt={p.caption ?? ''} loading="lazy" class="size-full object-cover" />
+						<img
+							src={serverUrl(p.url)}
+							alt={p.caption ?? ''}
+							loading="lazy"
+							class="size-full object-cover"
+						/>
 					</button>
 				</li>
 			{/each}
@@ -197,7 +202,7 @@
 	{#if current}
 		<div class="relative bg-black">
 			<img
-				src={current.url}
+				src={serverUrl(current.url)}
 				alt={current.caption ?? ''}
 				class="mx-auto max-h-[70vh] w-auto object-contain"
 			/>
@@ -266,7 +271,9 @@
 							Keep
 						</button>
 					{:else}
-						<a href={current.url} target="_blank" rel="noopener" class={link}>Full size</a>
+						<a href={serverUrl(current.url)} target="_blank" rel="noopener" class={link}>
+							Full size
+						</a>
 						{#if !readonly}
 							<button
 								type="button"

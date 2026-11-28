@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Brand,
@@ -79,7 +79,7 @@
 
 <header class="mb-4 flex items-center justify-between gap-2">
 	<h1 class="flex items-center gap-2 text-xl font-bold tracking-tight">
-		<img src="/logo-mark.svg" alt="" class="h-8 w-auto" /> Rollcall
+		<img src={asset('logo-mark.svg')} alt="" class="h-8 w-auto" /> Rollcall
 	</h1>
 	<nav class="flex items-center gap-2 sm:gap-3" aria-label="Pages">
 		<a

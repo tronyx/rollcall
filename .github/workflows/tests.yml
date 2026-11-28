@@ -223,7 +223,8 @@ jobs:
             -e DATABASE_URL=postgres://rollcall:rollcall@db:5432/rollcall "$IMAGE"
           for _ in $(seq 60); do curl -fsS http://localhost:8080/api/health && break; sleep 1; done
           echo
-          test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = "10001"
+          # Started as root, Rollcall itself runs as UID 10001.
+          docker exec app grep -Eq '^Uid:[[:space:]]+10001[[:space:]]+10001[[:space:]]' /proc/1/status
           curl -fsS http://localhost:8080/ | grep -q '<title>Rollcall</title>'
           curl -fsS http://localhost:8080/some/client/route | grep -q '<title>Rollcall</title>'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/stats)" = "401"
@@ -253,11 +254,31 @@ jobs:
           for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
           echo
           curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
+      # PUID/PGID, BASE_PATH, and a variable read from a file (Docker secrets).
+      - name: Run the image under a sub-path as another user
+        run: |
+          echo "sqlite:///app/data/rollcall.db" > "$RUNNER_TEMP/db_url"
+          docker run -d --name app-extras -p 8082:8080 -e PUID=1234 -e PGID=1234 \
+            -e BASE_PATH=/rollcall -e DATABASE_URL_FILE=/run/secrets/db_url \
+            -v "$RUNNER_TEMP/db_url:/run/secrets/db_url:ro" "$IMAGE"
+          for _ in $(seq 60); do curl -fsS http://localhost:8082/rollcall/api/health && break; sleep 1; done
+          echo
+          curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:8082/ | grep -qx '307 http://localhost:8082/rollcall/'
+          curl -fsS http://localhost:8082/rollcall/spools/x > page.html
+          grep -q 'href="/rollcall/favicon.svg"' page.html
+          if grep -q __rollcall_base__ page.html; then exit 1; fi
+          docker exec app-extras grep -Eq '^Uid:[[:space:]]+1234[[:space:]]' /proc/1/status
+          test "$(docker exec app-extras stat -c %u:%g /app/data/rollcall.db)" = 1234:1234
+          curl -fsS -X POST http://localhost:8082/rollcall/api/auth/register -H 'content-type: application/json' \
+            -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
+          docker exec app-extras rollcall reset-password ci | grep -q 'New password for ci'
+          test "$(docker exec app-extras find /app/data ! -user 1234 | wc -l)" = 0
       - name: Server log
         if: always()
         run: |
           docker logs app 2>&1 | tail -50 || true
           docker logs app-sqlite 2>&1 | tail -20 || true
+          docker logs app-extras 2>&1 | tail -20 || true
       # Known vulnerabilities in the image's packages that have a fix: all of
       # them listed here and, except for pull requests, in the Security tab;
       # a critical one fails the job, so the image isn't published. Scanned

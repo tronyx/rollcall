@@ -8,6 +8,9 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Deployment options: `BASE_PATH` serves Rollcall under a sub-path such as `/rollcall` behind a reverse proxy; `PUID` and `PGID` pick the user the image runs as, and the image hands its folders to that user; and every variable can be read from a file with `NAME_FILE`, for Docker secrets. See [Configuration](docs/configuration.md#-a-sub-path) and [Docker](docs/docker.md#-the-container).
+- **Upgrading:** the image now starts as root and drops to UID 10001 (or `PUID`) before Rollcall starts, so nothing changes for existing volumes. If you run it with `user:` set, it keeps running as that user.
+
 - SQLite and MySQL/MariaDB support, next to PostgreSQL. The start of `DATABASE_URL` picks the database: `postgres://`, `sqlite://` (one file, no database server; use the new `/app/data` volume in the image), or `mysql://` / `mariadb://`. The same queries and tests run on all of them. See [Configuration](docs/configuration.md#%EF%B8%8F-the-database) and the [Compose examples](docs/installation.md#%EF%B8%8F-other-databases).
 - **Upgrading on PostgreSQL:** a new migration runs by itself at startup and keeps all data. It turns the enum columns into text with a check, and drops the database functions and triggers that moved into Rollcall. Nothing to do by hand, and no new variables. Data doesn't move between databases: switching `DATABASE_URL` to SQLite or MySQL starts empty.
 - Each account has its own inventory: spools, filaments, locations, printers, equipment, prints, slicer presets, and settings. Everything from before goes to the first admin account. Share a location from **Settings › Locations** with another account by username, so they can view its spools, or edit them and add spools there (the spools stay yours). Brands and materials are still one shared list. New endpoints: `/api/locations/{id}/shares`. See [Usage](docs/usage.md#-your-inventory-and-sharing).

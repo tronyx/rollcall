@@ -11,11 +11,11 @@
 
 	let checked = $state(false);
 	let loadError = $state<string | null>(null);
-	const onLogin = $derived(page.url.pathname === '/login');
+	const onLogin = $derived(page.route.id === '/login');
 
 	function toLogin() {
 		session.user = null;
-		if (page.url.pathname === '/login') return;
+		if (page.route.id === '/login') return;
 		const next = page.url.pathname + page.url.search;
 		goto(`${resolve('/login')}?next=${encodeURIComponent(next)}`, { replaceState: true });
 	}

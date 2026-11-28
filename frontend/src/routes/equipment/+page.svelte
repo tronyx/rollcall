@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, ApiError } from '#lib/api/client.ts';
+	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
 	import type {
 		Brand,
 		Equipment,
@@ -237,7 +237,7 @@
 					<div class="flex items-start gap-3">
 						{#if e.photo_url}
 							<img
-								src={e.photo_url}
+								src={serverUrl(e.photo_url)}
 								alt=""
 								loading="lazy"
 								class="size-14 shrink-0 rounded-lg object-cover ring-1 ring-slate-200 dark:ring-slate-700"

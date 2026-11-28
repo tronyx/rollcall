@@ -26,7 +26,7 @@ The database was created with a character set other than `utf8mb4`. Create it ag
 
 ## 🔒 SQLite: "unable to open database file"
 
-The folder for the file must exist and be writable by the server (UID 10001 in the image). In Docker, put the file in the `/app/data` volume: `DATABASE_URL=sqlite:///app/data/rollcall.db`.
+The folder for the file must exist and be writable by the server. In Docker, put the file in `/app/data`, which the image hands to its user (UID 10001, or `PUID`) when it starts: `DATABASE_URL=sqlite:///app/data/rollcall.db`.
 
 ## 🔐 Locked out
 

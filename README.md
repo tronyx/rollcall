@@ -29,7 +29,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 🔗 **Link parser**: reads Shopify stores, schema.org data, Amazon pages, spec tables, and the page text. A blocked page still gives you a partly filled form. An optional LLM step fills the remaining gaps. See [Link parser](docs/link-parser.md).
 - 🖨️ **Print profiles**: the manufacturer's temperature ranges stored with each filament, and the HueForge TD value.
 - 📊 **Dashboard**: spool count, kilograms left, low-stock alerts (under 200 g by default), and search and filters by material, brand, color, and location.
-- 🐳 **One container**: the server and the web interface in one image for `amd64` and `arm64`.
+- 🐳 **One container**: the server and the web interface in one image for `amd64` and `arm64`. Serve it under a sub-path such as `/rollcall`, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
 - 🗄️ **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](docs/configuration.md#%EF%B8%8F-the-database).
 
 ## 🚀 Quick start
@@ -42,7 +42,7 @@ The image is on Docker Hub as `tronyx/rollcall` and on GitHub as `ghcr.io/tronyx
 docker compose up -d
 ```
 
-Open <http://localhost:8080>. Rollcall sets up its database tables when it starts. It has no user accounts, so keep it on your own network.
+Open <http://localhost:8080> and create the first account, which is the admin. Rollcall sets up its database tables when it starts.
 
 ### 🛠️ From source
 

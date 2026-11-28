@@ -1,0 +1,30 @@
+#!/bin/sh
+# Starts Rollcall as PUID:PGID (default 10001:10001). Started as root, which
+# is the image's default, it first gives that user the data and upload
+# folders, then drops root for good. Started as another user (docker run
+# --user), it runs Rollcall as that user and changes nothing.
+set -eu
+
+if [ "$(id -u)" = 0 ]; then
+	PUID="${PUID:-10001}"
+	PGID="${PGID:-10001}"
+	case "$PUID$PGID" in
+	*[!0-9]*)
+		echo "PUID and PGID must be numbers, like 1000" >&2
+		exit 1
+		;;
+	esac
+	if [ "$PUID" = 0 ] || [ "$PGID" = 0 ]; then
+		echo "PUID and PGID can't be 0: Rollcall doesn't run as root" >&2
+		exit 1
+	fi
+	for dir in "${UPLOAD_DIR:-/app/uploads}" /app/data; do
+		mkdir -p "$dir"
+		# Only files someone else owns, so restarts stay quick.
+		find "$dir" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +
+	done
+	exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
+		/usr/local/lib/rollcall/rollcall "$@"
+fi
+
+exec /usr/local/lib/rollcall/rollcall "$@"

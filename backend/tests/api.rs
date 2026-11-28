@@ -330,44 +330,75 @@ async fn validation_errors() {
 
 /// The built frontend is served from STATIC_DIR, and any other path that
 /// isn't a file gets index.html with 200, so links to client routes work.
+/// With BASE_PATH set, everything moves under it, and the placeholder the
+/// build leaves in its files becomes the base path.
 #[tokio::test]
 async fn serves_frontend_with_spa_fallback() {
     let pool = test_db().await;
-    let dir = std::env::temp_dir().join(format!("rollcall-static-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rollcall-static-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(dir.join("_app")).unwrap();
-    std::fs::write(dir.join("index.html"), "<title>Rollcall</title>").unwrap();
-    std::fs::write(dir.join("_app/app.js"), "console.log(1)").unwrap();
+    std::fs::write(
+        dir.join("index.html"),
+        "<script src=\"/__rollcall_base__/_app/app.js\"></script>",
+    )
+    .unwrap();
+    std::fs::write(dir.join("_app/app.js"), "base=\"/__rollcall_base__\"").unwrap();
 
-    let config = rollcall::config::Config {
-        database_url: String::new(),
-        bind_addr: String::new(),
-        static_dir: Some(dir.clone()),
-        cors_origin: None,
-        scraper: ScraperConfig::default(),
-        llm: None,
-        upload_dir: test_upload_dir(),
-    };
-    let state = AppState {
-        pool,
-        scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
-        uploads: Arc::new(config.upload_dir.clone()),
-    };
-    let app = routes::router(state, &config);
+    for base in ["", "/rollcall"] {
+        let config = rollcall::config::Config {
+            database_url: String::new(),
+            bind_addr: String::new(),
+            static_dir: Some(dir.clone()),
+            cors_origin: None,
+            base_path: base.to_string(),
+            scraper: ScraperConfig::default(),
+            llm: None,
+            upload_dir: test_upload_dir(),
+        };
+        let state = AppState {
+            pool: pool.clone(),
+            scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
+            uploads: Arc::new(config.upload_dir.clone()),
+        };
+        let web = rollcall::web::WebApp::load(&dir, base).unwrap();
+        let app = routes::router(state, &config, Some(web));
 
-    for (uri, expected) in [
-        ("/", "<title>Rollcall</title>"),
-        ("/spools/some-id", "<title>Rollcall</title>"),
-        ("/_app/app.js", "console.log(1)"),
-    ] {
-        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let index = format!("<script src=\"{base}/_app/app.js\"></script>");
+        let js = format!("base=\"{base}\"");
+        for (uri, expected) in [
+            (format!("{base}/"), index.as_str()),
+            (format!("{base}/spools/some-id"), index.as_str()),
+            (format!("{base}/_app/app.js"), js.as_str()),
+        ] {
+            let req = Request::builder().uri(&uri).body(Body::empty()).unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(String::from_utf8_lossy(&bytes), expected, "{uri}");
+        }
+        // A missing build file is a 404, not the app.
+        let req = Request::builder()
+            .uri(format!("{base}/_app/missing.js"))
+            .body(Body::empty())
+            .unwrap();
         let resp = app.clone().oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK, "{uri}");
-        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-        assert_eq!(String::from_utf8_lossy(&bytes), expected, "{uri}");
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+        let (status, body) = call(&app, Method::GET, &format!("{base}/api/health?x=1"), None).await;
+        assert_eq!(status, StatusCode::OK, "{base}");
+        assert_eq!(body["status"], "ok");
+
+        if !base.is_empty() {
+            let req = Request::builder().uri("/").body(Body::empty()).unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::TEMPORARY_REDIRECT);
+            assert_eq!(resp.headers()["location"], "/rollcall/");
+            let (status, _) = call(&app, Method::GET, "/api/health", None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            let (status, _) = call(&app, Method::GET, "/rollcallx/api/health", None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
     }
-    let (status, body) = call(&app, Method::GET, "/api/health", None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["status"], "ok");
 
     std::fs::remove_dir_all(dir).ok();
 }

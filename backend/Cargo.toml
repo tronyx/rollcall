@@ -11,7 +11,7 @@ publish = false
 # Web
 axum = { version = "0.8", features = ["macros", "multipart"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
-tower-http = { version = "0.7", features = ["cors", "trace", "fs", "compression-gzip"] }
+tower-http = { version = "0.7", features = ["cors", "trace", "compression-gzip"] }
 
 # Database
 sqlx = { version = "0.8", default-features = false, features = [
@@ -55,9 +55,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 argon2 = { version = "0.5", features = ["std"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 sha2 = "0.10"
+mime_guess = "2"
+tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
-tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 rust_decimal_macros = "1"
 
