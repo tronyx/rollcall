@@ -42,12 +42,20 @@ async fn main() -> anyhow::Result<()> {
         scraper: Arc::new(ScraperService::new(&config.scraper, config.llm.clone())?),
         uploads: Arc::new(config.upload_dir.clone()),
     };
-    let app = routes::router(state, &config);
+    let web = match &config.static_dir {
+        Some(dir) => Some(rollcall::web::WebApp::load(dir, &config.base_path)?),
+        None => None,
+    };
+    let app = routes::router(state, &config, web);
 
     let listener = tokio::net::TcpListener::bind(&config.bind_addr)
         .await
         .with_context(|| format!("binding {}", config.bind_addr))?;
-    tracing::info!("Rollcall listening on http://{}", config.bind_addr);
+    tracing::info!(
+        "Rollcall listening on http://{}{}/",
+        config.bind_addr,
+        config.base_path
+    );
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

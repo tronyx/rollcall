@@ -8,13 +8,13 @@ Self-hosted 3D printer filament inventory. One user per instance (no accounts in
 
 | Area | Choice | Why |
 | --- | --- | --- |
-| Backend | Rust, `axum` 0.8, `tokio`, `serde`, `tower-http` (CORS, tracing, static files) | Small binary, low memory on a home server or Pi |
+| Backend | Rust, `axum` 0.8, `tokio`, `serde`, `tower-http` (CORS, tracing, compression) | Small binary, low memory on a home server or Pi |
 | DB access | `sqlx` with the PostgreSQL, SQLite and MySQL drivers, behind `db::Db` | One set of queries for every database; checked by running the API tests on each in CI |
 | Database | PostgreSQL 18, SQLite, or MySQL 8.0+/MariaDB 10.6+, picked by `DATABASE_URL` | PostgreSQL for a server; SQLite for one container with nothing else to run; MySQL/MariaDB where one already runs |
 | Scraping | `reqwest` (rustls) + `scraper` | Pure Rust, no OpenSSL headaches in Docker |
 | Frontend | SvelteKit 3 + Svelte 5 (runes) + TypeScript 6 + Tailwind 4 + Vite 8, `adapter-static` SPA | Built to static files and served by the Rust binary, so deployment is one container plus a database (or none, with SQLite) |
 | Errors | `thiserror` for domain errors, a single `AppError` mapped to JSON responses | Consistent `{ "error": { "code", "message" } }` |
-| Config | env vars via `dotenvy` + a typed `Config` struct | `DATABASE_URL`, `BIND_ADDR`, `STATIC_DIR`, scraper settings, optional `ANTHROPIC_API_KEY` |
+| Config | env vars via `dotenvy` + a typed `Config` struct | `DATABASE_URL`, `BIND_ADDR`, `STATIC_DIR`, `BASE_PATH`, scraper settings, optional `ANTHROPIC_API_KEY`; any of them from a file with `NAME_FILE` |
 
 During development the SvelteKit dev server (port 5173) proxies `/api` to the backend (port 8080).
 
@@ -59,12 +59,13 @@ rollcall/
 │   │   └── mysql/               # the same schema for MySQL/MariaDB
 │   ├── src/
 │   │   ├── main.rs              # boot: config, tracing, pool, migrate, serve
-│   │   ├── config.rs
+│   │   ├── config.rs            # env vars (or NAME_FILE), BASE_PATH
+│   │   ├── web.rs               # the built frontend, served from memory with BASE_PATH filled in
 │   │   ├── db.rs                # Db (one pool per backend), queries and their values, migrations
 │   │   ├── error.rs             # AppError -> IntoResponse
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
 │   │   ├── routes/              # one module per resource
-│   │   │   ├── mod.rs           # Router assembly, /api prefix, static frontend fallback
+│   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH
 │   │   │   ├── spools.rs        # CRUD, POST /spools/{id}/weight (quick adjust, log print, weigh-in)
 │   │   │   ├── filaments.rs     # list/get, POST /filaments/parse-url
 │   │   │   ├── lookups.rs       # brands, materials, locations
@@ -97,6 +98,7 @@ rollcall/
 │       └── routes/
 │           └── +page.svelte     # dashboard + inventory (detail/settings pages come later)
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
+├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
 ├── .env.example
 ├── scripts/seed-dev.sh          # sample data through the API

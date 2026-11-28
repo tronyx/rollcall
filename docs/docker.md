@@ -47,4 +47,18 @@ Stop Rollcall before copying an SQLite file, so the copy isn't taken halfway thr
 
 ## 🔒 The container
 
-The server runs as the unprivileged user `rollcall` (UID 10001) and listens on port 8080. Uploaded photos are saved in `/app/uploads`, and an SQLite database in `/app/data`; both are volumes. Settings are environment variables; see [Configuration](configuration.md).
+Rollcall runs as an unprivileged user and listens on port 8080. Uploaded photos are saved in `/app/uploads`, and an SQLite database in `/app/data`; both are volumes. Settings are environment variables; see [Configuration](configuration.md).
+
+By default that user is UID and GID 10001. To have the files belong to your own user, for example when `/app/data` is a folder on the host, set `PUID` and `PGID`:
+
+```yaml
+services:
+  rollcall:
+    environment:
+      PUID: 1000
+      PGID: 1000
+    volumes:
+      - ./rollcall-data:/app/data
+```
+
+The container starts as root only long enough to give `/app/uploads` and `/app/data` to that user, then drops root before Rollcall starts. `docker compose exec rollcall rollcall reset-password` runs as that user too. To never start as root, use Compose's `user: "1000:1000"` instead; then `PUID` and `PGID` are ignored, and the folders must already be writable by that user.

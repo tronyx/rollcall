@@ -1,3 +1,4 @@
+import { asset } from '$app/paths';
 import type {
 	AdminSettings,
 	ApiToken,
@@ -39,6 +40,14 @@ import type {
 	WeightEvent
 } from './types';
 
+/** The base path Rollcall is served under: empty, or like `/rollcall`. */
+export const BASE_PATH = asset('' as Parameters<typeof asset>[0]).replace(/\/$/, '');
+
+/** A path on the Rollcall server, like `/api/photos/1/file`, under the base path. */
+export function serverUrl(path: string): string {
+	return `${BASE_PATH}${path}`;
+}
+
 export class ApiError extends Error {
 	constructor(
 		public status: number,
@@ -54,7 +63,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 	try {
 		// FormData and Blob bodies carry their own content type.
 		const form = body instanceof FormData || body instanceof Blob;
-		res = await fetch(`/api${path}`, {
+		res = await fetch(serverUrl(`/api${path}`), {
 			method,
 			headers: body === undefined || form ? undefined : { 'content-type': 'application/json' },
 			body: body === undefined ? undefined : form ? body : JSON.stringify(body)

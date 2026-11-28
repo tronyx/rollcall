@@ -4,6 +4,8 @@
 
 All settings are environment variables. For development, copy [`.env.example`](../.env.example) to `backend/.env`.
 
+Any variable can instead be read from a file: set `NAME_FILE` to the file's path, such as `DATABASE_URL_FILE=/run/secrets/database_url`. That's how [Docker secrets](#-docker-secrets) work. When both are set, the file wins.
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | required | Which database to use and how to reach it. See [the database](#%EF%B8%8F-the-database) |
@@ -11,6 +13,8 @@ All settings are environment variables. For development, copy [`.env.example`](.
 | `STATIC_DIR` | unset (`/app/static` in the image) | Serve the built frontend from this folder |
 | `UPLOAD_DIR` | `uploads` (`/app/uploads` in the image) | Where uploaded photos are saved. Created if it's missing |
 | `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site |
+| `BASE_PATH` | unset | Serve Rollcall under a sub-path, such as `/rollcall`. See [a sub-path](#-a-sub-path) |
+| `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | `rollcall=info,tower_http=info` in the image | Log levels |
 | `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page |
 | `SCRAPER_USER_AGENT` | a browser-like value | User agent for fetching product pages |
@@ -33,6 +37,39 @@ Special characters in a password, such as `@`, `:` or `/`, need percent-encoding
 Rollcall creates and updates its tables when it starts, on any of them. Each database keeps its own data: switching `DATABASE_URL` to another one starts with an empty Rollcall, and nothing moves over by itself.
 
 Names are compared without regard to case on all three. On MySQL and MariaDB, the default collation also ignores accents, so two brands or locations whose names differ only by an accent count as the same name.
+
+## 🧭 A sub-path
+
+To serve Rollcall at `https://example.com/rollcall/` instead of its own host name, set `BASE_PATH=/rollcall` and have your reverse proxy pass the whole path through, without removing `/rollcall`. The web interface, the API (`/rollcall/api/...`), and photos all move under it, and `/` redirects to `/rollcall/`. With nginx:
+
+```nginx
+location /rollcall/ {
+    proxy_pass http://rollcall:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+QR labels, API tokens and the slicer script use the full address, such as `--url https://example.com/rollcall`. The image works with any `BASE_PATH`. A frontend you build yourself needs `ROLLCALL_BUILD_BASE=/__rollcall_base__` set for `npm run build`, or its links point at `/`.
+
+## 🔐 Docker secrets
+
+With Compose, keep the database password out of `docker-compose.yml`:
+
+```yaml
+services:
+  rollcall:
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+    secrets:
+      - database_url
+
+secrets:
+  database_url:
+    file: ./database_url.txt   # postgres://rollcall:the-password@db:5432/rollcall
+```
+
+A newline at the end of the file is ignored.
 
 ## 🤖 The LLM step
 

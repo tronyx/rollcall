@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Print, PrintSlot, Spool } from '#lib/api/types.ts';
@@ -182,8 +182,8 @@
 		</p>
 		<ol class="list-decimal space-y-2 pl-5">
 			<li>
-				Download <a href="/rollcall-print.py" download class={small}>rollcall-print.py</a> and save it
-				somewhere it can stay.
+				Download <a href={asset('rollcall-print.py')} download class={small}>rollcall-print.py</a> and
+				save it somewhere it can stay.
 			</li>
 			<li>
 				Create an API token under <a href={resolve('/settings')} class={small}>

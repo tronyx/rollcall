@@ -9,6 +9,7 @@ pub mod models;
 pub mod repo;
 pub mod routes;
 pub mod scraper;
+pub mod web;
 
 use db::Db;
 use std::{path::PathBuf, sync::Arc};

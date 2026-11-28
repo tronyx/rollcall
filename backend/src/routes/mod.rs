@@ -1,10 +1,18 @@
+use crate::web::WebApp;
 use crate::{AppState, config::Config};
-use axum::{Json, Router, http::HeaderValue, middleware, routing::get};
+use axum::{
+    Json, Router,
+    extract::Request,
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri},
+    middleware,
+    response::{IntoResponse, Redirect},
+    routing::get,
+};
 use serde_json::json;
+use tower::ServiceExt;
 use tower_http::{
     compression::CompressionLayer,
     cors::{Any, CorsLayer},
-    services::{ServeDir, ServeFile},
     trace::TraceLayer,
 };
 
@@ -46,13 +54,20 @@ pub fn api(state: AppState) -> Router {
         .with_state(state)
 }
 
-pub fn router(state: AppState, config: &Config) -> Router {
+/// The API under `/api` and the web interface, both under `BASE_PATH`.
+pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
     let mut app = Router::new().nest("/api", api(state));
 
     // Serve the built SvelteKit app, falling back to index.html for client routes.
-    if let Some(dir) = &config.static_dir {
-        let index = dir.join("index.html");
-        app = app.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)));
+    if let Some(web) = web {
+        app = app.fallback(move |method: Method, uri: Uri, headers: HeaderMap| {
+            let web = web.clone();
+            async move { web.respond(&method, &uri, &headers) }
+        });
+    }
+
+    if !config.base_path.is_empty() {
+        app = under_base_path(config.base_path.clone(), app);
     }
 
     let cors = match config
@@ -70,4 +85,38 @@ pub fn router(state: AppState, config: &Config) -> Router {
     app.layer(cors)
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
+}
+
+/// Serves `inner` under `base` (like `/rollcall`): the prefix is taken off
+/// before `inner` sees the request, `/` redirects to the base path, and
+/// anything else is a 404. `Router::nest` would miss `/rollcall/` itself.
+fn under_base_path(base: String, inner: Router) -> Router {
+    Router::new().fallback(move |req: Request| {
+        let base = base.clone();
+        let inner = inner.clone();
+        async move {
+            let path = req.uri().path();
+            let rest = match path.strip_prefix(base.as_str()) {
+                Some("") => "/".to_string(),
+                Some(r) if r.starts_with('/') => r.to_string(),
+                _ if path == "/" => {
+                    return Redirect::temporary(&format!("{base}/")).into_response();
+                }
+                _ => return StatusCode::NOT_FOUND.into_response(),
+            };
+            let (mut parts, body) = req.into_parts();
+            let rest = match parts.uri.query() {
+                Some(q) => format!("{rest}?{q}"),
+                None => rest,
+            };
+            parts.uri = match rest.parse() {
+                Ok(uri) => uri,
+                Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+            };
+            match inner.oneshot(Request::from_parts(parts, body)).await {
+                Ok(res) => res,
+                Err(never) => match never {},
+            }
+        }
+    })
 }
