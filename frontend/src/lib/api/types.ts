@@ -15,6 +15,12 @@ export interface Spool {
 	tare_weight_g: number | null;
 	/** Filament without a spool of its own. */
 	is_refill: boolean;
+	/** How many spools this entry tracks; the weights are totals across them. */
+	spool_count: number;
+	/** One spool's net weight. */
+	spool_weight_g: number;
+	/** Spools not used up yet, counting a started one. */
+	spools_left: number;
 	remaining_pct: number;
 	is_low_stock: boolean;
 	purchase_price: number | null;
@@ -167,9 +173,12 @@ export interface UpdateSpool {
 	label_code: string | null;
 	location_id: string | null;
 	status: SpoolStatus;
+	/** Total across all `spool_count` spools. */
 	initial_weight_g: number;
 	tare_weight_g: number | null;
 	is_refill: boolean;
+	/** Changing it adds or takes off whole spools of filament. */
+	spool_count?: number;
 	purchase_price: number | null;
 	currency: string;
 	purchase_date: string | null;
@@ -192,6 +201,8 @@ export interface CreateSpool {
 	remaining_weight_g?: number | null;
 	tare_weight_g?: number | null;
 	is_refill?: boolean;
+	/** How many spools (1 to 999); `initial_weight_g` is the total across them. */
+	spool_count?: number;
 	purchase_price?: number | null;
 	currency?: string | null;
 	purchase_date?: string | null;
@@ -200,8 +211,6 @@ export interface CreateSpool {
 	discounted?: boolean;
 	discount_note?: string | null;
 	notes?: string | null;
-	/** How many identical spools to add (1 to 50); weights and price are per spool. */
-	quantity?: number;
 }
 
 export interface WeightAdjustment {

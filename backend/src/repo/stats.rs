@@ -1,6 +1,6 @@
-use super::spool_access;
+use super::{spool_access, spools};
 use crate::{
-    db::{Db, q},
+    db::{Db, Dec, q},
     error::AppResult,
     models::InventoryStats,
 };
@@ -37,7 +37,39 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
         spool_access("s.owner_id", "s.location_id", "$1")
     );
     let mut stats: InventoryStats = pool.one(q(sql).bind(me)).await?;
+
+    // An entry with several spools counts each one left; the ones besides
+    // the spool in use are still sealed.
+    let several = format!(
+        r#"
+        SELECT s.remaining_weight_g, s.initial_weight_g, s.spool_count
+        FROM spools s
+        WHERE {} IS NOT NULL
+          AND s.spool_count > 1
+          AND s.status NOT IN ('empty', 'archived')
+        "#,
+        spool_access("s.owner_id", "s.location_id", "$1")
+    );
+    let rows: Vec<Several> = pool.all(q(several).bind(me)).await?;
+    for r in rows {
+        let per = spools::per_spool(r.initial_weight_g, r.spool_count);
+        let extra = i64::from(
+            spools::spools_left(r.remaining_weight_g, per, r.spool_count).saturating_sub(1),
+        );
+        stats.spools_in_stock += extra;
+        stats.spools_sealed += extra;
+    }
     stats.remaining_kg = (stats.remaining_kg / Decimal::ONE_THOUSAND)
         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
     Ok(stats)
+}
+
+#[derive(sqlx::FromRow)]
+struct Several {
+    #[sqlx(try_from = "Dec")]
+    remaining_weight_g: Decimal,
+    #[sqlx(try_from = "Dec")]
+    initial_weight_g: Decimal,
+    #[sqlx(try_from = "i32")]
+    spool_count: u32,
 }

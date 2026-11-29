@@ -19,6 +19,16 @@ pub struct SpoolView {
     pub tare_weight_g: Option<Decimal>,
     /// A refill: filament without a spool of its own.
     pub is_refill: bool,
+    /// How many spools this entry tracks. `initial_weight_g` and
+    /// `remaining_weight_g` are totals across all of them.
+    #[sqlx(try_from = "i32")]
+    pub spool_count: u32,
+    /// One spool's net weight: `initial_weight_g / spool_count`. Computed.
+    #[sqlx(skip)]
+    pub spool_weight_g: Decimal,
+    /// Spools not used up yet, counting a started one. Computed after loading.
+    #[sqlx(skip)]
+    pub spools_left: u32,
     /// Computed after loading (`repo::spools`).
     #[sqlx(skip)]
     pub remaining_pct: Decimal,
@@ -99,13 +109,17 @@ pub struct CreateSpool {
     pub location_id: Option<Uuid>,
     #[serde(default = "default_status")]
     pub status: SpoolStatus,
+    /// Net weight when full, across all `spool_count` spools.
     pub initial_weight_g: Decimal,
-    /// Defaults to `initial_weight_g` (a new roll).
+    /// What's left across all the spools. Defaults to `initial_weight_g`.
     pub remaining_weight_g: Option<Decimal>,
     pub tare_weight_g: Option<Decimal>,
     /// A refill: filament without a spool of its own.
     #[serde(default)]
     pub is_refill: bool,
+    /// How many spools of it you have (1 to 999).
+    #[serde(default = "one")]
+    pub spool_count: u32,
     pub purchase_price: Option<Decimal>,
     pub currency: Option<String>,
     pub purchase_date: Option<NaiveDate>,
@@ -119,17 +133,13 @@ pub struct CreateSpool {
     pub discount_note: Option<String>,
     pub lot_number: Option<String>,
     pub notes: Option<String>,
-    /// How many identical spools to add (1 to 50). Weights and price are
-    /// per spool. A label code needs a single spool.
-    #[serde(default = "default_quantity")]
-    pub quantity: u32,
 }
 
-fn default_quantity() -> u32 {
+fn one() -> u32 {
     1
 }
 
-pub const MAX_QUANTITY: u32 = 50;
+pub const MAX_SPOOL_COUNT: u32 = 999;
 
 fn default_status() -> SpoolStatus {
     SpoolStatus::Sealed
@@ -148,6 +158,10 @@ pub struct UpdateSpool {
     /// A refill: filament without a spool of its own.
     #[serde(default)]
     pub is_refill: bool,
+    /// Changing it adds or takes off whole spools of filament, logged as a
+    /// correction.
+    #[serde(default = "one")]
+    pub spool_count: u32,
     pub purchase_price: Option<Decimal>,
     pub currency: String,
     pub purchase_date: Option<NaiveDate>,

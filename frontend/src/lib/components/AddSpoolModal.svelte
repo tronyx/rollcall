@@ -28,8 +28,7 @@
 		open: boolean;
 		materials: Material[];
 		locations: Location[];
-		/** `count` spools were added; `s` is the first. */
-		onCreated: (s: Spool, count: number) => void;
+		onCreated: (s: Spool) => void;
 	} = $props();
 
 	type Form = {
@@ -48,7 +47,7 @@
 		drying_temp_c: number | null;
 		drying_time_h: number | null;
 		image_url: string;
-		quantity: number | null;
+		spool_count: number | null;
 		initial_weight_g: number | null;
 		remaining_weight_g: number | null;
 		tare_weight_g: number | null;
@@ -82,7 +81,7 @@
 		drying_temp_c: null,
 		drying_time_h: null,
 		image_url: '',
-		quantity: 1,
+		spool_count: 1,
 		initial_weight_g: 1000,
 		remaining_weight_g: null,
 		tare_weight_g: null,
@@ -233,12 +232,12 @@
 	const num = (v: number | null | undefined) =>
 		v === null || v === undefined || Number.isNaN(v) ? null : v;
 	const text = (v: string) => (v.trim() ? v.trim() : null);
-	const several = $derived((num(form.quantity) ?? 1) > 1);
+	const several = $derived((num(form.spool_count) ?? 1) > 1);
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (!form.initial_weight_g) return;
-		const count = Math.max(1, Math.floor(num(form.quantity) ?? 1));
+		const count = Math.max(1, Math.floor(num(form.spool_count) ?? 1));
 		saving = true;
 		error = null;
 		try {
@@ -267,8 +266,9 @@
 					spec_source: parsed ? (usedLlm ? 'llm' : 'scraped') : fromCatalog ? 'scraped' : 'manual',
 					scrape_raw: parsed ?? undefined
 				},
-				initial_weight_g: form.initial_weight_g,
+				initial_weight_g: Math.round(form.initial_weight_g * count * 10) / 10,
 				remaining_weight_g: num(form.remaining_weight_g),
+				spool_count: count,
 				tare_weight_g: num(form.tare_weight_g),
 				is_refill: form.is_refill,
 				purchase_price: num(form.purchase_price),
@@ -280,11 +280,10 @@
 				discount_note: form.discounted ? text(form.discount_note) : null,
 				location_id: form.location_id || null,
 				status: form.status,
-				label_code: several ? null : text(form.label_code),
-				notes: text(form.notes),
-				quantity: count
+				label_code: text(form.label_code),
+				notes: text(form.notes)
 			});
-			onCreated(spool, count);
+			onCreated(spool);
 			close();
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the spool.';
@@ -551,14 +550,14 @@
 				<h3 class="col-span-2 text-sm font-semibold">This spool</h3>
 				<SpoolKindField bind:refill={form.is_refill} onchange={kindChanged} {label} />
 				<label>
-					<span class={label}>How many</span>
+					<span class={label}>How many spools</span>
 					<input
 						type="number"
 						inputmode="numeric"
 						min="1"
-						max="50"
+						max="999"
 						step="1"
-						bind:value={form.quantity}
+						bind:value={form.spool_count}
 						class={input}
 					/>
 				</label>
@@ -574,12 +573,12 @@
 					/>
 				</label>
 				<label>
-					<span class={label}>Remaining (g)</span>
+					<span class={label}>{several ? 'Remaining, all spools (g)' : 'Remaining (g)'}</span>
 					<input
 						type="number"
 						inputmode="decimal"
 						min="0"
-						placeholder="same as net"
+						placeholder={several ? 'all full' : 'same as net'}
 						bind:value={form.remaining_weight_g}
 						class={input}
 					/>
@@ -606,7 +605,6 @@
 					bind:discountNote={form.discount_note}
 					{input}
 					{label}
-					priceLabel={several ? 'Price per spool, if known' : 'Price, if known'}
 				/>
 				<label>
 					<span class={label}>Status</span>
@@ -627,12 +625,7 @@
 				</label>
 				<label>
 					<span class={label}>Label code</span>
-					<input
-						bind:value={form.label_code}
-						placeholder={several ? 'one spool only' : 'R-0042'}
-						disabled={several}
-						class="{input} disabled:opacity-50"
-					/>
+					<input bind:value={form.label_code} placeholder="R-0042" class={input} />
 				</label>
 				<label class="col-span-2">
 					<span class={label}>Notes</span>
@@ -656,7 +649,7 @@
 					disabled={saving}
 					class="flex-1 rounded-lg bg-orange-600 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
 				>
-					{saving ? 'Saving…' : several ? `Save ${form.quantity} spools` : 'Save spool'}
+					{saving ? 'Saving…' : 'Save spool'}
 				</button>
 			</div>
 		</form>

@@ -5,8 +5,8 @@ use crate::{
     db::Db,
     error::{AppError, AppResult},
     models::{
-        Access, AcquisitionKind, CreateSpool, LocationKind, NewFilament, NewLocation, SpoolFilter,
-        SpoolStatus, normalize_hex,
+        Access, AcquisitionKind, CreateSpool, LocationKind, MAX_SPOOL_COUNT, NewFilament,
+        NewLocation, SpoolFilter, SpoolStatus, normalize_hex,
     },
 };
 use chrono::NaiveDate;
@@ -26,6 +26,7 @@ pub const COLUMNS: &[&str] = &[
     "diameter_mm",
     "status",
     "location",
+    "spool_count",
     "initial_weight_g",
     "remaining_weight_g",
     "tare_weight_g",
@@ -69,6 +70,7 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
             s.diameter_mm.normalize().to_string(),
             s.status.as_str().to_string(),
             opt(&s.location_name),
+            s.spool_count.to_string(),
             s.initial_weight_g.normalize().to_string(),
             s.remaining_weight_g.normalize().to_string(),
             dec(s.tare_weight_g),
@@ -274,12 +276,23 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
     if initial <= Decimal::ZERO {
         return Err("initial_weight_g must be more than 0".into());
     }
+    let spool_count = match cells.get("spool_count") {
+        None => 1,
+        Some(v) => v
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=MAX_SPOOL_COUNT).contains(n))
+            .ok_or(format!(
+                "spool_count must be a whole number from 1 to {MAX_SPOOL_COUNT} ({v})"
+            ))?,
+    };
     let remaining = number("remaining_weight_g")?;
     if let Some(r) = remaining
-        && (r < Decimal::ZERO || r > initial * Decimal::new(11, 1))
+        && (r < Decimal::ZERO || r > initial * Decimal::from(spool_count) * Decimal::new(11, 1))
     {
         return Err(format!(
-            "remaining_weight_g must be between 0 and a little over initial_weight_g ({r})"
+            "remaining_weight_g must be between 0 and a little over initial_weight_g \
+             times spool_count ({r})"
         ));
     }
     let status = match cells.get("status") {
@@ -353,6 +366,7 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
             remaining_weight_g: remaining,
             tare_weight_g: number("tare_weight_g")?,
             is_refill,
+            spool_count,
             purchase_price: number("purchase_price")?,
             currency,
             purchase_date,
@@ -366,7 +380,6 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
             },
             lot_number: text("lot_number"),
             notes: text("notes"),
-            quantity: 1,
         },
         location: text("location"),
     })

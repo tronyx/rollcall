@@ -99,9 +99,8 @@
 		refreshStats();
 	}
 
-	function onCreated(created: Spool, count: number) {
-		if (count > 1) loadSpools($state.snapshot(filter) as SpoolFilter);
-		else spools = [created, ...spools];
+	function onCreated(created: Spool) {
+		spools = [created, ...spools];
 		refreshStats();
 		loadLookups().catch(() => {});
 	}

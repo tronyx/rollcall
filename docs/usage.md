@@ -49,7 +49,7 @@ You can also select **Enter manually** and fill in the form by hand. A second sp
 
 Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. A refill is filament sold without a spool of its own, to put on a reusable spool. For a refill, the empty spool weight is that reusable spool's, for weighing it on one, and the catalog's spool weight isn't filled in. Refills have a **refill** tag on their card.
 
-To add several of the same spool, such as two 1 kg rolls, set **How many**. Rollcall adds that many separate spools, each with its own weight, history and label. The weights and price you enter are for one spool. A label code can only go on one spool, so it's left empty when you add several.
+If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
 
 [Link parser](link-parser.md) explains how a page is read.
 
@@ -80,7 +80,7 @@ Every spool records how you got it. You fill this in when you add the spool, or 
 Select a spool's color name to open its page. It has:
 
 - The same weight buttons, plus **Weigh** and **Set remaining**:
-  - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight, so set that first.
+  - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight, so set that first. For an entry with several spools, weigh the one in use; the others count as full.
   - **Set remaining**: type the remaining weight directly. Rollcall logs the difference as a correction.
 - The full weight history, with **Undo** on the latest change.
 - **This spool**: edit the status, location, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
@@ -236,7 +236,7 @@ To add many spools at once, fill in a CSV file with the same columns and choose 
 | `brand`, `material`, `color`, `initial_weight_g` | Required. `material` is a code from the materials list, such as `PLA` or `PETG-CF` |
 | `product`, `color_hex`, `diameter_mm` | `color_hex` like `#1A2B3C`; `diameter_mm` 1.75 (the default), 2.85 or 3 |
 | `status`, `location` | `sealed` (the default), `active`, `drying`, `empty` or `archived`. A location you don't have yet is created |
-| `remaining_weight_g`, `tare_weight_g` | `remaining_weight_g` defaults to `initial_weight_g` |
+| `spool_count`, `remaining_weight_g`, `tare_weight_g` | `spool_count` is how many spools (1 by default); `initial_weight_g` and `remaining_weight_g` are totals across them. `remaining_weight_g` defaults to `initial_weight_g` |
 | `refill` | `true` for a refill (filament without a spool of its own), `false` (the default) for a spool |
 | `purchase_price`, `currency`, `purchase_date`, `vendor` | `purchase_date` like `2026-11-28`; `currency` like `USD` |
 | `acquisition`, `discounted`, `discount_note` | `bought` (the default), `gift` or `other`; `discounted` is `true` or `false` |
@@ -258,7 +258,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 
 | Method and path | What it does |
 | --- | --- |
-| `GET /api/spools`, `POST /api/spools` | List or add spools (`quantity` adds up to 50 identical spools and returns the first) |
+| `GET /api/spools`, `POST /api/spools` | List or add spools |
 | `GET`, `POST /api/label-templates`; `PUT`, `DELETE /api/label-templates/{id}` | Your saved label designs: `{ "name", "design" }`, where `design` is the JSON the labels page writes |
 | `GET /api/events` | Live updates as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events): a `change` event with `{"topic": "spools", "client": "..."}` after any change you can see, where `topic` is the first part of the changed path and `client` is the `X-Rollcall-Client` header the change was sent with. Topic `*` means some were missed |
 | `GET`, `POST /api/custom-fields`; `PUT`, `DELETE /api/custom-fields/{id}` | Your custom fields |

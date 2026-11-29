@@ -25,7 +25,8 @@
 		label_code: start.label_code ?? '',
 		location_id: start.location_id ?? '',
 		status: start.status,
-		initial_weight_g: start.initial_weight_g as number | null,
+		spool_count: start.spool_count as number | null,
+		spool_weight_g: start.spool_weight_g as number | null,
 		tare_weight_g: start.tare_weight_g,
 		is_refill: start.is_refill,
 		purchase_price: start.purchase_price,
@@ -46,14 +47,18 @@
 	const blank = (v: string) => (v.trim() === '' ? null : v.trim());
 	const num = (v: number | null | undefined) =>
 		v === null || v === undefined || Number.isNaN(v) ? null : v;
+	const countNow = $derived(Math.max(1, Math.floor(num(form.spool_count) ?? 1)));
+	const countChange = $derived(countNow - start.spool_count);
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
-		const initial = num(form.initial_weight_g);
-		if (!initial || initial <= 0) {
+		const per = num(form.spool_weight_g);
+		if (!per || per <= 0) {
 			error = 'Net weight must be more than 0 g.';
 			return;
 		}
+		const count = Math.max(1, Math.floor(num(form.spool_count) ?? 1));
+		const initial = Math.round(per * count * 10) / 10;
 		saving = true;
 		error = null;
 		try {
@@ -63,6 +68,7 @@
 				location_id: form.location_id || null,
 				status: form.status,
 				initial_weight_g: initial,
+				spool_count: count,
 				tare_weight_g: num(form.tare_weight_g),
 				is_refill: form.is_refill,
 				purchase_price: num(form.purchase_price),
@@ -106,9 +112,20 @@
 		</select>
 	</label>
 	<label>
-		<span class={label}>Net weight (g) *</span>
-		<input type="number" min="1" step="0.1" bind:value={form.initial_weight_g} class={input} />
+		<span class={label}>Spools</span>
+		<input type="number" min="1" max="999" step="1" bind:value={form.spool_count} class={input} />
 	</label>
+	<label>
+		<span class={label}>{countNow > 1 ? 'Net weight per spool (g) *' : 'Net weight (g) *'}</span>
+		<input type="number" min="1" step="0.1" bind:value={form.spool_weight_g} class={input} />
+	</label>
+	{#if countChange !== 0}
+		<p class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
+			{countChange > 0 ? 'Adds' : 'Takes off'}
+			{Math.abs(countChange)} full spool{Math.abs(countChange) === 1 ? '' : 's'} of filament, logged in
+			the history.
+		</p>
+	{/if}
 	<SpoolKindField bind:refill={form.is_refill} {label} />
 	<label>
 		<span class={label}>

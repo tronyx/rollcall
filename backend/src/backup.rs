@@ -234,6 +234,7 @@ pub const TABLES: &[Table] = &[
             ("discount_note", Kind::Text),
             ("owner_id", Kind::Uuid),
             ("is_refill", Kind::Bool),
+            ("spool_count", Kind::I32),
         ],
     },
     Table {

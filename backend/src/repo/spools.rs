@@ -3,11 +3,11 @@ use crate::{
     db::{Db, Dec, OptDec, Tx, ilike, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Access, CreateSpool, MAX_QUANTITY, SpoolFilter, SpoolStatus, SpoolView, UpdateSpool,
+        Access, CreateSpool, MAX_SPOOL_COUNT, SpoolFilter, SpoolStatus, SpoolView, UpdateSpool,
         WeightAdjustment, WeightEvent, WeightEventKind, trim_opt,
     },
 };
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 use uuid::Uuid;
 
 /// Weigh-ins may read a little over the label weight; matches the DB check.
@@ -27,7 +27,7 @@ async fn query_spools(
         r#"
         SELECT
             s.id, s.label_code, s.status,
-            s.initial_weight_g, s.remaining_weight_g, s.tare_weight_g, s.is_refill,
+            s.initial_weight_g, s.remaining_weight_g, s.tare_weight_g, s.is_refill, s.spool_count,
             (s.status NOT IN ('empty', 'archived')
                 AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock,
             s.purchase_price, s.currency, s.purchase_date, s.vendor,
@@ -106,6 +106,8 @@ async fn query_spools(
             // Here rather than in SQL, so it rounds the same on every backend.
             s.remaining_pct = (Decimal::ONE_HUNDRED * s.remaining_weight_g / s.initial_weight_g)
                 .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
+            s.spool_weight_g = per_spool(s.initial_weight_g, s.spool_count);
+            s.spools_left = spools_left(s.remaining_weight_g, s.spool_weight_g, s.spool_count);
             s
         })
         .collect())
@@ -174,21 +176,7 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
             "initial_weight_g must be positive".into(),
         ));
     }
-    if !(1..=MAX_QUANTITY).contains(&input.quantity) {
-        return Err(AppError::BadRequest(format!(
-            "quantity must be between 1 and {MAX_QUANTITY}"
-        )));
-    }
-    if input.quantity > 1
-        && input
-            .label_code
-            .as_deref()
-            .is_some_and(|c| !c.trim().is_empty())
-    {
-        return Err(AppError::BadRequest(
-            "a label code can only go on one spool; leave it empty when adding several".into(),
-        ));
-    }
+    check_spool_count(input.spool_count)?;
     let remaining = input.remaining_weight_g.unwrap_or(input.initial_weight_g);
     let currency = input
         .currency
@@ -214,68 +202,60 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         }
     };
 
-    let label_code = trim_opt(input.label_code);
-    let vendor = trim_opt(input.vendor);
-    let lot_number = trim_opt(input.lot_number);
-    let notes = trim_opt(input.notes);
-    let discount_note = trim_opt(input.discount_note);
-    let mut first = None;
-    for _ in 0..input.quantity {
-        let spool_id = new_id();
-        tx.run(
-            q(r#"
-            INSERT INTO spools (
-                filament_id, label_code, location_id, status, initial_weight_g, remaining_weight_g,
-                tare_weight_g, purchase_price, currency, purchase_date, vendor, lot_number, notes,
-                acquisition, discounted, discount_note, opened_at, emptied_at, owner_id,
-                id, created_at, updated_at, is_refill
-            ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8,
-                coalesce($9, (SELECT default_currency FROM user_settings WHERE user_id = $17)),
-                $10, $11, $12, $13, $14, $15, CASE WHEN $15 THEN $16 END,
-                CASE WHEN $4 IN ('active', 'drying') THEN $19 END,
-                CASE WHEN $4 = 'empty' THEN $19 END,
-                $17, $18, $19, $19, $20
-            )
-            "#)
-            .bind(filament_id)
-            .bind(&label_code)
-            .bind(input.location_id)
-            .bind(input.status)
-            .bind(input.initial_weight_g)
-            .bind(remaining)
-            .bind(input.tare_weight_g)
-            .bind(input.purchase_price)
-            .bind(&currency)
-            .bind(input.purchase_date)
-            .bind(&vendor)
-            .bind(&lot_number)
-            .bind(&notes)
-            .bind(input.acquisition)
-            .bind(input.discounted)
-            .bind(&discount_note)
-            .bind(owner)
-            .bind(spool_id)
-            .bind(now())
-            .bind(input.is_refill),
+    let spool_id = new_id();
+    tx.run(
+        q(r#"
+        INSERT INTO spools (
+            filament_id, label_code, location_id, status, initial_weight_g, remaining_weight_g,
+            tare_weight_g, purchase_price, currency, purchase_date, vendor, lot_number, notes,
+            acquisition, discounted, discount_note, opened_at, emptied_at, owner_id,
+            id, created_at, updated_at, is_refill, spool_count
+        ) VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8,
+            coalesce($9, (SELECT default_currency FROM user_settings WHERE user_id = $17)),
+            $10, $11, $12, $13, $14, $15, CASE WHEN $15 THEN $16 END,
+            CASE WHEN $4 IN ('active', 'drying') THEN $19 END,
+            CASE WHEN $4 = 'empty' THEN $19 END,
+            $17, $18, $19, $19, $20, $21
         )
-        .await?;
+        "#)
+        .bind(filament_id)
+        .bind(trim_opt(input.label_code))
+        .bind(input.location_id)
+        .bind(input.status)
+        .bind(input.initial_weight_g)
+        .bind(remaining)
+        .bind(input.tare_weight_g)
+        .bind(input.purchase_price)
+        .bind(currency)
+        .bind(input.purchase_date)
+        .bind(trim_opt(input.vendor))
+        .bind(trim_opt(input.lot_number))
+        .bind(trim_opt(input.notes))
+        .bind(input.acquisition)
+        .bind(input.discounted)
+        .bind(trim_opt(input.discount_note))
+        .bind(owner)
+        .bind(spool_id)
+        .bind(now())
+        .bind(input.is_refill)
+        .bind(input.spool_count as i32),
+    )
+    .await?;
 
-        tx.run(
-            q(r#"
-            INSERT INTO spool_weight_events (spool_id, kind, delta_g, weight_after_g, created_at)
-            VALUES ($1, 'initial', $2, $2, $3)
-            "#)
-            .bind(spool_id)
-            .bind(remaining)
-            .bind(now()),
-        )
-        .await?;
-        first.get_or_insert(spool_id);
-    }
+    tx.run(
+        q(r#"
+        INSERT INTO spool_weight_events (spool_id, kind, delta_g, weight_after_g, created_at)
+        VALUES ($1, 'initial', $2, $2, $3)
+        "#)
+        .bind(spool_id)
+        .bind(remaining)
+        .bind(now()),
+    )
+    .await?;
 
     tx.commit().await?;
-    get_spool(pool, me, first.expect("quantity is at least 1")).await
+    get_spool(pool, me, spool_id).await
 }
 
 /// Someone with edit access can move a spool only between the owner's
@@ -303,9 +283,31 @@ pub async fn update_spool(
         }
         None => {}
     }
-    let n = pool
+    check_spool_count(input.spool_count)?;
+    let mut tx = pool.begin().await?;
+    let at = now();
+    // Writing the row first locks it until the transaction ends.
+    let n = tx
         .run(
+            q("UPDATE spools SET updated_at = $2 WHERE id = $1")
+                .bind(id)
+                .bind(at),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("spool"));
+    }
+    let cur: CurrentWeight = tx
+        .one(
             q(r#"
+        SELECT remaining_weight_g, initial_weight_g, tare_weight_g, status, spool_count
+        FROM spools WHERE id = $1
+        "#)
+            .bind(id),
+        )
+        .await?;
+    tx.run(
+        q(r#"
         UPDATE spools SET
             filament_id      = $2,
             label_code       = $3,
@@ -327,33 +329,70 @@ pub async fn update_spool(
                               THEN coalesce(opened_at, $18) ELSE opened_at END,
             emptied_at = CASE WHEN $5 = 'empty' THEN coalesce(emptied_at, $18) END,
             updated_at = $18,
-            is_refill  = $19
+            is_refill  = $19,
+            spool_count = $20
         WHERE id = $1
         "#)
-            .bind(id)
-            .bind(input.filament_id)
-            .bind(trim_opt(input.label_code))
-            .bind(input.location_id)
-            .bind(input.status)
-            .bind(input.initial_weight_g)
-            .bind(input.tare_weight_g)
-            .bind(input.purchase_price)
-            .bind(input.currency.trim())
-            .bind(input.purchase_date)
-            .bind(trim_opt(input.vendor))
-            .bind(trim_opt(input.lot_number))
-            .bind(input.last_dried_at)
-            .bind(trim_opt(input.notes))
-            .bind(input.acquisition)
-            .bind(input.discounted)
-            .bind(trim_opt(input.discount_note))
-            .bind(now())
-            .bind(input.is_refill),
-        )
-        .await?;
-    if n == 0 {
-        return Err(AppError::NotFound("spool"));
+        .bind(id)
+        .bind(input.filament_id)
+        .bind(trim_opt(input.label_code))
+        .bind(input.location_id)
+        .bind(input.status)
+        .bind(input.initial_weight_g)
+        .bind(input.tare_weight_g)
+        .bind(input.purchase_price)
+        .bind(input.currency.trim())
+        .bind(input.purchase_date)
+        .bind(trim_opt(input.vendor))
+        .bind(trim_opt(input.lot_number))
+        .bind(input.last_dried_at)
+        .bind(trim_opt(input.notes))
+        .bind(input.acquisition)
+        .bind(input.discounted)
+        .bind(trim_opt(input.discount_note))
+        .bind(at)
+        .bind(input.is_refill)
+        .bind(input.spool_count as i32),
+    )
+    .await?;
+
+    // More or fewer spools add or take off whole spools of filament.
+    if input.spool_count != cur.spool_count {
+        let change = per_spool(input.initial_weight_g, input.spool_count)
+            * (Decimal::from(input.spool_count) - Decimal::from(cur.spool_count));
+        let target = (cur.remaining_weight_g + change).max(Decimal::ZERO);
+        let delta = target - cur.remaining_weight_g;
+        if !delta.is_zero() {
+            let status = next_status(input.status, target, delta);
+            tx.run(
+                q(r#"
+            UPDATE spools SET
+                remaining_weight_g = $2,
+                status     = $3,
+                emptied_at = CASE WHEN $3 = 'empty' THEN coalesce(emptied_at, $4) END
+            WHERE id = $1
+            "#)
+                .bind(id)
+                .bind(target)
+                .bind(status)
+                .bind(at),
+            )
+            .await?;
+            let note = format!("Spools: {} → {}", cur.spool_count, input.spool_count);
+            log_event(
+                &mut tx,
+                id,
+                WeightEventKind::Correction,
+                delta,
+                target,
+                None,
+                None,
+                Some(note),
+            )
+            .await?;
+        }
     }
+    tx.commit().await?;
     get_spool(pool, me, id).await
 }
 
@@ -389,6 +428,8 @@ struct CurrentWeight {
     #[sqlx(try_from = "OptDec")]
     tare_weight_g: Option<Decimal>,
     status: SpoolStatus,
+    #[sqlx(try_from = "i32")]
+    spool_count: u32,
 }
 
 const EVENT_COLUMNS: &str = "id, spool_id, kind, delta_g, weight_after_g, gross_reading_g, \
@@ -415,7 +456,7 @@ pub async fn adjust_weight(
     let cur: CurrentWeight = tx
         .opt(
             q(r#"
-        SELECT remaining_weight_g, initial_weight_g, tare_weight_g, status
+        SELECT remaining_weight_g, initial_weight_g, tare_weight_g, status, spool_count
         FROM spools WHERE id = $1
         "#)
             .bind(spool_id),
@@ -423,13 +464,21 @@ pub async fn adjust_weight(
         .await?
         .ok_or(AppError::NotFound("spool"))?;
 
-    let target = compute_new_weight(
+    let mut target = compute_new_weight(
         input.kind,
         cur.remaining_weight_g,
         cur.tare_weight_g,
         input.delta_g,
         input.gross_reading_g,
     )?;
+    if input.kind == WeightEventKind::WeighIn {
+        // The scale holds the spool in use; the unopened ones are still full.
+        target += unopened_weight(
+            cur.remaining_weight_g,
+            per_spool(cur.initial_weight_g, cur.spool_count),
+            cur.spool_count,
+        );
+    }
     let max = (cur.initial_weight_g * MAX_OVERFILL).round_dp(1);
     if target > max {
         return Err(AppError::BadRequest(format!(
@@ -543,6 +592,40 @@ pub async fn weight_history(
         .await?)
 }
 
+fn check_spool_count(n: u32) -> AppResult<()> {
+    if (1..=MAX_SPOOL_COUNT).contains(&n) {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(format!(
+            "spool_count must be between 1 and {MAX_SPOOL_COUNT}"
+        )))
+    }
+}
+
+/// One spool's net weight, out of an entry's total.
+pub fn per_spool(total: Decimal, count: u32) -> Decimal {
+    (total / Decimal::from(count.max(1))).round_dp(1)
+}
+
+/// Spools not used up yet, counting a started one, out of `count` spools of
+/// `per_spool` grams each.
+pub fn spools_left(remaining: Decimal, per_spool: Decimal, count: u32) -> u32 {
+    if remaining <= Decimal::ZERO || per_spool <= Decimal::ZERO {
+        return 0;
+    }
+    (remaining / per_spool)
+        .ceil()
+        .to_u32()
+        .unwrap_or(u32::MAX)
+        .clamp(1, count.max(1))
+}
+
+/// What the spools besides the one in use hold: full ones, untouched.
+pub fn unopened_weight(remaining: Decimal, per_spool: Decimal, count: u32) -> Decimal {
+    let others = spools_left(remaining, per_spool, count).saturating_sub(1);
+    per_spool * Decimal::from(others)
+}
+
 /// Pure weight math, kept separate so it is unit-testable without a database.
 pub fn compute_new_weight(
     kind: WeightEventKind,
@@ -596,6 +679,19 @@ fn next_status(current: SpoolStatus, new_weight: Decimal, delta: Decimal) -> Spo
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    #[test]
+    fn counts_spools_left() {
+        assert_eq!(spools_left(dec!(2000), dec!(1000), 2), 2);
+        assert_eq!(spools_left(dec!(1700), dec!(1000), 2), 2);
+        assert_eq!(spools_left(dec!(1000), dec!(1000), 2), 1);
+        assert_eq!(spools_left(dec!(0.5), dec!(1000), 2), 1);
+        assert_eq!(spools_left(dec!(0), dec!(1000), 2), 0);
+        // A little overfill doesn't count as another spool.
+        assert_eq!(spools_left(dec!(1050), dec!(1000), 1), 1);
+        assert_eq!(unopened_weight(dec!(1700), dec!(1000), 2), dec!(1000));
+        assert_eq!(unopened_weight(dec!(700), dec!(1000), 2), dec!(0));
+    }
 
     #[test]
     fn deduction_clamps_at_zero() {

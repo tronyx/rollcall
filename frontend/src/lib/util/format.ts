@@ -4,6 +4,24 @@ export function grams(g: number): string {
 	return `${g.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits })} g`;
 }
 
+/** A spool entry's net weight: "1,000 g", or "2 × 1,000 g" for several spools. */
+export function netWeight(s: {
+	spool_count: number;
+	spool_weight_g: number;
+	initial_weight_g: number;
+}): string {
+	return s.spool_count > 1
+		? `${s.spool_count} × ${grams(s.spool_weight_g)}`
+		: grams(s.initial_weight_g);
+}
+
+/** "1 of 3 spools left" once some are used up; null while all are left. */
+export function spoolsLeft(s: { spool_count: number; spools_left: number }): string | null {
+	return s.spools_left < s.spool_count && s.spool_count > 1
+		? `${s.spools_left} of ${s.spool_count} spools left`
+		: null;
+}
+
 export function kg(value: number): string {
 	return `${value.toLocaleString('en-US', { maximumFractionDigits: 2 })} kg`;
 }

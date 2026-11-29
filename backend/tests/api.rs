@@ -253,36 +253,86 @@ async fn spool_lifecycle() {
 }
 
 #[tokio::test]
-async fn adds_several_spools_at_once() {
+async fn several_spools_in_one_entry() {
     let pool = test_db().await;
     let app = app(pool).await;
 
-    let mut body = new_spool("Red", "c00", 800.0);
-    body["quantity"] = json!(3);
-    let (status, first) = call(&app, Method::POST, "/spools", Some(body.clone())).await;
-    assert_eq!(status, StatusCode::CREATED, "{first}");
-
+    // Two 1 kg spools: one entry, 2 kg between them.
+    let mut body = new_spool("Red", "c00", 0.0);
+    body.as_object_mut().unwrap().remove("remaining_weight_g");
+    body["initial_weight_g"] = json!(2000);
+    body["spool_count"] = json!(2);
+    let (status, s) = call(&app, Method::POST, "/spools", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{s}");
+    assert_eq!(s["spool_count"], 2);
+    assert_eq!(s["spools_left"], 2);
+    assert_eq!(s["initial_weight_g"], 2000.0);
+    assert_eq!(s["spool_weight_g"], 1000.0);
+    assert_eq!(s["remaining_weight_g"], 2000.0);
+    assert_eq!(s["remaining_pct"], 100.0);
+    let id = s["id"].as_str().unwrap().to_string();
     let (_, list) = call(&app, Method::GET, "/spools", None).await;
-    let list = list.as_array().unwrap();
-    assert_eq!(list.len(), 3, "{list:?}");
-    let mut ids: Vec<_> = list.iter().map(|s| s["id"].as_str().unwrap()).collect();
-    ids.dedup();
-    assert_eq!(ids.len(), 3);
-    for s in list {
-        assert_eq!(s["filament_id"], first["filament_id"]);
-        assert_eq!(s["remaining_weight_g"], 800.0);
-        assert_eq!(s["initial_weight_g"], 1000.0);
-    }
+    assert_eq!(list.as_array().unwrap().len(), 1);
 
-    for q in [0, 51] {
-        body["quantity"] = json!(q);
+    // Using 300 g starts the first spool.
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -300 })),
+    )
+    .await;
+    assert_eq!(c["spool"]["remaining_weight_g"], 1700.0);
+    assert_eq!(c["spool"]["spools_left"], 2);
+    assert_eq!(c["spool"]["remaining_pct"], 85.0);
+    // The dashboard counts both: the open one and the sealed one.
+    let (_, stats) = call(&app, Method::GET, "/stats", None).await;
+    assert_eq!(stats["spools_in_stock"], 2, "{stats}");
+    assert_eq!(stats["spools_active"], 1);
+    assert_eq!(stats["spools_sealed"], 1);
+
+    // Weighing the spool in use (250 g empty) keeps the full one counted.
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 850 })),
+    )
+    .await;
+    assert_eq!(c["spool"]["remaining_weight_g"], 1600.0, "{c}");
+
+    // Buying another adds a full spool, logged in the history.
+    let edit = json!({
+        "filament_id": s["filament_id"], "status": "active", "initial_weight_g": 3000,
+        "tare_weight_g": 250, "currency": "USD", "spool_count": 3
+    });
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{id}"),
+        Some(edit.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    assert_eq!(e["spool_count"], 3);
+    assert_eq!(e["remaining_weight_g"], 2600.0);
+    assert_eq!(e["spools_left"], 3);
+    assert_eq!(e["remaining_pct"], 86.7);
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(history[0]["kind"], "correction");
+    assert_eq!(history[0]["delta_g"], 1000.0);
+
+    for n in [0, 1000] {
+        body["spool_count"] = json!(n);
         let (status, _) = call(&app, Method::POST, "/spools", Some(body.clone())).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "quantity {q}");
+        assert_eq!(status, StatusCode::BAD_REQUEST, "spool_count {n}");
     }
-    body["quantity"] = json!(2);
-    body["label_code"] = json!("R-1");
-    let (status, _) = call(&app, Method::POST, "/spools", Some(body)).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -2657,7 +2707,7 @@ async fn spools_csv_import_and_export() {
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(lines.len(), 3, "{csv}");
     assert!(lines[0].starts_with("label_code,brand,material,product,color,"));
-    assert!(csv.contains("Polymaker,PLA,PolyTerra,Charcoal Black,#222222,1.75,active,Dry box 1,1000,640.5,,true,19.99,USD,2026-10-01,,bought,true,Black Friday,,\"Note, with a comma\""), "{csv}");
+    assert!(csv.contains("Polymaker,PLA,PolyTerra,Charcoal Black,#222222,1.75,active,Dry box 1,1,1000,640.5,,true,19.99,USD,2026-10-01,,bought,true,Black Friday,,\"Note, with a comma\""), "{csv}");
 
     let (status, body) = post_text(&app, "/spools/import", &csv).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

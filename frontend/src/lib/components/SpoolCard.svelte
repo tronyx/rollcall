@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool, WeightAdjustment, WeightEvent } from '#lib/api/types.ts';
-	import { grams, levelColor } from '#lib/util/format.ts';
+	import { grams, levelColor, netWeight, spoolsLeft } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 
 	let { spool, onChanged }: { spool: Spool; onChanged: (s: Spool) => void } = $props();
@@ -134,7 +134,8 @@
 				{grams(spool.remaining_weight_g)}
 			</span>
 			<span class="text-xs text-slate-500 tabular-nums dark:text-slate-400">
-				of {grams(spool.initial_weight_g)} · {pct}%
+				{#if spoolsLeft(spool)}{spoolsLeft(spool)} ·{/if}
+				of {netWeight(spool)} · {pct}%
 			</span>
 		</div>
 		<div
