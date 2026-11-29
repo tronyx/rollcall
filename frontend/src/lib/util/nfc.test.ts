@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { recordTexts, spoolIdFrom } from './nfc.ts';
+import { isForeignOpenSpool, recordTexts, spoolIdFrom, spoolIdFromRecords } from './nfc.ts';
+import { openSpoolBytes, openSpoolTag } from './openspool.ts';
 
 const ID = '0192f0a4-7b1c-7d2e-9f00-123456789abc';
 
@@ -22,8 +23,47 @@ describe('NFC tags', () => {
 				{ recordType: 'url', data: view('https://a.example/') },
 				{ recordType: 'text', encoding: 'utf-8', data: view('hi') },
 				{ recordType: 'mime', data: view('x') },
+				{ recordType: 'mime', mediaType: 'application/json', data: view('{}') },
 				{ recordType: 'empty' }
 			])
-		).toEqual(['https://a.example/', 'hi']);
+		).toEqual(['https://a.example/', 'hi', '{}']);
+	});
+
+	it('opens the spool of an OpenSpool tag Rollcall wrote, and of an older tag', () => {
+		const o = 'https://rollcall.example';
+		const bytes = openSpoolBytes(
+			openSpoolTag({
+				id: ID,
+				brand_name: 'Polymaker',
+				material_code: 'PLA',
+				color_hex: '#112233',
+				nozzle_temp_min_c: 200,
+				nozzle_temp_max_c: 220
+			})
+		);
+		const json = {
+			recordType: 'mime',
+			mediaType: 'application/json',
+			data: new DataView(bytes.buffer)
+		};
+		expect(spoolIdFromRecords([json], o, '')).toBe(ID);
+		expect(isForeignOpenSpool([json])).toBe(false);
+
+		const url = {
+			recordType: 'url',
+			data: new DataView(new TextEncoder().encode(`${o}/spools/${ID}`).buffer)
+		};
+		expect(spoolIdFromRecords([url], o, '')).toBe(ID);
+
+		const other = new TextEncoder().encode(
+			JSON.stringify({ protocol: 'openspool', version: '1.0', type: 'PLA', color_hex: 'FFAABB' })
+		);
+		const foreign = {
+			recordType: 'mime',
+			mediaType: 'application/json',
+			data: new DataView(other.buffer)
+		};
+		expect(spoolIdFromRecords([foreign], o, '')).toBeNull();
+		expect(isForeignOpenSpool([foreign])).toBe(true);
 	});
 });

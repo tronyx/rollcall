@@ -19,6 +19,7 @@
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
 	import NfcWriteButton from '#lib/components/NfcWriteButton.svelte';
+	import { openSpoolTag } from '#lib/util/openspool.ts';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import TunedSettingsSection from '#lib/components/TunedSettingsSection.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -204,7 +205,11 @@
 	{#if spool}
 		<span class="flex flex-wrap justify-end gap-2">
 			<NfcWriteButton
-				url={window.location.origin + resolve('/spools/[id]', { id: spool.id })}
+				tag={openSpoolTag({
+					...spool,
+					nozzle_temp_min_c: filament?.nozzle_temp_min_c ?? null,
+					nozzle_temp_max_c: filament?.nozzle_temp_max_c ?? null
+				})}
 				class={navButton}
 			/>
 			<a href="{resolve('/labels')}?ids={spool.id}" class={navButton}>🏷️ Print label</a>

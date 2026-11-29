@@ -286,6 +286,11 @@ export function profileValues(
 	return out;
 }
 
+/** The slicer's filament type for one of Rollcall's material codes, such as PLA for PLA-SILK. */
+export function slicerFilamentType(code: string): string | undefined {
+	return MATERIALS[code.toUpperCase()]?.type;
+}
+
 /** The preset as the slicer's JSON. Every value is a list of strings, as in the slicer's own files. */
 export function buildProfile(input: ProfileInput): Record<string, unknown> {
 	const { slicer, filament: f, tuned: t } = input;

@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { ndefReader, nfcError, nfcSupported } from '#lib/util/nfc.ts';
+	import { OPENSPOOL_MIME, openSpoolBytes, type OpenSpoolTag } from '#lib/util/openspool.ts';
 	import NfcToast from './NfcToast.svelte';
 	import { onMount } from 'svelte';
 
-	/** The address the tag opens: the spool's page. */
-	let { url, class: className = '' }: { url: string; class?: string } = $props();
+	/** What the tag holds: the spool as an OpenSpool tag. */
+	let { tag, class: className = '' }: { tag: OpenSpoolTag; class?: string } = $props();
 
 	let supported = $state(false);
 	let status = $state<string | null>(null);
@@ -24,10 +25,17 @@
 		waiting = true;
 		status = 'Hold an NFC tag to the back of your phone…';
 		try {
-			await reader.write({ records: [{ recordType: 'url', data: url }] }, { signal: abort.signal });
-			status = 'Written. Tapping the tag now opens this spool.';
+			await reader.write(
+				{ records: [{ recordType: 'mime', mediaType: OPENSPOOL_MIME, data: openSpoolBytes(tag) }] },
+				{ signal: abort.signal }
+			);
+			status = `Written as an OpenSpool tag: ${tag.brand} ${tag.type}, ${tag.min_temp}–${tag.max_temp}°C. Scan it in Rollcall to open this spool.`;
 		} catch (e) {
-			status = nfcError(e);
+			const name = (e as { name?: string })?.name;
+			status =
+				name === 'NetworkError'
+					? "Couldn't write the tag. OpenSpool tags need an NTAG215 or NTAG216 (an NTAG213 is too small). Hold it still and try again."
+					: nfcError(e);
 		} finally {
 			waiting = false;
 			abort = null;
