@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { CatalogEntry, CatalogSize } from '#lib/api/types.ts';
+	import type { CatalogEntry, CatalogSize, CatalogSource } from '#lib/api/types.ts';
+	import { CATALOG_LABELS, CATALOG_LINKS, sourceJoiner } from '#lib/util/catalog.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 	import { onMount } from 'svelte';
 
@@ -18,6 +19,8 @@
 	let searching = $state(false);
 	let searched = $state(false);
 	let error = $state<string | null>(null);
+	// The sources that answered; both until a search says otherwise.
+	let sources = $state<CatalogSource[]>(['ofd', 'spoolmandb']);
 	let seq = 0;
 
 	// Loads the catalog on the server while you type, and hides the search
@@ -48,6 +51,7 @@
 			const r = await api.catalog(query, 20);
 			if (mine !== seq) return;
 			results = r.results;
+			sources = r.sources.map((s) => s.source);
 			searched = true;
 		} catch (e) {
 			if (mine !== seq) return;
@@ -104,7 +108,10 @@
 								<span class="font-medium">{e.color_name}</span>
 								<span class="text-slate-500 dark:text-slate-400">
 									· {e.brand_name}
-									{e.product_name}{e.discontinued ? ' · discontinued' : ''}
+									{e.product_name}{e.discontinued ? ' · discontinued' : ''}{e.source ===
+									'spoolmandb'
+										? ' · SpoolmanDB'
+										: ''}
 								</span>
 							</button>
 							{#if e.sizes.length > 1}
@@ -122,14 +129,14 @@
 			</ul>
 		{/if}
 		<p class="text-xs text-slate-500 dark:text-slate-400">
-			From the <a
-				href="https://openfilamentdatabase.org/"
-				target="_blank"
-				rel="noopener noreferrer"
-				class="underline"
-			>
-				Open Filament Database
-			</a>. You review everything before saving.
+			From {#each sources as s, i (s)}{sourceJoiner(i, sources.length, s)}<a
+					href={CATALOG_LINKS[s]}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="underline"
+				>
+					{CATALOG_LABELS[s]}
+				</a>{/each}. You review everything before saving.
 		</p>
 	</div>
 {/if}

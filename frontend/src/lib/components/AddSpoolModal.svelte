@@ -18,6 +18,7 @@
 	import DuplicateMerge from './DuplicateMerge.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
 	import { storeName } from '#lib/util/format.ts';
+	import { catalogName } from '#lib/util/catalog.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 
 	let {
@@ -274,6 +275,7 @@
 					source_url: parsed?.final_url ?? (text(url) || null),
 					image_url: text(form.image_url),
 					density_g_cm3: fromCatalog?.density_g_cm3 ?? null,
+					td_value: fromCatalog?.td_value ?? null,
 					typical_tare_g: fromCatalog ? catalogTare : null,
 					spec_source: parsed ? (usedLlm ? 'llm' : 'scraped') : fromCatalog ? 'scraped' : 'manual',
 					scrape_raw: parsed ?? undefined
@@ -470,7 +472,7 @@
 				<p
 					class="rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
 				>
-					Filled in from the Open Filament Database: {fromCatalog.brand_name}
+					Filled in from {catalogName(fromCatalog.source)}: {fromCatalog.brand_name}
 					{fromCatalog.product_name}, {fromCatalog.color_name}. Check the weight and add what you
 					paid.
 				</p>

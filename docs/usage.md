@@ -39,7 +39,7 @@ Select **+ Add spool**. The quickest way is **Search the community catalog**: ty
 
 ![The Add spool form, filled in from the community catalog](images/add-spool.png)
 
-The catalog is the [Open Filament Database](https://openfilamentdatabase.org/), a community list of about 16,000 colors from almost 200 brands. Rollcall downloads it (about 3.5 MB) the first time someone searches, keeps a copy, and refreshes it once a day. See [configuration](configuration.md#-the-filament-catalog) to point it somewhere else or turn it off.
+The catalog combines two community lists: the [Open Filament Database](https://openfilamentdatabase.org/), about 16,000 colors from almost 200 brands, and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), about 6,600 colors from almost 90 brands. Results from SpoolmanDB say so. A color in both shows once, with the details of both. Rollcall downloads them the first time someone searches, keeps a copy, and refreshes them once a day. See [configuration](configuration.md#-the-filament-catalog) to point them somewhere else or turn either off.
 
 You can also paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
 

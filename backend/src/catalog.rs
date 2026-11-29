@@ -1,10 +1,18 @@
-//! The community filament catalog: the Open Filament Database
-//! (<https://openfilamentdatabase.org>, MIT license), read from its daily
-//! `all.json.gz` build and searched in memory to fill in a new spool.
+//! The community filament catalog, searched in memory to fill in a new
+//! spool. It has two sources, both MIT licensed:
 //!
-//! The file is downloaded when someone first searches, kept on disk at
-//! `CATALOG_CACHE`, and refreshed in the background once a day. If no
-//! address answers, the last copy is used.
+//! - the Open Filament Database (<https://openfilamentdatabase.org>), read
+//!   from its daily `all.json.gz` build, and
+//! - SpoolmanDB (<https://github.com/Donkie/SpoolmanDB>), read from its
+//!   compiled `filaments.json`. Only the data file is used; Rollcall doesn't
+//!   talk to Spoolman.
+//!
+//! Each file is downloaded when someone first searches, kept on disk
+//! (`CATALOG_CACHE`, `SPOOLMANDB_CACHE`), and refreshed in the background
+//! once a day. If no address answers, the last copy is used, and a search
+//! works as long as one source has loaded. A color in both sources shows
+//! once: the Open Filament Database's entry, with gaps filled in from
+//! SpoolmanDB.
 
 use crate::config::CatalogConfig;
 use anyhow::{Context, Result, anyhow, bail};
@@ -27,11 +35,30 @@ const MAX_DOWNLOAD: usize = 64 * 1024 * 1024;
 /// And once unpacked.
 const MAX_JSON: u64 = 256 * 1024 * 1024;
 
+/// Where an entry comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// The Open Filament Database.
+    Ofd,
+    SpoolmanDb,
+}
+
+impl Source {
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Ofd => "Open Filament Database",
+            Source::SpoolmanDb => "SpoolmanDB",
+        }
+    }
+}
+
 /// One color of one filament, with the spool sizes it comes in.
 #[derive(Debug, Clone, Serialize)]
 pub struct Entry {
-    /// The Open Filament Database's id for this color.
+    /// The source's id for this color (SpoolmanDB's start with `spoolmandb:`).
     pub id: String,
+    pub source: Source,
     pub brand_name: String,
     pub material_code: String,
     pub product_name: String,
@@ -46,11 +73,18 @@ pub struct Entry {
     pub drying_temp_c: Option<i32>,
     pub drying_time_min: Option<i32>,
     pub density_g_cm3: Option<f64>,
+    /// HueForge transmission distance, in mm.
+    pub td_value: Option<f64>,
     pub discontinued: bool,
     pub sizes: Vec<Size>,
     /// Lowercase brand, material, product and color, for searching.
     #[serde(skip)]
     haystack: String,
+    /// See [`match_key`]. An Open Filament Database color also has the
+    /// key with its product line, which is how SpoolmanDB names colors
+    /// ("PolyLite Blue").
+    #[serde(skip)]
+    keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,11 +100,17 @@ pub struct Size {
 #[derive(Debug, Serialize)]
 pub struct SearchResult {
     pub results: Vec<Entry>,
+    /// The first source that loaded.
     pub status: Status,
+    /// Every source that loaded, in order.
+    pub sources: Vec<Status>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Status {
+    pub source: Source,
+    /// "Open Filament Database" or "SpoolmanDB".
+    pub name: &'static str,
     /// The catalog's own version, like `2026.11.28`.
     pub version: Option<String>,
     pub generated_at: Option<String>,
@@ -86,12 +126,20 @@ struct Loaded {
     fetched: SystemTime,
 }
 
-pub struct Catalog {
-    config: CatalogConfig,
-    client: reqwest::Client,
+/// One source's addresses, its copy on disk, and what's loaded from it.
+struct Feed {
+    source: Source,
+    urls: Vec<String>,
+    cache: PathBuf,
     loaded: RwLock<Option<Arc<Loaded>>>,
     /// One download at a time.
     refreshing: Mutex<()>,
+}
+
+pub struct Catalog {
+    client: reqwest::Client,
+    /// In order of preference: the first wins when a color is in two.
+    feeds: Vec<Arc<Feed>>,
 }
 
 impl Catalog {
@@ -101,50 +149,143 @@ impl Catalog {
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(120))
             .build()?;
-        Ok(Self {
-            config,
-            client,
-            loaded: RwLock::new(None),
-            refreshing: Mutex::new(()),
+        let feeds = [
+            (Source::Ofd, config.urls, config.cache),
+            (
+                Source::SpoolmanDb,
+                config.spoolmandb_urls,
+                config.spoolmandb_cache,
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, urls, _)| !urls.is_empty())
+        .map(|(source, urls, cache)| {
+            Arc::new(Feed {
+                source,
+                urls,
+                cache,
+                loaded: RwLock::new(None),
+                refreshing: Mutex::new(()),
+            })
         })
+        .collect();
+        Ok(Self { client, feeds })
     }
 
     pub fn enabled(&self) -> bool {
-        !self.config.urls.is_empty()
+        !self.feeds.is_empty()
     }
 
+    /// Up to `limit` colors matching every word of `query`, best first.
+    /// Fails only when no source can be loaded.
+    pub async fn search(&self, query: &str, limit: usize) -> Result<SearchResult> {
+        let loaded = futures_util::future::join_all(
+            self.feeds
+                .iter()
+                .map(|f| f.clone().get(self.client.clone())),
+        )
+        .await;
+        let mut errors = Vec::new();
+        let mut catalogs = Vec::new();
+        for (feed, r) in self.feeds.iter().zip(loaded) {
+            match r {
+                Ok(c) => catalogs.push(c),
+                Err(e) => {
+                    tracing::warn!("filament catalog ({}): {e:#}", feed.source.label());
+                    errors.push(format!("{}: {e:#}", feed.source.label()));
+                }
+            }
+        }
+        if catalogs.is_empty() {
+            bail!("{}", errors.join("; "));
+        }
+
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let mut hits: Vec<(i32, Entry)> = Vec::new();
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        if !words.is_empty() {
+            for c in &catalogs {
+                for e in c
+                    .entries
+                    .iter()
+                    .filter(|e| words.iter().all(|w| e.haystack.contains(w.as_str())))
+                {
+                    let score = score(e, &words);
+                    match e.keys.iter().find_map(|k| seen.get(k)) {
+                        Some(&i) => {
+                            let hit = &mut hits[i];
+                            hit.0 = hit.0.max(score);
+                            fill_in(&mut hit.1, e);
+                        }
+                        None => {
+                            for k in &e.keys {
+                                seen.insert(k.clone(), hits.len());
+                            }
+                            hits.push((score, e.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        hits.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                // The Open Filament Database first when they're as good.
+                .then_with(|| a.1.source.cmp(&b.1.source))
+                .then_with(|| a.1.brand_name.cmp(&b.1.brand_name))
+                .then_with(|| a.1.product_name.cmp(&b.1.product_name))
+                .then_with(|| a.1.color_name.cmp(&b.1.color_name))
+        });
+        let sources: Vec<Status> = catalogs.iter().map(|c| c.status.clone()).collect();
+        Ok(SearchResult {
+            results: hits.into_iter().take(limit).map(|(_, e)| e).collect(),
+            status: sources[0].clone(),
+            sources,
+        })
+    }
+}
+
+impl Feed {
     fn current(&self) -> Option<Arc<Loaded>> {
         self.loaded.read().expect("catalog lock").clone()
     }
 
     /// The catalog, loading it first if there's none yet. A stale copy is
     /// returned at once and refreshed in the background.
-    async fn get(self: &Arc<Self>) -> Result<Arc<Loaded>> {
+    async fn get(self: Arc<Self>, client: reqwest::Client) -> Result<Arc<Loaded>> {
         if let Some(c) = self.current() {
             if age(c.fetched) > MAX_AGE {
-                let me = self.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = me.refresh(false).await {
-                        tracing::warn!("could not refresh the filament catalog: {e:#}");
+                    if let Err(e) = self.refresh(&client, false).await {
+                        tracing::warn!(
+                            "could not refresh the filament catalog ({}): {e:#}",
+                            self.source.label()
+                        );
                     }
                 });
             }
             return Ok(c);
         }
-        self.refresh(true).await?;
+        self.refresh(&client, true).await?;
         self.current()
             .ok_or_else(|| anyhow!("the filament catalog isn't loaded"))
     }
 
+    fn parse(&self, bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
+        match self.source {
+            Source::Ofd => parse(bytes),
+            Source::SpoolmanDb => parse_spoolmandb(bytes),
+        }
+    }
+
     /// Loads the cached copy if it's fresh (or `use_stale_cache` and there's
     /// nothing else), else downloads a new one.
-    async fn refresh(&self, use_stale_cache: bool) -> Result<()> {
+    async fn refresh(&self, client: &reqwest::Client, use_stale_cache: bool) -> Result<()> {
         let _one = self.refreshing.lock().await;
         // Someone else may have just finished.
         if self.current().is_some_and(|c| age(c.fetched) <= MAX_AGE) {
             return Ok(());
         }
-        let cache = self.config.cache.clone();
+        let cache = self.cache.clone();
         let cached_at = tokio::fs::metadata(&cache)
             .await
             .and_then(|m| m.modified())
@@ -152,15 +293,21 @@ impl Catalog {
         if self.current().is_none()
             && let Some(at) = cached_at.filter(|at| age(*at) <= MAX_AGE)
         {
-            match read_file(&cache).await.and_then(|b| parse(&b)) {
+            match read_file(&cache).await.and_then(|b| self.parse(&b)) {
                 Ok(c) => return self.set(c, at),
-                Err(e) => tracing::warn!("ignoring the cached filament catalog: {e:#}"),
+                Err(e) => tracing::warn!(
+                    "ignoring the cached filament catalog ({}): {e:#}",
+                    self.source.label()
+                ),
             }
         }
 
         let mut errors = Vec::new();
-        for url in &self.config.urls {
-            match self.download(url).await.and_then(|b| Ok((parse(&b)?, b))) {
+        for url in &self.urls {
+            match download(client, url)
+                .await
+                .and_then(|b| Ok((self.parse(&b)?, b)))
+            {
                 Ok((c, bytes)) => {
                     tracing::info!(
                         "loaded the filament catalog from {url}: {} colors",
@@ -181,7 +328,7 @@ impl Catalog {
         if self.current().is_none()
             && (use_stale_cache || cached_at.is_some())
             && let Some(at) = cached_at
-            && let Ok(c) = read_file(&cache).await.and_then(|b| parse(&b))
+            && let Ok(c) = read_file(&cache).await.and_then(|b| self.parse(&b))
         {
             tracing::warn!(
                 "using an old copy of the filament catalog: {}",
@@ -202,51 +349,111 @@ impl Catalog {
         }));
         Ok(())
     }
+}
 
-    /// The bytes at `url`, or in the local file it names.
-    async fn download(&self, url: &str) -> Result<Vec<u8>> {
-        if !url.starts_with("http://") && !url.starts_with("https://") {
-            return read_file(Path::new(url.strip_prefix("file://").unwrap_or(url))).await;
+/// The bytes at `url`, or in the local file it names.
+async fn download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return read_file(Path::new(url.strip_prefix("file://").unwrap_or(url))).await;
+    }
+    let mut res = client.get(url).send().await?.error_for_status()?;
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_DOWNLOAD {
+            bail!("larger than {} MB", MAX_DOWNLOAD / 1024 / 1024);
         }
-        let mut res = self.client.get(url).send().await?.error_for_status()?;
-        let mut body = Vec::new();
-        while let Some(chunk) = res.chunk().await? {
-            body.extend_from_slice(&chunk);
-            if body.len() > MAX_DOWNLOAD {
-                bail!("larger than {} MB", MAX_DOWNLOAD / 1024 / 1024);
+    }
+    Ok(body)
+}
+
+/// Fills what `e` lacks from the same color in a later source: missing
+/// values, and sizes it doesn't list.
+fn fill_in(e: &mut Entry, other: &Entry) {
+    macro_rules! gap {
+        ($($f:ident),*) => {$(
+            if e.$f.is_none() {
+                e.$f = other.$f.clone();
             }
+        )*};
+    }
+    gap!(
+        color_hex,
+        nozzle_temp_min_c,
+        nozzle_temp_max_c,
+        bed_temp_min_c,
+        bed_temp_max_c,
+        print_speed_min_mm_s,
+        print_speed_max_mm_s,
+        drying_temp_c,
+        drying_time_min,
+        density_g_cm3,
+        td_value
+    );
+    for s in &other.sizes {
+        match e
+            .sizes
+            .iter_mut()
+            .find(|t| t.weight_g == s.weight_g && t.diameter_mm == s.diameter_mm)
+        {
+            Some(t) if t.tare_g.is_none() => t.tare_g = s.tare_g,
+            Some(_) => {}
+            None => e.sizes.push(s.clone()),
         }
-        Ok(body)
     }
+    sort_sizes(&mut e.sizes);
+}
 
-    /// Up to `limit` colors matching every word of `query`, best first.
-    pub async fn search(self: &Arc<Self>, query: &str, limit: usize) -> Result<SearchResult> {
-        let c = self.get().await?;
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        let mut hits: Vec<(i32, &Entry)> = if words.is_empty() {
-            Vec::new()
-        } else {
-            c.entries
-                .iter()
-                .filter(|e| words.iter().all(|w| e.haystack.contains(w.as_str())))
-                .map(|e| (score(e, &words), e))
-                .collect()
-        };
-        hits.sort_by(|a, b| {
-            b.0.cmp(&a.0)
-                .then_with(|| a.1.brand_name.cmp(&b.1.brand_name))
-                .then_with(|| a.1.product_name.cmp(&b.1.product_name))
-                .then_with(|| a.1.color_name.cmp(&b.1.color_name))
-        });
-        Ok(SearchResult {
-            results: hits
-                .into_iter()
-                .take(limit)
-                .map(|(_, e)| e.clone())
-                .collect(),
-            status: c.status.clone(),
+/// Brand, material and color with only letters and digits, lowercase: the
+/// same color in two sources has the same key.
+fn match_key(brand: &str, material: &str, color: &str) -> String {
+    [brand, material, color]
+        .iter()
+        .map(|p| {
+            p.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
         })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// An Open Filament Database color's keys: by its name, and by its product
+/// line and name without the material ("PolyLite PETG", "Blue" is also
+/// "PolyLite Blue").
+fn ofd_keys(brand: &str, material: &str, product: &str, color: &str) -> Vec<String> {
+    let mut keys = vec![match_key(brand, material, color)];
+    let line: Vec<&str> = product
+        .split_whitespace()
+        .filter(|w| !w.eq_ignore_ascii_case(material))
+        .collect();
+    if !line.is_empty() {
+        keys.push(match_key(
+            brand,
+            material,
+            &format!("{} {color}", line.join(" ")),
+        ));
     }
+    keys
+}
+
+/// Sizes still sold first, then 1.75 mm before thicker, and the usual 1 kg
+/// before others; the same size listed twice keeps its spool weight.
+fn sort_sizes(sizes: &mut Vec<Size>) {
+    sizes.sort_by(|a, b| {
+        a.discontinued
+            .cmp(&b.discontinued)
+            .then(a.diameter_mm.total_cmp(&b.diameter_mm))
+            .then(
+                (a.weight_g - 1000.0)
+                    .abs()
+                    .total_cmp(&(b.weight_g - 1000.0).abs()),
+            )
+            .then(b.weight_g.total_cmp(&a.weight_g))
+            .then(a.tare_g.is_none().cmp(&b.tare_g.is_none()))
+    });
+    sizes.dedup_by(|b, a| a.weight_g == b.weight_g && a.diameter_mm == b.diameter_mm);
 }
 
 fn age(t: SystemTime) -> Duration {
@@ -363,9 +570,9 @@ struct SizeRow {
     discontinued: bool,
 }
 
-/// Unpacks (if gzipped) and reads a catalog file into one entry per color.
-fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
-    let json: All = if bytes.starts_with(&[0x1f, 0x8b]) {
+/// Unpacks `bytes` if they're gzipped, and reads the JSON.
+fn read_json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    if bytes.starts_with(&[0x1f, 0x8b]) {
         let mut text = Vec::new();
         GzDecoder::new(bytes)
             .take(MAX_JSON)
@@ -375,7 +582,12 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
     } else {
         serde_json::from_slice(bytes)
     }
-    .context("reading the catalog")?;
+    .context("reading the catalog")
+}
+
+/// Reads the Open Filament Database's `all.json` into one entry per color.
+fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
+    let json: All = read_json(bytes)?;
 
     let brands: HashMap<&str, &str> = json
         .brands
@@ -419,24 +631,12 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
         };
         let product = product_name(brand, &f.name);
         let mut sizes = sizes.remove(v.id.as_str()).unwrap_or_default();
-        // Sizes still sold first, then 1.75 mm before thicker, and the usual
-        // 1 kg before others; the same size listed twice keeps its spool weight.
-        sizes.sort_by(|a, b| {
-            a.discontinued
-                .cmp(&b.discontinued)
-                .then(a.diameter_mm.total_cmp(&b.diameter_mm))
-                .then(
-                    (a.weight_g - 1000.0)
-                        .abs()
-                        .total_cmp(&(b.weight_g - 1000.0).abs()),
-                )
-                .then(b.weight_g.total_cmp(&a.weight_g))
-                .then(a.tare_g.is_none().cmp(&b.tare_g.is_none()))
-        });
-        sizes.dedup_by(|b, a| a.weight_g == b.weight_g && a.diameter_mm == b.diameter_mm);
+        sort_sizes(&mut sizes);
         let haystack = format!("{brand} {material} {product} {}", v.name).to_lowercase();
         entries.push(Entry {
             id: v.id.clone(),
+            source: Source::Ofd,
+            keys: ofd_keys(brand, material, &product, &v.name),
             brand_name: brand.to_string(),
             material_code: material.to_uppercase(),
             product_name: product,
@@ -469,6 +669,7 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
                 .filter(|h| *h > 0.0 && *h < 100.0)
                 .map(|h| (h * 60.0).round() as i32),
             density_g_cm3: f.density.filter(|d| *d > 0.0 && *d < 10.0),
+            td_value: None,
             discontinued: v.discontinued || f.discontinued,
             sizes,
             haystack,
@@ -478,12 +679,144 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
         bail!("the catalog has no filaments");
     }
     let status = Status {
+        source: Source::Ofd,
+        name: Source::Ofd.label(),
         version: json.version,
         generated_at: json.generated_at,
         fetched_at: None,
         entries: 0,
     };
     Ok((entries, status))
+}
+
+// SpoolmanDB's compiled filaments.json: one row per color, weight and
+// diameter. Only the fields Rollcall reads.
+
+#[derive(Deserialize)]
+struct SpoolmanRow {
+    id: String,
+    manufacturer: String,
+    /// The color's name, sometimes with a finish ("Matte Ivory White").
+    name: String,
+    material: String,
+    density: Option<f64>,
+    weight: Option<f64>,
+    spool_weight: Option<f64>,
+    diameter: Option<f64>,
+    color_hex: Option<String>,
+    color_hexes: Option<Vec<String>>,
+    transmission_distance: Option<f64>,
+    extruder_temp: Option<f64>,
+    extruder_temp_range: Option<Vec<f64>>,
+    bed_temp: Option<f64>,
+    bed_temp_range: Option<Vec<f64>>,
+}
+
+/// Reads SpoolmanDB's `filaments.json` into one entry per color, with its
+/// weights and diameters as sizes.
+fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
+    let rows: Vec<SpoolmanRow> = read_json(bytes)?;
+    let deg = |v: f64| (v > 0.0 && v < 1000.0).then(|| v.round() as i32);
+    // A single value, or a range of two.
+    let temps = |one: Option<f64>, range: &Option<Vec<f64>>| match range.as_deref() {
+        Some([lo, hi]) => (deg(*lo), deg(*hi)),
+        _ => {
+            let t = one.and_then(deg);
+            (t, t)
+        }
+    };
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for r in &rows {
+        let (brand, name) = (r.manufacturer.trim(), r.name.trim());
+        if brand.is_empty() || name.is_empty() || r.material.trim().is_empty() {
+            continue;
+        }
+        let material = material_code(&r.material);
+        let size = match (r.weight, r.diameter) {
+            (Some(w), Some(d)) if w > 0.0 && d > 0.0 => Some(Size {
+                weight_g: w,
+                diameter_mm: d,
+                tare_g: r.spool_weight.filter(|w| *w > 0.0),
+                discontinued: false,
+            }),
+            _ => None,
+        };
+        // The row id ends with the weight, diameter and spool type.
+        let color_id = r.id.rsplitn(4, '_').last().unwrap_or(&r.id);
+        let key = match_key(brand, &material, name);
+        if let Some(&i) = index.get(&key) {
+            if let Some(size) = size {
+                entries[i].sizes.push(size);
+            }
+            continue;
+        }
+        let (nozzle_min, nozzle_max) = temps(r.extruder_temp, &r.extruder_temp_range);
+        let (bed_min, bed_max) = temps(r.bed_temp, &r.bed_temp_range);
+        let hex = r
+            .color_hex
+            .as_deref()
+            .or_else(|| r.color_hexes.as_ref()?.first().map(String::as_str));
+        index.insert(key.clone(), entries.len());
+        entries.push(Entry {
+            id: format!("spoolmandb:{color_id}"),
+            source: Source::SpoolmanDb,
+            haystack: format!("{brand} {} {} {name}", r.material, material).to_lowercase(),
+            keys: vec![key],
+            brand_name: brand.to_string(),
+            product_name: r.material.trim().to_string(),
+            material_code: material,
+            color_name: name.to_string(),
+            color_hex: hex.and_then(spoolman_hex),
+            nozzle_temp_min_c: nozzle_min,
+            nozzle_temp_max_c: nozzle_max,
+            bed_temp_min_c: bed_min,
+            bed_temp_max_c: bed_max,
+            print_speed_min_mm_s: None,
+            print_speed_max_mm_s: None,
+            drying_temp_c: None,
+            drying_time_min: None,
+            density_g_cm3: r.density.filter(|d| *d > 0.0 && *d < 10.0),
+            td_value: r.transmission_distance.filter(|t| *t > 0.0 && *t < 100.0),
+            discontinued: false,
+            sizes: size.into_iter().collect(),
+        });
+    }
+    for e in &mut entries {
+        sort_sizes(&mut e.sizes);
+    }
+    if entries.is_empty() {
+        bail!("the catalog has no filaments");
+    }
+    let status = Status {
+        source: Source::SpoolmanDb,
+        name: Source::SpoolmanDb.label(),
+        version: None,
+        generated_at: None,
+        fetched_at: None,
+        entries: 0,
+    };
+    Ok((entries, status))
+}
+
+/// SpoolmanDB's material names as Rollcall's codes: "Flexible (TPU)" is TPU,
+/// "Polycarbonate (PC)" is PC, and "PLA+" stays PLA+.
+fn material_code(name: &str) -> String {
+    let name = name.trim();
+    let inner = name
+        .rfind('(')
+        .zip(name.rfind(')'))
+        .filter(|(a, b)| a < b)
+        .map(|(a, b)| name[a + 1..b].trim())
+        .filter(|s| !s.is_empty());
+    inner.unwrap_or(name).to_uppercase()
+}
+
+/// "013220" or "013220CC" (with alpha) as "#013220".
+fn spoolman_hex(h: &str) -> Option<String> {
+    let h = h.trim().trim_start_matches('#');
+    (matches!(h.len(), 6 | 8) && h.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| format!("#{}", h[..6].to_uppercase()))
 }
 
 /// The filament's name without the brand in front: "Prusament PLA Blend"
@@ -520,5 +853,29 @@ mod tests {
         );
         assert_eq!(product_name("eSUN", "PLA+"), "PLA+");
         assert_eq!(product_name("Sunlu", "Sunlu"), "Sunlu");
+    }
+
+    #[test]
+    fn spoolmandb_materials_and_colors() {
+        assert_eq!(material_code("Flexible (TPU)"), "TPU");
+        assert_eq!(material_code("PLA+"), "PLA+");
+        assert_eq!(material_code("petg"), "PETG");
+        assert_eq!(spoolman_hex("013220").as_deref(), Some("#013220"));
+        assert_eq!(spoolman_hex("ffffff80").as_deref(), Some("#FFFFFF"));
+        assert_eq!(spoolman_hex("fff"), None);
+        assert_eq!(
+            match_key("Bambu Lab", "PLA", "Jade White"),
+            "bambulab|pla|jadewhite"
+        );
+        assert_eq!(
+            ofd_keys("Polymaker", "PETG", "PolyLite PETG", "Blue"),
+            ["polymaker|petg|blue", "polymaker|petg|polyliteblue"]
+        );
+        assert_eq!(
+            match_key("Polymaker", "PETG", "PolyLite™ Blue"),
+            "polymaker|petg|polyliteblue",
+            "how SpoolmanDB names it"
+        );
+        assert_eq!(ofd_keys("eSUN", "PLA", "PLA", "Black").len(), 1);
     }
 }
