@@ -336,6 +336,139 @@ async fn several_spools_in_one_entry() {
 }
 
 #[tokio::test]
+async fn finds_and_merges_duplicates() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+
+    let mut one = new_spool("Red", "c00", 1000.0);
+    one["label_code"] = json!("R-1");
+    one["purchase_price"] = json!(20);
+    let (_, a) = call(&app, Method::POST, "/spools", Some(one)).await;
+    let a_id = a["id"].as_str().unwrap().to_string();
+    let mut two = new_spool("Red", "c00", 600.0);
+    two["status"] = json!("active");
+    two["purchase_price"] = json!(18);
+    two["notes"] = json!("from the sale");
+    let (_, b) = call(&app, Method::POST, "/spools", Some(two)).await;
+    let b_id = b["id"].as_str().unwrap().to_string();
+    assert_eq!(a["filament_id"], b["filament_id"]);
+    // Another color and another size aren't duplicates.
+    call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "00c", 1000.0)),
+    )
+    .await;
+    let mut big = new_spool("Red", "c00", 3000.0);
+    big["initial_weight_g"] = json!(3000);
+    call(&app, Method::POST, "/spools", Some(big)).await;
+
+    let (status, dups) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{a_id}/duplicates"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{dups}");
+    let dups = dups.as_array().unwrap();
+    assert_eq!(dups.len(), 1, "{dups:?}");
+    assert_eq!(dups[0]["id"], b_id.as_str());
+
+    // b's humidity reading and custom value move over.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{b_id}/humidity"),
+        Some(json!({ "humidity_pct": 30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, field) = call(
+        &app,
+        Method::POST,
+        "/custom-fields",
+        Some(json!({ "name": "Dryer", "kind": "text" })),
+    )
+    .await;
+    let field_id = field["id"].as_str().unwrap();
+    call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{b_id}/custom"),
+        Some(json!({ field_id: "Sunlu" })),
+    )
+    .await;
+
+    let (status, m) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{a_id}/merge"),
+        Some(json!({ "spool_ids": [b_id] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["spool_count"], 2);
+    assert_eq!(m["initial_weight_g"], 2000.0);
+    assert_eq!(m["remaining_weight_g"], 1600.0);
+    assert_eq!(m["spools_left"], 2);
+    assert_eq!(m["purchase_price"], 38.0);
+    assert_eq!(m["status"], "active");
+    assert_eq!(m["label_code"], "R-1");
+    assert_eq!(m["notes"], "from the sale");
+    let (status, _) = call(&app, Method::GET, &format!("/spools/{b_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, h) = call(&app, Method::GET, &format!("/spools/{a_id}/humidity"), None).await;
+    assert_eq!(h.as_array().unwrap().len(), 1, "{h}");
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{a_id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(history[0]["kind"], "correction");
+    assert_eq!(history[0]["delta_g"], 600.0);
+    assert_eq!(history[0]["note"], "Merged in 1 spool");
+    assert!(m["custom"].to_string().contains("Sunlu"), "{m}");
+
+    // Nothing left to merge; merging into itself or a different filament fails.
+    let (_, dups) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{a_id}/duplicates"),
+        None,
+    )
+    .await;
+    assert_eq!(dups.as_array().unwrap().len(), 0);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{a_id}/merge"),
+        Some(json!({ "spool_ids": [a_id] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, list) = call(&app, Method::GET, "/spools", None).await;
+    let blue = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["color_name"] == "Blue")
+        .unwrap()["id"]
+        .clone();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{a_id}/merge"),
+        Some(json!({ "spool_ids": [blue] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn filters_and_search() {
     let pool = test_db().await;
     let app = app(pool).await;

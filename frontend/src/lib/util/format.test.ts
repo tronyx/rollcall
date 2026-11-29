@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	changesSpoolCount,
 	netWeight,
 	spoolsLeft,
 	acquiredLine,
@@ -109,5 +110,14 @@ describe('several spools in one entry', () => {
 		expect(spoolsLeft({ spool_count: 3, spools_left: 2 })).toBe('2 of 3 spools left');
 		expect(spoolsLeft({ spool_count: 3, spools_left: 3 })).toBeNull();
 		expect(spoolsLeft({ spool_count: 1, spools_left: 1 })).toBeNull();
+	});
+});
+
+describe('changesSpoolCount', () => {
+	it('spots merges and spool count changes', () => {
+		expect(changesSpoolCount({ kind: 'correction', note: 'Merged in 2 spools' })).toBe(true);
+		expect(changesSpoolCount({ kind: 'correction', note: 'Spools: 2 → 3' })).toBe(true);
+		expect(changesSpoolCount({ kind: 'correction', note: 'Set on the spool page' })).toBe(false);
+		expect(changesSpoolCount({ kind: 'quick_adjust', note: null })).toBe(false);
 	});
 });

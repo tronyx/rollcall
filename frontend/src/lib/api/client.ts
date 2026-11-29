@@ -165,6 +165,11 @@ export const api = {
 	spools: (filter: SpoolFilter = {}) => request<Spool[]>('GET', `/spools${toQuery(filter)}`),
 	spool: (id: string) => request<Spool>('GET', `/spools/${id}`),
 	createSpool: (body: CreateSpool) => request<Spool>('POST', '/spools', body),
+	/** Your other entries of the same filament and spool size. */
+	spoolDuplicates: (id: string) => request<Spool[]>('GET', `/spools/${id}/duplicates`),
+	/** Folds `from` into spool `id` and deletes them; returns the merged spool. */
+	mergeSpools: (id: string, from: string[]) =>
+		request<Spool>('POST', `/spools/${id}/merge`, { spool_ids: from }),
 	/** Adds spools from a CSV file; all or nothing. */
 	importSpools: (file: Blob) => request<{ created: number }>('POST', '/spools/import', file),
 	/** Where the browser downloads your spools as CSV. */

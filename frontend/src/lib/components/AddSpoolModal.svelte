@@ -15,6 +15,7 @@
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from './AcquisitionFields.svelte';
 	import SpoolKindField from './SpoolKindField.svelte';
+	import DuplicateMerge from './DuplicateMerge.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
 	import { storeName } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
@@ -23,12 +24,15 @@
 		open = $bindable(false),
 		materials,
 		locations,
-		onCreated
+		onCreated,
+		onMerged
 	}: {
 		open: boolean;
 		materials: Material[];
 		locations: Location[];
 		onCreated: (s: Spool) => void;
+		/** The new spool went into an existing entry, which is `s` now. */
+		onMerged: (s: Spool) => void;
 	} = $props();
 
 	type Form = {
@@ -99,7 +103,10 @@
 	});
 
 	let dialog: HTMLDialogElement | undefined = $state();
-	let step = $state<'url' | 'review'>('url');
+	let step = $state<'url' | 'review' | 'duplicate'>('url');
+	// A saved spool that matches others, while we ask whether to merge.
+	let created = $state<Spool | null>(null);
+	let duplicates = $state<Spool[]>([]);
 	let url = $state('');
 	let parsing = $state(false);
 	let saving = $state(false);
@@ -127,6 +134,8 @@
 
 	function reset() {
 		step = 'url';
+		created = null;
+		duplicates = [];
 		url = '';
 		parsed = null;
 		error = null;
@@ -136,6 +145,8 @@
 	}
 
 	function close() {
+		// Closed without choosing: the new spool stays its own entry.
+		if (step === 'duplicate' && created) onCreated(created);
 		open = false;
 		reset();
 	}
@@ -283,6 +294,13 @@
 				label_code: text(form.label_code),
 				notes: text(form.notes)
 			});
+			const dups = await api.spoolDuplicates(spool.id).catch(() => []);
+			if (dups.length > 0) {
+				created = spool;
+				duplicates = dups;
+				step = 'duplicate';
+				return;
+			}
 			onCreated(spool);
 			close();
 		} catch (err) {
@@ -344,7 +362,7 @@
 		class="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
 	>
 		<h2 id="add-spool-title" class="text-lg font-semibold">
-			{step === 'url' ? 'Add spool' : 'Review and save'}
+			{step === 'url' ? 'Add spool' : step === 'duplicate' ? 'Spool saved' : 'Review and save'}
 		</h2>
 		<button
 			type="button"
@@ -397,6 +415,20 @@
 				</button>
 			</div>
 		</form>
+	{:else if step === 'duplicate' && created}
+		<div class="p-4">
+			<DuplicateMerge
+				spool={created}
+				candidates={duplicates}
+				fresh
+				onMerged={(s) => {
+					created = null;
+					onMerged(s);
+					close();
+				}}
+				onSkip={close}
+			/>
+		</div>
 	{:else}
 		<form onsubmit={save} class="space-y-5 p-4">
 			{#if parsed}
