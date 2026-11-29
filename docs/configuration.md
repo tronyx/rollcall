@@ -22,6 +22,8 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks |
 | `CATALOG_URLS` | the Open Filament Database, then its GitHub releases | Where the community filament catalog is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
+| `SPOOLMANDB_URLS` | SpoolmanDB's site | Where SpoolmanDB, the catalog's second source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
+| `SPOOLMANDB_CACHE` | `spoolmandb.json`, next to `CATALOG_CACHE` | Where the last copy of SpoolmanDB is kept |
 | `ANTHROPIC_API_KEY` | unset | Turns on Claude for the AI step, until an admin picks something else in **Settings › AI**. See [the AI step](#-the-ai-step) |
 | `LLM_MODEL` | `claude-opus-5-5` | Claude's model for that step |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Where Claude's API is, for a proxy or gateway in between |
@@ -77,14 +79,27 @@ A newline at the end of the file is ignored.
 
 ## 📚 The filament catalog
 
-**Search the community catalog** in **+ Add spool** searches the [Open Filament Database](https://openfilamentdatabase.org/) (MIT license). Rollcall downloads its daily build, `all.json.gz`, the first time someone searches, keeps it at `CATALOG_CACHE`, and downloads it again when the copy is a day old, in the background. Searching happens on your server; nothing about your spools is sent anywhere.
+**Search the community catalog** in **+ Add spool** searches two community databases, both under the MIT license:
+
+- the [Open Filament Database](https://openfilamentdatabase.org/), and
+- [SpoolmanDB](https://github.com/Donkie/SpoolmanDB). Rollcall reads only its data file; it doesn't use Spoolman or its API.
+
+Rollcall downloads each one the first time someone searches, keeps a copy (`CATALOG_CACHE`, `SPOOLMANDB_CACHE`), and downloads it again when the copy is a day old, in the background. A color that's in both shows once: the Open Filament Database's entry, with anything it lacks (such as a spool size, the empty spool's weight, or the HueForge TD) filled in from SpoolmanDB. Searching happens on your server; nothing about your spools is sent anywhere.
+
+### The Open Filament Database
 
 `CATALOG_URLS` lists where to get the file, separated by commas, tried in order until one answers:
 
 1. `https://api.openfilamentdatabase.org/json/all.json.gz`, the database's own site.
 2. `https://github.com/OpenFilamentCollective/open-filament-database/releases/latest/download/all.json.gz`, the same file attached to its GitHub releases.
 
-If none answers, Rollcall keeps using the copy it has. An entry can also be a file on the server, such as `/app/data/all.json.gz`, for an install with no internet access. Set `CATALOG_URLS=off` to turn the catalog off; the search box then doesn't appear.
+If none answers, Rollcall keeps using the copy it has. An entry can also be a file on the server, such as `/app/data/all.json.gz`, for an install with no internet access. Set `CATALOG_URLS=off` to leave the Open Filament Database out.
+
+### SpoolmanDB
+
+`SPOOLMANDB_URLS` works the same way. The default is `https://donkie.github.io/SpoolmanDB/filaments.json`, the database's compiled file (about 6 MB). Set `SPOOLMANDB_URLS=off` to leave SpoolmanDB out.
+
+The search works as long as one source loads. With both set to `off`, the search box doesn't appear.
 
 ## 🤖 The AI step
 

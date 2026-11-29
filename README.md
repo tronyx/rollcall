@@ -23,7 +23,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 📦 **Inventory**: brand, material, color swatch, weights, spool or refill, how you got it (bought or gifted, when, where from, price, and any discount), storage location (dry box, AMS slot), and status (sealed, active, drying, empty, archived).
 - 🔢 **Several spools, one entry**: track `2 × 1 kg` of the same filament as one entry with the combined weight left. Rollcall spots duplicate entries and merges them.
 - ⚖️ **Quick weight updates**: `−10g`, `−50g`, and **Log print** buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
-- 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/)'s 16,000 colors when you add a spool, and the form fills itself in.
+- 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), over 20,000 colors together, when you add a spool, and the form fills itself in.
 - 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens that spool's page.
 - 📶 **NFC tags**: write a spool's address to an NFC sticker and tap it with your phone to open the spool.
 - 🧩 **Custom fields**: add your own fields to spools, such as the dryer you use, and filter by them.
@@ -98,4 +98,4 @@ I'd rather say that plainly than let it pass as fully hand-written. There's a lo
 
 The license is MIT. See [LICENSE.md](LICENSE.md).
 
-The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, under the MIT license. Rollcall downloads it when it runs and doesn't include a copy.
+The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, both under the MIT license. Rollcall downloads them when it runs and doesn't include a copy.

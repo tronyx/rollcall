@@ -63,6 +63,14 @@ fn test_catalog() -> Arc<rollcall::catalog::Catalog> {
         rollcall::catalog::Catalog::new(rollcall::config::CatalogConfig {
             urls: vec![concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ofd-all.json").into()],
             cache: test_upload_dir().join("catalog.json.gz"),
+            spoolmandb_urls: vec![
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/spoolmandb-filaments.json"
+                )
+                .into(),
+            ],
+            spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
         })
         .unwrap(),
     )
@@ -590,7 +598,11 @@ async fn serves_frontend_with_spa_fallback() {
             llm: None,
             upload_dir: test_upload_dir(),
             backup_dir: test_upload_dir(),
-            catalog: Default::default(),
+            catalog: rollcall::config::CatalogConfig {
+                urls: Vec::new(),
+                spoolmandb_urls: Vec::new(),
+                ..Default::default()
+            },
         };
         let state = AppState {
             pool: pool.clone(),
@@ -3286,9 +3298,11 @@ async fn filament_catalog() {
         "discontinued colors come last"
     );
     assert_eq!(e["brand_name"], "Prusament");
+    assert_eq!(e["source"], "ofd", "the Open Filament Database comes first");
     assert_eq!(e["material_code"], "PLA");
     assert_eq!(e["product_name"], "PLA");
     assert_eq!(e["color_hex"], "#3D3E3D");
+    assert_eq!(e["td_value"], 0.3, "filled in from SpoolmanDB");
     assert_eq!(e["nozzle_temp_min_c"], 205);
     assert_eq!(e["bed_temp_max_c"], 60);
     assert_eq!(e["drying_time_min"], 240);
@@ -3297,11 +3311,48 @@ async fn filament_catalog() {
         e["sizes"],
         json!([
             { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false },
+            { "weight_g": 750.0, "diameter_mm": 1.75, "tare_g": 180.0, "discontinued": false },
             { "weight_g": 2000.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false },
             { "weight_g": 1000.0, "diameter_mm": 2.85, "tare_g": null, "discontinued": false }
         ])
     );
     assert_eq!(found[1]["discontinued"], true);
+    let names: Vec<_> = r["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["name"].as_str().unwrap(), s["entries"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        names,
+        [("Open Filament Database", 4), ("SpoolmanDB", 3)],
+        "the row with no brand is left out"
+    );
+
+    // Colors only SpoolmanDB has.
+    let (_, r) = call(&app, Method::GET, "/catalog?q=jade%20white", None).await;
+    let e = &r["results"][0];
+    assert_eq!(e["source"], "spoolmandb");
+    assert_eq!(e["id"], "spoolmandb:bambulab_pla_jadewhite");
+    assert_eq!(e["brand_name"], "Bambu Lab");
+    assert_eq!(e["color_name"], "Jade White");
+    assert_eq!(e["color_hex"], "#FFFFFF");
+    assert_eq!(e["nozzle_temp_min_c"], 190);
+    assert_eq!(e["nozzle_temp_max_c"], 230);
+    assert_eq!(e["bed_temp_min_c"], 60);
+    assert_eq!(e["bed_temp_max_c"], 60);
+    assert_eq!(
+        e["sizes"],
+        json!([
+            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 250.0, "discontinued": false },
+            { "weight_g": 500.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false }
+        ])
+    );
+    let (_, r) = call(&app, Method::GET, "/catalog?q=polymaker%20tpu", None).await;
+    let e = &r["results"][0];
+    assert_eq!(e["material_code"], "TPU");
+    assert_eq!(e["product_name"], "Flexible (TPU)");
+    assert_eq!(e["color_hex"], "#0000FF", "the first of several colors");
 
     let (_, r) = call(&app, Method::GET, "/catalog?q=ESUN%20pla%2B", None).await;
     let e = &r["results"][0];
@@ -3329,6 +3380,8 @@ async fn filament_catalog_keeps_a_copy() {
         Catalog::new(CatalogConfig {
             urls: vec!["/no/such/file.json.gz".into(), fixture.into()],
             cache: cache.clone(),
+            spoolmandb_urls: Vec::new(),
+            spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
         })
         .unwrap(),
     );
@@ -3339,6 +3392,8 @@ async fn filament_catalog_keeps_a_copy() {
         Catalog::new(CatalogConfig {
             urls: vec!["/no/such/file.json.gz".into()],
             cache: cache.clone(),
+            spoolmandb_urls: Vec::new(),
+            spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
         })
         .unwrap(),
     );
@@ -3348,10 +3403,32 @@ async fn filament_catalog_keeps_a_copy() {
         Catalog::new(CatalogConfig {
             urls: vec!["/no/such/file.json.gz".into()],
             cache: test_upload_dir().join("none.json.gz"),
+            spoolmandb_urls: Vec::new(),
+            spoolmandb_cache: test_upload_dir().join("none.json"),
         })
         .unwrap(),
     );
     assert!(nothing.search("orange", 5).await.is_err());
+
+    // One source that answers is enough.
+    let half = Arc::new(
+        Catalog::new(CatalogConfig {
+            urls: vec!["/no/such/file.json.gz".into()],
+            cache: test_upload_dir().join("none.json.gz"),
+            spoolmandb_urls: vec![
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/spoolmandb-filaments.json"
+                )
+                .into(),
+            ],
+            spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+        })
+        .unwrap(),
+    );
+    let r = half.search("jade", 5).await.unwrap();
+    assert_eq!(r.results.len(), 1);
+    assert_eq!(r.status.name, "SpoolmanDB");
 }
 
 /// A stand-in for a local model server (Ollama and others) speaking the

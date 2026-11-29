@@ -596,9 +596,12 @@ export interface SaveLabelTemplate {
 	design: object;
 }
 
-/** One color from the community filament catalog (the Open Filament Database). */
+export type CatalogSource = 'ofd' | 'spoolmandb';
+
+/** One color from the community filament catalog (the Open Filament Database or SpoolmanDB). */
 export interface CatalogEntry {
 	id: string;
+	source: CatalogSource;
 	brand_name: string;
 	material_code: string;
 	product_name: string;
@@ -613,6 +616,8 @@ export interface CatalogEntry {
 	drying_temp_c: number | null;
 	drying_time_min: number | null;
 	density_g_cm3: number | null;
+	/** HueForge transmission distance (mm). */
+	td_value: number | null;
 	discontinued: boolean;
 	sizes: CatalogSize[];
 }
@@ -625,14 +630,22 @@ export interface CatalogSize {
 	discontinued: boolean;
 }
 
+export interface CatalogStatus {
+	source: CatalogSource;
+	/** "Open Filament Database" or "SpoolmanDB". */
+	name: string;
+	version: string | null;
+	generated_at: string | null;
+	fetched_at: string | null;
+	entries: number;
+}
+
 export interface CatalogSearch {
 	results: CatalogEntry[];
-	status: {
-		version: string | null;
-		generated_at: string | null;
-		fetched_at: string | null;
-		entries: number;
-	};
+	/** The first source that loaded. */
+	status: CatalogStatus;
+	/** Every source that loaded. */
+	sources: CatalogStatus[];
 }
 
 export type AiProvider = 'none' | 'local' | 'claude';

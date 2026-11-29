@@ -29,6 +29,11 @@ pub struct CatalogConfig {
     pub urls: Vec<String>,
     /// Where the last download is kept, so a restart doesn't need the network.
     pub cache: PathBuf,
+    /// Addresses (or local files) of SpoolmanDB's compiled `filaments.json`,
+    /// tried in order. Empty leaves SpoolmanDB out.
+    pub spoolmandb_urls: Vec<String>,
+    /// Where the last SpoolmanDB download is kept.
+    pub spoolmandb_cache: PathBuf,
 }
 
 /// The Open Filament Database's daily build, and the same file attached to
@@ -38,11 +43,16 @@ pub const CATALOG_URLS: &[&str] = &[
     "https://github.com/OpenFilamentCollective/open-filament-database/releases/latest/download/all.json.gz",
 ];
 
+/// SpoolmanDB's build on GitHub Pages.
+pub const SPOOLMANDB_URLS: &[&str] = &["https://donkie.github.io/SpoolmanDB/filaments.json"];
+
 impl Default for CatalogConfig {
     fn default() -> Self {
         Self {
             urls: CATALOG_URLS.iter().map(|u| u.to_string()).collect(),
             cache: PathBuf::from("catalog.json.gz"),
+            spoolmandb_urls: SPOOLMANDB_URLS.iter().map(|u| u.to_string()).collect(),
+            spoolmandb_cache: PathBuf::from("spoolmandb.json"),
         }
     }
 }
@@ -50,8 +60,14 @@ impl Default for CatalogConfig {
 /// `CATALOG_URLS`: unset for the defaults, `off` for none, or a list
 /// separated by commas or spaces.
 pub fn catalog_urls(raw: Option<&str>) -> Vec<String> {
+    url_list(raw, CATALOG_URLS)
+}
+
+/// A list of addresses: unset for `defaults`, `off` for none, or a list
+/// separated by commas or spaces.
+pub fn url_list(raw: Option<&str>, defaults: &[&str]) -> Vec<String> {
     match raw.map(str::trim) {
-        None | Some("") => CatalogConfig::default().urls,
+        None | Some("") => defaults.iter().map(|u| u.to_string()).collect(),
         Some(v) if v.eq_ignore_ascii_case("off") => Vec::new(),
         Some(v) => v
             .split([',', ' ', '\n'])
@@ -129,11 +145,19 @@ impl Config {
             base_path: base_path(var("BASE_PATH")?.as_deref().unwrap_or(""))?,
             scraper,
             llm,
-            catalog: CatalogConfig {
-                urls: catalog_urls(var("CATALOG_URLS")?.as_deref()),
-                cache: var("CATALOG_CACHE")?
+            catalog: {
+                let cache = var("CATALOG_CACHE")?
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| CatalogConfig::default().cache),
+                    .unwrap_or_else(|| CatalogConfig::default().cache);
+                CatalogConfig {
+                    urls: catalog_urls(var("CATALOG_URLS")?.as_deref()),
+                    spoolmandb_urls: url_list(var("SPOOLMANDB_URLS")?.as_deref(), SPOOLMANDB_URLS),
+                    // Next to the other catalog unless set.
+                    spoolmandb_cache: var("SPOOLMANDB_CACHE")?
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| cache.with_file_name("spoolmandb.json")),
+                    cache,
+                }
             },
         })
     }
@@ -188,6 +212,8 @@ mod tests {
         assert_eq!(catalog_urls(None).len(), CATALOG_URLS.len());
         assert_eq!(catalog_urls(Some(" ")).len(), CATALOG_URLS.len());
         assert!(catalog_urls(Some("OFF")).is_empty());
+        assert_eq!(url_list(None, SPOOLMANDB_URLS), SPOOLMANDB_URLS);
+        assert!(url_list(Some("off"), SPOOLMANDB_URLS).is_empty());
         assert_eq!(
             catalog_urls(Some("https://a.example/x.gz, /data/all.json")),
             ["https://a.example/x.gz", "/data/all.json"]
