@@ -16,7 +16,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 ## ✨ Features
 
 - 📦 **Inventory**: brand, material, color swatch, weights, how you got it (bought or gifted, when, where from, price, and any discount), storage location (dry box, AMS slot), and status (sealed, active, drying, empty, archived).
-- ⚖️ **Quick weight updates**: `−10g` and `−50g` buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
+- ⚖️ **Quick weight updates**: `−10g`, `−50g`, and **Log print** buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
 - 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/)'s 16,000 colors when you add a spool, and the form fills itself in.
 - 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens that spool's page.
 - 📶 **NFC tags**: write a spool's address to an NFC sticker and tap it with your phone to open the spool.

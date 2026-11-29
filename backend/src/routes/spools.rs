@@ -3,8 +3,7 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        CreateSpool, PhotoOwner, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment,
-        WeightEvent, WeightEventKind,
+        CreateSpool, PhotoOwner, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
     },
     repo::{
         photos, spool_csv,
@@ -138,12 +137,6 @@ async fn adjust_weight(
     Path(id): Path<Uuid>,
     Json(body): Json<WeightAdjustment>,
 ) -> AppResult<Json<WeightChange>> {
-    // Prints are logged from the slicer (`/api/prints`), not by hand.
-    if body.kind == WeightEventKind::Print {
-        return Err(AppError::BadRequest(
-            "prints are logged from the slicer; use quick_adjust".into(),
-        ));
-    }
     Ok(Json(spools::adjust_weight(&s.pool, me.id, id, body).await?))
 }
 
