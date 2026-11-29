@@ -1,9 +1,21 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPrinter, Printer } from '#lib/api/types.ts';
 
-	let { printers = $bindable() }: { printers: Printer[] } = $props();
+	let {
+		printers = $bindable(),
+		selected = $bindable(''),
+		itemCounts = {},
+		onchange
+	}: {
+		printers: Printer[];
+		/** The printer whose items are shown, or '' for all. */
+		selected?: string;
+		/** Equipment and accessories per printer id. */
+		itemCounts?: Record<string, number>;
+		/** After a printer is renamed or deleted, so items can show the change. */
+		onchange?: () => void;
+	} = $props();
 
 	const empty = (): NewPrinter => ({
 		name: '',
@@ -48,6 +60,7 @@
 			else if (editingId) await api.updatePrinter(editingId, body);
 			// Reload: a new default clears the flag on the others.
 			printers = await api.printers();
+			if (editingId !== 'new') onchange?.();
 			editingId = null;
 		} catch (err) {
 			error =
@@ -67,6 +80,8 @@
 		try {
 			await api.deletePrinter(id);
 			printers = printers.filter((p) => p.id !== id);
+			if (selected === id) selected = '';
+			onchange?.();
 			confirmId = null;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete the printer.';
@@ -134,13 +149,14 @@
 {/snippet}
 
 <div class="mb-1 flex items-center justify-between">
-	<h2 class="font-semibold">Printers</h2>
+	<h2 class="font-semibold">🖨️ Printers</h2>
 	{#if editingId !== 'new'}
 		<button type="button" class={link} onclick={startAdd}>+ Add printer</button>
 	{/if}
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-	Your printers, for tuned settings and equipment per printer.
+	Add your printers here, then add the equipment and accessories for each one. Tuned settings are
+	kept per printer too. Select a printer to see its items.
 </p>
 
 {#if editingId === 'new'}{@render editor()}{/if}
@@ -155,7 +171,14 @@
 				{@render editor()}
 			{:else}
 				<div class="flex items-center gap-3 py-2 text-sm">
-					<div class="min-w-0 flex-1">
+					<button
+						type="button"
+						class="min-w-0 flex-1 rounded-lg px-2 py-1 text-left {selected === p.id
+							? 'bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950/40 dark:ring-orange-800'
+							: 'hover:bg-slate-50 dark:hover:bg-slate-800'}"
+						aria-pressed={selected === p.id}
+						onclick={() => (selected = selected === p.id ? '' : p.id)}
+					>
 						<p class="font-medium">
 							{p.name}
 							{#if p.is_default}
@@ -167,12 +190,16 @@
 							{/if}
 						</p>
 						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
-							{p.model ? `${p.model} · ` : ''}{p.nozzle_diameter_mm} mm nozzle{p.notes
-								? ` · ${p.notes}`
-								: ''}
+							{p.model ? `${p.model} · ` : ''}{p.nozzle_diameter_mm} mm nozzle · {itemCounts[
+								p.id
+							] ?? 0}
+							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
 						</p>
-					</div>
+					</button>
 					{#if confirmId === p.id}
+						<span class="text-xs text-slate-500 dark:text-slate-400">
+							Its items stay, for any printer. Its tuned settings go.
+						</span>
 						<button
 							type="button"
 							class="text-sm font-semibold text-red-600"
@@ -183,12 +210,6 @@
 						</button>
 						<button type="button" class="text-sm" onclick={() => (confirmId = null)}>Cancel</button>
 					{:else}
-						<a
-							href="{resolve('/equipment')}?printer={p.id}"
-							class="text-sm text-slate-600 hover:underline dark:text-slate-300"
-						>
-							🧰 Equipment
-						</a>
 						<button type="button" class={link} onclick={() => startEdit(p)}>Edit</button>
 						<button
 							type="button"

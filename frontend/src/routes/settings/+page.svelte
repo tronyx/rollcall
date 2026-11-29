@@ -1,13 +1,12 @@
 <script lang="ts">
 	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { AppSettings, Location, Printer } from '#lib/api/types.ts';
+	import type { AppSettings, Location } from '#lib/api/types.ts';
 	import AccountSettings from '#lib/components/AccountSettings.svelte';
 	import AiSettingsSection from '#lib/components/AiSettingsSection.svelte';
 	import BackupsSettings from '#lib/components/BackupsSettings.svelte';
 	import CustomFieldsSettings from '#lib/components/CustomFieldsSettings.svelte';
 	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
-	import PrintersSettings from '#lib/components/PrintersSettings.svelte';
 	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
@@ -15,7 +14,6 @@
 
 	let settings = $state<AppSettings | null>(null);
 	let locations = $state<Location[]>([]);
-	let printers = $state<Printer[]>([]);
 	let loadError = $state<string | null>(null);
 	let saving = $state(false);
 	let saved = $state(false);
@@ -23,11 +21,7 @@
 
 	onMount(async () => {
 		try {
-			[settings, locations, printers] = await Promise.all([
-				api.settings(),
-				api.locations(),
-				api.printers()
-			]);
+			[settings, locations] = await Promise.all([api.settings(), api.locations()]);
 		} catch (e) {
 			loadError = e instanceof ApiError ? e.message : 'Could not load the settings.';
 		}
@@ -121,11 +115,8 @@
 			{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}
 		</section>
 
-		<section class={card}>
+		<section class="{card} lg:col-span-2">
 			<LocationsSettings bind:locations />
-		</section>
-		<section class={card}>
-			<PrintersSettings bind:printers />
 		</section>
 		<section class="{card} lg:col-span-2">
 			<AccountSettings />

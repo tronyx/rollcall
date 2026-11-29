@@ -31,12 +31,12 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 💾 **Backups**: scheduled and on-demand backups of everything, restorable on any supported database, plus CSV export and import of your spools.
 - 🎯 **Tuned settings**: save the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, next to the maker's values, and export them as OrcaSlicer or Bambu Studio filament presets.
 - 💧 **Humidity log**: record hygrometer readings for each spool, with a dry, OK, or humid tag and a trend line.
-- 🧰 **Equipment and accessories**: nozzles, AMS units, dryers, build plates, tools, and spares, with brand, printer, quantity, and how you got them, filtered by brand and printer.
+- 🧰 **Printers and equipment**: add your printers, then the nozzles, AMS units, dryers, build plates, tools, and spares for each one, with brand, quantity, and how you got them, filtered by brand and printer.
 - 📷 **Photos**: add your own photos to spools, filaments, equipment, and accessories, with captions.
 - 🧾 **Print logging**: OrcaSlicer and Bambu Studio send each print's filament use to Rollcall, which takes it off the right spool.
 - 🧵 **Spool page**: the full weight history, and editing of the spool and its filament.
 - 🔐 **Accounts**: each account has its own inventory, and you can share a location with other accounts to view, or to edit and add spools. Sign in with a username and password. The first account is the admin, who decides whether people can register and manages the others. API tokens let scripts, such as the print logger, sign in.
-- ⚙️ **Settings**: your locations, your printers, the low-stock threshold, and the default currency.
+- ⚙️ **Settings**: your locations, the low-stock threshold, and the default currency.
 - 🔗 **Link parser**: reads Shopify stores, schema.org data, Amazon pages, spec tables, and the page text. A blocked page still gives you a partly filled form. An optional AI step fills the remaining gaps: a free model on your own server (such as Ollama) or Claude with your API key, picked in Settings. See [Link parser](docs/link-parser.md).
 - 🖨️ **Print profiles**: the manufacturer's temperature ranges stored with each filament, and the HueForge TD value.
 - 📊 **Dashboard**: spool count, kilograms left, low-stock alerts (under 200 g by default), and search and filters by material, brand, color, and location.
