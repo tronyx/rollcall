@@ -26,6 +26,8 @@ pub fn routes() -> Router<AppState> {
         .route("/spools/{id}", get(show).put(update).delete(remove))
         .route("/spools/{id}/weight", post(adjust_weight))
         .route("/spools/{id}/weight-events", get(history))
+        .route("/spools/{id}/duplicates", get(duplicates))
+        .route("/spools/{id}/merge", post(merge))
         .route("/spools/export.csv", get(export_csv))
         .route(
             "/spools/import",
@@ -129,6 +131,32 @@ async fn remove(
     spools::delete_spool(&s.pool, me.id, id).await?;
     photos::remove_files(&s.uploads, &files).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Your other entries of the same filament and spool size.
+async fn duplicates(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<SpoolView>>> {
+    Ok(Json(spools::duplicates(&s.pool, me.id, id).await?))
+}
+
+#[derive(Deserialize)]
+struct MergeBody {
+    spool_ids: Vec<Uuid>,
+}
+
+/// Folds `spool_ids` into this entry and deletes them.
+async fn merge(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MergeBody>,
+) -> AppResult<Json<SpoolView>> {
+    Ok(Json(
+        spools::merge_spools(&s.pool, me.id, id, &body.spool_ids).await?,
+    ))
 }
 
 async fn adjust_weight(

@@ -51,6 +51,10 @@ Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. 
 
 If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
 
+### 🔁 Duplicates
+
+When you save a spool and you already have an entry of the same filament, kind (spool or refill) and spool size, Rollcall asks whether to **Add to the existing entry** or **Keep separate**. A spool's page also lists your other entries like it, with **Merge into this one**. Merging makes one entry: the spools, weights and prices add up, the furthest status wins (an opened spool stays opened), and photos, humidity readings, custom field values and prints move over. The merged entries' weight history becomes one line, **Merged in 1 spool**, which has no Undo. Used-up and archived entries aren't offered, and only the owner can merge.
+
 [Link parser](link-parser.md) explains how a page is read.
 
 ## ⚖️ Updating the weight
@@ -267,6 +271,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT`, `DELETE /api/spools/{id}` | Read, change, or delete a spool |
 | `POST /api/spools/{id}/weight` | Adjust the weight, log a print, or record a weigh-in |
 | `GET /api/spools/{id}/weight-events` | A spool's weight history |
+| `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
 | `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products |
 | `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it) |
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |

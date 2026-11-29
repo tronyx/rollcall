@@ -22,6 +22,14 @@ export function spoolsLeft(s: { spool_count: number; spools_left: number }): str
 		: null;
 }
 
+/**
+ * A merge or a change in the number of spools: undoing only its weight
+ * would leave the spool count wrong, so it has no Undo.
+ */
+export function changesSpoolCount(ev: { kind: string; note: string | null }): boolean {
+	return ev.kind === 'correction' && /^(Merged in \d+ spool|Spools: \d+ → \d+)/.test(ev.note ?? '');
+}
+
 export function kg(value: number): string {
 	return `${value.toLocaleString('en-US', { maximumFractionDigits: 2 })} kg`;
 }

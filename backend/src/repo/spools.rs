@@ -626,6 +626,231 @@ pub fn unopened_weight(remaining: Decimal, per_spool: Decimal, count: u32) -> De
     per_spool * Decimal::from(others)
 }
 
+/// Your other entries of the same filament, kind (spool or refill) and
+/// spool size, not archived or used up: candidates to merge into this one.
+pub async fn duplicates(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<SpoolView>> {
+    let this = get_spool(pool, me, id).await?;
+    if this.access != Access::Owner.as_str() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<(Uuid,)> = pool
+        .all(
+            q(r#"
+        SELECT id FROM spools
+        WHERE owner_id = $1 AND filament_id = $2 AND id <> $3
+          AND is_refill = $4 AND status NOT IN ('empty', 'archived')
+        ORDER BY created_at
+        "#)
+            .bind(me)
+            .bind(this.filament_id)
+            .bind(id)
+            .bind(this.is_refill),
+        )
+        .await?;
+    let mut out = Vec::new();
+    for (other,) in ids {
+        let s = get_spool(pool, me, other).await?;
+        if (s.spool_weight_g - this.spool_weight_g).abs() <= Decimal::ONE {
+            out.push(s);
+        }
+    }
+    Ok(out)
+}
+
+#[derive(sqlx::FromRow)]
+struct MergeRow {
+    owner_id: Uuid,
+    filament_id: Uuid,
+    is_refill: bool,
+    status: SpoolStatus,
+    #[sqlx(try_from = "Dec")]
+    initial_weight_g: Decimal,
+    #[sqlx(try_from = "Dec")]
+    remaining_weight_g: Decimal,
+    #[sqlx(try_from = "i32")]
+    spool_count: u32,
+    #[sqlx(try_from = "OptDec")]
+    purchase_price: Option<Decimal>,
+    label_code: Option<String>,
+    lot_number: Option<String>,
+    notes: Option<String>,
+    opened_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+const MERGE_COLUMNS: &str = "owner_id, filament_id, is_refill, status, initial_weight_g, \
+    remaining_weight_g, spool_count, purchase_price, label_code, lot_number, notes, opened_at";
+
+/// How far along a spool is, to keep the furthest status when merging.
+fn status_rank(s: SpoolStatus) -> u8 {
+    match s {
+        SpoolStatus::Drying => 4,
+        SpoolStatus::Active => 3,
+        SpoolStatus::Sealed => 2,
+        SpoolStatus::Empty => 1,
+        SpoolStatus::Archived => 0,
+    }
+}
+
+/// Folds other entries of the same filament into `id`: their spools,
+/// weights and prices add up, and their photos, humidity readings, custom
+/// values it lacks, and prints move over. Their own weight history is
+/// summed into one logged correction, and the entries are deleted. Only
+/// the owner can merge.
+pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppResult<SpoolView> {
+    if from.is_empty() {
+        return Err(AppError::BadRequest(
+            "pick at least one spool to merge in".into(),
+        ));
+    }
+    if from.contains(&id) {
+        return Err(AppError::BadRequest(
+            "a spool can't be merged into itself".into(),
+        ));
+    }
+    for s in std::iter::once(&id).chain(from) {
+        if access(pool, me, *s).await?.0 != Access::Owner {
+            return Err(AppError::Forbidden(
+                "Only the spools' owner can merge them.".into(),
+            ));
+        }
+    }
+
+    let mut tx = pool.begin().await?;
+    let at = now();
+    let load = |sid: Uuid| q(format!("SELECT {MERGE_COLUMNS} FROM spools WHERE id = $1")).bind(sid);
+    // Writing the row first locks it until the transaction ends.
+    tx.run(
+        q("UPDATE spools SET updated_at = $2 WHERE id = $1")
+            .bind(id)
+            .bind(at),
+    )
+    .await?;
+    let mut t: MergeRow = tx.one(load(id)).await?;
+    let mut merged_in = 0u32;
+    let mut added = Decimal::ZERO;
+    let mut notes: Vec<String> = t.notes.iter().cloned().collect();
+
+    for &sid in from {
+        let s: MergeRow = tx.one(load(sid)).await?;
+        if s.owner_id != t.owner_id || s.filament_id != t.filament_id {
+            return Err(AppError::BadRequest(
+                "only entries of the same filament can be merged".into(),
+            ));
+        }
+        if s.is_refill != t.is_refill {
+            return Err(AppError::BadRequest(
+                "a spool and a refill can't be merged".into(),
+            ));
+        }
+        let (tp, sp) = (
+            per_spool(t.initial_weight_g, t.spool_count),
+            per_spool(s.initial_weight_g, s.spool_count),
+        );
+        if (tp - sp).abs() > Decimal::ONE {
+            return Err(AppError::BadRequest(format!(
+                "spools of different sizes ({tp} g and {sp} g) can't be merged"
+            )));
+        }
+
+        t.spool_count += s.spool_count;
+        t.initial_weight_g += s.initial_weight_g;
+        t.remaining_weight_g += s.remaining_weight_g;
+        added += s.remaining_weight_g;
+        merged_in += s.spool_count;
+        t.purchase_price = match (t.purchase_price, s.purchase_price) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, b) => a.or(b),
+        };
+        if status_rank(s.status) > status_rank(t.status) {
+            t.status = s.status;
+        }
+        t.opened_at = match (t.opened_at, s.opened_at) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        t.lot_number = t.lot_number.take().or(s.lot_number);
+        if let Some(n) = s.notes
+            && !notes.contains(&n)
+        {
+            notes.push(n);
+        }
+        // The merged entry's label code moves over when this one has none.
+        if t.label_code.is_none() && s.label_code.is_some() {
+            tx.run(q("UPDATE spools SET label_code = NULL WHERE id = $1").bind(sid))
+                .await?;
+            t.label_code = s.label_code;
+        }
+
+        for table in ["photos", "humidity_readings", "print_slots"] {
+            tx.run(
+                q(format!(
+                    "UPDATE {table} SET spool_id = $1 WHERE spool_id = $2"
+                ))
+                .bind(id)
+                .bind(sid),
+            )
+            .await?;
+        }
+        tx.run(
+            q(r#"
+            UPDATE spool_custom_values SET spool_id = $1
+            WHERE spool_id = $2
+              AND field_id NOT IN (SELECT field_id FROM (
+                  SELECT field_id FROM spool_custom_values WHERE spool_id = $1) AS mine)
+            "#)
+            .bind(id)
+            .bind(sid),
+        )
+        .await?;
+        tx.run(q("DELETE FROM spools WHERE id = $1").bind(sid))
+            .await?;
+    }
+
+    if t.remaining_weight_g > Decimal::ZERO && t.status == SpoolStatus::Empty {
+        t.status = SpoolStatus::Sealed;
+    }
+    let notes = (!notes.is_empty()).then(|| notes.join("\n\n"));
+    tx.run(
+        q(r#"
+        UPDATE spools SET
+            spool_count = $2, initial_weight_g = $3, remaining_weight_g = $4,
+            purchase_price = $5, status = $6, opened_at = $7, lot_number = $8,
+            notes = $9, label_code = $10,
+            emptied_at = CASE WHEN $6 = 'empty' THEN emptied_at END,
+            updated_at = $11
+        WHERE id = $1
+        "#)
+        .bind(id)
+        .bind(t.spool_count as i32)
+        .bind(t.initial_weight_g)
+        .bind(t.remaining_weight_g)
+        .bind(t.purchase_price)
+        .bind(t.status)
+        .bind(t.opened_at)
+        .bind(t.lot_number)
+        .bind(notes)
+        .bind(t.label_code)
+        .bind(at),
+    )
+    .await?;
+    log_event(
+        &mut tx,
+        id,
+        WeightEventKind::Correction,
+        added,
+        t.remaining_weight_g,
+        None,
+        None,
+        Some(format!(
+            "Merged in {merged_in} spool{}",
+            if merged_in == 1 { "" } else { "s" }
+        )),
+    )
+    .await?;
+    tx.commit().await?;
+    get_spool(pool, me, id).await
+}
+
 /// Pure weight math, kept separate so it is unit-testable without a database.
 pub fn compute_new_weight(
     kind: WeightEventKind,

@@ -99,6 +99,11 @@
 		refreshStats();
 	}
 
+	function onMerged(merged: Spool) {
+		spools = spools.map((s) => (s.id === merged.id ? merged : s));
+		refreshStats();
+	}
+
 	function onCreated(created: Spool) {
 		spools = [created, ...spools];
 		refreshStats();
@@ -204,4 +209,4 @@
 	+ Add spool
 </button>
 
-<AddSpoolModal bind:open={addOpen} {materials} {locations} {onCreated} />
+<AddSpoolModal bind:open={addOpen} {materials} {locations} {onCreated} {onMerged} />

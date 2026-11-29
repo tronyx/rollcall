@@ -13,6 +13,7 @@
 		WeightEvent
 	} from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import DuplicateMerge from '#lib/components/DuplicateMerge.svelte';
 	import FilamentEditForm from '#lib/components/FilamentEditForm.svelte';
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
@@ -31,7 +32,8 @@
 		range,
 		signedGrams,
 		netWeight,
-		spoolsLeft
+		spoolsLeft,
+		changesSpoolCount
 	} from '#lib/util/format.ts';
 
 	const id = $derived(page.params.id ?? '');
@@ -54,6 +56,7 @@
 	let amount = $state<number | null>(null);
 	let printName = $state('');
 	let confirmDelete = $state(false);
+	let duplicates = $state<Spool[]>([]);
 
 	const HISTORY_LIMIT = 500;
 	const navButton =
@@ -66,13 +69,15 @@
 		try {
 			const s = await api.spool(spoolId);
 			spool = s;
-			const [f, ev, locs, mats, all] = await Promise.all([
+			const [f, ev, locs, mats, all, dups] = await Promise.all([
 				api.filament(s.filament_id),
 				api.weightEvents(spoolId, HISTORY_LIMIT),
 				api.locations(),
 				api.materials(),
-				api.spools({ include_empty: true })
+				api.spools({ include_empty: true }),
+				api.spoolDuplicates(spoolId).catch(() => [])
 			]);
+			duplicates = dups;
 			filament = f;
 			events = ev;
 			locations = locs;
@@ -364,6 +369,14 @@
 				{#if actionError}<p class="mt-2 text-sm text-red-600" role="alert">{actionError}</p>{/if}
 			</section>
 
+			{#if duplicates.length > 0}
+				<DuplicateMerge
+					{spool}
+					candidates={duplicates}
+					onMerged={() => spool && load(spool.id, true)}
+				/>
+			{/if}
+
 			<!-- Weight history -->
 			<section class={card}>
 				<h2 class="mb-2 font-semibold">Weight history</h2>
@@ -395,7 +408,7 @@
 									</p>
 									<p class="text-xs text-slate-500">→ {grams(ev.weight_after_g)}</p>
 								</div>
-								{#if canEdit && i === 0 && ev.kind !== 'initial' && ev.delta_g !== 0}
+								{#if canEdit && i === 0 && ev.kind !== 'initial' && ev.delta_g !== 0 && !changesSpoolCount(ev)}
 									<button
 										type="button"
 										class="text-xs font-semibold text-orange-700 dark:text-orange-400"
