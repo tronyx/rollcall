@@ -136,6 +136,8 @@ The preview updates as you go. Give the design a name and save it; it's saved wi
 
 Rollcall writes NFC tags in the [OpenSpool](https://openspool.io/) format, so one sticker on a spool tells your printer about the filament and opens the spool in Rollcall. Use NTAG215 or NTAG216 stickers; an NTAG213 is too small for an OpenSpool tag.
 
+NFC tags and [QR labels](#%EF%B8%8F-qr-labels) work side by side: put both on a spool, the QR label for any phone's camera and the NFC tag for the printer's reader.
+
 - **Write a tag** on a spool's page with **📶 Write NFC tag**, then hold the tag to the back of your phone.
 - **Scan a tag** from the dashboard with **📶 Scan tag** to open its spool.
 - **On the printer**, an [OpenSpool reader](https://openspool.io/) reads the tag when you load the spool and sets its type, color, brand and nozzle temperatures, for example in a Bambu AMS slot.
@@ -153,7 +155,9 @@ The tag holds one `application/json` record, as OpenSpool describes:
 
 Change a spool's filament and write its tag again to update it. Scanning also opens older Rollcall tags, which hold a spool page's address or a spool id.
 
-Writing and scanning in Rollcall use Web NFC, which Chrome on Android has, and only over HTTPS (or `localhost`); the buttons appear only where it works. An OpenSpool tag doesn't open a page when you tap it with the screen on; use **Scan tag**.
+Writing and scanning in Rollcall use Web NFC, which Chrome on Android has, and only over HTTPS (or `localhost`); the buttons appear only where it works. An OpenSpool tag doesn't open a page when you tap it with the screen on; use **Scan tag**, or the spool's QR label.
+
+On an iPhone, or over plain HTTP, write the tag with an app such as NFC Tools: add a MIME record of type `application/json` holding the JSON above, with the spool's id from its page address.
 
 ## 🎯 Tuned settings
 

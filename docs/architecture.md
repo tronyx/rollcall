@@ -101,7 +101,7 @@ rollcall/
 │       │   ├── api/             # typed fetch client + types mirroring backend DTOs
 │       │   ├── components/      # SpoolCard, AddSpoolModal, DuplicateMerge, LabelDesigner, the settings sections, ...
 │       │   ├── state/           # live updates
-│       │   └── util/            # formatting, labels, slicer presets, NFC and other helpers (+ vitest tests)
+│       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
 │       └── routes/              # dashboard (/), spools/[id], prints, labels, equipment, settings, login
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
 ├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID

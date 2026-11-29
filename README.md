@@ -88,7 +88,7 @@ cd frontend && npm install && npm run dev   # web interface on :5173, in a secon
 | Page | Contents |
 | --- | --- |
 | [📦 Installation](docs/installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
-| [🚀 Usage](docs/usage.md) | Accounts and sharing, adding spools, weights, labels and NFC, tuned settings, prints from your slicer, equipment, settings, and the API |
+| [🚀 Usage](docs/usage.md) | Accounts and sharing, adding spools, weights, QR labels and OpenSpool NFC tags, tuned settings, prints from your slicer, equipment, settings, and the API |
 | [🖥️ Installing without Docker](docs/native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
 | [🐳 Docker](docs/docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](docs/configuration.md) | Every environment variable |
