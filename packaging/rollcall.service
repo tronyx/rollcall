@@ -1,0 +1,34 @@
+# systemd unit for a native Rollcall install. install.sh puts it at
+# /etc/systemd/system/rollcall.service. Settings go in /etc/rollcall/rollcall.env.
+[Unit]
+Description=Rollcall, a self-hosted filament inventory
+Documentation=https://github.com/tronyx/rollcall/wiki
+# Start after a database on the same machine, when there is one.
+After=network-online.target postgresql.service postgresql-18.service mariadb.service mysql.service mysqld.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rollcall
+Group=rollcall
+EnvironmentFile=/etc/rollcall/rollcall.env
+WorkingDirectory=/var/lib/rollcall
+ExecStart=/usr/local/bin/rollcall-server
+Restart=on-failure
+RestartSec=5
+# Rollcall only writes under /var/lib/rollcall (the database file, photos,
+# backups and catalog copies). If you point UPLOAD_DIR or BACKUP_DIR
+# elsewhere, add the folder to ReadWritePaths.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/var/lib/rollcall
+
+[Install]
+WantedBy=multi-user.target

@@ -43,6 +43,13 @@ jobs:
         uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
         with:
           args: -color
+      # ShellCheck comes with GitHub's Ubuntu runners.
+      - name: Check the shell scripts
+        run: |
+          shellcheck --version
+          shellcheck -s sh docker/rollcall.sh packaging/install.sh packaging/rollcall-cli.sh \
+            packaging/rollcall.rc scripts/package-native.sh
+          shellcheck .github/scripts/test-native-install.sh
       - name: Lint the Dockerfile
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
@@ -330,6 +337,161 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The downloads for installing without Docker (see docs/native-install.md):
+  # a static Linux binary for x86_64 and aarch64 (musl, so it runs on any
+  # distribution), with the web interface and the install script. Each is
+  # installed here as a real systemd service and checked; on x86_64 the
+  # install is also tried in Debian, Ubuntu, Rocky Linux (RHEL) and Oracle
+  # Linux containers.
+  native:
+    name: Native build (linux-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      NAME: rollcall-linux-${{ matrix.arch }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # With the placeholder base path, like the Docker image, so BASE_PATH works.
+      - name: Build the web interface
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
+      - name: Install Rust and musl
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            backend/target
+          key: cargo-native-${{ matrix.arch }}-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: cargo-native-${{ matrix.arch }}-
+      - name: Build the server
+        working-directory: backend
+        run: |
+          cargo build --release --locked --target "$TARGET"
+          file "target/$TARGET/release/rollcall" | tee /dev/stderr | grep -q 'static'
+      - name: Pack the download
+        run: scripts/package-native.sh "backend/target/$TARGET/release/rollcall" frontend/build "$NAME" dist
+      - name: Install it as a systemd service
+        run: |
+          tar -C "$RUNNER_TEMP" -xzf "dist/$NAME.tar.gz"
+          cd "$RUNNER_TEMP/$NAME"
+          sudo ./install.sh
+          check() {
+            for _ in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8080/api/health; then echo; return 0; fi
+              sleep 1
+            done
+            sudo journalctl -u rollcall --no-pager
+            return 1
+          }
+          check
+          systemctl is-active rollcall
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<html'
+          sudo rollcall --version
+          sudo rollcall backup
+          # An upgrade keeps the settings and restarts the service.
+          echo "# kept" | sudo tee -a /etc/rollcall/rollcall.env >/dev/null
+          sudo ./install.sh
+          sudo grep -q '# kept' /etc/rollcall/rollcall.env
+          check
+          sudo ./install.sh --uninstall
+          ! systemctl is-active rollcall
+      - name: Install it on other distributions
+        if: matrix.arch == 'x86_64'
+        run: |
+          for image in debian:13 ubuntu:24.04 rockylinux:9 oraclelinux:9; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD/dist:/dist:ro" \
+              -v "$PWD/.github/scripts/test-native-install.sh:/t.sh:ro" "$image" bash /t.sh "$NAME"
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-linux-${{ matrix.arch }}
+          path: dist/${{ env.NAME }}.tar.gz
+          if-no-files-found: error
+
+  # The FreeBSD download, built, tested and installed in a FreeBSD virtual
+  # machine (14.x, so it also runs on 15). The web interface is built on the
+  # runner and synced in.
+  native-freebsd:
+    name: Native build (freebsd-x86_64)
+    runs-on: ubuntu-latest
+    env:
+      NAME: rollcall-freebsd-x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the web interface
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
+      - name: Build, test and install on FreeBSD
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        with:
+          release: "14.3"
+          envs: NAME
+          usesh: true
+          prepare: pkg install -y rust curl
+          # The build happens outside the synced folder, so only dist/ is
+          # copied back.
+          run: |
+            set -eu
+            REPO=$(pwd)
+            freebsd-version
+            rustc --version
+            export CARGO_TARGET_DIR=/root/target
+            (cd backend && cargo build --release --locked)
+            (cd backend && TEST_DATABASE_URL=sqlite: cargo test --release --locked --test api)
+            scripts/package-native.sh /root/target/release/rollcall frontend/build "$NAME" dist
+            cd /tmp && tar -xzf "$REPO/dist/$NAME.tar.gz" && cd "$NAME"
+            ./install.sh
+            ok=
+            for _ in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8080/api/health; then ok=1; break; fi
+              sleep 1
+            done
+            [ -n "$ok" ] || { cat /var/log/rollcall.log; exit 1; }
+            service rollcall status
+            rollcall --version
+            rollcall backup
+            ./install.sh
+            ./install.sh --uninstall
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-freebsd-x86_64
+          path: dist/${{ env.NAME }}.tar.gz
+          if-no-files-found: error
+
   # Publishes the tested images to Docker Hub and the GitHub Container
   # Registry, once every other job has passed: main as "latest", develop as
   # "develop", each covering amd64 and arm64. Nothing is built here; it only
@@ -395,6 +557,53 @@ jobs:
               "${digests[@]/#/$repo@sha256:}"
             docker buildx imagetools inspect "$repo:$TAG"
           done
+
+  # Puts the tested native downloads on GitHub Releases, like the image tags:
+  # main on the "latest" release, develop on the "develop-build" prerelease.
+  # Both are replaced on every push, so their links always give the newest
+  # build, for example
+  # https://github.com/tronyx/rollcall/releases/latest/download/rollcall-linux-x86_64.tar.gz
+  native-release:
+    name: Publish the native downloads
+    needs: [lint, backend, frontend, docker, native, native-freebsd]
+    if: >-
+      github.repository == 'tronyx/rollcall'
+      && github.event_name != 'pull_request'
+      && (github.ref_name == 'main' || github.ref_name == 'develop')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: native-release-${{ github.ref_name }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name == 'main' && 'latest' || 'develop-build' }}
+      SHA: ${{ github.sha }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        working-directory: dist
+        run: |
+          sha256sum -- *.tar.gz | tee SHA256SUMS
+          notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://github.com/$GH_REPO/wiki/native-install"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Move the tag to this commit, then replace the files.
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true >/dev/null
+            gh release edit "$TAG" --notes "$notes"
+          else
+            flags=()
+            if [ "$TAG" != latest ]; then flags+=(--prerelease); fi
+            gh release create "$TAG" --target "$SHA" "${flags[@]}" \
+              --title "Rollcall ($BRANCH)" --notes "$notes"
+          fi
+          gh release upload "$TAG" --clobber -- *.tar.gz SHA256SUMS
 
   # The weekly run only tests and rebuilds develop. Once all of it has passed,
   # this starts the workflow on main, from main's own copy of this file,

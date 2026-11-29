@@ -40,7 +40,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 🔗 **Link parser**: reads Shopify stores, schema.org data, Amazon pages, spec tables, and the page text. A blocked page still gives you a partly filled form. An optional AI step fills the remaining gaps: a free model on your own server (such as Ollama) or Claude with your API key, picked in Settings. See [Link parser](docs/link-parser.md).
 - 🖨️ **Print profiles**: the manufacturer's temperature ranges stored with each filament, and the HueForge TD value.
 - 📊 **Dashboard**: spool count, kilograms left, low-stock alerts (under 200 g by default), and search and filters by material, brand, color, and location.
-- 🐳 **One container**: the server and the web interface in one image for `amd64` and `arm64`. Serve it under a sub-path such as `/rollcall`, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
+- 🐳 **One container, or none**: the server and the web interface in one image for `amd64` and `arm64`, or installed as a service on Linux or FreeBSD [without Docker](docs/native-install.md). Serve it under a sub-path such as `/rollcall`, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
 - 🗄️ **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](docs/configuration.md#%EF%B8%8F-the-database).
 
 ## 🚀 Quick start
@@ -54,6 +54,18 @@ docker compose up -d
 ```
 
 Open <http://localhost:8080> and create the first account, which is the admin. Rollcall sets up its database tables when it starts.
+
+### 🖥️ Without Docker
+
+On Linux (x86_64 or aarch64, any distribution with systemd) or FreeBSD, download Rollcall from [Releases](https://github.com/tronyx/rollcall/releases), unpack it, and run its install script:
+
+```bash
+curl -fLO https://github.com/tronyx/rollcall/releases/download/develop-build/rollcall-linux-x86_64.tar.gz
+tar -xzf rollcall-linux-x86_64.tar.gz && cd rollcall-linux-x86_64
+sudo ./install.sh
+```
+
+It sets Rollcall up as a service on port 8080 with SQLite. [Installing without Docker](docs/native-install.md) covers each system, PostgreSQL and MySQL/MariaDB, upgrades, and FreeBSD.
 
 ### 🛠️ From source
 
@@ -77,6 +89,7 @@ cd frontend && npm install && npm run dev   # web interface on :5173, in a secon
 | --- | --- |
 | [📦 Installation](docs/installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
 | [🚀 Usage](docs/usage.md) | Accounts and sharing, adding spools, weights, labels and NFC, tuned settings, prints from your slicer, equipment, settings, and the API |
+| [🖥️ Installing without Docker](docs/native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
 | [🐳 Docker](docs/docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](docs/configuration.md) | Every environment variable |
 | [🔗 Link parser](docs/link-parser.md) | How Rollcall reads a product page, and what it does when a store blocks it |
