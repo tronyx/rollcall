@@ -2,8 +2,9 @@ name: Sync the wiki
 
 # Copies docs/ to the repository's wiki whenever a release changes it, so the
 # wiki documents the released version, like the issue forms do. Until the
-# first release creates main, it syncs from develop instead, which is what
-# the :develop image runs; once main exists, develop pushes are skipped.
+# first release puts docs/ on main (main exists from the start, with only the
+# initial commit), it syncs from develop instead, which is what the :develop
+# image runs; after that, develop pushes are skipped.
 # docs/ is the source: the wiki is replaced on every sync, and a footer on
 # each page says so. Only link targets change on the way (see
 # .github/scripts/docs_to_wiki.py): links
@@ -37,7 +38,7 @@ concurrency:
 jobs:
   sync:
     name: Copy docs/ to the wiki
-    # main always syncs. develop syncs only while there is no main branch yet
+    # main always syncs. develop syncs only while main has no docs/ yet
     # (checked in the first step), so a manual run works from either.
     if: github.repository == 'tronyx/rollcall' && (github.ref_name == 'main' || github.ref_name == 'develop')
     runs-on: ubuntu-latest
@@ -52,11 +53,12 @@ jobs:
         run: |
           if [ "$GITHUB_REF_NAME" = main ]; then
             echo "sync=true" >> "$GITHUB_OUTPUT"
-          elif git ls-remote --exit-code --heads "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" main >/dev/null; then
-            echo "main exists, so the wiki follows releases; skipping develop."
+          elif curl -fsS -o /dev/null -H "Authorization: Bearer ${GH_TOKEN}" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/contents/docs/README.md?ref=main"; then
+            echo "main has the docs, so the wiki follows releases; skipping develop."
             echo "sync=false" >> "$GITHUB_OUTPUT"
           else
-            echo "No main branch yet: syncing from develop."
+            echo "main has no docs yet (no release): syncing from develop."
             echo "sync=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v7
