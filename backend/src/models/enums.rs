@@ -57,6 +57,14 @@ pub enum EquipmentCategory {
     Accessory,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintSlotStatus {
+    Pending,
+    Logged,
+    Skipped,
+}
+
 /// What another account may do in a shared location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -102,6 +110,7 @@ crate::text_enum!(LocationKind { DryBox => "dry_box", AmsSlot => "ams_slot", Pri
 crate::text_enum!(SpecSource { Manual => "manual", Scraped => "scraped", Llm => "llm" });
 crate::text_enum!(AcquisitionKind { Bought => "bought", Gift => "gift", Other => "other" });
 crate::text_enum!(EquipmentCategory { Equipment => "equipment", Accessory => "accessory" });
+crate::text_enum!(PrintSlotStatus { Pending => "pending", Logged => "logged", Skipped => "skipped" });
 crate::text_enum!(ShareAccess { View => "view", Edit => "edit" });
 crate::text_enum!(FieldKind { Text => "text", Number => "number", Boolean => "boolean", Choice => "choice", Date => "date" });
 crate::text_enum!(Access { View => "view", Edit => "edit", Owner => "owner" });

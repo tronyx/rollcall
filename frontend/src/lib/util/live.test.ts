@@ -25,8 +25,8 @@ describe('live updates', () => {
 		const c = { topic: 'spools', client: 'other' };
 		expect(wants(null, c, 'me')).toBe(true);
 		expect(wants(['spools'], c, 'me')).toBe(true);
-		expect(wants(['photos'], c, 'me')).toBe(false);
+		expect(wants(['prints'], c, 'me')).toBe(false);
 		expect(wants(null, { ...c, client: 'me' }, 'me')).toBe(false);
-		expect(wants(['photos'], { topic: '*', client: null }, 'me')).toBe(true);
+		expect(wants(['prints'], { topic: '*', client: null }, 'me')).toBe(true);
 	});
 });

@@ -11,6 +11,7 @@ pub mod humidity;
 pub mod labels;
 pub mod lookups;
 pub mod photos;
+pub mod prints;
 pub mod settings;
 pub mod spool_csv;
 pub mod spools;
