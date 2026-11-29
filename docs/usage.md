@@ -147,7 +147,7 @@ The filament's temperatures and speeds are the maker's ranges. **Tuned settings*
 
 ![Tuned settings for a filament on two printers](images/tuned-settings.png)
 
-- Select **+ Add** and choose a printer, or **Any printer** for settings that apply everywhere. Each printer gets one set. Add your printers in [Settings](#%EF%B8%8F-settings) first.
+- Select **+ Add** and choose a printer, or **Any printer** for settings that apply everywhere. Each printer gets one set. Add your printers on the [equipment page](#-printers-and-equipment) first.
 - Fill in only what you changed. Empty fields fall back to the filament's values, which the form shows in grey and the summary shows as "maker".
 - Tick **I've printed with these settings and they work** to mark them tested. The date you first marked them is kept until you untick it.
 - The settings belong to the filament, so every spool of it shows them. Deleting a printer deletes its settings too.
@@ -213,18 +213,22 @@ The script sends only the slicer's comment lines, a few kilobytes, and never cha
 
 A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`.
 
-## 🧰 Equipment and accessories
+## 🧰 Printers and equipment
 
-Select **🧰** (**Equipment** on wider screens) on the dashboard to keep track of everything besides filament:
+Select **🧰** (**Equipment** on wider screens) on the dashboard for your printers and everything else besides filament.
+
+**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, and notes. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again to see everything. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](#-tuned-settings).
+
+Below the printers are your items:
 
 - **Equipment**: nozzles, hotends, AMS units, dryers, enclosures, cameras, and upgrades.
 - **Accessories**: build plates, tools, spare parts, glue, and other supplies.
 
 Each item has a kind, a name, a brand, a model or part number, the printer it belongs to (or **Any printer**), a quantity, and how you got it, the same way as a spool. Brands are shared with filament, so typing "bambu lab" matches "Bambu Lab".
 
-![The equipment page](images/equipment.png)
+![The printers and equipment page, showing one printer's items](images/equipment.png)
 
-Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by brand, and by printer. **Not tied to a printer** shows items for any printer. In [Settings](#%EF%B8%8F-settings), **🧰 Equipment** next to a printer opens the list for that printer.
+Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by brand, and by printer. **Not tied to a printer** shows items for any printer.
 
 When something wears out or you give it away, edit it and tick **Retired**. Retired items are hidden unless you tick **Show retired**.
 
@@ -236,7 +240,6 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 
 - **General**: the weight under which a spool counts as low stock (200 g by default), and the currency for new spools that don't name one.
 - **Locations**: add, rename, reorder, and delete the places where your spools live. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location.
-- **Printers**: add your printers with their nozzle size, and pick one as the default. [Tuned settings](#-tuned-settings) and [equipment](#-equipment-and-accessories) are kept per printer.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).

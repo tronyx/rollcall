@@ -12,6 +12,7 @@
 	} from '#lib/api/types.ts';
 	import EquipmentForm from '#lib/components/EquipmentForm.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
+	import Printers from '#lib/components/Printers.svelte';
 	import { filterEquipment, makerLine, usedIds } from '#lib/util/equipment.ts';
 	import { acquiredLine } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
@@ -24,7 +25,7 @@
 	let error = $state<string | null>(null);
 
 	// The filters start from the address, so other pages can link here
-	// (Settings links each printer to ?printer=<id>).
+	// (?printer=<id> shows one printer's items).
 	const params = page.url.searchParams;
 	let filter = $state<EquipmentFilter>({
 		category: (params.get('category') as EquipmentCategory | null) ?? '',
@@ -64,7 +65,25 @@
 		equipment: filterEquipment(items, { ...filter, category: 'equipment' }).length,
 		accessory: filterEquipment(items, { ...filter, category: 'accessory' }).length
 	});
+	// Items per printer, whatever the other filters say.
+	const itemCounts = $derived(
+		items.reduce<Record<string, number>>((n, e) => {
+			if (e.printer_id && (filter.include_retired || !e.retired)) {
+				n[e.printer_id] = (n[e.printer_id] ?? 0) + 1;
+			}
+			return n;
+		}, {})
+	);
+	const selectedPrinter = $derived(printers.find((p) => p.id === filter.printer) ?? null);
 	const filtered = $derived(!!(filter.brand_id || filter.printer || filter.q?.trim()));
+
+	async function reloadItems() {
+		try {
+			items = await api.equipment({ include_retired: true });
+		} catch {
+			// The list keeps the old printer names until the next visit.
+		}
+	}
 
 	function saved(e: Equipment) {
 		items = items.some((x) => x.id === e.id)
@@ -108,17 +127,33 @@
 </nav>
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">🧰 Equipment and accessories</h1>
+	<h1 class="text-xl font-bold tracking-tight">🧰 Printers and equipment</h1>
+</header>
+
+{#if !loading && !error}
+	<section class="{card} mb-6">
+		<Printers bind:printers bind:selected={filter.printer} {itemCounts} onchange={reloadItems} />
+	</section>
+{/if}
+
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+	<h2 class="text-lg font-semibold">
+		{selectedPrinter
+			? `For ${selectedPrinter.name}`
+			: filter.printer === 'none'
+				? 'Not tied to a printer'
+				: 'Equipment and accessories'}
+	</h2>
 	{#if editing === null}
 		<button
 			type="button"
 			onclick={() => (editing = 'new')}
 			class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-700"
 		>
-			+ Add
+			{selectedPrinter ? `+ Add for ${selectedPrinter.name}` : '+ Add item'}
 		</button>
 	{/if}
-</header>
+</div>
 
 {#if editing === 'new'}
 	<section class="{card} mb-4">

@@ -350,12 +350,12 @@
 		{/if}
 		{#if printers.length === 0 && !readonly}
 			<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-				To save settings for a specific printer, add it in <a
-					href={resolve('/settings')}
+				To save settings for a specific printer, add it on the <a
+					href={resolve('/equipment')}
 					class="font-medium text-orange-700 hover:underline dark:text-orange-400"
 				>
-					Settings
-				</a>.
+					Equipment
+				</a> page.
 			</p>
 		{/if}
 
