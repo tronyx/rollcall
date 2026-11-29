@@ -33,10 +33,11 @@ load_rc_config $name
 pidfile=/var/run/rollcall/daemon.pid
 procname=/usr/sbin/daemon
 command=/usr/sbin/daemon
-# daemon(8) runs it as rollcall_user, restarts it if it stops, and writes
-# its output to the log. rc.subr reads rollcall_env_file into the
-# environment first.
-command_args="-f -r -P ${pidfile} -u ${rollcall_user} -o ${rollcall_logfile} /usr/local/bin/rollcall-server"
+# rc.subr reads rollcall_env_file into the environment and, since
+# rollcall_user is set, starts daemon(8) as that user (with su). daemon
+# restarts Rollcall if it stops and writes its output to the log. (daemon's
+# own -u needs a full login environment, which a nologin user lacks.)
+command_args="-f -r -P ${pidfile} -o ${rollcall_logfile} /usr/local/bin/rollcall-server"
 start_precmd=rollcall_prestart
 
 rollcall_prestart()
