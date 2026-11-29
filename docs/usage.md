@@ -37,6 +37,8 @@ When an admin removes an account, its whole inventory is removed with it.
 
 Select **+ Add spool**. The quickest way is **Search the community catalog**: type the brand, material and color, such as `Polymaker PETG blue`, and pick the color (or one of its sizes, when it comes in several). Rollcall fills in the brand, material, color, temperatures, drying, weight, diameter, and the empty spool's weight when it's known, and you check the form before saving.
 
+![The Add spool form, filled in from the community catalog](images/add-spool.png)
+
 The catalog is the [Open Filament Database](https://openfilamentdatabase.org/), a community list of about 16,000 colors from almost 200 brands. Rollcall downloads it (about 3.5 MB) the first time someone searches, keeps a copy, and refreshes it once a day. See [configuration](configuration.md#-the-filament-catalog) to point it somewhere else or turn it off.
 
 You can also paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
@@ -51,9 +53,13 @@ Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. 
 
 If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
 
+![A spool card for an entry with two 1 kg spools](images/card-several-spools.png)
+
 ### 🔁 Duplicates
 
 When you save a spool and you already have an entry of the same filament, kind (spool or refill) and spool size, Rollcall asks whether to **Add to the existing entry** or **Keep separate**. A spool's page also lists your other entries like it, with **Merge into this one**. Merging makes one entry: the spools, weights and prices add up, the furthest status wins (an opened spool stays opened), and photos, humidity readings, custom field values and prints move over. The merged entries' weight history becomes one line, **Merged in 1 spool**, which has no Undo. Used-up and archived entries aren't offered, and only the owner can merge.
+
+![Rollcall offering to add a new spool to an existing entry](images/duplicates.png)
 
 [Link parser](link-parser.md) explains how a page is read.
 
@@ -83,11 +89,13 @@ Every spool records how you got it. You fill this in when you add the spool, or 
 
 Select a spool's color name to open its page. It has:
 
+![A spool's page](images/spool-page.png)
+
 - The same weight buttons, plus **Weigh** and **Set remaining**:
   - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight, so set that first. For an entry with several spools, weigh the one in use; the others count as full.
   - **Set remaining**: type the remaining weight directly. Rollcall logs the difference as a correction.
 - The full weight history, with **Undo** on the latest change.
-- **This spool**: edit the status, location, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
+- **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
 - **Filament**: edit the brand, material, color, swatch, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
 - **Humidity**: hygrometer readings for this spool. See below.
 - **Tuned settings**: what you've dialed in for this filament on each printer. See below.
@@ -98,6 +106,8 @@ The page has its own address, `/spools/<id>`, so you can bookmark it.
 ## 🏷️ QR labels
 
 Print a label for each spool, and scan it with your phone's camera to open that spool's page next to the printer.
+
+![A sheet of QR labels](images/labels.png)
 
 - **One spool**: select **🏷️ Print label** on its page.
 - **Several spools**: select **🏷️ Labels** on the dashboard. Every spool that isn't `empty` or `archived` starts out chosen; select **Choose spools** to change that.
@@ -135,6 +145,8 @@ Writing and scanning in Rollcall use Web NFC, which Chrome on Android has, and o
 
 The filament's temperatures and speeds are the maker's ranges. **Tuned settings**, on the spool page, hold what actually works for you: nozzle and first-layer temperature, bed, speed, max volumetric speed, flow ratio, pressure advance, retraction, fan, and drying.
 
+![Tuned settings for a filament on two printers](images/tuned-settings.png)
+
 - Select **+ Add** and choose a printer, or **Any printer** for settings that apply everywhere. Each printer gets one set. Add your printers in [Settings](#%EF%B8%8F-settings) first.
 - Fill in only what you changed. Empty fields fall back to the filament's values, which the form shows in grey and the summary shows as "maker".
 - Tick **I've printed with these settings and they work** to mark them tested. The date you first marked them is kept until you untick it.
@@ -156,6 +168,8 @@ If you keep a hygrometer in a dry box or dryer, log its readings on the spool pa
 
 The latest reading shows a tag: **Dry** under 20%, **OK** up to 40%, and **Humid: dry it soon** above that. A line shows the trend of the last 30 readings.
 
+![Humidity readings with a trend line](images/humidity.png)
+
 ## 📷 Photos
 
 Add your own photos to a spool, to a filament, or to a piece of equipment or an accessory. Select **+ Add photos** and pick one or more JPEG, PNG, WebP, GIF, or AVIF images, up to 20 MB each. On a phone, you can take the photo right away.
@@ -169,6 +183,8 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 ## 🧾 Prints from your slicer
 
 Rollcall can take the filament each print uses off the right spool by itself. OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
+
+![The prints page](images/prints.png)
 
 ### Set it up once
 
@@ -206,6 +222,8 @@ Select **🧰** (**Equipment** on wider screens) on the dashboard to keep track 
 
 Each item has a kind, a name, a brand, a model or part number, the printer it belongs to (or **Any printer**), a quantity, and how you got it, the same way as a spool. Brands are shared with filament, so typing "bambu lab" matches "Bambu Lab".
 
+![The equipment page](images/equipment.png)
+
 Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by brand, and by printer. **Not tied to a printer** shows items for any printer. In [Settings](#%EF%B8%8F-settings), **🧰 Equipment** next to a printer opens the list for that printer.
 
 When something wears out or you give it away, edit it and tick **Retired**. Retired items are hidden unless you tick **Show retired**.
@@ -214,13 +232,16 @@ When something wears out or you give it away, edit it and tick **Retired**. Reti
 
 Select **⚙️ Settings** at the top of the list. The settings page has these parts:
 
+![The settings page](images/settings.png)
+
 - **General**: the weight under which a spool counts as low stock (200 g by default), and the currency for new spools that don't name one.
 - **Locations**: add, rename, reorder, and delete the places where your spools live. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location.
-- **Printers**: add your printers with their nozzle size, and pick one as the default. Tuned print settings per printer will use these.
+- **Printers**: add your printers with their nozzle size, and pick one as the default. [Tuned settings](#-tuned-settings) and [equipment](#-equipment-and-accessories) are kept per printer.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
 - **Accounts** (admins only): turn registration on or off, and manage accounts.
+- **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
 - **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. See [Docker](docker.md#-backups).
 
 ## 🧩 Custom fields
@@ -250,7 +271,13 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 ## 📊 Dashboard
 
-The top of the page shows the spool count, the kilograms left, and the spools that are low (under 200 g by default). Search and filter by material, brand, color, and location.
+The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search and filter by material, brand, color, location and [custom fields](#-custom-fields), and tick **Show empty spools** to include used-up ones.
+
+![The dashboard](images/dashboard.png)
+
+On a phone, the cards stack in one column:
+
+<img src="images/phone-dashboard.png" alt="The dashboard on a phone" width="300">
 
 ## 🔄 Live updates
 

@@ -2,7 +2,7 @@
 
 [← All documentation](README.md)
 
-Self-hosted 3D printer filament inventory. One user per instance (no accounts in v1).
+Self-hosted 3D printer filament inventory, with accounts: each account has its own inventory, and locations can be shared between accounts.
 
 ## 🧱 Stack decisions
 
@@ -46,7 +46,7 @@ rollcall/
 │   │   ├── tests.yml            # lint, backend, frontend, Docker image (amd64 + arm64), publish
 │   │   ├── scan.yml             # midweek Trivy scan of the published images
 │   │   ├── sync-develop.yml     # fast-forwards develop after a merge into main
-│   │   ├── sync-wiki.yml        # copies docs/ to the wiki on release
+│   │   ├── sync-wiki.yml        # copies docs/ to the wiki (main, or develop before the first release)
 │   │   └── dockerhub-description.yml
 │   ├── scripts/docs_to_wiki.py
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
@@ -54,9 +54,9 @@ rollcall/
 ├── backend/
 │   ├── Cargo.toml
 │   ├── migrations/
-│   │   ├── postgres/            # 0001..0012, applied in order
-│   │   ├── sqlite/              # the same schema for SQLite
-│   │   └── mysql/               # the same schema for MySQL/MariaDB
+│   │   ├── postgres/            # numbered migrations, applied in order
+│   │   ├── sqlite/              # the same changes for SQLite
+│   │   └── mysql/               # the same changes for MySQL/MariaDB
 │   ├── src/
 │   │   ├── main.rs              # boot: config, tracing, pool, migrate, serve
 │   │   ├── config.rs            # env vars (or NAME_FILE), BASE_PATH
@@ -67,12 +67,14 @@ rollcall/
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
 │   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events)
+│   │   ├── gcode.rs             # reads each filament's grams from a slicer's G-code comments
 │   │   ├── routes/              # one module per resource
 │   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH
-│   │   │   ├── spools.rs        # CRUD, POST /spools/{id}/weight (quick adjust, log print, weigh-in)
-│   │   │   ├── filaments.rs     # list/get, POST /filaments/parse-url
-│   │   │   ├── lookups.rs       # brands, materials, locations
-│   │   │   └── stats.rs         # dashboard
+│   │   │   ├── spools.rs        # CRUD, weight changes, duplicates and merging, CSV
+│   │   │   ├── filaments.rs     # list/get/edit, POST /filaments/parse-url
+│   │   │   ├── prints.rs        # slicer uploads, assigning spools, slicer presets
+│   │   │   ├── lookups.rs       # brands, materials, locations and sharing, printers
+│   │   │   └── ...              # auth, ai, backups, catalog, custom, equipment, humidity, labels, photos, settings, stats, tuned
 │   │   ├── models/              # FromRow structs + request/response DTOs
 │   │   ├── repo/                # SQL lives here, routes stay thin
 │   │   └── scraper/
@@ -83,7 +85,8 @@ rollcall/
 │   │       ├── heuristics.rs    # regex extraction
 │   │       ├── brands.rs        # domain → brand, canonical spelling
 │   │       ├── colors.rs        # color phrases, swatch hex guesses
-│   │       ├── llm.rs           # optional Claude API fallback
+│   │       ├── llm.rs           # the AI step with Claude
+│   │       ├── local.rs         # the AI step with an OpenAI-compatible server (Ollama and others)
 │   │       └── sites/           # amazon.rs, shopify.rs, spec_table.rs
 │   ├── examples/parse_file.rs   # run the parser on a saved page
 │   └── tests/
@@ -96,10 +99,10 @@ rollcall/
 │       ├── app.css              # Tailwind
 │       ├── lib/
 │       │   ├── api/             # typed fetch client + types mirroring backend DTOs
-│       │   ├── components/      # SpoolCard, ColorSwatch, AddSpoolModal, FilterBar, StatTiles
-│       │   └── util/            # formatting helpers (+ vitest tests)
-│       └── routes/
-│           └── +page.svelte     # dashboard + inventory (detail/settings pages come later)
+│       │   ├── components/      # SpoolCard, AddSpoolModal, DuplicateMerge, LabelDesigner, the settings sections, ...
+│       │   ├── state/           # live updates
+│       │   └── util/            # formatting, labels, slicer presets, NFC and other helpers (+ vitest tests)
+│       └── routes/              # dashboard (/), spools/[id], prints, labels, equipment, settings, login
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
 ├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
@@ -117,6 +120,8 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **Filament vs spool.** `filaments` is the product (brand, material, color, manufacturer specs, scraped source). `spools` is a physical roll with its own weight, price, location and status. A second roll of the same color reuses the filament row and its specs.
 - **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. Status and event kinds are a fixed list of text values, kept by a `CHECK`, because code branches on them.
 - **Weights are net grams** (`NUMERIC(8,1)`; SQLite keeps them as numbers without a fixed scale). Tare is stored per spool so a scale weigh-in can be converted: `remaining = gross - tare`.
+- **Several spools in one entry.** `spools.spool_count` says how many rolls a row stands for; `initial_weight_g` and `remaining_weight_g` are totals across them, so the `remaining <= initial × 1.1` check still holds. The API adds `spool_weight_g` (one roll) and `spools_left`. A weigh-in measures the roll in use and adds the unopened ones as full. `is_refill` marks filament sold without a spool.
+- **Duplicates** are your other entries with the same filament, refill flag and roll size (`repo::spools::duplicates`). `merge_spools` adds them into one row in a transaction, moves their photos, humidity readings, prints and missing custom values, logs one correction, and deletes them.
 - **Weight log** (`spool_weight_events`) records every deduction or weigh-in, written in the same transaction as the update to `spools.remaining_weight_g`.
 - **Tuned overrides** (`tuned_settings`) are per filament per printer, with an optional "any printer" row. The spool page shows a tuned value next to the manufacturer value it overrides.
 - **Photos** (`photos`) belong to exactly one spool, filament, or piece of equipment (a `CHECK` on PostgreSQL and SQLite; the app checks it on MySQL, which won't put a `CHECK` on columns whose foreign keys cascade) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.

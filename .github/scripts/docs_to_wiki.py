@@ -28,7 +28,7 @@ LINK = re.compile(r"(\]\(<?)([^)\s>]+)|(^\[[^\]\n]+\]:[ \t]*<?)([^\s>]+)", re.MU
 """A link's target, inline ("[text](target)") or in a reference definition
 ("[name]: target"), with what comes before it."""
 
-FOOTER = ("This wiki is a copy of the [docs]({tree}) folder, updated with each release. "
+FOOTER = ("This wiki is a copy of the [docs]({tree}) folder, updated whenever it changes. "
           "To change a page, edit its file there: changes made here are overwritten.\n")
 """The wiki's footer, on every page. {tree} is the docs folder on GitHub."""
 

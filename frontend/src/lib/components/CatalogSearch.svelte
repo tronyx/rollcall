@@ -4,14 +4,20 @@
 	import ColorSwatch from './ColorSwatch.svelte';
 	import { onMount } from 'svelte';
 
-	let { onpick }: { onpick: (entry: CatalogEntry, size: CatalogSize | null) => void } = $props();
+	let {
+		onpick,
+		off = $bindable(false)
+	}: {
+		onpick: (entry: CatalogEntry, size: CatalogSize | null) => void;
+		/** True once the server says the catalog is turned off. */
+		off?: boolean;
+	} = $props();
 
 	let q = $state('');
 	let results = $state<CatalogEntry[]>([]);
 	let searching = $state(false);
 	let searched = $state(false);
 	let error = $state<string | null>(null);
-	let off = $state(false);
 	let seq = 0;
 
 	// Loads the catalog on the server while you type, and hides the search

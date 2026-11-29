@@ -10,12 +10,18 @@ Rollcall is a self-hosted inventory for 3D printer filament. It tracks every spo
 
 Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material, color, and recommended temperatures. You check the form and save it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img src="docs/images/dashboard.png" alt="The Rollcall dashboard">
+</picture>
+
 > [!WARNING]
 > This is beta software. It is new, and the database layout may still change before the first release. Keep [backups](docs/docker.md#-backups) of anything you care about.
 
 ## ✨ Features
 
-- 📦 **Inventory**: brand, material, color swatch, weights, how you got it (bought or gifted, when, where from, price, and any discount), storage location (dry box, AMS slot), and status (sealed, active, drying, empty, archived).
+- 📦 **Inventory**: brand, material, color swatch, weights, spool or refill, how you got it (bought or gifted, when, where from, price, and any discount), storage location (dry box, AMS slot), and status (sealed, active, drying, empty, archived).
+- 🔢 **Several spools, one entry**: track `2 × 1 kg` of the same filament as one entry with the combined weight left. Rollcall spots duplicate entries and merges them.
 - ⚖️ **Quick weight updates**: `−10g`, `−50g`, and **Log print** buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
 - 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/)'s 16,000 colors when you add a spool, and the form fills itself in.
 - 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens that spool's page.
@@ -70,7 +76,7 @@ cd frontend && npm install && npm run dev   # web interface on :5173, in a secon
 | Page | Contents |
 | --- | --- |
 | [📦 Installation](docs/installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
-| [🚀 Usage](docs/usage.md) | Adding spools, the link parser, weight updates, locations, and the dashboard |
+| [🚀 Usage](docs/usage.md) | Accounts and sharing, adding spools, weights, labels and NFC, tuned settings, prints from your slicer, equipment, settings, and the API |
 | [🐳 Docker](docs/docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](docs/configuration.md) | Every environment variable |
 | [🔗 Link parser](docs/link-parser.md) | How Rollcall reads a product page, and what it does when a store blocks it |

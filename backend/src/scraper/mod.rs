@@ -225,10 +225,10 @@ impl ScraperService {
                 } else if !page.status.is_success() {
                     warnings.push(format!("The page returned HTTP {}.", page.status.as_u16()));
                 }
-                if extracted.shopify {
-                    if let Some(layer) = self.shopify_layer(&page.final_url).await {
-                        html_layers.push(layer);
-                    }
+                if extracted.shopify
+                    && let Some(layer) = self.shopify_layer(&page.final_url).await
+                {
+                    html_layers.push(layer);
                 }
                 if !blocked {
                     html_layers.append(&mut extracted.layers);
@@ -254,15 +254,16 @@ impl ScraperService {
             draft.fill_from(layer, src, &mut sources);
         }
 
-        if let Some(llm) = self.ai() {
-            if !draft.has_essentials() && !page_text.trim().is_empty() {
-                let text = truncate(&page_text, llm::MAX_PAGE_CHARS);
-                match llm.extract(final_url.as_str(), text).await {
-                    Ok(layer) => draft.fill_from(layer, FieldSource::Llm, &mut sources),
-                    Err(e) => {
-                        tracing::warn!(error = %e, "LLM extraction failed");
-                        warnings.push("The AI-assisted extraction step failed; showing what the page parser found.".into());
-                    }
+        if let Some(llm) = self.ai()
+            && !draft.has_essentials()
+            && !page_text.trim().is_empty()
+        {
+            let text = truncate(&page_text, llm::MAX_PAGE_CHARS);
+            match llm.extract(final_url.as_str(), text).await {
+                Ok(layer) => draft.fill_from(layer, FieldSource::Llm, &mut sources),
+                Err(e) => {
+                    tracing::warn!(error = %e, "LLM extraction failed");
+                    warnings.push("The AI-assisted extraction step failed; showing what the page parser found.".into());
                 }
             }
         }
@@ -432,33 +433,33 @@ fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>) {
             heuristics::detect_material(&code).map(String::from)
         };
     }
-    if d.color_hex.is_none() {
-        if let Some(hex) = d.color_name.as_deref().and_then(colors::hex_for) {
-            d.color_hex = Some(hex.to_string());
-            sources.insert("color_hex".into(), FieldSource::Derived);
-        }
+    if d.color_hex.is_none()
+        && let Some(hex) = d.color_name.as_deref().and_then(colors::hex_for)
+    {
+        d.color_hex = Some(hex.to_string());
+        sources.insert("color_hex".into(), FieldSource::Derived);
     }
     if let Some(hex) = d.color_hex.take() {
         d.color_hex = crate::models::normalize_hex(&hex);
     }
     // A short title makes a good product name once the brand is removed;
     // long marketplace titles are left for the user to shorten.
-    if d.product_name.is_none() {
-        if let Some(title) = d.title.as_deref().filter(|t| t.len() <= 60) {
-            let name = match d.brand_name.as_deref() {
-                Some(b)
-                    if title
-                        .to_ascii_lowercase()
-                        .starts_with(&b.to_ascii_lowercase()) =>
-                {
-                    title[b.len()..].trim()
-                }
-                _ => title,
-            };
-            if !name.is_empty() {
-                d.product_name = Some(name.to_string());
-                sources.insert("product_name".into(), FieldSource::Derived);
+    if d.product_name.is_none()
+        && let Some(title) = d.title.as_deref().filter(|t| t.len() <= 60)
+    {
+        let name = match d.brand_name.as_deref() {
+            Some(b)
+                if title
+                    .to_ascii_lowercase()
+                    .starts_with(&b.to_ascii_lowercase()) =>
+            {
+                title[b.len()..].trim()
             }
+            _ => title,
+        };
+        if !name.is_empty() {
+            d.product_name = Some(name.to_string());
+            sources.insert("product_name".into(), FieldSource::Derived);
         }
     }
     if let Some(c) = d.currency.take() {
