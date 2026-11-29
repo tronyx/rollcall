@@ -119,7 +119,17 @@ pub struct CreateSpool {
     pub discount_note: Option<String>,
     pub lot_number: Option<String>,
     pub notes: Option<String>,
+    /// How many identical spools to add (1 to 50). Weights and price are
+    /// per spool. A label code needs a single spool.
+    #[serde(default = "default_quantity")]
+    pub quantity: u32,
 }
+
+fn default_quantity() -> u32 {
+    1
+}
+
+pub const MAX_QUANTITY: u32 = 50;
 
 fn default_status() -> SpoolStatus {
     SpoolStatus::Sealed

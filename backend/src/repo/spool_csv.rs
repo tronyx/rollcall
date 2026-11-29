@@ -366,6 +366,7 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
             },
             lot_number: text("lot_number"),
             notes: text("notes"),
+            quantity: 1,
         },
         location: text("location"),
     })

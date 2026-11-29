@@ -200,6 +200,8 @@ export interface CreateSpool {
 	discounted?: boolean;
 	discount_note?: string | null;
 	notes?: string | null;
+	/** How many identical spools to add (1 to 50); weights and price are per spool. */
+	quantity?: number;
 }
 
 export interface WeightAdjustment {

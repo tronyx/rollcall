@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- **How many** when adding a spool: add several identical spools at once, such as two 1 kg rolls, each with its own weight, history and label. The weights and price are per spool. `POST /api/spools` takes `quantity` (1 to 50). See [Usage](docs/usage.md#-adding-a-spool).
 - Spool or refill: **+ Add spool** and the spool page ask whether it **comes as** a spool or a refill (filament without a spool of its own). A refill shows a tag on its card, its empty spool weight is for the reusable spool it goes on, and the catalog's spool weight isn't filled in for it. New `is_refill` field on spools and a `refill` column in spreadsheets; a migration for each database adds it, and backups include it.
 - Pick the AI step in **Settings › AI**: none, a model on your own server through an OpenAI-compatible API (Ollama, llama.cpp, LM Studio, vLLM), or Claude with an API key. It reads product pages the parser can't finish, and **Test** checks it with a short sample. The key is never shown again and backups leave it out. New endpoints `/api/admin/ai` and `POST /api/admin/ai/test`; a migration for each database adds the settings. See [Configuration](docs/configuration.md#-the-ai-step).
 - **Upgrading:** nothing changes until an admin picks something: `ANTHROPIC_API_KEY` still turns Claude on.

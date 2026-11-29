@@ -11,7 +11,8 @@
 		discounted = $bindable(),
 		discountNote = $bindable(),
 		input,
-		label
+		label,
+		priceLabel = 'Price, if known'
 	}: {
 		acquisition: AcquisitionKind;
 		date: string;
@@ -21,6 +22,7 @@
 		discountNote: string;
 		input: string;
 		label: string;
+		priceLabel?: string;
 	} = $props();
 </script>
 
@@ -46,7 +48,7 @@
 	/>
 </label>
 <label>
-	<span class={label}>Price, if known</span>
+	<span class={label}>{priceLabel}</span>
 	<input type="number" inputmode="decimal" min="0" step="0.01" bind:value={price} class={input} />
 </label>
 <label class="col-span-2 flex items-center gap-2 text-sm">

@@ -49,6 +49,8 @@ You can also select **Enter manually** and fill in the form by hand. A second sp
 
 Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. A refill is filament sold without a spool of its own, to put on a reusable spool. For a refill, the empty spool weight is that reusable spool's, for weighing it on one, and the catalog's spool weight isn't filled in. Refills have a **refill** tag on their card.
 
+To add several of the same spool, such as two 1 kg rolls, set **How many**. Rollcall adds that many separate spools, each with its own weight, history and label. The weights and price you enter are for one spool. A label code can only go on one spool, so it's left empty when you add several.
+
 [Link parser](link-parser.md) explains how a page is read.
 
 ## ⚖️ Updating the weight
@@ -256,7 +258,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 
 | Method and path | What it does |
 | --- | --- |
-| `GET /api/spools`, `POST /api/spools` | List or add spools |
+| `GET /api/spools`, `POST /api/spools` | List or add spools (`quantity` adds up to 50 identical spools and returns the first) |
 | `GET`, `POST /api/label-templates`; `PUT`, `DELETE /api/label-templates/{id}` | Your saved label designs: `{ "name", "design" }`, where `design` is the JSON the labels page writes |
 | `GET /api/events` | Live updates as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events): a `change` event with `{"topic": "spools", "client": "..."}` after any change you can see, where `topic` is the first part of the changed path and `client` is the `X-Rollcall-Client` header the change was sent with. Topic `*` means some were missed |
 | `GET`, `POST /api/custom-fields`; `PUT`, `DELETE /api/custom-fields/{id}` | Your custom fields |

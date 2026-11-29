@@ -28,7 +28,8 @@
 		open: boolean;
 		materials: Material[];
 		locations: Location[];
-		onCreated: (s: Spool) => void;
+		/** `count` spools were added; `s` is the first. */
+		onCreated: (s: Spool, count: number) => void;
 	} = $props();
 
 	type Form = {
@@ -47,6 +48,7 @@
 		drying_temp_c: number | null;
 		drying_time_h: number | null;
 		image_url: string;
+		quantity: number | null;
 		initial_weight_g: number | null;
 		remaining_weight_g: number | null;
 		tare_weight_g: number | null;
@@ -80,6 +82,7 @@
 		drying_temp_c: null,
 		drying_time_h: null,
 		image_url: '',
+		quantity: 1,
 		initial_weight_g: 1000,
 		remaining_weight_g: null,
 		tare_weight_g: null,
@@ -230,10 +233,12 @@
 	const num = (v: number | null | undefined) =>
 		v === null || v === undefined || Number.isNaN(v) ? null : v;
 	const text = (v: string) => (v.trim() ? v.trim() : null);
+	const several = $derived((num(form.quantity) ?? 1) > 1);
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (!form.initial_weight_g) return;
+		const count = Math.max(1, Math.floor(num(form.quantity) ?? 1));
 		saving = true;
 		error = null;
 		try {
@@ -275,10 +280,11 @@
 				discount_note: form.discounted ? text(form.discount_note) : null,
 				location_id: form.location_id || null,
 				status: form.status,
-				label_code: text(form.label_code),
-				notes: text(form.notes)
+				label_code: several ? null : text(form.label_code),
+				notes: text(form.notes),
+				quantity: count
 			});
-			onCreated(spool);
+			onCreated(spool, count);
 			close();
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the spool.';
@@ -545,7 +551,19 @@
 				<h3 class="col-span-2 text-sm font-semibold">This spool</h3>
 				<SpoolKindField bind:refill={form.is_refill} onchange={kindChanged} {label} />
 				<label>
-					<span class={label}>Net weight (g) *</span>
+					<span class={label}>How many</span>
+					<input
+						type="number"
+						inputmode="numeric"
+						min="1"
+						max="50"
+						step="1"
+						bind:value={form.quantity}
+						class={input}
+					/>
+				</label>
+				<label>
+					<span class={label}>{several ? 'Net weight per spool (g) *' : 'Net weight (g) *'}</span>
 					<input
 						type="number"
 						inputmode="decimal"
@@ -588,6 +606,7 @@
 					bind:discountNote={form.discount_note}
 					{input}
 					{label}
+					priceLabel={several ? 'Price per spool, if known' : 'Price, if known'}
 				/>
 				<label>
 					<span class={label}>Status</span>
@@ -608,7 +627,12 @@
 				</label>
 				<label>
 					<span class={label}>Label code</span>
-					<input bind:value={form.label_code} placeholder="R-0042" class={input} />
+					<input
+						bind:value={form.label_code}
+						placeholder={several ? 'one spool only' : 'R-0042'}
+						disabled={several}
+						class="{input} disabled:opacity-50"
+					/>
 				</label>
 				<label class="col-span-2">
 					<span class={label}>Notes</span>
@@ -632,7 +656,7 @@
 					disabled={saving}
 					class="flex-1 rounded-lg bg-orange-600 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
 				>
-					{saving ? 'Saving…' : 'Save spool'}
+					{saving ? 'Saving…' : several ? `Save ${form.quantity} spools` : 'Save spool'}
 				</button>
 			</div>
 		</form>

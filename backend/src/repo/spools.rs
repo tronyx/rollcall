@@ -3,8 +3,8 @@ use crate::{
     db::{Db, Dec, OptDec, Tx, ilike, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Access, CreateSpool, SpoolFilter, SpoolStatus, SpoolView, UpdateSpool, WeightAdjustment,
-        WeightEvent, WeightEventKind, trim_opt,
+        Access, CreateSpool, MAX_QUANTITY, SpoolFilter, SpoolStatus, SpoolView, UpdateSpool,
+        WeightAdjustment, WeightEvent, WeightEventKind, trim_opt,
     },
 };
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -174,6 +174,21 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
             "initial_weight_g must be positive".into(),
         ));
     }
+    if !(1..=MAX_QUANTITY).contains(&input.quantity) {
+        return Err(AppError::BadRequest(format!(
+            "quantity must be between 1 and {MAX_QUANTITY}"
+        )));
+    }
+    if input.quantity > 1
+        && input
+            .label_code
+            .as_deref()
+            .is_some_and(|c| !c.trim().is_empty())
+    {
+        return Err(AppError::BadRequest(
+            "a label code can only go on one spool; leave it empty when adding several".into(),
+        ));
+    }
     let remaining = input.remaining_weight_g.unwrap_or(input.initial_weight_g);
     let currency = input
         .currency
@@ -199,59 +214,68 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         }
     };
 
-    let spool_id = new_id();
-    tx.run(
-        q(r#"
-        INSERT INTO spools (
-            filament_id, label_code, location_id, status, initial_weight_g, remaining_weight_g,
-            tare_weight_g, purchase_price, currency, purchase_date, vendor, lot_number, notes,
-            acquisition, discounted, discount_note, opened_at, emptied_at, owner_id,
-            id, created_at, updated_at, is_refill
-        ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8,
-            coalesce($9, (SELECT default_currency FROM user_settings WHERE user_id = $17)),
-            $10, $11, $12, $13, $14, $15, CASE WHEN $15 THEN $16 END,
-            CASE WHEN $4 IN ('active', 'drying') THEN $19 END,
-            CASE WHEN $4 = 'empty' THEN $19 END,
-            $17, $18, $19, $19, $20
+    let label_code = trim_opt(input.label_code);
+    let vendor = trim_opt(input.vendor);
+    let lot_number = trim_opt(input.lot_number);
+    let notes = trim_opt(input.notes);
+    let discount_note = trim_opt(input.discount_note);
+    let mut first = None;
+    for _ in 0..input.quantity {
+        let spool_id = new_id();
+        tx.run(
+            q(r#"
+            INSERT INTO spools (
+                filament_id, label_code, location_id, status, initial_weight_g, remaining_weight_g,
+                tare_weight_g, purchase_price, currency, purchase_date, vendor, lot_number, notes,
+                acquisition, discounted, discount_note, opened_at, emptied_at, owner_id,
+                id, created_at, updated_at, is_refill
+            ) VALUES (
+                $1, $2, $3, $4, $5, $6, $7, $8,
+                coalesce($9, (SELECT default_currency FROM user_settings WHERE user_id = $17)),
+                $10, $11, $12, $13, $14, $15, CASE WHEN $15 THEN $16 END,
+                CASE WHEN $4 IN ('active', 'drying') THEN $19 END,
+                CASE WHEN $4 = 'empty' THEN $19 END,
+                $17, $18, $19, $19, $20
+            )
+            "#)
+            .bind(filament_id)
+            .bind(&label_code)
+            .bind(input.location_id)
+            .bind(input.status)
+            .bind(input.initial_weight_g)
+            .bind(remaining)
+            .bind(input.tare_weight_g)
+            .bind(input.purchase_price)
+            .bind(&currency)
+            .bind(input.purchase_date)
+            .bind(&vendor)
+            .bind(&lot_number)
+            .bind(&notes)
+            .bind(input.acquisition)
+            .bind(input.discounted)
+            .bind(&discount_note)
+            .bind(owner)
+            .bind(spool_id)
+            .bind(now())
+            .bind(input.is_refill),
         )
-        "#)
-        .bind(filament_id)
-        .bind(trim_opt(input.label_code))
-        .bind(input.location_id)
-        .bind(input.status)
-        .bind(input.initial_weight_g)
-        .bind(remaining)
-        .bind(input.tare_weight_g)
-        .bind(input.purchase_price)
-        .bind(currency)
-        .bind(input.purchase_date)
-        .bind(trim_opt(input.vendor))
-        .bind(trim_opt(input.lot_number))
-        .bind(trim_opt(input.notes))
-        .bind(input.acquisition)
-        .bind(input.discounted)
-        .bind(trim_opt(input.discount_note))
-        .bind(owner)
-        .bind(spool_id)
-        .bind(now())
-        .bind(input.is_refill),
-    )
-    .await?;
+        .await?;
 
-    tx.run(
-        q(r#"
-        INSERT INTO spool_weight_events (spool_id, kind, delta_g, weight_after_g, created_at)
-        VALUES ($1, 'initial', $2, $2, $3)
-        "#)
-        .bind(spool_id)
-        .bind(remaining)
-        .bind(now()),
-    )
-    .await?;
+        tx.run(
+            q(r#"
+            INSERT INTO spool_weight_events (spool_id, kind, delta_g, weight_after_g, created_at)
+            VALUES ($1, 'initial', $2, $2, $3)
+            "#)
+            .bind(spool_id)
+            .bind(remaining)
+            .bind(now()),
+        )
+        .await?;
+        first.get_or_insert(spool_id);
+    }
 
     tx.commit().await?;
-    get_spool(pool, me, spool_id).await
+    get_spool(pool, me, first.expect("quantity is at least 1")).await
 }
 
 /// Someone with edit access can move a spool only between the owner's

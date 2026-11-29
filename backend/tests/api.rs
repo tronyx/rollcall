@@ -253,6 +253,39 @@ async fn spool_lifecycle() {
 }
 
 #[tokio::test]
+async fn adds_several_spools_at_once() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+
+    let mut body = new_spool("Red", "c00", 800.0);
+    body["quantity"] = json!(3);
+    let (status, first) = call(&app, Method::POST, "/spools", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+
+    let (_, list) = call(&app, Method::GET, "/spools", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 3, "{list:?}");
+    let mut ids: Vec<_> = list.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    ids.dedup();
+    assert_eq!(ids.len(), 3);
+    for s in list {
+        assert_eq!(s["filament_id"], first["filament_id"]);
+        assert_eq!(s["remaining_weight_g"], 800.0);
+        assert_eq!(s["initial_weight_g"], 1000.0);
+    }
+
+    for q in [0, 51] {
+        body["quantity"] = json!(q);
+        let (status, _) = call(&app, Method::POST, "/spools", Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "quantity {q}");
+    }
+    body["quantity"] = json!(2);
+    body["label_code"] = json!("R-1");
+    let (status, _) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn filters_and_search() {
     let pool = test_db().await;
     let app = app(pool).await;
