@@ -24,6 +24,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
 | `ANTHROPIC_API_KEY` | unset | Turns on Claude for the AI step, until an admin picks something else in **Settings › AI**. See [the AI step](#-the-ai-step) |
 | `LLM_MODEL` | `claude-opus-5-5` | Claude's model for that step |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Where Claude's API is, for a proxy or gateway in between |
 
 ## 🗄️ The database
 

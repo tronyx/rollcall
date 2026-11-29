@@ -95,5 +95,5 @@ Found a security vulnerability? Please don't open an issue: see the [security po
 - **Mobile first.** The interface is used next to a printer, on a phone. Check new screens at phone width, with large enough tap targets, and in dark mode.
 - **Doc comments, briefly.** Say what something does and, where it isn't obvious, why.
 - **Add or update tests** for any change in behavior: unit tests next to the code, API tests in `backend/tests/api.rs`, frontend helpers with Vitest.
-- **Update the docs** if you add a setting or change what Rollcall does. The details are in `docs/`; the README only has what a newcomer needs. The wiki is a copy of `docs/`, made with each release, so don't edit it: changes there are overwritten.
+- **Update the docs** if you add a setting or change what Rollcall does. The details are in `docs/`; the README only has what a newcomer needs. The wiki is a copy of `docs/`, synced from `main` (from `develop` until the first release), so don't edit it: changes there are overwritten.
 - **Add a line to the changelog** under **Unreleased** in `CHANGELOG.md`, saying what changes for someone using Rollcall.

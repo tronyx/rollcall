@@ -106,6 +106,7 @@
 	let step = $state<'url' | 'review' | 'duplicate'>('url');
 	// A saved spool that matches others, while we ask whether to merge.
 	let created = $state<Spool | null>(null);
+	let catalogOff = $state(false);
 	let duplicates = $state<Spool[]>([]);
 	let url = $state('');
 	let parsing = $state(false);
@@ -376,11 +377,13 @@
 
 	{#if step === 'url'}
 		<div class="space-y-4 p-4">
-			<CatalogSearch onpick={applyCatalog} />
-			<div class="flex items-center gap-3 text-xs text-slate-500 uppercase">
-				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>or
-				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>
-			</div>
+			<CatalogSearch onpick={applyCatalog} bind:off={catalogOff} />
+			{#if !catalogOff}
+				<div class="flex items-center gap-3 text-xs text-slate-500 uppercase">
+					<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>or
+					<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>
+				</div>
+			{/if}
 		</div>
 		<form onsubmit={parse} class="space-y-4 px-4 pb-4">
 			<label class="block">

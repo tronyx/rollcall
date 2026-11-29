@@ -5,7 +5,7 @@ The [README](../README.md) tells you what Rollcall does and how to start. These 
 | Page | Contents |
 | --- | --- |
 | [📦 Installation](installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
-| [🚀 Usage](usage.md) | Adding spools, the link parser, weight updates, locations, and the dashboard |
+| [🚀 Usage](usage.md) | Accounts and sharing, adding spools, weights, labels and NFC, tuned settings, prints from your slicer, equipment, settings, and the API |
 | [🐳 Docker](docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](configuration.md) | Every environment variable |
 | [🔗 Link parser](link-parser.md) | How Rollcall reads a product page, and what it does when a store blocks it |

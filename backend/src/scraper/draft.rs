@@ -125,11 +125,11 @@ impl Draft {
     /// (mirrors the database CHECK constraints so the form never fails to save).
     pub fn sanitize(&mut self) {
         fn order<T: PartialOrd + Copy>(a: &mut Option<T>, b: &mut Option<T>) {
-            if let (Some(x), Some(y)) = (*a, *b) {
-                if x > y {
-                    *a = Some(y);
-                    *b = Some(x);
-                }
+            if let (Some(x), Some(y)) = (*a, *b)
+                && x > y
+            {
+                *a = Some(y);
+                *b = Some(x);
             }
         }
         fn bound(v: &mut Option<i16>, lo: i16, hi: i16) {

@@ -140,7 +140,7 @@
 	{/if}
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-	Your printers, for saving tuned settings per printer later.
+	Your printers, for tuned settings and equipment per printer.
 </p>
 
 {#if editingId === 'new'}{@render editor()}{/if}
