@@ -10,6 +10,9 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let lastEvent = $state<WeightEvent | null>(null);
+	let logOpen = $state(false);
+	let printGrams = $state<number | null>(null);
+	let printName = $state('');
 	let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const statusStyles: Record<Spool['status'], string> = {
@@ -41,6 +44,21 @@
 	}
 
 	const deduct = (g: number) => adjust({ kind: 'quick_adjust', delta_g: -g });
+
+	async function logPrint(e: SubmitEvent) {
+		e.preventDefault();
+		if (!printGrams || printGrams <= 0) return;
+		const ok = await adjust({
+			kind: 'print',
+			delta_g: -printGrams,
+			print_name: printName.trim() || undefined
+		});
+		if (ok) {
+			logOpen = false;
+			printGrams = null;
+			printName = '';
+		}
+	}
 
 	function undo() {
 		if (!lastEvent || lastEvent.delta_g === 0) return;
@@ -134,7 +152,38 @@
 		</div>
 	</div>
 
-	{#if spool.access !== 'view'}
+	{#if logOpen}
+		<form onsubmit={logPrint} class="flex flex-wrap items-center gap-2">
+			<input
+				type="number"
+				inputmode="decimal"
+				min="0.1"
+				step="0.1"
+				placeholder="Grams used"
+				bind:value={printGrams}
+				class="w-28 rounded-lg border-0 px-3 py-2 text-sm ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-slate-700"
+				aria-label="Grams used"
+				required
+			/>
+			<input
+				type="text"
+				placeholder="Print name (optional)"
+				bind:value={printName}
+				class="min-w-0 flex-1 rounded-lg border-0 px-3 py-2 text-sm ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-slate-700"
+				aria-label="Print name"
+			/>
+			<button type="submit" disabled={busy} class="{btn} bg-orange-600 text-white ring-orange-600">
+				Log
+			</button>
+			<button
+				type="button"
+				class="{btn} ring-slate-300 dark:ring-slate-700"
+				onclick={() => (logOpen = false)}
+			>
+				Cancel
+			</button>
+		</form>
+	{:else if spool.access !== 'view'}
 		<div class="flex gap-2">
 			<button
 				type="button"
@@ -151,6 +200,14 @@
 				class="{btn} flex-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
 			>
 				−50g
+			</button>
+			<button
+				type="button"
+				disabled={!canDeduct}
+				onclick={() => (logOpen = true)}
+				class="{btn} flex-[1.4] bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
+			>
+				Log print
 			</button>
 		</div>
 	{/if}
