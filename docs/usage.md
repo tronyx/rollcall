@@ -134,12 +134,26 @@ The preview updates as you go. Give the design a name and save it; it's saved wi
 
 ## 📶 NFC tags
 
-An NFC sticker on a spool works like its QR label: tap it with a phone and the spool's page opens, with no app to install. Cheap NTAG213 or NTAG215 stickers are plenty.
+Rollcall writes NFC tags in the [OpenSpool](https://openspool.io/) format, so one sticker on a spool tells your printer about the filament and opens the spool in Rollcall. Use NTAG215 or NTAG216 stickers; an NTAG213 is too small for an OpenSpool tag.
 
-- **Write a tag** on a spool's page with **📶 Write NFC tag**, then hold the tag to the back of your phone. The tag gets the page's address.
-- **Scan a tag** from the dashboard with **📶 Scan tag** to open its spool without leaving Rollcall. Tapping a tag with the screen on does the same through the phone's browser.
+- **Write a tag** on a spool's page with **📶 Write NFC tag**, then hold the tag to the back of your phone.
+- **Scan a tag** from the dashboard with **📶 Scan tag** to open its spool.
+- **On the printer**, an [OpenSpool reader](https://openspool.io/) reads the tag when you load the spool and sets its type, color, brand and nozzle temperatures, for example in a Bambu AMS slot.
 
-Writing and scanning in Rollcall use Web NFC, which Chrome on Android has, and only over HTTPS (or `localhost`); the buttons appear only where it works. On an iPhone, or over plain HTTP, write the spool page's address to the tag with an app such as NFC Tools. Any phone with NFC opens a written tag. Rollcall also opens a tag that holds just a spool's id as text.
+The tag holds one `application/json` record, as OpenSpool describes:
+
+```json
+{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB","brand":"Polymaker","min_temp":"190","max_temp":"230","rollcall_id":"0192f0a4-7b1c-7d2e-9f00-123456789abc"}
+```
+
+- `type` is the slicer's filament type for the spool's material, so Silk PLA and Matte PLA are written as `PLA`.
+- `min_temp` and `max_temp` are the filament's nozzle temperatures. When it has none, they're the usual range for its type.
+- `color_hex` is the filament's color, without the `#`.
+- `rollcall_id` is the spool's id, which only Rollcall reads.
+
+Change a spool's filament and write its tag again to update it. Scanning also opens older Rollcall tags, which hold a spool page's address or a spool id.
+
+Writing and scanning in Rollcall use Web NFC, which Chrome on Android has, and only over HTTPS (or `localhost`); the buttons appear only where it works. An OpenSpool tag doesn't open a page when you tap it with the screen on; use **Scan tag**.
 
 ## 🎯 Tuned settings
 

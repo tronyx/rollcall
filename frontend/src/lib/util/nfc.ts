@@ -1,19 +1,28 @@
-// NFC tags: a tag holds the address of a spool's page, so tapping it with a
-// phone opens the spool. Writing and scanning in the browser use Web NFC,
-// which Chrome on Android has; other phones open a written tag by themselves.
+// NFC tags: Rollcall writes OpenSpool tags (see openspool.ts), which a
+// printer's OpenSpool reader understands and which carry the spool's id.
+// Scanning also opens older Rollcall tags that hold a spool page's address
+// or a bare spool id. Writing and scanning use Web NFC, which Chrome on
+// Android has.
+
+import { OPENSPOOL_MIME, parseOpenSpool } from './openspool.ts';
 
 /** One record of an NDEF message, as Web NFC reads it. */
 export interface NdefRecord {
 	recordType: string;
+	mediaType?: string;
 	encoding?: string;
 	data?: DataView;
 }
 
+/** A record to write. */
+export interface NdefRecordInit {
+	recordType: string;
+	mediaType?: string;
+	data: string | BufferSource;
+}
+
 interface NdefReader {
-	write(
-		message: { records: { recordType: string; data: string }[] },
-		options?: { signal?: AbortSignal }
-	): Promise<void>;
+	write(message: { records: NdefRecordInit[] }, options?: { signal?: AbortSignal }): Promise<void>;
 	scan(options?: { signal?: AbortSignal }): Promise<void>;
 	addEventListener(
 		type: 'reading',
@@ -56,19 +65,51 @@ export function spoolIdFrom(text: string, origin: string, base: string): string 
 	return UUID.test(id) ? id.toLowerCase() : null;
 }
 
-/** The text of a tag's URL and text records. */
+function isJson(r: NdefRecord): boolean {
+	return r.recordType === 'mime' && (r.mediaType ?? '').split(';')[0].trim() === OPENSPOOL_MIME;
+}
+
+/** The text of a tag's URL, text and JSON records. */
 export function recordTexts(records: NdefRecord[]): string[] {
 	const out: string[] = [];
 	for (const r of records) {
-		if (
-			!r.data ||
-			(r.recordType !== 'url' && r.recordType !== 'absolute-url' && r.recordType !== 'text')
-		)
-			continue;
+		const known =
+			r.recordType === 'url' ||
+			r.recordType === 'absolute-url' ||
+			r.recordType === 'text' ||
+			isJson(r);
+		if (!r.data || !known) continue;
 		const encoding = r.recordType === 'text' ? (r.encoding ?? 'utf-8') : 'utf-8';
 		out.push(new TextDecoder(encoding).decode(r.data));
 	}
 	return out;
+}
+
+/** The spool a tag opens: an OpenSpool tag that Rollcall wrote, or an older Rollcall tag. */
+export function spoolIdFromRecords(
+	records: NdefRecord[],
+	origin: string,
+	base: string
+): string | null {
+	for (const text of recordTexts(records)) {
+		const tag = parseOpenSpool(text);
+		if (tag) {
+			const id = typeof tag.rollcall_id === 'string' ? tag.rollcall_id.trim() : '';
+			if (UUID.test(id)) return id.toLowerCase();
+			continue;
+		}
+		const id = spoolIdFrom(text, origin, base);
+		if (id) return id;
+	}
+	return null;
+}
+
+/** Whether a tag is an OpenSpool tag that Rollcall didn't write, so it has no spool. */
+export function isForeignOpenSpool(records: NdefRecord[]): boolean {
+	return recordTexts(records).some((t) => {
+		const tag = parseOpenSpool(t);
+		return tag != null && typeof tag.rollcall_id !== 'string';
+	});
 }
 
 /** A plain message for a Web NFC error. */

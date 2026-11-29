@@ -2,7 +2,13 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { BASE_PATH } from '#lib/api/client.ts';
-	import { ndefReader, nfcError, nfcSupported, recordTexts, spoolIdFrom } from '#lib/util/nfc.ts';
+	import {
+		isForeignOpenSpool,
+		ndefReader,
+		nfcError,
+		nfcSupported,
+		spoolIdFromRecords
+	} from '#lib/util/nfc.ts';
 	import NfcToast from './NfcToast.svelte';
 	import { onMount } from 'svelte';
 
@@ -31,11 +37,11 @@
 		status = 'Hold a spool’s NFC tag to the back of your phone…';
 		reader.addEventListener('reading', (e) => {
 			if (controller.signal.aborted) return;
-			const id = recordTexts(e.message.records)
-				.map((t) => spoolIdFrom(t, window.location.origin, BASE_PATH))
-				.find((x) => x);
+			const id = spoolIdFromRecords(e.message.records, window.location.origin, BASE_PATH);
 			if (!id) {
-				status = "That tag doesn't open a spool on this Rollcall. Try another.";
+				status = isForeignOpenSpool(e.message.records)
+					? "That OpenSpool tag wasn't written by Rollcall. Write it again from the spool's page."
+					: "That tag doesn't open a spool on this Rollcall. Try another.";
 				return;
 			}
 			stop();

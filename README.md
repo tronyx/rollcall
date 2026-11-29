@@ -25,7 +25,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - ⚖️ **Quick weight updates**: `−10g`, `−50g`, and **Log print** buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
 - 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), over 20,000 colors together, when you add a spool, and the form fills itself in.
 - 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens that spool's page.
-- 📶 **NFC tags**: write a spool's address to an NFC sticker and tap it with your phone to open the spool.
+- 📶 **NFC tags**: write a spool to an NFC sticker in the [OpenSpool](https://openspool.io/) format, for your printer's OpenSpool reader, and scan it with your phone to open the spool.
 - 🧩 **Custom fields**: add your own fields to spools, such as the dryer you use, and filter by them.
 - 🔄 **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
 - 💾 **Backups**: scheduled and on-demand backups of everything, restorable on any supported database, plus CSV export and import of your spools.
