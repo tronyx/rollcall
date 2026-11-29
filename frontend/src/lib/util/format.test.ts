@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	netWeight,
+	spoolsLeft,
 	acquiredLine,
 	humidityLevel,
 	storeName,
@@ -92,5 +94,20 @@ describe('format', () => {
 		expect(humidityLevel(20)).toBe('ok');
 		expect(humidityLevel(40)).toBe('ok');
 		expect(humidityLevel(40.1)).toBe('humid');
+	});
+});
+
+describe('several spools in one entry', () => {
+	it('shows the count and one spool’s weight', () => {
+		expect(netWeight({ spool_count: 2, spool_weight_g: 1000, initial_weight_g: 2000 })).toBe(
+			'2 × 1,000 g'
+		);
+		expect(netWeight({ spool_count: 1, spool_weight_g: 750, initial_weight_g: 750 })).toBe('750 g');
+	});
+
+	it('says how many are left once some are used up', () => {
+		expect(spoolsLeft({ spool_count: 3, spools_left: 2 })).toBe('2 of 3 spools left');
+		expect(spoolsLeft({ spool_count: 3, spools_left: 3 })).toBeNull();
+		expect(spoolsLeft({ spool_count: 1, spools_left: 1 })).toBeNull();
 	});
 });

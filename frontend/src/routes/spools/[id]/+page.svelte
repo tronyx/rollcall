@@ -29,7 +29,9 @@
 		grams,
 		levelColor,
 		range,
-		signedGrams
+		signedGrams,
+		netWeight,
+		spoolsLeft
 	} from '#lib/util/format.ts';
 
 	const id = $derived(page.params.id ?? '');
@@ -257,7 +259,8 @@
 							{grams(spool.remaining_weight_g)}
 						</span>
 						<span class="text-sm text-slate-500 tabular-nums dark:text-slate-400">
-							of {grams(spool.initial_weight_g)} · {pct}%
+							{#if spoolsLeft(spool)}{spoolsLeft(spool)} ·{/if}
+							of {netWeight(spool)} · {pct}%
 						</span>
 					</div>
 					<div
@@ -440,7 +443,7 @@
 				{:else}
 					<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
 						<dt class="text-slate-500">Net weight</dt>
-						<dd>{grams(spool.initial_weight_g)}</dd>
+						<dd>{netWeight(spool)}</dd>
 						<dt class="text-slate-500">Comes as</dt>
 						<dd>{spool.is_refill ? 'Refill' : 'Spool'}</dd>
 						<dt class="text-slate-500">{spool.is_refill ? 'Reusable spool' : 'Empty spool'}</dt>

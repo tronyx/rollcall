@@ -47,6 +47,7 @@
 		drying_temp_c: number | null;
 		drying_time_h: number | null;
 		image_url: string;
+		spool_count: number | null;
 		initial_weight_g: number | null;
 		remaining_weight_g: number | null;
 		tare_weight_g: number | null;
@@ -80,6 +81,7 @@
 		drying_temp_c: null,
 		drying_time_h: null,
 		image_url: '',
+		spool_count: 1,
 		initial_weight_g: 1000,
 		remaining_weight_g: null,
 		tare_weight_g: null,
@@ -230,10 +232,12 @@
 	const num = (v: number | null | undefined) =>
 		v === null || v === undefined || Number.isNaN(v) ? null : v;
 	const text = (v: string) => (v.trim() ? v.trim() : null);
+	const several = $derived((num(form.spool_count) ?? 1) > 1);
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (!form.initial_weight_g) return;
+		const count = Math.max(1, Math.floor(num(form.spool_count) ?? 1));
 		saving = true;
 		error = null;
 		try {
@@ -262,8 +266,9 @@
 					spec_source: parsed ? (usedLlm ? 'llm' : 'scraped') : fromCatalog ? 'scraped' : 'manual',
 					scrape_raw: parsed ?? undefined
 				},
-				initial_weight_g: form.initial_weight_g,
+				initial_weight_g: Math.round(form.initial_weight_g * count * 10) / 10,
 				remaining_weight_g: num(form.remaining_weight_g),
+				spool_count: count,
 				tare_weight_g: num(form.tare_weight_g),
 				is_refill: form.is_refill,
 				purchase_price: num(form.purchase_price),
@@ -545,7 +550,19 @@
 				<h3 class="col-span-2 text-sm font-semibold">This spool</h3>
 				<SpoolKindField bind:refill={form.is_refill} onchange={kindChanged} {label} />
 				<label>
-					<span class={label}>Net weight (g) *</span>
+					<span class={label}>How many spools</span>
+					<input
+						type="number"
+						inputmode="numeric"
+						min="1"
+						max="999"
+						step="1"
+						bind:value={form.spool_count}
+						class={input}
+					/>
+				</label>
+				<label>
+					<span class={label}>{several ? 'Net weight per spool (g) *' : 'Net weight (g) *'}</span>
 					<input
 						type="number"
 						inputmode="decimal"
@@ -556,12 +573,12 @@
 					/>
 				</label>
 				<label>
-					<span class={label}>Remaining (g)</span>
+					<span class={label}>{several ? 'Remaining, all spools (g)' : 'Remaining (g)'}</span>
 					<input
 						type="number"
 						inputmode="decimal"
 						min="0"
-						placeholder="same as net"
+						placeholder={several ? 'all full' : 'same as net'}
 						bind:value={form.remaining_weight_g}
 						class={input}
 					/>

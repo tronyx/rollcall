@@ -160,7 +160,7 @@ export function fieldText(
 		case 'diameter':
 			return `${spool.diameter_mm} mm`;
 		case 'weight':
-			return grams(Number(spool.initial_weight_g));
+			return grams(Number(spool.spool_weight_g ?? spool.initial_weight_g));
 		case 'remaining':
 			return `${grams(Number(spool.remaining_weight_g))} left`;
 		case 'code':
