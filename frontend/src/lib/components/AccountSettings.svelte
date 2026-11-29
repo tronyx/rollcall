@@ -143,8 +143,8 @@
 	<div class="space-y-3">
 		<h3 class="text-sm font-semibold">API tokens</h3>
 		<p class="text-xs text-slate-500 dark:text-slate-400">
-			For scripts and other apps that use Rollcall's API. A token can do anything your account can,
-			so keep it private and delete ones you don't use.
+			For scripts, such as the slicer's print logger (<code>--token</code>). A token can do anything
+			your account can, so keep it private and delete ones you don't use.
 		</p>
 		{#if created}
 			<div

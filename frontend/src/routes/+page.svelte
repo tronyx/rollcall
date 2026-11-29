@@ -28,6 +28,7 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let addOpen = $state(false);
+	let pendingPrints = $state(0);
 
 	const LIVE_TOPICS = [
 		'spools',
@@ -37,6 +38,7 @@
 		'materials',
 		'settings',
 		'custom-fields',
+		'prints',
 		'photos',
 		'users'
 	];
@@ -65,14 +67,23 @@
 		]);
 	}
 
+	function loadPendingPrints() {
+		api
+			.prints({ pending: true })
+			.then((p) => (pendingPrints = p.length))
+			.catch(() => {});
+	}
+
 	onMount(() => {
 		loadLookups().catch(() => {});
 		refreshStats();
+		loadPendingPrints();
 		// Someone else changed something: show it.
 		return onLiveChange(LIVE_TOPICS, () => {
 			loadSpools($state.snapshot(filter) as SpoolFilter);
 			refreshStats();
 			loadLookups().catch(() => {});
+			loadPendingPrints();
 		});
 	});
 
@@ -112,6 +123,12 @@
 			</span>
 		</a>
 		<a
+			href={resolve('/prints')}
+			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+		>
+			<span aria-hidden="true">🧾</span><span class="sr-only md:not-sr-only md:ml-1">Prints</span>
+		</a>
+		<a
 			href={resolve('/labels')}
 			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		>
@@ -134,6 +151,15 @@
 </header>
 
 <div class="space-y-4">
+	{#if pendingPrints}
+		<a
+			href={resolve('/prints') + '?pending'}
+			class="block rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"
+		>
+			🧾 {pendingPrints === 1 ? '1 print needs' : `${pendingPrints} prints need`} a spool picked. Pick
+			it →
+		</a>
+	{/if}
 	<StatTiles
 		{stats}
 		lowStockActive={!!filter.low_stock}

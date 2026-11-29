@@ -27,6 +27,7 @@ mod humidity;
 mod labels;
 mod lookups;
 mod photos;
+mod prints;
 mod settings;
 mod spools;
 mod stats;
@@ -49,6 +50,7 @@ pub fn api(state: AppState) -> Router {
         .merge(humidity::routes())
         .merge(equipment::routes())
         .merge(photos::routes())
+        .merge(prints::routes())
         .merge(labels::routes())
         .merge(catalog::routes())
         .route("/events", get(crate::events::stream))
