@@ -1,0 +1,53 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # rc.subr reads the variables set here
+#
+# PROVIDE: rollcall
+# REQUIRE: LOGIN DAEMON NETWORKING
+# KEYWORD: shutdown
+#
+# FreeBSD rc.d script for a native Rollcall install. install.sh puts it at
+# /usr/local/etc/rc.d/rollcall. Turn it on with:
+#
+#   sysrc rollcall_enable=YES
+#   service rollcall start
+#
+# Settings go in /usr/local/etc/rollcall/rollcall.env. Optional rc.conf
+# variables:
+#   rollcall_user (rollcall)       the user Rollcall runs as
+#   rollcall_env_file              the settings file
+#   rollcall_logfile               where its output goes
+
+# shellcheck disable=SC1091
+. /etc/rc.subr
+
+name=rollcall
+rcvar=rollcall_enable
+
+load_rc_config $name
+
+: "${rollcall_enable:=NO}"
+: "${rollcall_user:=rollcall}"
+: "${rollcall_env_file:=/usr/local/etc/rollcall/rollcall.env}"
+: "${rollcall_logfile:=/var/log/rollcall.log}"
+
+pidfile=/var/run/rollcall/daemon.pid
+procname=/usr/sbin/daemon
+command=/usr/sbin/daemon
+# rc.subr reads rollcall_env_file into the environment and, since
+# rollcall_user is set, starts daemon(8) as that user (with su). daemon
+# restarts Rollcall if it stops and writes its output to the log. (daemon's
+# own -u needs a full login environment, which a nologin user lacks.)
+command_args="-f -r -P ${pidfile} -o ${rollcall_logfile} /usr/local/bin/rollcall-server"
+start_precmd=rollcall_prestart
+
+rollcall_prestart()
+{
+	install -d -o "${rollcall_user}" -m 755 /var/run/rollcall
+	if [ ! -e "${rollcall_logfile}" ]; then
+		install -o "${rollcall_user}" -m 640 /dev/null "${rollcall_logfile}"
+	fi
+	# Rollcall reads its folders relative to here when they're not absolute.
+	cd /var/db/rollcall || return 1
+}
+
+run_rc_command "$1"

@@ -5,6 +5,14 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Answered before anything else, so it works without settings or a database.
+    if matches!(
+        std::env::args().nth(1).as_deref(),
+        Some("--version" | "-V" | "version")
+    ) {
+        println!("rollcall {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -49,7 +57,7 @@ async fn main() -> anyhow::Result<()> {
         [] => {}
         _ => anyhow::bail!(
             "unknown command. Use no arguments to run the server, or one of:\n  \
-             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE"
+             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE\n  rollcall --version"
         ),
     }
 

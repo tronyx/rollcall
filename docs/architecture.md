@@ -43,12 +43,12 @@ The frontend highlights fields that came from guesses (amber) or were not found 
 rollcall/
 ├── .github/
 │   ├── workflows/
-│   │   ├── tests.yml            # lint, backend, frontend, Docker image (amd64 + arm64), publish
+│   │   ├── tests.yml            # lint, backend, frontend, Docker image (amd64 + arm64), native downloads, publish
 │   │   ├── scan.yml             # midweek Trivy scan of the published images
 │   │   ├── sync-develop.yml     # fast-forwards develop after a merge into main
 │   │   ├── sync-wiki.yml        # copies docs/ to the wiki (main, or develop before the first release)
 │   │   └── dockerhub-description.yml
-│   ├── scripts/docs_to_wiki.py
+│   ├── scripts/                 # docs_to_wiki.py, test-native-install.sh
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
 │   └── CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
 ├── backend/
@@ -107,7 +107,9 @@ rollcall/
 ├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
 ├── .env.example
+├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command
 ├── scripts/seed-dev.sh          # sample data through the API
+├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
 ├── docs/                        # these pages (also published to the wiki)
 ├── CHANGELOG.md
 └── README.md

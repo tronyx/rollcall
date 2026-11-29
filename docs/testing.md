@@ -42,10 +42,13 @@ Prettier, `svelte-check` (TypeScript), Vitest unit tests for the formatting help
 
 | Job | What it checks |
 | --- | --- |
-| Lint | actionlint (with shellcheck) on the workflows, hadolint on the Dockerfile, and markdownlint on the documentation |
+| Lint | actionlint (with shellcheck) on the workflows, shellcheck on the shell scripts, hadolint on the Dockerfile, and markdownlint on the documentation |
 | Backend | rustfmt, clippy, and the API tests on PostgreSQL 18, SQLite, MariaDB 11.4 and MySQL 8.4 |
 | Frontend | The checks above |
 | Docker image | Builds the image on `amd64` and `arm64`, starts it next to PostgreSQL 18 and on its own with SQLite, checks the API, the web interface, and saving a spool, and scans it with Trivy |
+| Native build | Builds the static Linux server for x86_64 and aarch64 and packs the downloads. It installs each one as a systemd service with `install.sh`, then checks the API, the `rollcall` command, an upgrade, and uninstalling. The x86_64 download is also installed in Debian 13, Ubuntu 24.04, Rocky Linux 9 and Oracle Linux 9 containers |
+| Native build (FreeBSD) | In a FreeBSD 14 virtual machine: builds the server, runs the API tests on SQLite, and installs and starts the rc.d service |
 | Publish | On `develop` and `main` only: tags the tested images (see [Docker](docker.md)) |
+| Publish the native downloads | On `develop` and `main` only: puts the tested downloads on the `develop-build` or `latest` release (see [Installing without Docker](native-install.md)) |
 
 It also runs each Monday, so a new base image or dependency that breaks the build shows up without a push.
