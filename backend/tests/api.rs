@@ -5301,3 +5301,143 @@ async fn home_assistant_sensors() {
     let spool_state = find(&format!("rollcall/{me}/spool/{sid}")).unwrap();
     assert_eq!(spool_state["remaining_g"], 120.0);
 }
+
+#[tokio::test]
+async fn ai_assistants_over_mcp() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let rpc = |method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+    let (status, init) = call(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{init}");
+    assert_eq!(init["id"], 7);
+    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(init["result"]["serverInfo"]["name"], "rollcall");
+    // A notification gets no answer.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    // Looking only, until changes are allowed.
+    let (_, list) = call(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc("tools/list", json!({}))),
+    )
+    .await;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"search_spools"));
+    assert!(!names.contains(&"log_print"));
+
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let id = spool["id"].as_str().unwrap().to_string();
+    let (_, found) = call(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc(
+            "tools/call",
+            json!({ "name": "search_spools", "arguments": { "material": "petg" } }),
+        )),
+    )
+    .await;
+    assert_eq!(found["result"]["isError"], false, "{found}");
+    assert_eq!(found["result"]["structuredContent"]["count"], 1);
+    assert_eq!(
+        found["result"]["structuredContent"]["spools"][0]["color"],
+        "Green"
+    );
+
+    let log = rpc(
+        "tools/call",
+        json!({ "name": "log_print", "arguments": { "spool": id, "grams": 25, "name": "Clip" } }),
+    );
+    let (_, refused) = call(&app, Method::POST, "/mcp", Some(log.clone())).await;
+    assert_eq!(refused["result"]["isError"], true);
+    let (_, after) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(after["remaining_weight_g"], 800.0);
+
+    // Allowed: it logs the print.
+    let (_, s) = call(&app, Method::GET, "/mcp/settings", None).await;
+    assert_eq!(s["write"], false);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/mcp/settings",
+        Some(json!({ "write": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, done) = call(&app, Method::POST, "/mcp", Some(log)).await;
+    assert_eq!(done["result"]["isError"], false, "{done}");
+    assert_eq!(
+        done["result"]["structuredContent"]["spool"]["remaining_g"],
+        775.0
+    );
+    let (_, prints) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(prints[0]["name"], "Clip");
+    let (_, set) = call(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc(
+            "tools/call",
+            json!({ "name": "set_remaining", "arguments": { "spool": id, "grams": 500 } }),
+        )),
+    )
+    .await;
+    assert_eq!(
+        set["result"]["structuredContent"]["spool"]["remaining_g"], 500.0,
+        "{set}"
+    );
+
+    let (_, summary) = call(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc(
+            "tools/call",
+            json!({ "name": "inventory_summary", "arguments": {} }),
+        )),
+    )
+    .await;
+    assert_eq!(
+        summary["result"]["structuredContent"]["stats"]["spools_in_stock"],
+        1
+    );
+    let (_, unknown) = call(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc(
+            "tools/call",
+            json!({ "name": "nope", "arguments": {} }),
+        )),
+    )
+    .await;
+    assert_eq!(unknown["error"]["code"], -32602);
+    let (_, missing) = call(&app, Method::POST, "/mcp", Some(rpc("nope", json!({})))).await;
+    assert_eq!(missing["error"]["code"], -32601);
+}

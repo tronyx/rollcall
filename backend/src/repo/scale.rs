@@ -33,7 +33,7 @@ pub struct ScaleResult {
 }
 
 /// A spool id from what a tag holds, if it holds one.
-fn spool_id(raw: &str) -> Option<Uuid> {
+pub(crate) fn spool_id(raw: &str) -> Option<Uuid> {
     let raw = raw.trim();
     if let Ok(id) = raw.parse() {
         return Some(id);
@@ -74,6 +74,16 @@ async fn find(pool: &Db, me: Uuid, column: &str, value: &str) -> AppResult<Optio
         )
         .await?;
     Ok(ids.into_iter().next())
+}
+
+/// The spool `raw` names: its id, a tag's contents or address, or its label code.
+pub(crate) async fn resolve(pool: &Db, me: Uuid, raw: &str) -> AppResult<Uuid> {
+    match spool_id(raw) {
+        Some(id) => Ok(id),
+        None => find(pool, me, "label_code", raw.trim())
+            .await?
+            .ok_or(AppError::NotFound("spool")),
+    }
 }
 
 pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResult> {

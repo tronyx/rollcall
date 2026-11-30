@@ -14,6 +14,8 @@
 	let checked = $state(false);
 	let loadError = $state<string | null>(null);
 	const onLogin = $derived(page.route.id === '/login');
+	// The wall view fills the screen, without the bar.
+	const wall = $derived(page.route.id === '/wall');
 
 	function toLogin() {
 		session.user = null;
@@ -35,7 +37,11 @@
 	});
 </script>
 
-<div class="mx-auto min-h-dvh max-w-6xl px-4 pt-4 pb-24 sm:px-6 print:max-w-none print:p-0">
+<div
+	class={wall
+		? 'min-h-dvh'
+		: 'mx-auto min-h-dvh max-w-6xl px-4 pt-4 pb-24 sm:px-6 print:max-w-none print:p-0'}
+>
 	{#if loadError}
 		<p
 			class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
@@ -44,7 +50,8 @@
 			{loadError}
 		</p>
 	{:else if checked && (session.user || onLogin)}
-		{#if !onLogin}<AppNav /><ShortcutHelp />{/if}
+		{#if !onLogin && !wall}<AppNav />{/if}
+		{#if !onLogin}<ShortcutHelp />{/if}
 		{@render children()}
 	{/if}
 </div>

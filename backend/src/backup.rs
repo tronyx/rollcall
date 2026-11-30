@@ -128,6 +128,7 @@ pub const TABLES: &[Table] = &[
             ("low_stock_threshold_g", Kind::Dec),
             ("default_currency", Kind::Text),
             ("updated_at", Kind::Time),
+            ("mcp_write", Kind::Bool),
         ],
     },
     Table {

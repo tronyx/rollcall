@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
@@ -106,30 +107,7 @@
 		}
 	}
 
-	/** The printer's slots: the ones it reports, and any with a spool it doesn't report now. */
-	const trays = $derived.by((): Tray[] => {
-		if (!connection) return [];
-		const out = [...connection.live.trays];
-		for (const s of connection.slots) {
-			if (!out.some((t) => t.slot === s.slot)) {
-				out.push({
-					slot: s.slot,
-					label:
-						connection.kind !== 'bambu'
-							? `Tool T${s.slot}`
-							: s.slot < 128
-								? `AMS ${Math.floor(s.slot / 4) + 1} slot ${(s.slot % 4) + 1}`
-								: s.slot < 254
-									? `AMS HT ${s.slot - 127}`
-									: 'External spool',
-					filament_type: null,
-					color_hex: null,
-					name: null
-				});
-			}
-		}
-		return out.sort((a, b) => a.slot - b.slot);
-	});
+	const trays = $derived(connection ? slotTrays(connection) : []);
 
 	function choices(t: Tray, current: string | undefined): Spool[] {
 		const slot = {
@@ -148,14 +126,7 @@
 		if (!connection.enabled) return { dot: 'bg-slate-400', text: 'Turned off' };
 		switch (l.state) {
 			case 'online': {
-				// Bambu says RUNNING and PAUSE, Klipper printing and paused.
-				const s = l.print_state?.toUpperCase();
-				const paused = s === 'PAUSE' || s === 'PAUSED';
-				const doing =
-					s && (paused || ['PREPARE', 'RUNNING', 'PRINTING'].includes(s)) && l.job
-						? `${paused ? 'Paused on' : 'Printing'} ${l.job}${l.progress != null ? `, ${l.progress}%` : ''}`
-						: 'Idle';
-				return { dot: 'bg-emerald-500', text: `Connected · ${doing}` };
+				return { dot: 'bg-emerald-500', text: `Connected · ${activity(l).text}` };
 			}
 			case 'connecting':
 				return { dot: 'bg-amber-400', text: 'Connecting…' };
