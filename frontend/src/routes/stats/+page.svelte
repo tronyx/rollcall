@@ -104,7 +104,7 @@
 {/snippet}
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight"><span aria-hidden="true">📊</span> Stats</h1>
+	<h1 class="text-xl font-bold tracking-tight">Stats</h1>
 	<a
 		href={resolve('/activity')}
 		class="text-sm font-semibold text-orange-700 sm:hidden dark:text-orange-400"

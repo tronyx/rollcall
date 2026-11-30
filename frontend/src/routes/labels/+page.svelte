@@ -217,7 +217,7 @@
 
 <div class="space-y-4 print:hidden">
 	<header class="flex flex-wrap items-center justify-between gap-3">
-		<h1 class="text-xl font-bold tracking-tight"><span aria-hidden="true">🏷️</span> Labels</h1>
+		<h1 class="text-xl font-bold tracking-tight">Labels</h1>
 		<button
 			type="button"
 			onclick={() => window.print()}

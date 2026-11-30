@@ -280,7 +280,7 @@
 </svelte:head>
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight"><span aria-hidden="true">🧾</span> Prints</h1>
+	<h1 class="text-xl font-bold tracking-tight">Prints</h1>
 	<button
 		type="button"
 		onclick={() => fileInput?.click()}
