@@ -4149,6 +4149,198 @@ async fn prints_from_a_bambu_printer() {
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
+#[tokio::test]
+async fn bambu_rfid_tags_pick_the_spool() {
+    use rollcall::repo::connections::{TagSeen, match_tags};
+    use std::collections::BTreeMap;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut ids = Vec::new();
+    for (name, hex) in [
+        ("Red", "#ff0000"),
+        ("Blue", "#0000ff"),
+        ("Green", "#00ff00"),
+    ] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(name, hex, 900.0)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let (red, blue, green) = (ids[0].clone(), ids[1].clone(), ids[2].clone());
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "P1S"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(
+            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01P00A",
+                    "secret": "12345678", "enabled": false}),
+        ),
+    )
+    .await;
+    // Red is picked for AMS 1 slot 1 by hand.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/0"),
+        Some(json!({"spool_id": red})),
+    )
+    .await;
+
+    let sim = sim_bambu::start("01P00A", "12345678", Default::default()).await;
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01P00A".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+        },
+        live.clone(),
+    ));
+    let tray = |uuid: &str| {
+        json!({"id": "0", "tray_type": "PLA", "tray_color": "FF0000FF",
+               "tray_uuid": uuid, "tag_uid": "04A1B2C3D4E5F6A7"})
+    };
+    let report = |trays: Vec<Value>| {
+        json!({"print": {"gcode_state": "IDLE",
+        "ams": {"ams": [{"id": "0", "tray": trays}], "tray_now": "255"}}})
+    };
+    let tag_of = |id: String| {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, &format!("/spools/{id}"), None)
+                .await
+                .1["printer_tag"]
+                .clone()
+        }
+    };
+    let slots = || {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, "/printer-connections", None)
+                .await
+                .1[0]["slots"]
+                .clone()
+        }
+    };
+    macro_rules! until {
+        ($what:expr, $cond:expr) => {{
+            let mut ok = false;
+            for _ in 0..100 {
+                if $cond {
+                    ok = true;
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            assert!(ok, $what);
+        }};
+    }
+
+    // The tag in Red's slot gets linked to Red.
+    let uuid_red = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
+    sim.reports.send(report(vec![tray(uuid_red)])).unwrap();
+    until!("red linked", tag_of(red.clone()).await == uuid_red);
+    assert_eq!(live.read().await.trays[0].tag.as_deref(), Some(uuid_red));
+
+    // Another spool loaded in its place: the slot waits for a pick.
+    let uuid_blue = "0BADC0FFEE0BADC0FFEE0BADC0FFEE00";
+    sim.reports.send(report(vec![tray(uuid_blue)])).unwrap();
+    until!("slot emptied", slots().await == json!([]));
+    // Red back in slot 2 goes there by itself.
+    let mut red_back = tray(uuid_red);
+    red_back["id"] = json!("1");
+    sim.reports
+        .send(report(vec![tray(uuid_blue), red_back]))
+        .unwrap();
+    until!(
+        "red placed",
+        slots().await == json!([{"slot": 1, "spool_id": red}])
+    );
+    task.abort();
+
+    // Matching straight away, as the half-minute check does.
+    let pid: uuid::Uuid = printer_id.parse().unwrap();
+    let tags = vec![(0, uuid_blue.to_string()), (1, uuid_red.to_string())];
+    let (seen, _) = match_tags(&pool, owner, pid, &tags, &BTreeMap::new())
+        .await
+        .unwrap();
+    // Blue picked by hand for the slot it sits in: its tag gets linked.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/0"),
+        Some(json!({"spool_id": blue})),
+    )
+    .await;
+    let (seen, changed) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    assert!(changed);
+    assert_eq!(tag_of(blue.clone()).await, uuid_blue);
+    // Picking Green instead while the same spool stays loaded moves the tag.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/0"),
+        Some(json!({"spool_id": green})),
+    )
+    .await;
+    let (seen, _) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    assert_eq!(tag_of(green.clone()).await, uuid_blue);
+    assert_eq!(tag_of(blue.clone()).await, Value::Null);
+    // Emptying a slot by hand sticks while the same spool stays loaded.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/1"),
+        Some(json!({"spool_id": null})),
+    )
+    .await;
+    let (seen, _) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    let (_, changed) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    assert!(!changed);
+    assert_eq!(
+        seen.get(&1),
+        Some(&TagSeen {
+            tag: uuid_red.into(),
+            spool_id: Some(red.parse().unwrap())
+        })
+    );
+    assert_eq!(slots().await, json!([{"slot": 0, "spool_id": green}]));
+
+    // The spool page can forget a tag.
+    let (status, g) = call(
+        &app,
+        Method::DELETE,
+        &format!("/spools/{green}/printer-tag"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{g}");
+    assert_eq!(g["printer_tag"], Value::Null);
+}
+
 /// A Moonraker that serves a print history the test changes as it goes.
 mod sim_moonraker {
     use axum::{

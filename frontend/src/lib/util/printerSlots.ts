@@ -18,7 +18,8 @@ export function slotTrays(connection: Pick<PrinterConnection, 'kind' | 'live' | 
 				label: slotLabel(connection.kind, s.slot),
 				filament_type: null,
 				color_hex: null,
-				name: null
+				name: null,
+				tag: null
 			});
 		}
 	}

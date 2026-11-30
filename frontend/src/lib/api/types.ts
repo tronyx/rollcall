@@ -31,6 +31,8 @@ export interface Spool {
 	discounted: boolean;
 	discount_note: string | null;
 	lot_number: string | null;
+	/** The RFID tag a printer reads on the spool (a Bambu Lab tray UUID). */
+	printer_tag: string | null;
 	opened_at: string | null;
 	last_dried_at: string | null;
 	emptied_at: string | null;
@@ -345,6 +347,8 @@ export interface Tray {
 	filament_type: string | null;
 	color_hex: string | null;
 	name: string | null;
+	/** The RFID tag the printer read on the spool, when there is one. */
+	tag: string | null;
 }
 
 /** What a connected printer is doing, as last heard. */

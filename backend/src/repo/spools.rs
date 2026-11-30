@@ -32,7 +32,7 @@ async fn query_spools(
                 AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock,
             s.purchase_price, s.currency, s.purchase_date, s.vendor,
             s.acquisition, s.discounted, s.discount_note,
-            s.lot_number,
+            s.lot_number, s.printer_tag,
             s.opened_at, s.last_dried_at, s.emptied_at, s.notes, s.created_at, s.updated_at,
             f.id AS filament_id, f.product_name, f.color_name, f.color_hex, f.color_hex_secondary,
             f.diameter_mm, f.image_url,
@@ -429,6 +429,14 @@ pub async fn update_spool(
     }
     tx.commit().await?;
     get_spool(pool, me, id).await
+}
+
+/// Forgets the printer RFID tag linked to a spool.
+pub async fn unlink_printer_tag(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    require_edit(pool, me, id).await?;
+    pool.run(q("UPDATE spools SET printer_tag = NULL WHERE id = $1").bind(id))
+        .await?;
+    Ok(())
 }
 
 /// Only the owner can delete a spool.

@@ -182,6 +182,8 @@ export const api = {
 	/** Folds `from` into spool `id` and deletes them; returns the merged spool. */
 	mergeSpools: (id: string, from: string[]) =>
 		request<Spool>('POST', `/spools/${id}/merge`, { spool_ids: from }),
+	/** Forgets the printer RFID tag linked to the spool. */
+	unlinkPrinterTag: (id: string) => request<Spool>('DELETE', `/spools/${id}/printer-tag`),
 	/** Adds spools from a CSV file; all or nothing. */
 	importSpools: (file: Blob) => request<{ created: number }>('POST', '/spools/import', file),
 	/** Where the browser downloads your spools as CSV. */

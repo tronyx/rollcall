@@ -359,6 +359,16 @@
 						{#if t.name}<span class="block text-xs text-slate-500 dark:text-slate-400">
 								{t.name}
 							</span>{/if}
+						{#if t.tag}
+							<span
+								class="block text-xs text-slate-500 dark:text-slate-400"
+								title="This spool has an RFID tag. Pick its spool once, and Rollcall puts it in the right slot by itself after that."
+							>
+								🏷️ {current && spools.find((s) => s.id === current)?.printer_tag === t.tag
+									? 'Matched by RFID'
+									: 'RFID: pick once'}
+							</span>
+						{/if}
 					</span>
 					<select
 						class="{input} min-w-0 flex-1"
