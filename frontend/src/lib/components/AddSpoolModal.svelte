@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { locationLabel, placeable } from '#lib/util/locations.ts';
+	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 	import { api } from '#lib/api/client.ts';
 	import { readProblem, saveProblem, type Problem } from '#lib/util/addSpoolErrors.ts';
 	import type {
@@ -671,8 +671,8 @@
 					<span class={label}>Location</span>
 					<select bind:value={form.location_id} class={input}>
 						<option value="">None</option>
-						{#each placeable(locations) as l (l.id)}<option value={l.id}>
-								{locationLabel(l)}
+						{#each inTreeOrder(placeable(locations)) as { location: l } (l.id)}<option value={l.id}>
+								{locationLabel(l, locations)}{roomNote(l)}
 							</option>{/each}
 					</select>
 				</label>

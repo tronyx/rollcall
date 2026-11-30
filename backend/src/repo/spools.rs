@@ -148,8 +148,38 @@ fn length_m(grams: Decimal, density_g_cm3: Decimal, diameter_mm: Decimal) -> Opt
     Some((cm / Decimal::ONE_HUNDRED).round_dp(1))
 }
 
+/// Your spools that match. A location includes the locations inside it.
 pub async fn list_spools(pool: &Db, me: Uuid, filter: &SpoolFilter) -> AppResult<Vec<SpoolView>> {
-    query_spools(pool, me, None, filter).await
+    let Some(location) = filter.location_id else {
+        return query_spools(pool, me, None, filter).await;
+    };
+    let pairs: Vec<(Uuid, Option<Uuid>)> = pool
+        .all(q(
+            "SELECT id, parent_id FROM locations WHERE parent_id IS NOT NULL",
+        ))
+        .await?;
+    let mut inside = std::collections::HashSet::from([location]);
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for (id, parent) in &pairs {
+            if parent.is_some_and(|p| inside.contains(&p)) && inside.insert(*id) {
+                grew = true;
+            }
+        }
+    }
+    if inside.len() == 1 {
+        return query_spools(pool, me, None, filter).await;
+    }
+    let everywhere = SpoolFilter {
+        location_id: None,
+        ..filter.clone()
+    };
+    Ok(query_spools(pool, me, None, &everywhere)
+        .await?
+        .into_iter()
+        .filter(|s| s.location_id.is_some_and(|l| inside.contains(&l)))
+        .collect())
 }
 
 pub async fn get_spool(pool: &Db, me: Uuid, id: Uuid) -> AppResult<SpoolView> {

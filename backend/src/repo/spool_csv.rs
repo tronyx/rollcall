@@ -209,6 +209,8 @@ pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
                     kind: LocationKind::Other,
                     description: None,
                     sort_order: 0,
+                    parent_id: None,
+                    capacity: None,
                 },
             )
             .await?;

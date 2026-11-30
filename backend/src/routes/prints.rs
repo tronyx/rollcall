@@ -4,7 +4,7 @@ use crate::{
     error::AppResult,
     gcode,
     models::{AssignSlot, Print, PrintFilter, SlicerProfile, UpdatePrint},
-    repo::{prints, projects},
+    repo::{activity, prints, projects},
 };
 use axum::{
     Json, Router,
@@ -78,6 +78,9 @@ async fn create(
     let sliced = gcode::parse(&text);
     let (print, new) =
         prints::create(&s.pool, me.id, &print_name(q.name.as_deref()), &sliced).await?;
+    if new {
+        activity::print(&s.pool, me.id, Some(me.id), &print, "from the slicer").await;
+    }
     Ok((
         if new {
             StatusCode::CREATED
@@ -121,10 +124,9 @@ async fn again(
     CurrentUser(me): CurrentUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<(StatusCode, Json<Print>)> {
-    Ok((
-        StatusCode::CREATED,
-        Json(prints::again(&s.pool, me.id, id).await?),
-    ))
+    let print = prints::again(&s.pool, me.id, id).await?;
+    activity::print(&s.pool, me.id, Some(me.id), &print, "printed again").await;
+    Ok((StatusCode::CREATED, Json(print)))
 }
 
 async fn remove(
@@ -132,7 +134,21 @@ async fn remove(
     CurrentUser(me): CurrentUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
+    let print = prints::get(&s.pool, me.id, id).await?;
     prints::delete(&s.pool, me.id, id).await?;
+    activity::record(
+        &s.pool,
+        activity::Entry {
+            owner: me.id,
+            actor: Some(me.id),
+            spool_id: None,
+            print_id: None,
+            action: activity::Action::Unprinted,
+            subject: print.name,
+            detail: Some("deleted, filament put back".into()),
+        },
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -142,7 +158,28 @@ async fn assign(
     Path((id, slot)): Path<(Uuid, i16)>,
     Json(body): Json<AssignSlot>,
 ) -> AppResult<Json<Print>> {
-    Ok(Json(prints::assign(&s.pool, me.id, id, slot, body).await?))
+    let spool_id = body.spool_id.filter(|_| !body.skip);
+    let print = prints::assign(&s.pool, me.id, id, slot, body).await?;
+    if let Some(spool_id) = spool_id
+        && let Ok(spool) = crate::repo::spools::get_spool(&s.pool, me.id, spool_id).await
+    {
+        let grams = print
+            .slots
+            .iter()
+            .find(|x| x.slot == slot)
+            .map(|x| x.grams.round_dp(0).normalize().to_string())
+            .unwrap_or_default();
+        let detail = format!("−{grams} g printed for {}", print.name);
+        activity::spool(
+            &s.pool,
+            Some(me.id),
+            &spool,
+            activity::Action::Weight,
+            Some(detail),
+        )
+        .await;
+    }
+    Ok(Json(print))
 }
 
 async fn undo(

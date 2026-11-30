@@ -7,6 +7,7 @@ use crate::{
         WeightEvent, WeightEventKind,
     },
     repo::{
+        activity::{self, Action},
         photos, prints, spool_csv,
         spools::{self, WeightChange},
     },
@@ -106,10 +107,10 @@ async fn create(
     CurrentUser(me): CurrentUser,
     Json(body): Json<CreateSpool>,
 ) -> AppResult<(StatusCode, Json<SpoolView>)> {
-    Ok((
-        StatusCode::CREATED,
-        Json(spools::create_spool(&s.pool, me.id, body).await?),
-    ))
+    let spool = spools::create_spool(&s.pool, me.id, body).await?;
+    let detail = activity::added(&spool);
+    activity::spool(&s.pool, Some(me.id), &spool, Action::Added, Some(detail)).await;
+    Ok((StatusCode::CREATED, Json(spool)))
 }
 
 async fn update(
@@ -118,7 +119,12 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateSpool>,
 ) -> AppResult<Json<SpoolView>> {
-    Ok(Json(spools::update_spool(&s.pool, me.id, id, body).await?))
+    let before = spools::get_spool(&s.pool, me.id, id).await?;
+    let after = spools::update_spool(&s.pool, me.id, id, body).await?;
+    if let Some((action, detail)) = activity::changes(&before, &after) {
+        activity::spool(&s.pool, Some(me.id), &after, action, Some(detail)).await;
+    }
+    Ok(Json(after))
 }
 
 async fn remove(
@@ -131,7 +137,9 @@ async fn remove(
         ..Default::default()
     };
     let files = photos::file_names(&s.pool, &owner).await?;
+    let before = spools::get_spool(&s.pool, me.id, id).await?;
     spools::delete_spool(&s.pool, me.id, id).await?;
+    activity::spool(&s.pool, Some(me.id), &before, Action::Deleted, None).await;
     photos::remove_files(&s.uploads, &files).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -168,9 +176,15 @@ async fn merge(
     Path(id): Path<Uuid>,
     Json(body): Json<MergeBody>,
 ) -> AppResult<Json<SpoolView>> {
-    Ok(Json(
-        spools::merge_spools(&s.pool, me.id, id, &body.spool_ids).await?,
-    ))
+    let merged = spools::merge_spools(&s.pool, me.id, id, &body.spool_ids).await?;
+    let n = body.spool_ids.len();
+    let detail = format!(
+        "folded in {n} other {}, now {} spools",
+        if n == 1 { "entry" } else { "entries" },
+        merged.spool_count
+    );
+    activity::spool(&s.pool, Some(me.id), &merged, Action::Merged, Some(detail)).await;
+    Ok(Json(merged))
 }
 
 async fn adjust_weight(
@@ -181,18 +195,27 @@ async fn adjust_weight(
 ) -> AppResult<Json<WeightChange>> {
     // A print logged by hand shows on the prints page too, and undoing a
     // print's event puts the print back.
-    match (body.kind, body.undoes) {
-        (WeightEventKind::Print, _) => {
-            return Ok(Json(prints::log_by_hand(&s.pool, me.id, id, &body).await?));
-        }
+    let change = match (body.kind, body.undoes) {
+        (WeightEventKind::Print, _) => Some(prints::log_by_hand(&s.pool, me.id, id, &body).await?),
         (WeightEventKind::Correction, Some(event)) => {
-            if let Some(change) = prints::undo_event(&s.pool, me.id, id, event).await? {
-                return Ok(Json(change));
-            }
+            prints::undo_event(&s.pool, me.id, id, event).await?
         }
-        _ => {}
-    }
-    Ok(Json(spools::adjust_weight(&s.pool, me.id, id, body).await?))
+        _ => None,
+    };
+    let change = match change {
+        Some(c) => c,
+        None => spools::adjust_weight(&s.pool, me.id, id, body).await?,
+    };
+    let detail = activity::weight(&change.event);
+    activity::spool(
+        &s.pool,
+        Some(me.id),
+        &change.spool,
+        Action::Weight,
+        Some(detail),
+    )
+    .await;
+    Ok(Json(change))
 }
 
 /// `POST /api/spools/scale`: a scale's reading for the spool whose tag it read.
@@ -201,7 +224,22 @@ async fn scale_reading(
     CurrentUser(me): CurrentUser,
     Json(body): Json<crate::repo::scale::ScaleReading>,
 ) -> AppResult<Json<crate::repo::scale::ScaleResult>> {
-    Ok(Json(crate::repo::scale::weigh(&s.pool, me.id, body).await?))
+    let result = crate::repo::scale::weigh(&s.pool, me.id, body).await?;
+    if result.changed {
+        let detail = format!(
+            "weighed on the scale, {} g left",
+            result.spool.remaining_weight_g.round_dp(0).normalize()
+        );
+        activity::spool(
+            &s.pool,
+            Some(me.id),
+            &result.spool,
+            Action::Weight,
+            Some(detail),
+        )
+        .await;
+    }
+    Ok(Json(result))
 }
 
 #[derive(Deserialize)]

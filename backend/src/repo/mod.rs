@@ -3,6 +3,7 @@
 //! against each of them.
 
 pub mod accounts;
+pub mod activity;
 pub mod ai;
 pub mod connections;
 pub mod custom;

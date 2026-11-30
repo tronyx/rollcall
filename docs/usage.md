@@ -372,6 +372,12 @@ The values are also on plain MQTT topics: `rollcall/<account id>/state` and `rol
 
 A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`.
 
+A location can sit inside another, such as a dry box on a shelf in the garage, and can say how many spools it holds. Pickers then show the whole path (`Garage › Top rack › Dry box A`) and how many spots are free, or **full**. Each roll counts, and empty and archived spools don't take a spot. Filtering the dashboard by a location includes the locations inside it.
+
+## 🕑 Activity
+
+The **Activity** page (on a phone, from **Stats**; `g a`) lists who added, changed, moved, weighed, printed with, merged or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
+
 ## 🧰 Printers and equipment
 
 Select **🧰** (**Equipment** on wider screens) on the dashboard for your printers and everything else besides filament.
@@ -414,7 +420,7 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 ![The settings page](images/settings.png)
 
 - **General**: the weight under which a spool counts as low stock (200 g by default), and the currency for new spools that don't name one.
-- **Locations**: add, rename, reorder, and delete the places where your spools live. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location.
+- **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](#-ai-assistants).
 - **Notifications**: where to hear about low stock, prints needing a spool, and drying. See [notifications](#-notifications).
@@ -456,11 +462,11 @@ The top of the page shows how many spools you have (each roll counts, so a `2 ×
 
 The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
-The bar at the top of every page links to your spools, printers and equipment, prints, stats, labels and settings.
+The bar at the top of every page links to your spools, printers and equipment, prints, stats, activity (on a phone, from Stats), labels and settings.
 
 ### ⌨️ Keyboard shortcuts
 
-Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `u`, `w`, `l` or `t` goes to spools, printers and equipment, prints, stats, the wall view, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
+Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `u`, `a`, `w`, `l` or `t` goes to spools, printers and equipment, prints, stats, activity, the wall view, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
 
 ![The dashboard](images/dashboard.png)
 
@@ -511,7 +517,8 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `POST /api/admin/backups/{name}/restore` | Replace everything with a saved backup |
 | `POST /api/admin/restore` | The same, with the backup zip as the request body |
 | `GET /api/brands`, `GET /api/materials` | Lookup lists |
-| `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations |
+| `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
+| `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |
 | `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers |
 | `GET`, `PUT /api/settings` | Low-stock threshold and default currency |
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories. Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
