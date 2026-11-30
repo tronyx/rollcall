@@ -145,7 +145,7 @@
 			</p>
 		</div>
 	{:else}
-		<div class="grid gap-4 xl:grid-cols-2">
+		<div class="grid gap-4 {shown.length > 1 ? 'xl:grid-cols-2' : ''}">
 			{#each shown as { c, printer, trays } (c.printer_id)}
 				{@const doing = activity(c.live)}
 				<section class="rounded-2xl bg-slate-900 p-4 ring-1 ring-slate-800 sm:p-5">
@@ -183,7 +183,11 @@
 					{#if !trays.length}
 						<p class="text-sm text-slate-400">The printer hasn't reported its slots yet.</p>
 					{:else}
-						<ul class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+						<ul
+							class="grid grid-cols-2 gap-3 sm:grid-cols-4 {shown.length > 1
+								? ''
+								: 'lg:grid-cols-6'}"
+						>
 							{#each trays as t (t.slot)}
 								{@const s = spoolFor(c, t)}
 								{@const hex = s?.color_hex ?? t.color_hex}
@@ -194,7 +198,7 @@
 											style="background: {hex ?? 'transparent'}"
 											aria-hidden="true"
 										></span>
-										<span class="truncate text-xs text-slate-400">{t.label}</span>
+										<span class="text-xs leading-tight text-slate-400">{t.label}</span>
 									</div>
 									{#if s}
 										<a
@@ -218,7 +222,7 @@
 												style="width: {pct(s)}%"
 											></div>
 										</div>
-										<div class="mt-2 flex flex-wrap gap-1 text-[11px] font-medium">
+										<div class="mt-2 flex min-h-5 flex-wrap gap-1 text-[11px] font-medium">
 											{#if s.is_low_stock}
 												<span class="rounded-full bg-red-950 px-2 py-0.5 text-red-200">low</span>
 											{/if}

@@ -378,6 +378,22 @@ Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by br
 
 When something wears out or you give it away, edit it and tick **Retired**. Retired items are hidden unless you tick **Show retired**.
 
+### 🖥️ Wall view
+
+**🖥️ Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.
+
+## 🤖 AI assistants
+
+Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistant such as Claude can answer questions about your inventory: what's low, which PETG you have, what last month's prints cost, what's loaded in the AMS. **Settings › AI assistants** has the address, `https://<your Rollcall>/api/mcp`, and the line to add it to Claude Code:
+
+```sh
+claude mcp add --transport http rollcall https://rollcall.example.com/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+It signs in with an [API token](#-accounts-and-signing-in), so it sees what that account sees. The assistant can search spools, read one in full, and look at the inventory summary, usage stats, prints, printers and locations.
+
+Changing things is off until you tick **Allow changes** there. Then it can also log a print against a spool, set what's left on a spool, and pick the spool for a print that's waiting. Those changes show in the spool's history like any other.
+
 ## ⚙️ Settings
 
 Select **⚙️ Settings** at the top of the list. The settings page has these parts:
@@ -387,6 +403,7 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 - **General**: the weight under which a spool counts as low stock (200 g by default), and the currency for new spools that don't name one.
 - **Locations**: add, rename, reorder, and delete the places where your spools live. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
+- **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](#-ai-assistants).
 - **Notifications**: where to hear about low stock, prints needing a spool, and drying. See [notifications](#-notifications).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
@@ -430,7 +447,7 @@ The bar at the top of every page links to your spools, printers and equipment, p
 
 ### ⌨️ Keyboard shortcuts
 
-Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `u`, `l` or `t` goes to spools, printers and equipment, prints, stats, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
+Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `u`, `w`, `l` or `t` goes to spools, printers and equipment, prints, stats, the wall view, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
 
 ![The dashboard](images/dashboard.png)
 
@@ -488,6 +505,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`) or skip it (`skip: true`); undo one. `PUT` sets `{ "project_id", "outcome" }`, where `outcome` is `success` or `failed` |
 | `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is |
 | `GET /api/stats` | Dashboard numbers |
+| `POST /api/mcp` | The MCP server for AI assistants (Streamable HTTP, JSON-RPC). `GET`, `PUT /api/mcp/settings` with `{ "write" }` turns changes on or off |
 | `POST /api/spools/scale` | A scale's reading: `{ "spool", "tag_uid", "weight_g" }`. See [a scale](#%EF%B8%8F-a-scale-that-reads-nfc-tags) |
 | `GET`, `POST /api/notifications/channels`; `PUT`, `DELETE /api/notifications/channels/{id}`; `POST .../{id}/test` | Where your notifications go. The token is never sent back; `token_set` says there is one |
 | `GET`, `PUT /api/admin/integrations` | The mail server and MQTT broker (admins) |
