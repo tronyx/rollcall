@@ -341,6 +341,32 @@ pub async fn update_spool(
             .bind(id),
         )
         .await?;
+    // More or fewer spools add or take off whole spools of filament. What's
+    // left can't stay above what the entry now holds (with the 10% the
+    // database allows for overfill), so a smaller entry is cut down to full.
+    let mut target = cur.remaining_weight_g;
+    let mut notes = Vec::new();
+    if input.spool_count != cur.spool_count {
+        let change = per_spool(input.initial_weight_g, input.spool_count)
+            * (Decimal::from(input.spool_count) - Decimal::from(cur.spool_count));
+        target = (target + change).max(Decimal::ZERO);
+        notes.push(format!(
+            "Spools: {} → {}",
+            cur.spool_count, input.spool_count
+        ));
+    }
+    if target > input.initial_weight_g * MAX_OVERFILL {
+        target = input.initial_weight_g;
+        notes.push("cut down to the new net weight".into());
+    }
+    let delta = target - cur.remaining_weight_g;
+    // Whole spools coming or going don't open a sealed one.
+    let status = match input.status {
+        _ if delta.is_zero() => input.status,
+        _ if target.is_zero() => SpoolStatus::Empty,
+        SpoolStatus::Empty => SpoolStatus::Active,
+        other => other,
+    };
     tx.run(
         q(r#"
         UPDATE spools SET
@@ -365,14 +391,15 @@ pub async fn update_spool(
             emptied_at = CASE WHEN $5 = 'empty' THEN coalesce(emptied_at, $18) END,
             updated_at = $18,
             is_refill  = $19,
-            spool_count = $20
+            spool_count = $20,
+            remaining_weight_g = $21
         WHERE id = $1
         "#)
         .bind(id)
         .bind(input.filament_id)
         .bind(trim_opt(input.label_code))
         .bind(input.location_id)
-        .bind(input.status)
+        .bind(status)
         .bind(input.initial_weight_g)
         .bind(input.tare_weight_g)
         .bind(input.purchase_price)
@@ -387,45 +414,27 @@ pub async fn update_spool(
         .bind(trim_opt(input.discount_note))
         .bind(at)
         .bind(input.is_refill)
-        .bind(input.spool_count as i32),
+        .bind(input.spool_count as i32)
+        .bind(target),
     )
     .await?;
 
-    // More or fewer spools add or take off whole spools of filament.
-    if input.spool_count != cur.spool_count {
-        let change = per_spool(input.initial_weight_g, input.spool_count)
-            * (Decimal::from(input.spool_count) - Decimal::from(cur.spool_count));
-        let target = (cur.remaining_weight_g + change).max(Decimal::ZERO);
-        let delta = target - cur.remaining_weight_g;
-        if !delta.is_zero() {
-            let status = next_status(input.status, target, delta);
-            tx.run(
-                q(r#"
-            UPDATE spools SET
-                remaining_weight_g = $2,
-                status     = $3,
-                emptied_at = CASE WHEN $3 = 'empty' THEN coalesce(emptied_at, $4) END
-            WHERE id = $1
-            "#)
-                .bind(id)
-                .bind(target)
-                .bind(status)
-                .bind(at),
-            )
-            .await?;
-            let note = format!("Spools: {} → {}", cur.spool_count, input.spool_count);
-            log_event(
-                &mut tx,
-                id,
-                WeightEventKind::Correction,
-                delta,
-                target,
-                None,
-                None,
-                Some(note),
-            )
-            .await?;
+    if !delta.is_zero() {
+        let mut note = notes.join(", ");
+        if let Some(first) = note.get_mut(0..1) {
+            first.make_ascii_uppercase();
         }
+        log_event(
+            &mut tx,
+            id,
+            WeightEventKind::Correction,
+            delta,
+            target,
+            None,
+            None,
+            Some(note),
+        )
+        .await?;
     }
     tx.commit().await?;
     get_spool(pool, me, id).await
