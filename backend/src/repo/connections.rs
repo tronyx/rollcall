@@ -5,6 +5,7 @@ use crate::{
     error::{AppError, AppResult},
     models::{ConnectionKind, PrinterSlot, SaveConnection, trim_opt},
 };
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// A connection as stored, secret included. Never sent to a browser.
@@ -255,4 +256,113 @@ pub async fn set_slot(
     }
     tx.commit().await?;
     slots(pool, printer_id).await
+}
+
+/// What a slot held, as last matched: the tag the printer read and the
+/// spool picked for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagSeen {
+    pub tag: String,
+    pub spool_id: Option<Uuid>,
+}
+
+/// Matches the RFID tags a printer reads to spools. A tag linked to a spool
+/// puts that spool in its slot. A spool picked for a slot whose tag isn't
+/// linked yet gets linked, and picking another spool while the same tag
+/// stays in the slot moves the link to it. A tag is on one spool at a time.
+/// Returns what each tagged slot holds now, and whether anything changed.
+pub async fn match_tags(
+    pool: &Db,
+    owner: Uuid,
+    printer_id: Uuid,
+    tags: &[(i16, String)],
+    before: &BTreeMap<i16, TagSeen>,
+) -> AppResult<(BTreeMap<i16, TagSeen>, bool)> {
+    let mut changed = false;
+    let mut cleared = BTreeMap::new();
+    let mut current = slots(pool, printer_id).await?;
+    for (slot, tag) in tags {
+        let picked = current.iter().find(|s| s.slot == *slot).map(|s| s.spool_id);
+        let prev = before.get(slot).filter(|p| p.tag == *tag);
+        // The same spool still in the slot, but someone picked another.
+        let repicked = prev.is_some_and(|p| p.spool_id != picked) && picked.is_some();
+        // Someone emptied the slot by hand: leave it until the spool changes.
+        if let Some(p) = prev.filter(|p| p.spool_id.is_some() && picked.is_none()) {
+            cleared.insert(*slot, p.spool_id);
+            continue;
+        }
+        let linked: Option<Uuid> = if repicked {
+            None
+        } else {
+            pool.column(
+                q(format!(
+                    "SELECT s.id FROM spools s WHERE s.printer_tag = $1 AND {} IN ('owner', 'edit') \
+                     ORDER BY (s.owner_id = $2) DESC, s.updated_at DESC LIMIT 1",
+                    super::spool_access("s.owner_id", "s.location_id", "$2")
+                ))
+                .bind(tag)
+                .bind(owner),
+            )
+            .await?
+            .into_iter()
+            .next()
+        };
+        match (linked, picked) {
+            (Some(spool), p) if p != Some(spool) => {
+                current = set_slot(pool, owner, printer_id, *slot, Some(spool)).await?;
+                changed = true;
+            }
+            (None, Some(spool)) => {
+                let has: Option<String> = pool
+                    .scalar(q("SELECT printer_tag FROM spools WHERE id = $1").bind(spool))
+                    .await?;
+                if repicked || has.is_none() {
+                    link_tag(pool, owner, spool, tag).await?;
+                } else {
+                    // The picked spool has its own tag, so another spool
+                    // was loaded: the slot needs picking again.
+                    current = set_slot(pool, owner, printer_id, *slot, None).await?;
+                }
+                changed = true;
+            }
+            _ => {}
+        }
+    }
+    let seen = tags
+        .iter()
+        .map(|(slot, tag)| {
+            let spool_id = match cleared.get(slot) {
+                Some(was) => *was,
+                None => current.iter().find(|s| s.slot == *slot).map(|s| s.spool_id),
+            };
+            (
+                *slot,
+                TagSeen {
+                    tag: tag.clone(),
+                    spool_id,
+                },
+            )
+        })
+        .collect();
+    Ok((seen, changed))
+}
+
+/// Links a printer's RFID tag to a spool, taking it off any other.
+async fn link_tag(pool: &Db, owner: Uuid, spool_id: Uuid, tag: &str) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    tx.run(
+        q("UPDATE spools SET printer_tag = NULL WHERE owner_id = $1 AND printer_tag = $2 AND id <> $3")
+            .bind(owner)
+            .bind(tag)
+            .bind(spool_id),
+    )
+    .await?;
+    tx.run(
+        q("UPDATE spools SET printer_tag = $1 WHERE id = $2")
+            .bind(tag)
+            .bind(spool_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }

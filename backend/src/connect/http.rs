@@ -98,6 +98,7 @@ pub fn tool_trays(tools: usize, sliced: Option<&SlicedPrint>) -> Vec<Tray> {
                 },
                 filament_type: s.and_then(|s| s.filament_type.clone()),
                 color_hex: s.and_then(|s| s.color_hex.clone()),
+                tag: None,
                 name: s.and_then(|s| s.profile.clone()),
             }
         })

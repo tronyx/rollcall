@@ -21,6 +21,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - **Wall view** (`/wall`, from the Printers page): a full-screen page for a screen by the printers, with each connected printer's state and progress and the spool in each slot, its grams left and tags. Refreshes by itself and keeps the screen awake.
 - An MCP server at `/api/mcp`, so AI assistants such as Claude can search spools and read prints, usage and printers with an API token. Logging prints, setting what's left and picking a print's spool need **Allow changes** under **Settings › AI assistants**, which is off by default.
 - A migration for each database adds the columns, and backups include them.
+- Bambu Lab RFID: a Bambu spool's RFID tag, read by the AMS, is linked to its Rollcall spool the first time you pick it for the slot. After that, loading it into any AMS slot puts it there by itself, and loading another spool in its place empties the slot for a pick. The spool page shows the link, with **Forget tag** (`DELETE /api/spools/{id}/printer-tag`); spools get `printer_tag`, and printer trays `tag`.
 - [Reverse proxy](docs/reverse-proxy.md) docs: tested setups for nginx, Nginx Proxy Manager, Apache, Caddy, Traefik and HAProxy, notes for Cloudflare Tunnel, and each under a sub-path.
 - A [sponsoring page](.github/SPONSORS.md), linked from the README: GitHub Sponsors, where the money goes, and other ways to help.
 

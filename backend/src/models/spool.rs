@@ -42,6 +42,9 @@ pub struct SpoolView {
     pub discounted: bool,
     pub discount_note: Option<String>,
     pub lot_number: Option<String>,
+    /// The RFID tag a printer reads on the spool, linked by itself the
+    /// first time it's in a slot (a Bambu Lab spool's tray UUID).
+    pub printer_tag: Option<String>,
     pub opened_at: Option<DateTime<Utc>>,
     pub last_dried_at: Option<DateTime<Utc>>,
     pub emptied_at: Option<DateTime<Utc>>,

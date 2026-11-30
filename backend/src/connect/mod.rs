@@ -24,7 +24,12 @@ use crate::{
     repo::{connections, connections::Stored, prints},
 };
 use rust_decimal::Decimal;
-use std::{collections::HashMap, io, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    io,
+    sync::Arc,
+    time::Duration,
+};
 use tokio::{
     sync::{Mutex, RwLock},
     task::JoinHandle,
@@ -170,6 +175,23 @@ async fn announce(pool: &Db, events: &Events, owner: Uuid) {
     }
 }
 
+/// How often a printer's RFID tags are matched again when none changed.
+const TAG_CHECK: Duration = Duration::from_secs(30);
+
+/// Tells the owner's open pages that a slot's spool changed.
+async fn announce_slots(pool: &Db, events: &Events, owner: Uuid) {
+    let users = events::audience(pool, owner)
+        .await
+        .unwrap_or_else(|_| vec![owner]);
+    for topic in ["printers", "spools"] {
+        events.send(Change {
+            topic: topic.into(),
+            client: None,
+            users: users.clone(),
+        });
+    }
+}
+
 /// The share of a print's filament used when it stopped at `percent`.
 pub fn part_of(print: &SlicedPrint, percent: u8) -> SlicedPrint {
     let mut out = print.clone();
@@ -211,6 +233,9 @@ pub async fn follow_bambu(
     // The 3MF of the print running now, read when it started.
     let fetched: Arc<Mutex<Option<(String, SlicedPrint)>>> = Arc::default();
     let mut wait = Duration::from_secs(5);
+    // RFID tags in the slots, as last matched to spools, and when.
+    let mut tags_seen: BTreeMap<i16, connections::TagSeen> = BTreeMap::new();
+    let mut tags_checked = tokio::time::Instant::now();
     loop {
         live.write().await.state = LinkState::Connecting;
         let started = tokio::time::Instant::now();
@@ -228,6 +253,30 @@ pub async fn follow_bambu(
                     let mut l = live.write().await;
                     tracker.live(&mut l);
                     l.last_seen_at = Some(chrono::Utc::now());
+                }
+                // Checked when a tag comes or goes, and every half minute
+                // for a spool picked by hand.
+                let tags: Vec<(i16, String)> = tracker
+                    .trays
+                    .iter()
+                    .filter_map(|t| Some((t.slot, t.tag.clone()?)))
+                    .collect();
+                let moved = tags.len() != tags_seen.len()
+                    || tags
+                        .iter()
+                        .any(|(slot, tag)| tags_seen.get(slot).is_none_or(|s| s.tag != *tag));
+                if moved || (!tags.is_empty() && tags_checked.elapsed() > TAG_CHECK) {
+                    tags_checked = tokio::time::Instant::now();
+                    match connections::match_tags(&pool, owner, printer_id, &tags, &tags_seen).await
+                    {
+                        Ok((seen, changed)) => {
+                            tags_seen = seen;
+                            if changed {
+                                announce_slots(&pool, &events, owner).await;
+                            }
+                        }
+                        Err(e) => tracing::warn!("printer {printer_id}: matching tags: {e}"),
+                    }
                 }
                 for job in jobs {
                     match job {
