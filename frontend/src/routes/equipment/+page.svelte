@@ -137,12 +137,21 @@
 {/if}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h2 class="text-lg font-semibold">
+	<h2 class="flex flex-wrap items-baseline gap-x-3 text-lg font-semibold">
 		{selectedPrinter
 			? `For ${selectedPrinter.name}`
 			: filter.printer === 'none'
 				? 'Not tied to a printer'
 				: 'Equipment and accessories'}
+		{#if filter.printer}
+			<button
+				type="button"
+				onclick={() => (filter.printer = '')}
+				class="text-sm font-semibold text-orange-700 dark:text-orange-400"
+			>
+				× Show all
+			</button>
+		{/if}
 	</h2>
 	{#if editing === null}
 		<button
