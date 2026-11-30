@@ -6,6 +6,7 @@
 	import { api, ApiError, handleSignedOut } from '#lib/api/client.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import AppNav from '#lib/components/AppNav.svelte';
+	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
 	import { onMount } from 'svelte';
 
 	let { children } = $props();
@@ -43,7 +44,7 @@
 			{loadError}
 		</p>
 	{:else if checked && (session.user || onLogin)}
-		{#if !onLogin}<AppNav />{/if}
+		{#if !onLogin}<AppNav /><ShortcutHelp />{/if}
 		{@render children()}
 	{/if}
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Location,
@@ -250,18 +251,12 @@
 						</p>
 					</div>
 					{#if confirmId === l.id}
-						<span class="text-xs text-slate-600 dark:text-slate-300">
-							Spools here lose their location.
-						</span>
-						<button
-							type="button"
-							class="text-sm font-semibold text-red-600 dark:text-red-400"
-							disabled={busy}
-							onclick={() => remove(l.id)}
-						>
-							Delete
-						</button>
-						<button type="button" class="text-sm" onclick={() => (confirmId = null)}>Cancel</button>
+						<ConfirmInline
+							message="Delete {l.name}? Spools here lose their location."
+							{busy}
+							onconfirm={() => remove(l.id)}
+							oncancel={() => (confirmId = null)}
+						/>
 					{:else}
 						<button
 							type="button"

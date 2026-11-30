@@ -214,6 +214,8 @@ Rollcall can take the filament each print uses off the right spool by itself, in
 - **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer.
 - **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
 
+A print with more than one filament waiting gets **Take all**, which takes each from the spool shown for it. Prints show what their filament cost when the spools have a purchase price.
+
 Prints you log by hand with **Log print** on a spool's card or page show on the **Prints** page too. Undo on the card or in the spool's history removes the print again, and deleting it on the Prints page puts the filament back.
 
 Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
@@ -365,7 +367,13 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search and filter by material, brand, color, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
 
+The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
+
 The bar at the top of every page links to your spools, printers and equipment, prints, labels and settings.
+
+### ⌨️ Keyboard shortcuts
+
+Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `l` or `t` goes to spools, printers and equipment, prints, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
 
 ![The dashboard](images/dashboard.png)
 

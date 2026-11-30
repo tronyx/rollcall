@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	changesSpoolCount,
+	money,
+	valueLeft,
 	netWeight,
 	spoolsLeft,
 	acquiredLine,
@@ -119,5 +121,18 @@ describe('changesSpoolCount', () => {
 		expect(changesSpoolCount({ kind: 'correction', note: 'Spools: 2 → 3' })).toBe(true);
 		expect(changesSpoolCount({ kind: 'correction', note: 'Set on the spool page' })).toBe(false);
 		expect(changesSpoolCount({ kind: 'quick_adjust', note: null })).toBe(false);
+	});
+});
+
+describe('money', () => {
+	it('formats and values what is left', () => {
+		expect(money(12.4, 'USD')).toMatch(/12\.40/);
+		expect(money(3, 'ZZ')).toBe('3.00 ZZ');
+		expect(valueLeft({ purchase_price: 20, initial_weight_g: 1000, remaining_weight_g: 250 })).toBe(
+			5
+		);
+		expect(
+			valueLeft({ purchase_price: null, initial_weight_g: 1000, remaining_weight_g: 250 })
+		).toBeNull();
 	});
 });

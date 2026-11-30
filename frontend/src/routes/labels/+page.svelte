@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -326,14 +327,12 @@
 							Save as new
 						</button>
 						{#if confirmDeleteTemplate}
-							<button
-								type="button"
-								disabled={designBusy}
-								onclick={deleteTemplate}
-								class="rounded-lg bg-red-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-							>
-								Delete “{template.name}”
-							</button>
+							<ConfirmInline
+								message="Delete “{template.name}”?"
+								busy={designBusy}
+								onconfirm={deleteTemplate}
+								oncancel={() => (confirmDeleteTemplate = false)}
+							/>
 						{:else}
 							<button
 								type="button"
@@ -403,6 +402,7 @@
 			<div class="mt-3 flex flex-wrap items-center gap-2">
 				<input
 					type="search"
+					data-shortcut="search"
 					bind:value={q}
 					placeholder="Filter by color, brand, material…"
 					class="{input} max-w-xs"

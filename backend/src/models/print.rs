@@ -46,6 +46,10 @@ pub struct PrintSpool {
     pub color_name: String,
     pub color_hex: Option<String>,
     pub remaining_weight_g: Decimal,
+    /// What the slot's grams cost, from the spool's purchase price; `None`
+    /// without a price.
+    pub cost: Option<Decimal>,
+    pub currency: String,
 }
 
 /// `GET /api/prints`.

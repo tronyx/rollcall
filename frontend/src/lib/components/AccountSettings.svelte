@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -173,19 +174,11 @@
 							</div>
 						</div>
 						{#if confirmToken === t.id}
-							<span class="flex gap-2">
-								<button
-									type="button"
-									disabled={busy}
-									class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white"
-									onclick={() => deleteToken(t.id)}
-								>
-									Delete
-								</button>
-								<button type="button" class={button} onclick={() => (confirmToken = null)}>
-									Keep
-								</button>
-							</span>
+							<ConfirmInline
+								{busy}
+								onconfirm={() => deleteToken(t.id)}
+								oncancel={() => (confirmToken = null)}
+							/>
 						{:else}
 							<button type="button" class={button} onclick={() => (confirmToken = t.id)}>
 								Delete

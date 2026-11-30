@@ -546,6 +546,11 @@ struct SlotJoin {
     spool_color_hex: Option<String>,
     #[sqlx(try_from = "OptDec")]
     remaining_weight_g: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    initial_weight_g: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    purchase_price: Option<Decimal>,
+    currency: Option<String>,
 }
 
 async fn load(
@@ -585,7 +590,7 @@ async fn load(
                sp.filament_id AS profile_filament_id,
                s.label_code, b.name AS brand_name, m.code AS material_code,
                f.product_name, f.color_name, f.color_hex AS spool_color_hex,
-               s.remaining_weight_g
+               s.remaining_weight_g, s.initial_weight_g, s.purchase_price, s.currency
         FROM print_slots ps
         LEFT JOIN slicer_profiles sp ON sp.name = ps.profile_name AND sp.owner_id = $1
         LEFT JOIN spools s    ON s.id = ps.spool_id
@@ -630,6 +635,8 @@ async fn load(
                         color_name,
                         color_hex: r.spool_color_hex,
                         remaining_weight_g: remaining,
+                        cost: cost(r.grams, r.purchase_price, r.initial_weight_g),
+                        currency: r.currency.unwrap_or_else(|| "USD".into()),
                     })
                 }
                 _ => None,
@@ -653,6 +660,14 @@ async fn load(
             printer_name: p.printer_name,
         })
         .collect())
+}
+
+/// The price of `grams` from a spool's price for its whole weight, to the cent.
+fn cost(grams: Decimal, price: Option<Decimal>, weight: Option<Decimal>) -> Option<Decimal> {
+    match (price, weight) {
+        (Some(p), Some(w)) if w > Decimal::ZERO => Some((p * grams / w).round_dp(2)),
+        _ => None,
+    }
 }
 
 /// Records that a slicer preset is this filament (on export from Rollcall).
@@ -707,4 +722,19 @@ pub async fn delete_profile(pool: &Db, me: Uuid, name: &str) -> AppResult<()> {
         return Err(AppError::NotFound("slicer profile"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_decimal_macros::dec;
+
+    #[test]
+    fn slot_cost() {
+        assert_eq!(
+            super::cost(dec!(50), Some(dec!(20)), Some(dec!(1000))),
+            Some(dec!(1.00))
+        );
+        assert_eq!(super::cost(dec!(50), None, Some(dec!(1000))), None);
+        assert_eq!(super::cost(dec!(50), Some(dec!(20)), Some(dec!(0))), None);
+    }
 }

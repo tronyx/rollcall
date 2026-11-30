@@ -563,6 +563,9 @@ export interface PrintSlot {
 		color_name: string;
 		color_hex: string | null;
 		remaining_weight_g: number;
+		/** What this slot's grams cost, from the spool's price; null without one. */
+		cost: number | null;
+		currency: string;
 	} | null;
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Printer, TunedSettings, TunedValues } from '#lib/api/types.ts';
@@ -419,21 +420,11 @@
 							{/if}
 							<div class="mt-2 text-right" class:hidden={readonly}>
 								{#if confirmDelete === row.id}
-									<span class="text-sm">Delete these settings?</span>
-									<button
-										type="button"
-										class="ml-2 text-sm font-semibold text-red-600 dark:text-red-400"
-										onclick={() => remove(row)}
-									>
-										Delete
-									</button>
-									<button
-										type="button"
-										class="ml-2 text-sm font-semibold"
-										onclick={() => (confirmDelete = null)}
-									>
-										Keep
-									</button>
+									<ConfirmInline
+										message="Delete these settings?"
+										onconfirm={() => remove(row)}
+										oncancel={() => (confirmDelete = null)}
+									/>
 								{:else}
 									<button
 										type="button"

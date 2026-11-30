@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Spool } from '#lib/api/types.ts';
-import { filtering, fromParams, sortSpools, toParams } from './spoolList.ts';
+import { colorFamily, filtering, fromParams, sortSpools, toParams } from './spoolList.ts';
 
 const spool = (id: string, remaining: number, hex: string | null, updated: string) =>
 	({ id, remaining_weight_g: remaining, color_hex: hex, updated_at: updated }) as Spool;
@@ -11,8 +11,12 @@ describe('dashboard address', () => {
 		expect(q).toBe('?q=bambu&brand_id=b1&low_stock=1&sort=remaining');
 		expect(fromParams(new URLSearchParams(q))).toEqual({
 			filter: { q: 'bambu', brand_id: 'b1', low_stock: true },
-			sort: 'remaining'
+			sort: 'remaining',
+			hue: ''
 		});
+		expect(toParams({}, 'default', 'blue')).toBe('?hue=blue');
+		expect(fromParams(new URLSearchParams('hue=blue')).hue).toBe('blue');
+		expect(fromParams(new URLSearchParams('hue=plaid')).hue).toBe('');
 	});
 	it('is empty with nothing set, and ignores unknown sorts', () => {
 		expect(toParams({ include_empty: false }, 'default')).toBe('');
@@ -41,5 +45,23 @@ describe('sorting', () => {
 	});
 	it('leaves the server order alone by default', () => {
 		expect(sortSpools(list, 'default')).toBe(list);
+	});
+});
+
+describe('color families', () => {
+	it('sorts common filament colors into chips', () => {
+		expect(colorFamily('#000000')).toBe('black');
+		expect(colorFamily('#FFFFFF')).toBe('white');
+		expect(colorFamily('#F5F5F0')).toBe('white');
+		expect(colorFamily('#808080')).toBe('grey');
+		expect(colorFamily('#FF0000')).toBe('red');
+		expect(colorFamily('#FF8000')).toBe('orange');
+		expect(colorFamily('#8B4513')).toBe('brown');
+		expect(colorFamily('#FFE000')).toBe('yellow');
+		expect(colorFamily('#00AE42')).toBe('green');
+		expect(colorFamily('#0A2CA5')).toBe('blue');
+		expect(colorFamily('#7B2FBE')).toBe('purple');
+		expect(colorFamily('#F55A9A')).toBe('pink');
+		expect(colorFamily(null)).toBeNull();
 	});
 });

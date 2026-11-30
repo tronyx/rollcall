@@ -1,11 +1,12 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Print, PrintSlot, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
-	import { dateTime, grams } from '#lib/util/format.ts';
-	import { gcodeSummary, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
+	import { dateTime, grams, money } from '#lib/util/format.ts';
+	import { gcodeSummary, printCost, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
 
@@ -88,6 +89,32 @@
 			});
 			// With "Needs a spool" showing, the print may drop out of the list.
 			if (spool) notice = `Took ${grams(s.grams)} from ${spoolLabel(spool)} for ${p.name}.`;
+			return updated;
+		});
+	}
+
+	/** The pending slots that have a spool to take from. */
+	function ready(p: Print): PrintSlot[] {
+		return p.slots.filter(
+			(s) => s.status === 'pending' && (picked[key(p, s)] ?? spoolChoices(s, spools)[0]?.id)
+		);
+	}
+
+	/** Takes every waiting filament of a print from the spool shown for it. */
+	function takeAll(p: Print) {
+		const slots = ready(p);
+		notice = null;
+		act(p.id, async () => {
+			let updated: Print | undefined;
+			for (const s of slots) {
+				const k = key(p, s);
+				updated = await api.assignPrintSlot(p.id, s.slot, {
+					spool_id: (picked[k] ?? spoolChoices(s, spools)[0]?.id)!,
+					remember: remember[k] ?? true
+				});
+			}
+			const total = slots.reduce((g, s) => g + s.grams, 0);
+			notice = `Took ${grams(total)} for ${p.name}.`;
 			return updated;
 		});
 	}
@@ -189,8 +216,8 @@
 				save it somewhere it can stay.
 			</li>
 			<li>
-				Create an API token under <a href={resolve('/settings')} class={small}>
-					Settings › API tokens
+				Create an API token under <a href={resolve('/settings') + '#account'} class={small}>
+					Settings › Your account
 				</a>, and copy it.
 			</li>
 			<li>
@@ -282,35 +309,42 @@
 							{#if p.printer_name}· from {p.printer_name}{/if}
 							{#if p.slicer}· {p.slicer}{/if}
 							{#if p.printer_preset}· {p.printer_preset}{/if}
+							{#if printCost(p)}
+								{@const c = printCost(p)!}
+								·
+								<span title={c.partial ? 'Only the filament with a price' : undefined}>
+									{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)}
+								</span>
+							{/if}
 						</p>
 					</div>
 					{#if confirmDelete === p.id}
-						<div class="text-sm">
-							Delete and put the filament back?
+						<ConfirmInline
+							message="Delete and put the filament back?"
+							busy={busy === p.id}
+							onconfirm={() => removePrint(p)}
+							oncancel={() => (confirmDelete = null)}
+						/>
+					{:else}
+						<div class="flex flex-wrap items-center gap-2">
+							{#if ready(p).length > 1}
+								<button
+									type="button"
+									class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
+									disabled={busy !== null}
+									onclick={() => takeAll(p)}
+								>
+									Take all {grams(ready(p).reduce((g, s) => g + s.grams, 0))}
+								</button>
+							{/if}
 							<button
 								type="button"
-								class="ml-2 font-semibold text-red-600 dark:text-red-400"
-								disabled={busy === p.id}
-								onclick={() => removePrint(p)}
+								class="-my-1 rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+								onclick={() => (confirmDelete = p.id)}
 							>
-								Delete
-							</button>
-							<button
-								type="button"
-								class="ml-2 font-semibold"
-								onclick={() => (confirmDelete = null)}
-							>
-								Keep
+								Didn't print it…
 							</button>
 						</div>
-					{:else}
-						<button
-							type="button"
-							class="-my-1 rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
-							onclick={() => (confirmDelete = p.id)}
-						>
-							Didn't print it…
-						</button>
 					{/if}
 				</div>
 
@@ -338,7 +372,9 @@
 											href={resolve('/spools/[id]', { id: s.spool_id })}
 											class="min-w-0 truncate text-emerald-700 hover:underline dark:text-emerald-400"
 										>
-											✓ Taken from {spoolLabel(s.spool)}
+											✓ Taken from {spoolLabel(s.spool)}{s.spool.cost != null
+												? ` · ${money(s.spool.cost, s.spool.currency)}`
+												: ''}
 										</a>
 									{:else}
 										<span class="text-emerald-700 dark:text-emerald-400">✓ Logged</span>

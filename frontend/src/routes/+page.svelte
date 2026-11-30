@@ -16,14 +16,18 @@
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
+	import SpoolRow from '#lib/components/SpoolRow.svelte';
 	import StatTiles from '#lib/components/StatTiles.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
+	import { typing } from '#lib/util/shortcuts.ts';
 	import { onMount, untrack } from 'svelte';
 	import {
+		colorFamily,
 		filtering,
 		fromParams,
 		sortSpools,
 		toParams,
+		type ColorFamily,
 		type SpoolSort
 	} from '#lib/util/spoolList.ts';
 
@@ -37,8 +41,31 @@
 	const initial = fromParams(page.url.searchParams);
 	let filter = $state<SpoolFilter>(initial.filter);
 	let sort = $state<SpoolSort>(initial.sort);
-	const shown = $derived(sortSpools(spools, sort));
-	const narrowed = $derived(filtering(filter));
+	let hue = $state<ColorFamily | ''>(initial.hue);
+	// Cards or rows: a per-browser preference, so it isn't in the address.
+	const VIEW_KEY = 'rollcall.compact';
+	let compact = $state(readCompact());
+	function readCompact(): boolean {
+		try {
+			return localStorage.getItem(VIEW_KEY) === '1';
+		} catch {
+			return false;
+		}
+	}
+	$effect(() => {
+		try {
+			localStorage.setItem(VIEW_KEY, compact ? '1' : '0');
+		} catch {
+			// Private windows may refuse; the view still works for this visit.
+		}
+	});
+	const hues = $derived([
+		...new Set(spools.map((s) => colorFamily(s.color_hex)).filter((h) => h !== null))
+	]);
+	const shown = $derived(
+		sortSpools(hue ? spools.filter((s) => colorFamily(s.color_hex) === hue) : spools, sort)
+	);
+	const narrowed = $derived(filtering(filter) || !!hue);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let addOpen = $state(false);
@@ -104,7 +131,7 @@
 	// Reload when filters change, debounced so typing in search doesn't spam the API.
 	$effect(() => {
 		const snapshot = $state.snapshot(filter) as SpoolFilter;
-		const query = toParams(snapshot, sort);
+		const query = toParams(snapshot, sort, hue);
 		const t = setTimeout(() => {
 			loadSpools(snapshot);
 			untrack(() => {
@@ -130,6 +157,16 @@
 		loadLookups().catch(() => {});
 	}
 </script>
+
+<svelte:window
+	onkeydown={(e) => {
+		if (typing(e) || addOpen) return;
+		if (e.key === 'n') {
+			e.preventDefault();
+			addOpen = true;
+		} else if (e.key === 'v') compact = !compact;
+	}}
+/>
 
 <!-- Every page names itself; without this the tab kept the last page's name. -->
 <svelte:head>
@@ -171,7 +208,10 @@
 		<FilterBar
 			bind:filter
 			bind:sort
-			count={loading ? null : spools.length}
+			bind:hue
+			bind:compact
+			{hues}
+			count={loading ? null : shown.length}
 			{brands}
 			{materials}
 			{locations}
@@ -190,7 +230,7 @@
 
 	{#if loading}
 		<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading spools…</p>
-	{:else if spools.length === 0}
+	{:else if shown.length === 0}
 		<div
 			class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-slate-700"
 		>
@@ -215,16 +255,25 @@
 			{/if}
 		</div>
 	{:else}
-		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-			{#each shown as spool (spool.id)}
-				<SpoolCard {spool} {onChanged} />
-			{/each}
-		</div>
+		{#if compact}
+			<ul
+				class="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800"
+			>
+				{#each shown as spool (spool.id)}
+					<SpoolRow {spool} />
+				{/each}
+			</ul>
+		{:else}
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+				{#each shown as spool (spool.id)}
+					<SpoolCard {spool} {onChanged} />
+				{/each}
+			</div>
+		{/if}
 	{/if}
 </div>
 
-<!-- Thumb-reachable add button on phones, with room below the last card. -->
-<div class="h-20 sm:hidden" aria-hidden="true"></div>
+<!-- Thumb-reachable add button on phones; the layout leaves room below the last card. -->
 <button
 	type="button"
 	onclick={() => (addOpen = true)}
