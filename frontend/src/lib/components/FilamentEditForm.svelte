@@ -57,7 +57,8 @@
 				density_g_cm3: num(form.density_g_cm3),
 				td_value: num(form.td_value),
 				source_url: blank(form.source_url),
-				image_url: blank(form.image_url)
+				image_url: blank(form.image_url),
+				is_abrasive: form.is_abrasive
 			});
 			onSaved(updated);
 		} catch (err) {
@@ -185,6 +186,21 @@
 			bind:value={form.td_value}
 			class={input}
 		/>
+	</label>
+	<label>
+		<span class={label}>Abrasive</span>
+		<select
+			class={input}
+			value={form.is_abrasive == null ? '' : String(form.is_abrasive)}
+			onchange={(e) => {
+				const v = e.currentTarget.value;
+				form.is_abrasive = v === '' ? null : v === 'true';
+			}}
+		>
+			<option value="">As its material is</option>
+			<option value="true">Yes, needs a hardened nozzle</option>
+			<option value="false">No</option>
+		</select>
 	</label>
 	<label>
 		<span class={label}>Density (g/cm³)</span>

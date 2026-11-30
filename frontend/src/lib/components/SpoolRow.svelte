@@ -28,6 +28,13 @@
 			>
 				{spool.color_name}
 			</a>
+			{#if spool.needs_drying}
+				<span
+					class="rounded-full bg-amber-100 px-1.5 text-[11px] font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+				>
+					dry
+				</span>
+			{/if}
 			{#if spool.is_low_stock && spool.remaining_weight_g > 0}
 				<span
 					class="rounded-full bg-red-100 px-1.5 text-[11px] font-medium text-red-800 dark:bg-red-950 dark:text-red-200"

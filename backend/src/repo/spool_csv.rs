@@ -339,6 +339,7 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
     }
 
     let mut filament = NewFilament {
+        is_abrasive: None,
         brand_name: required("brand")?,
         material_code: material,
         product_name: text("product"),

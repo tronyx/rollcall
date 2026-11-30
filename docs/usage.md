@@ -99,6 +99,9 @@ Select a spool's color name to open its page. It has:
 - **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
 - **Filament**: edit the brand, material, color, swatch, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
 - **Humidity**: hygrometer readings for this spool. See below.
+- **Dry by**: for an open spool, when its material says it's due for drying, counted from when it was opened or last dried. Past that, the spool gets a **needs drying** tag; **Dried it today** starts the count again. Admins set the days per material under **Settings › Materials**, along with the default temperatures, drying settings and density that new filaments start from.
+- **Abrasive**: carbon and glass fibre filaments wear out brass nozzles. They're marked from their material (change it under the filament's **Abrasive**), and Rollcall warns when one goes in a printer slot of a printer without **Hardened nozzle** ticked.
+- How many metres are left, worked out from the filament's density and diameter.
 - **Tuned settings**: what you've dialed in for this filament on each printer. See below.
 - **Delete spool**: removes the spool and its history. To keep the history, set the status to `archived` instead.
 

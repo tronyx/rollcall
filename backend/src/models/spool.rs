@@ -73,6 +73,26 @@ pub struct SpoolView {
     /// The owner's custom fields, each with this spool's value or null.
     #[sqlx(skip)]
     pub custom: Vec<super::CustomValue>,
+    /// Abrasive filament: the filament's own flag, else its material's.
+    pub is_abrasive: bool,
+    /// Days its material stays dry once open.
+    #[serde(skip)]
+    pub dry_after_days: Option<i32>,
+    /// The filament's density, else its material's.
+    #[serde(skip)]
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub density_g_cm3: Option<Decimal>,
+    /// When an open spool is due for drying: its material's days after it
+    /// was last dried or opened. `None` for sealed or used-up spools, and
+    /// materials without a drying reminder. Computed.
+    #[sqlx(skip)]
+    pub dry_by: Option<DateTime<Utc>>,
+    /// `dry_by` has passed. Computed.
+    #[sqlx(skip)]
+    pub needs_drying: bool,
+    /// Metres of filament left, from the density and diameter. Computed.
+    #[sqlx(skip)]
+    pub remaining_length_m: Option<Decimal>,
 }
 
 /// Query-string filters for `GET /api/spools`.

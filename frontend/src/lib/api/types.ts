@@ -57,6 +57,13 @@ export interface Spool {
 	owner_username: string | null;
 	/** The owner's custom fields, each with this spool's value or null. */
 	custom: CustomValue[];
+	/** Abrasive filament (the filament's flag, else its material's): needs a hardened nozzle. */
+	is_abrasive: boolean;
+	/** When an open spool is due for drying; null for sealed spools or materials without a reminder. */
+	dry_by: string | null;
+	needs_drying: boolean;
+	/** Metres left, from the density and diameter. */
+	remaining_length_m: number | null;
 }
 
 export type FieldKind = 'text' | 'number' | 'boolean' | 'choice' | 'date';
@@ -127,6 +134,8 @@ export interface NewFilament extends FilamentSpecs {
 	image_url: string | null;
 	spec_source: SpecSource;
 	scrape_raw?: unknown;
+	/** Null or left out: as its material is. */
+	is_abrasive?: boolean | null;
 }
 
 /** A filament product, as `GET /api/filaments/{id}` returns it. */
@@ -145,6 +154,8 @@ export interface Filament extends FilamentSpecs {
 	typical_tare_g: number | null;
 	source_url: string | null;
 	image_url: string | null;
+	/** Null: as its material is. */
+	is_abrasive: boolean | null;
 	spec_source: SpecSource;
 	scraped_at: string | null;
 	created_at: string;
@@ -164,6 +175,8 @@ export interface UpdateFilament extends FilamentSpecs {
 	typical_tare_g: number | null;
 	source_url: string | null;
 	image_url: string | null;
+	/** Null: as its material is. */
+	is_abrasive?: boolean | null;
 }
 
 /** `PUT /api/spools/{id}`: replaces the editable fields. Remaining weight
@@ -263,7 +276,18 @@ export interface Material {
 	display_name: string;
 	family: string;
 	is_abrasive: boolean;
+	density_g_cm3: number | null;
+	default_drying_temp_c: number | null;
+	default_drying_time_min: number | null;
+	default_nozzle_temp_min_c: number | null;
+	default_nozzle_temp_max_c: number | null;
+	default_bed_temp_min_c: number | null;
+	default_bed_temp_max_c: number | null;
+	/** Days an opened spool stays dry enough; null: no drying reminder. */
+	dry_after_days: number | null;
 }
+
+export type MaterialDefaults = Omit<Material, 'id' | 'code' | 'family'>;
 
 export type Access = 'owner' | 'edit' | 'view';
 export type ShareAccess = 'view' | 'edit';
@@ -302,6 +326,8 @@ export interface Printer {
 	nozzle_diameter_mm: number;
 	is_default: boolean;
 	notes: string | null;
+	/** Fit for abrasive filament. */
+	hardened_nozzle: boolean;
 }
 
 export type NewPrinter = Omit<Printer, 'id'>;

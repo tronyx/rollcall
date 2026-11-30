@@ -7,6 +7,7 @@
 	import CustomFieldsSettings from '#lib/components/CustomFieldsSettings.svelte';
 	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
 	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
+	import MaterialsSettings from '#lib/components/MaterialsSettings.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
@@ -66,6 +67,7 @@
 		...(session.user?.is_admin
 			? [
 					{ id: 'accounts', label: 'Accounts' },
+					{ id: 'materials', label: 'Materials' },
 					{ id: 'backups', label: 'Backups' },
 					{ id: 'ai', label: 'AI' }
 				]
@@ -155,6 +157,9 @@
 		{#if session.user?.is_admin}
 			<section id="accounts" class="scroll-mt-4 {card} lg:col-span-2">
 				<UsersSettings />
+			</section>
+			<section id="materials" class="scroll-mt-4 {card} lg:col-span-2">
+				<MaterialsSettings />
 			</section>
 			<section id="backups" class="scroll-mt-4 {card} lg:col-span-2">
 				<BackupsSettings />

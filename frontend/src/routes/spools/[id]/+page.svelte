@@ -30,6 +30,8 @@
 	import {
 		acquiredLine,
 		dateTime,
+		dayOf,
+		metres,
 		eventLabel,
 		grams,
 		levelColor,
@@ -315,6 +317,21 @@
 									low
 								</span>
 							{/if}
+							{#if spool.needs_drying}
+								<span
+									class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+								>
+									needs drying
+								</span>
+							{/if}
+							{#if spool.is_abrasive}
+								<span
+									class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-400 dark:text-slate-200 dark:ring-slate-500"
+									title="Abrasive: needs a hardened nozzle"
+								>
+									abrasive
+								</span>
+							{/if}
 						</div>
 						<p class="text-sm text-slate-600 dark:text-slate-400">
 							{spool.brand_name} · {spool.material_code}{spool.product_name
@@ -344,7 +361,9 @@
 						</span>
 						<span class="text-sm text-slate-500 tabular-nums dark:text-slate-400">
 							{#if spoolsLeft(spool)}{spoolsLeft(spool)} ·{/if}
-							of {netWeight(spool)} · {pct}%
+							of {netWeight(spool)} · {pct}%{spool.remaining_length_m != null
+								? ` · ${metres(spool.remaining_length_m)} left`
+								: ''}
 						</span>
 					</div>
 					<div
@@ -666,6 +685,25 @@
 						<dd>{spool.opened_at ? dateTime(spool.opened_at) : '—'}</dd>
 						<dt class="text-slate-500 dark:text-slate-400">Last dried</dt>
 						<dd>{spool.last_dried_at ? dateTime(spool.last_dried_at) : '—'}</dd>
+						{#if spool.dry_by}
+							<dt class="text-slate-500 dark:text-slate-400">Dry by</dt>
+							<dd class="flex flex-wrap items-center gap-x-3">
+								<span
+									class={spool.needs_drying ? 'font-medium text-amber-800 dark:text-amber-300' : ''}
+								>
+									{spool.needs_drying ? `Due since ${dayOf(spool.dry_by)}` : dayOf(spool.dry_by)}
+								</span>
+								{#if canEdit}
+									<button
+										type="button"
+										class="text-sm font-semibold text-orange-700 dark:text-orange-400"
+										onclick={() => quickSave({ last_dried_at: new Date().toISOString() })}
+									>
+										Dried it today
+									</button>
+								{/if}
+							</dd>
+						{/if}
 						{#if spool.emptied_at}
 							<dt class="text-slate-500 dark:text-slate-400">Emptied</dt>
 							<dd>{dateTime(spool.emptied_at)}</dd>
@@ -724,6 +762,13 @@
 							</dd>
 							<dt class="text-slate-500 dark:text-slate-400">TD value</dt>
 							<dd>{filament.td_value ?? '—'}</dd>
+							<dt class="text-slate-500 dark:text-slate-400">Abrasive</dt>
+							<dd>
+								{spool.is_abrasive ? 'Yes, use a hardened nozzle' : 'No'}{filament.is_abrasive ==
+								null
+									? ' (from the material)'
+									: ''}
+							</dd>
 							{#if filament.source_url}
 								<dt class="text-slate-500 dark:text-slate-400">Product page</dt>
 								<dd class="truncate">
