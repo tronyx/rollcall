@@ -5185,7 +5185,21 @@ async fn prints_from_a_prusa_printer() {
         panic!("no print logged");
     };
     let pause = || tokio::time::sleep(std::time::Duration::from_millis(250));
-    pause().await;
+    // Waits up to 5 seconds for the printer's live state to match, since a
+    // busy CI runner can take longer than one poll.
+    macro_rules! settle {
+        ($cond:expr) => {{
+            for _ in 0..100 {
+                let l = live.read().await;
+                if $cond(&*l) {
+                    break;
+                }
+                drop(l);
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }};
+    }
+    settle!(|l: &rollcall::models::Live| l.state == rollcall::models::LinkState::Online);
     assert_eq!(
         live.read().await.state,
         rollcall::models::LinkState::Online,
@@ -5199,7 +5213,9 @@ async fn prints_from_a_prusa_printer() {
         "time_printing": 60, "file": {"name": "HOOK~1.BGC", "display_name": "Hook.bgcode",
         "path": "/usb", "m_timestamp": 1, "refs": {"download": "/usb/HOOK~1.BGC"}}});
     *sim.state.lock().unwrap() = "PRINTING".into();
-    pause().await;
+    settle!(
+        |l: &rollcall::models::Live| l.job.as_deref() == Some("Hook") && l.progress == Some(10)
+    );
     {
         let l = live.read().await;
         assert_eq!(l.job.as_deref(), Some("Hook"));
@@ -5226,12 +5242,13 @@ async fn prints_from_a_prusa_printer() {
         "path": "/usb", "m_timestamp": 2, "refs": {"download": "/usb/CUBE~1.BGC"},
         "meta": {"filament used [g]": 3.0, "filament_type": "PETG"}}});
     *sim.state.lock().unwrap() = "PRINTING".into();
-    pause().await;
+    settle!(|l: &rollcall::models::Live| l.progress == Some(20));
     {
         let mut job = sim.job.lock().unwrap();
         job["progress"] = json!(50.0);
     }
-    pause().await;
+    // The 50% has to be seen before it stops, for the share it took.
+    settle!(|l: &rollcall::models::Live| l.progress == Some(50));
     {
         let mut job = sim.job.lock().unwrap();
         job["state"] = json!("STOPPED");
