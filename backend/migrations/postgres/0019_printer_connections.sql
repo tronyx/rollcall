@@ -1,11 +1,12 @@
 -- Printer connections: Rollcall follows a printer over its own local API
--- (Bambu Lab over MQTT for now) and logs each print by itself. A printer
+-- (Bambu Lab over MQTT; Moonraker and PrusaLink to follow) and logs each
+-- print by itself. A printer
 -- has at most one connection. The secret (an access code, password or API
 -- key) is left out of backups.
 
 CREATE TABLE printer_connections (
     printer_id  UUID PRIMARY KEY REFERENCES printers (id) ON DELETE CASCADE,
-    kind        TEXT NOT NULL CONSTRAINT printer_connections_kind_ck CHECK (kind IN ('bambu')),
+    kind        TEXT NOT NULL CONSTRAINT printer_connections_kind_ck CHECK (kind IN ('bambu', 'moonraker', 'prusalink')),
     host        TEXT NOT NULL CHECK (length(btrim(host)) > 0),
     serial      TEXT,
     username    TEXT,
