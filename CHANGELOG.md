@@ -18,6 +18,8 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - Notifications through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a webhook when a spool runs low, a print needs a spool picked, or an open spool is due for drying, each told once (**Settings › Notifications**, `/api/notifications/channels`). Admins set the mail server under **Settings › Email and Home Assistant**. `PUBLIC_URL` makes them link to the spool or page.
 - Home Assistant sensors over MQTT with discovery: each account's spools, kilograms left, low spools, prints needing a spool and spools due for drying, and a sensor for each open spool's grams left.
 - A scale endpoint, `POST /api/spools/scale`: a scale sends its reading with what the spool's NFC tag holds (or, once it's linked, the tag's serial number), and Rollcall logs a weigh-in.
+- **Wall view** (`/wall`, from the Printers page): a full-screen page for a screen by the printers, with each connected printer's state and progress and the spool in each slot, its grams left and tags. Refreshes by itself and keeps the screen awake.
+- An MCP server at `/api/mcp`, so AI assistants such as Claude can search spools and read prints, usage and printers with an API token. Logging prints, setting what's left and picking a print's spool need **Allow changes** under **Settings › AI assistants**, which is off by default.
 - A migration for each database adds the columns, and backups include them.
 
 - Color chips on the dashboard narrow the list to a color family, and are kept in the address (`hue=`).

@@ -77,6 +77,7 @@ rollcall/
 │   │   │   ├── mqtt.rs, ftps.rs # small MQTT 3.1.1 and implicit-FTPS clients
 │   │   │   ├── threemf.rs       # reads the grams per filament from a print's 3MF
 │   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
+│   │   ├── mcp.rs               # MCP server for AI assistants (POST /api/mcp); changes only when the account allows them
 │   │   ├── notify/              # notifications (ntfy, webhook, email, Home Assistant), checked after changes and every 15 minutes
 │   │   │   └── homeassistant.rs # Home Assistant sensors over MQTT, with discovery
 │   │   ├── routes/              # one module per resource

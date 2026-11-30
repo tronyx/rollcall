@@ -146,3 +146,22 @@ pub async fn delete_printer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     }
     Ok(())
 }
+
+/// Whether AI assistants may change things for this account (off by default).
+pub async fn mcp_write(pool: &Db, me: Uuid) -> AppResult<bool> {
+    Ok(pool
+        .scalar_opt::<bool>(q("SELECT mcp_write FROM user_settings WHERE user_id = $1").bind(me))
+        .await?
+        .unwrap_or(false))
+}
+
+pub async fn set_mcp_write(pool: &Db, me: Uuid, write: bool) -> AppResult<()> {
+    pool.run(
+        q("UPDATE user_settings SET mcp_write = $1, updated_at = $2 WHERE user_id = $3")
+            .bind(write)
+            .bind(now())
+            .bind(me),
+    )
+    .await?;
+    Ok(())
+}

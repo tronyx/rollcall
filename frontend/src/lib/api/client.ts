@@ -280,6 +280,9 @@ export const api = {
 	integrations: () => request<Integrations>('GET', '/admin/integrations'),
 	saveIntegrations: (body: SaveIntegrations) =>
 		request<Integrations>('PUT', '/admin/integrations', body),
+	mcpSettings: () => request<{ write: boolean }>('GET', '/mcp/settings'),
+	saveMcpSettings: (body: { write: boolean }) =>
+		request<{ write: boolean }>('PUT', '/mcp/settings', body),
 	usage: (months = 12) => request<UsageStats>('GET', `/stats/usage${toQuery({ months })}`),
 	/** G-code, or just its comment lines (see `gcodeSummary`). */
 	logPrint: (name: string, gcode: string) =>

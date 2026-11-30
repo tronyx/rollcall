@@ -2,6 +2,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location } from '#lib/api/types.ts';
 	import AccountSettings from '#lib/components/AccountSettings.svelte';
+	import AssistantsSettings from '#lib/components/AssistantsSettings.svelte';
 	import AiSettingsSection from '#lib/components/AiSettingsSection.svelte';
 	import BackupsSettings from '#lib/components/BackupsSettings.svelte';
 	import CustomFieldsSettings from '#lib/components/CustomFieldsSettings.svelte';
@@ -65,6 +66,7 @@
 		{ id: 'locations', label: 'Locations' },
 		{ id: 'account', label: 'Your account' },
 		{ id: 'notifications', label: 'Notifications' },
+		{ id: 'assistants', label: 'AI assistants' },
 		{ id: 'custom-fields', label: 'Custom fields' },
 		{ id: 'spreadsheet', label: 'Spreadsheet' },
 		...(session.user?.is_admin
@@ -154,6 +156,9 @@
 		</section>
 		<section id="notifications" class="scroll-mt-4 {card} lg:col-span-2">
 			<NotificationsSettings />
+		</section>
+		<section id="assistants" class="scroll-mt-4 {card} lg:col-span-2">
+			<AssistantsSettings />
 		</section>
 		<section id="custom-fields" class="scroll-mt-4 {card} lg:col-span-2">
 			<CustomFieldsSettings />

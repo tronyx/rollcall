@@ -59,6 +59,7 @@ pub fn api(state: AppState) -> Router {
         .merge(projects::routes())
         .merge(labels::routes())
         .merge(catalog::routes())
+        .merge(crate::mcp::routes())
         .route("/events", get(crate::events::stream))
         // Layers added later run first, so `announce` sees the signed-in user.
         .route_layer(middleware::from_fn_with_state(
