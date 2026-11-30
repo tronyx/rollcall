@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { autofocus } from '#lib/actions/focus.ts';
-	import { locationLabel, placeable } from '#lib/util/locations.ts';
+	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
 	import SpoolKindField from '#lib/components/SpoolKindField.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -107,8 +107,10 @@
 		<span class={label}>Location</span>
 		<select bind:value={form.location_id} class={input}>
 			{#if !spool.owner_username}<option value="">None</option>{/if}
-			{#each placeable(locations, spool) as l (l.id)}<option value={l.id}>
-					{locationLabel(l)}
+			{#each inTreeOrder(placeable(locations, spool)) as { location: l } (l.id)}<option
+					value={l.id}
+				>
+					{locationLabel(l, locations)}{l.id === spool.location_id ? '' : roomNote(l)}
 				</option>{/each}
 		</select>
 	</label>

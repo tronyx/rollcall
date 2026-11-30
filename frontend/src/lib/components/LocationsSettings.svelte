@@ -9,6 +9,7 @@
 		ShareAccess
 	} from '#lib/api/types.ts';
 	import { session } from '#lib/state/session.svelte.ts';
+	import { inTreeOrder, withInsides } from '#lib/util/locations.ts';
 
 	let { locations = $bindable() }: { locations: Location[] } = $props();
 
@@ -22,7 +23,14 @@
 	];
 	const kindLabel = (k: LocationKind) => kinds.find((x) => x.value === k)?.label ?? k;
 
-	const empty = (): NewLocation => ({ name: '', kind: 'dry_box', description: '', sort_order: 0 });
+	const empty = (): NewLocation => ({
+		name: '',
+		kind: 'dry_box',
+		description: '',
+		sort_order: 0,
+		parent_id: null,
+		capacity: null
+	});
 	// `null` = closed, 'new' = adding, otherwise the id being edited.
 	let editingId = $state<string | null>(null);
 	let form = $state<NewLocation>(empty());
@@ -42,7 +50,9 @@
 			name: l.name,
 			kind: l.kind,
 			description: l.description ?? '',
-			sort_order: l.sort_order
+			sort_order: l.sort_order,
+			parent_id: l.parent_id,
+			capacity: l.capacity
 		};
 		editingId = l.id;
 		error = null;
@@ -57,6 +67,19 @@
 				a.name.localeCompare(b.name)
 		);
 	const own = $derived(locations.filter((l) => l.access === 'owner'));
+	const tree = $derived(inTreeOrder(own));
+	// Where the one being edited can go: not inside itself.
+	const parents = $derived.by(() => {
+		const editing = own.find((l) => l.id === editingId);
+		const out = editing ? withInsides(editing, own) : new Set<string>();
+		return tree.filter((t) => !out.has(t.location.id));
+	});
+	const held = (l: Location) =>
+		l.capacity == null
+			? l.spools_here
+				? `${l.spools_here} ${l.spools_here === 1 ? 'spool' : 'spools'}`
+				: ''
+			: `${l.spools_here} of ${l.capacity} spools${l.spools_here >= l.capacity ? ' · full' : ''}`;
 	const shared = $derived(locations.filter((l) => l.access !== 'owner'));
 
 	// The location whose sharing panel is open, and its shares.
@@ -134,7 +157,9 @@
 			...form,
 			name: form.name.trim(),
 			description: form.description?.trim() || null,
-			sort_order: Number(form.sort_order) || 0
+			sort_order: Number(form.sort_order) || 0,
+			parent_id: form.parent_id || null,
+			capacity: form.capacity ? Number(form.capacity) : null
 		};
 		try {
 			if (editingId === 'new') {
@@ -162,7 +187,8 @@
 		error = null;
 		try {
 			await api.deleteLocation(id);
-			locations = locations.filter((l) => l.id !== id);
+			// What was inside moved up a level.
+			locations = await api.locations().catch(() => locations.filter((l) => l.id !== id));
 			confirmId = null;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete the location.';
@@ -199,6 +225,27 @@
 				class="{input} mt-1"
 			/>
 		</label>
+		<label class="col-span-2 sm:col-span-2">
+			<span class={label}>Inside</span>
+			<select bind:value={form.parent_id} class="{input} mt-1">
+				<option value={null}>Nothing (top level)</option>
+				{#each parents as p (p.location.id)}
+					<option value={p.location.id}>{'\u00a0\u00a0'.repeat(p.depth)}{p.location.name}</option>
+				{/each}
+			</select>
+		</label>
+		<label class="col-span-2 sm:col-span-1">
+			<span class={label}>Holds</span>
+			<input
+				type="number"
+				inputmode="numeric"
+				min="1"
+				step="1"
+				placeholder="Spools"
+				bind:value={form.capacity}
+				class="{input} mt-1"
+			/>
+		</label>
 		<label class="col-span-2 sm:col-span-3">
 			<span class={label}>Description</span>
 			<input type="text" bind:value={form.description} class="{input} mt-1" />
@@ -229,7 +276,9 @@
 	{/if}
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-	Where your spools live: dry boxes, AMS slots, shelves. Lower order numbers come first.
+	Where your spools live: dry boxes, AMS slots, shelves. Put one inside another, such as a dry box
+	on a shelf, and say how many spools it holds to see the free spots. Lower order numbers come
+	first.
 </p>
 
 {#if editingId === 'new'}{@render editor()}{/if}
@@ -238,21 +287,28 @@
 	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No locations yet.</p>
 {/if}
 <ul class="divide-y divide-slate-100 dark:divide-slate-800">
-	{#each own as l (l.id)}
-		<li>
+	{#each tree as { location: l, depth } (l.id)}
+		<li style:padding-left="{depth * 1.25}rem">
 			{#if editingId === l.id}
 				{@render editor()}
 			{:else}
 				<div class="flex items-center gap-3 py-2 text-sm">
 					<div class="min-w-0 flex-1">
-						<p class="font-medium">{l.name}</p>
+						<p class="font-medium">
+							{#if depth}<span class="text-slate-400 dark:text-slate-500" aria-hidden="true">
+									└
+								</span>{/if}
+							{l.name}
+						</p>
 						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
-							{kindLabel(l.kind)}{l.description ? ` · ${l.description}` : ''}
+							{kindLabel(l.kind)}{held(l) ? ` · ${held(l)}` : ''}{l.description
+								? ` · ${l.description}`
+								: ''}
 						</p>
 					</div>
 					{#if confirmId === l.id}
 						<ConfirmInline
-							message="Delete {l.name}? Spools here lose their location."
+							message="Delete {l.name}? Spools here lose their location, and locations inside it move up a level."
 							{busy}
 							onconfirm={() => remove(l.id)}
 							oncancel={() => (confirmId = null)}

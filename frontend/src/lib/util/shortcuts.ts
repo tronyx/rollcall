@@ -14,6 +14,7 @@ export const GO_TO = {
 	e: '/equipment',
 	p: '/prints',
 	u: '/stats',
+	a: '/activity',
 	w: '/wall',
 	l: '/labels',
 	t: '/settings'
@@ -26,6 +27,7 @@ export const SHORTCUTS: { keys: string; what: string; where?: string }[] = [
 	{ keys: 'g e', what: 'Go to printers and equipment' },
 	{ keys: 'g p', what: 'Go to prints' },
 	{ keys: 'g u', what: 'Go to stats (usage)' },
+	{ keys: 'g a', what: 'Go to activity' },
 	{ keys: 'g w', what: 'Go to the printers wall view' },
 	{ keys: 'g l', what: 'Go to labels' },
 	{ keys: 'g t', what: 'Go to settings' },

@@ -142,6 +142,8 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
             ("owner_id", Kind::Uuid),
+            ("parent_id", Kind::Uuid),
+            ("capacity", Kind::I32),
         ],
     },
     Table {
@@ -451,6 +453,20 @@ pub const TABLES: &[Table] = &[
         columns: &[
             ("owner_id", Kind::Uuid),
             ("event_key", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "activity",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("actor_id", Kind::Uuid),
+            ("spool_id", Kind::Uuid),
+            ("print_id", Kind::Uuid),
+            ("action", Kind::Text),
+            ("subject", Kind::Text),
+            ("detail", Kind::Text),
             ("created_at", Kind::Time),
         ],
     },

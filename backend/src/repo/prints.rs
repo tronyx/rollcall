@@ -60,7 +60,7 @@ pub async fn create_from_printer(
     } else {
         PrintOutcome::Failed
     };
-    insert(
+    let created = insert(
         pool,
         me,
         name,
@@ -71,7 +71,15 @@ pub async fn create_from_printer(
         outcome,
         "Logged from the printer",
     )
-    .await
+    .await?;
+    if created.1 {
+        let from = match &created.0.printer_name {
+            Some(n) => format!("from {n}"),
+            None => "from the printer".into(),
+        };
+        super::activity::print(pool, me, None, &created.0, &from).await;
+    }
+    Ok(created)
 }
 
 #[allow(clippy::too_many_arguments)]

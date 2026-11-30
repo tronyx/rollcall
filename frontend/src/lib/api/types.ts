@@ -308,6 +308,12 @@ export interface Location {
 	owner_username: string | null;
 	/** How many accounts you shared it with (yours only). */
 	share_count: number;
+	/** The location this one sits in. */
+	parent_id: string | null;
+	/** How many spools fit, if you said. */
+	capacity: number | null;
+	/** Spools in it now (not counting the locations inside), each roll counted. */
+	spools_here: number;
 }
 
 export interface LocationShare {
@@ -321,6 +327,26 @@ export interface NewLocation {
 	kind: LocationKind;
 	description: string | null;
 	sort_order: number;
+	parent_id?: string | null;
+	capacity?: number | null;
+}
+
+/** One entry in the activity feed. */
+export interface Activity {
+	id: string;
+	action: 'added' | 'changed' | 'moved' | 'weight' | 'deleted' | 'merged' | 'printed' | 'unprinted';
+	/** What it happened to, as it was named then. */
+	subject: string;
+	detail: string | null;
+	created_at: string;
+	/** Who did it; null for a printer, or an account that's gone. */
+	actor_username: string | null;
+	by_me: boolean;
+	/** The inventory's owner, when it isn't yours. */
+	owner_username: string | null;
+	/** The spool, while it still exists. */
+	spool_id: string | null;
+	print_id: string | null;
 }
 
 export interface Printer {

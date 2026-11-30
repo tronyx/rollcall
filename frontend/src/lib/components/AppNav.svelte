@@ -4,7 +4,14 @@
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 
 	// The same bar on every page, so each page is one tap from the others.
-	const links: { href: string; icon: IconName; label: string; match: (id: string) => boolean }[] = [
+	// `wide`: only with room for it; on a phone, Stats links to it.
+	const links: {
+		href: string;
+		icon: IconName;
+		label: string;
+		match: (id: string) => boolean;
+		wide?: boolean;
+	}[] = [
 		{
 			href: resolve('/'),
 			icon: 'spool',
@@ -28,6 +35,13 @@
 			icon: 'chart',
 			label: 'Stats',
 			match: (id: string) => id === '/stats'
+		},
+		{
+			href: resolve('/activity'),
+			icon: 'clock',
+			label: 'Activity',
+			match: (id: string) => id === '/activity',
+			wide: true
 		},
 		{
 			href: resolve('/labels'),
@@ -58,7 +72,7 @@
 		<ul class="flex items-stretch gap-1 sm:gap-2">
 			{#each links as l (l.href)}
 				{@const active = l.match(current)}
-				<li>
+				<li class={l.wide ? 'hidden sm:block' : ''}>
 					<a
 						href={l.href}
 						aria-current={active ? 'page' : undefined}
