@@ -3900,10 +3900,11 @@ async fn prints_from_a_bambu_printer() {
         let app = app.clone();
         async move { call(&app, Method::GET, "/prints", None).await.1 }
     };
-    let wait_for = |n: usize| async move {
+    // A print shows before its slots are logged, so wait for those too.
+    let wait_for = |n: usize, status: &'static str| async move {
         for _ in 0..100 {
             let p = prints().await;
-            if p.as_array().unwrap().len() >= n {
+            if p.as_array().unwrap().len() >= n && p[0]["slots"][0]["status"] == status {
                 return p;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -3923,7 +3924,7 @@ async fn prints_from_a_bambu_printer() {
     );
     send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
     send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
-    let list = wait_for(1).await;
+    let list = wait_for(1, "logged").await;
     let p = &list[0];
     assert_eq!(p["name"], "Benchy");
     assert_eq!(p["printer_name"], "X1C");
@@ -3949,7 +3950,7 @@ async fn prints_from_a_bambu_printer() {
     );
     send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 40, "ams": {"tray_now": "0"}}}));
     send(json!({"print": {"gcode_state": "FAILED", "mc_percent": 0}}));
-    let list = wait_for(2).await;
+    let list = wait_for(2, "pending").await;
     assert_eq!(list.as_array().unwrap().len(), 2);
     let cube = &list[0];
     assert_eq!(cube["name"], "Cube (stopped at 40%)");
