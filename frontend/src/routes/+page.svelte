@@ -111,6 +111,11 @@
 	}
 </script>
 
+<!-- Every page names itself; without this the tab kept the last page's name. -->
+<svelte:head>
+	<title>Rollcall</title>
+</svelte:head>
+
 <header class="mb-4 flex items-center justify-between gap-2">
 	<h1 class="flex items-center gap-2 text-xl font-bold tracking-tight">
 		<img src={asset('logo-mark.svg')} alt="" class="h-8 w-auto" /> Rollcall
