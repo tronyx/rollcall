@@ -158,3 +158,11 @@ export function valueLeft(s: {
 export function metres(m: number): string {
 	return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 }
+
+/** Amounts in several currencies, "$12.50 + €3.00"; "" for none. */
+export function costs(c: Record<string, number>): string {
+	return Object.entries(c)
+		.filter(([, v]) => v !== 0)
+		.map(([cur, v]) => money(v, cur))
+		.join(' + ');
+}

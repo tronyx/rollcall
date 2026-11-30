@@ -3,9 +3,10 @@
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Print, PrintSlot, Spool } from '#lib/api/types.ts';
+	import type { Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
-	import { dateTime, grams, money } from '#lib/util/format.ts';
+	import { costs, dateTime, grams, money } from '#lib/util/format.ts';
+	import { replaceState } from '$app/navigation';
 	import { gcodeSummary, printCost, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
@@ -15,6 +16,15 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let onlyPending = $state(page.url.searchParams.has('pending'));
+	let projects = $state<Project[]>([]);
+	// Only this project's prints; in the address so Stats can link to it.
+	let projectId = $state(page.url.searchParams.get('project') ?? '');
+	const project = $derived(projects.find((x) => x.id === projectId) ?? null);
+	// Naming a new project for a print ("<print id>"), and renaming the one shown.
+	let naming = $state<string | null>(null);
+	let newName = $state('');
+	let renaming = $state(false);
+	let confirmProjectDelete = $state(false);
 
 	// Per slot ("<print id>:<slot>"): the spool picked and whether to remember the preset.
 	let picked = $state<Record<string, string>>({});
@@ -34,7 +44,11 @@
 
 	async function load() {
 		try {
-			[prints, spools] = await Promise.all([api.prints({ limit: 100 }), api.spools()]);
+			[prints, spools, projects] = await Promise.all([
+				api.prints({ limit: 100, project_id: projectId || undefined }),
+				api.spools(),
+				api.projects()
+			]);
 			error = null;
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load prints.';
@@ -45,8 +59,85 @@
 
 	onMount(() => {
 		load();
-		return onLiveChange(['prints', 'spools', 'filaments', 'slicer-profiles'], load);
+		return onLiveChange(['prints', 'spools', 'filaments', 'slicer-profiles', 'projects'], load);
 	});
+
+	function showProject(id: string) {
+		projectId = id;
+		renaming = false;
+		confirmProjectDelete = false;
+		const params = new URLSearchParams(page.url.search);
+		if (id) params.set('project', id);
+		else params.delete('project');
+		const qs = params.toString();
+		replaceState(resolve('/prints') + (qs ? `?${qs}` : ''), page.state);
+		loading = true;
+		load();
+	}
+
+	/** Sets a print's project and outcome, keeping the project totals current. */
+	async function setPrint(p: Print, change: { project_id?: string | null; failed?: boolean }) {
+		await act(p.id, async () => {
+			const updated = await api.updatePrint(p.id, {
+				project_id: change.project_id !== undefined ? change.project_id : p.project_id,
+				outcome: change.failed !== undefined ? (change.failed ? 'failed' : 'success') : p.outcome
+			});
+			projects = await api.projects();
+			return updated;
+		});
+	}
+
+	async function addProject(p: Print) {
+		const name = newName.trim();
+		if (!name) return;
+		busy = p.id;
+		error = null;
+		try {
+			const created = await api.createProject({ name });
+			projects = [created, ...projects];
+			naming = null;
+			newName = '';
+			busy = null;
+			await setPrint(p, { project_id: created.id });
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not add the project.';
+			busy = null;
+		}
+	}
+
+	async function saveProject(changes: { name?: string; archived?: boolean }) {
+		if (!project) return;
+		busy = 'project';
+		error = null;
+		try {
+			const updated = await api.updateProject(project.id, {
+				name: changes.name ?? project.name,
+				notes: project.notes,
+				archived: changes.archived ?? project.archived
+			});
+			projects = projects.map((x) => (x.id === updated.id ? updated : x));
+			renaming = false;
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not save the project.';
+		} finally {
+			busy = null;
+		}
+	}
+
+	async function removeProject() {
+		if (!project) return;
+		busy = 'project';
+		try {
+			await api.deleteProject(project.id);
+			projects = projects.filter((x) => x.id !== project.id);
+			showProject('');
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not delete the project.';
+		} finally {
+			busy = null;
+			confirmProjectDelete = false;
+		}
+	}
 
 	const pendingCount = $derived(
 		prints.filter((p) => p.slots.some((s) => s.status === 'pending')).length
@@ -251,21 +342,128 @@
 	</div>
 </details>
 
-<div class="mb-4 flex gap-1" role="group" aria-label="Show">
-	{#each [{ id: false, label: 'All' }, { id: true, label: 'Needs a spool' }] as t (t.label)}
-		<button
-			type="button"
-			aria-pressed={onlyPending === t.id}
-			onclick={() => (onlyPending = t.id)}
-			class="rounded-full px-3 py-1.5 text-sm font-medium {onlyPending === t.id
-				? 'bg-orange-700 text-white'
-				: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+<div class="mb-4 flex flex-wrap items-center gap-2">
+	<div class="flex gap-1" role="group" aria-label="Show">
+		{#each [{ id: false, label: 'All' }, { id: true, label: 'Needs a spool' }] as t (t.label)}
+			<button
+				type="button"
+				aria-pressed={onlyPending === t.id}
+				onclick={() => (onlyPending = t.id)}
+				class="rounded-full px-3 py-1.5 text-sm font-medium {onlyPending === t.id
+					? 'bg-orange-700 text-white'
+					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+			>
+				{t.label}
+				{#if t.id}<span class="tabular-nums opacity-75">{pendingCount}</span>{/if}
+			</button>
+		{/each}
+	</div>
+	{#if projects.length}
+		<select
+			class="{select} max-w-60 flex-none py-1.5"
+			aria-label="Project"
+			value={projectId}
+			onchange={(e) => showProject(e.currentTarget.value)}
 		>
-			{t.label}
-			{#if t.id}<span class="tabular-nums opacity-75">{pendingCount}</span>{/if}
-		</button>
-	{/each}
+			<option value="">Every project</option>
+			{#each projects as pj (pj.id)}
+				<option value={pj.id}>{pj.name}{pj.archived ? ' (archived)' : ''}</option>
+			{/each}
+		</select>
+	{/if}
 </div>
+
+{#if project}
+	<section class="{card} mb-4">
+		{#if renaming}
+			<form
+				class="flex flex-wrap gap-2"
+				onsubmit={(e) => {
+					e.preventDefault();
+					saveProject({ name: newName });
+				}}
+			>
+				<input
+					class="{select} py-1.5"
+					aria-label="Project name"
+					bind:value={newName}
+					maxlength="200"
+					required
+				/>
+				<button
+					type="submit"
+					class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+					disabled={busy === 'project'}
+				>
+					Save
+				</button>
+				<button
+					type="button"
+					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+					onclick={() => (renaming = false)}
+				>
+					Cancel
+				</button>
+			</form>
+		{:else}
+			<div class="flex flex-wrap items-start justify-between gap-2">
+				<div class="min-w-0">
+					<h2 class="font-semibold break-words">
+						{project.name}
+						{#if project.archived}<span
+								class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+							>
+								archived
+							</span>{/if}
+					</h2>
+					<p class="text-sm text-slate-600 dark:text-slate-300">
+						{project.print_count}
+						{project.print_count === 1
+							? 'print'
+							: 'prints'}{#if project.failed_count}&nbsp;({project.failed_count} failed){/if}
+						· {grams(project.grams)}{#if costs(project.costs)}&nbsp;· {costs(project.costs)}{/if}
+					</p>
+				</div>
+				{#if confirmProjectDelete}
+					<ConfirmInline
+						message="Delete the project? Its prints stay."
+						busy={busy === 'project'}
+						onconfirm={removeProject}
+						oncancel={() => (confirmProjectDelete = false)}
+					/>
+				{:else}
+					<div class="flex flex-wrap gap-1">
+						<button
+							type="button"
+							class="rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+							onclick={() => {
+								newName = project.name;
+								renaming = true;
+							}}
+						>
+							Rename
+						</button>
+						<button
+							type="button"
+							class="rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+							disabled={busy === 'project'}
+							onclick={() => saveProject({ archived: !project.archived })}
+						>
+							{project.archived ? 'Unarchive' : 'Archive'}
+						</button>
+						<button
+							type="button"
+							class="rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+							onclick={() => (confirmProjectDelete = true)}
+						>
+							Delete…
+						</button>
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</section>
+{/if}
 
 {#if error}
 	<p
@@ -290,8 +488,18 @@
 	<div
 		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
 	>
-		<p class="font-medium">{onlyPending ? 'Every print has its spool.' : 'No prints yet.'}</p>
-		{#if !onlyPending}
+		<p class="font-medium">
+			{onlyPending
+				? 'Every print has its spool.'
+				: project
+					? 'No prints in this project yet.'
+					: 'No prints yet.'}
+		</p>
+		{#if project}
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+				Pick this project on a print under Every project.
+			</p>
+		{:else if !onlyPending}
 			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
 				Set up the slicer script above, or add a G-code file you printed.
 			</p>
@@ -303,7 +511,16 @@
 			<li class={card}>
 				<div class="flex flex-wrap items-start justify-between gap-2">
 					<div class="min-w-0">
-						<h2 class="font-semibold break-words">{p.name}</h2>
+						<h2 class="font-semibold break-words">
+							{p.name}
+							{#if p.outcome === 'failed'}
+								<span
+									class="ml-1 rounded-full bg-slate-200 px-2 py-0.5 align-middle text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+								>
+									failed
+								</span>
+							{/if}
+						</h2>
 						<p class="text-xs text-slate-500 dark:text-slate-400">
 							{dateTime(p.created_at)}
 							{#if p.printer_name}· from {p.printer_name}{/if}
@@ -466,6 +683,77 @@
 						</li>
 					{/each}
 				</ul>
+
+				<div
+					class="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-800"
+				>
+					{#if naming === p.id}
+						<form
+							class="flex min-w-0 flex-1 flex-wrap gap-2"
+							onsubmit={(e) => {
+								e.preventDefault();
+								addProject(p);
+							}}
+						>
+							<input
+								class="{select} py-1.5"
+								aria-label="New project name"
+								placeholder="New project name"
+								bind:value={newName}
+								maxlength="200"
+								required
+							/>
+							<button
+								type="submit"
+								class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+								disabled={busy === p.id}
+							>
+								Add
+							</button>
+							<button
+								type="button"
+								class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+								onclick={() => (naming = null)}
+							>
+								Cancel
+							</button>
+						</form>
+					{:else}
+						<select
+							class="{select} max-w-60 py-1.5"
+							aria-label="Project for {p.name}"
+							value={p.project_id ?? ''}
+							disabled={busy === p.id}
+							onchange={(e) => {
+								const v = e.currentTarget.value;
+								if (v === '+') {
+									e.currentTarget.value = p.project_id ?? '';
+									newName = '';
+									naming = p.id;
+								} else setPrint(p, { project_id: v || null });
+							}}
+						>
+							<option value="">No project</option>
+							{#each projects.filter((x) => !x.archived || x.id === p.project_id) as pj (pj.id)}
+								<option value={pj.id}>{pj.name}</option>
+							{/each}
+							<option value="+">+ New project…</option>
+						</select>
+						<button
+							type="button"
+							aria-pressed={p.outcome === 'failed'}
+							class="rounded-lg px-3 py-1.5 font-medium ring-1 disabled:opacity-50 {p.outcome ===
+							'failed'
+								? 'bg-slate-700 text-white ring-slate-700 dark:bg-slate-200 dark:text-slate-900'
+								: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+							disabled={busy === p.id}
+							title="A failed print still used its filament; Stats shows how much went to waste."
+							onclick={() => setPrint(p, { failed: p.outcome !== 'failed' })}
+						>
+							{p.outcome === 'failed' ? '✕ Failed' : 'Mark failed'}
+						</button>
+					{/if}
+				</div>
 			</li>
 		{/each}
 	</ul>

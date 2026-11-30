@@ -564,7 +564,65 @@ export interface Print {
 	/** The connected printer that reported it; null for a slicer upload. */
 	printer_id: string | null;
 	printer_name: string | null;
+	/** The project it was for, if any. */
+	project_id: string | null;
+	project_name: string | null;
+	/** A failed print still used its filament. */
+	outcome: PrintOutcome;
 	slots: PrintSlot[];
+}
+
+export type PrintOutcome = 'success' | 'failed';
+
+/** Amounts by currency code, e.g. `{ USD: 12.5 }`. */
+export type Costs = Record<string, number>;
+
+/** A group of prints, to see what one thing took and cost. */
+export interface Project {
+	id: string;
+	name: string;
+	notes: string | null;
+	archived: boolean;
+	created_at: string;
+	print_count: number;
+	failed_count: number;
+	/** Filament taken from spools for its prints. */
+	grams: number;
+	costs: Costs;
+}
+
+export interface NewProject {
+	name: string;
+	notes?: string | null;
+	archived?: boolean;
+}
+
+/** What your prints took from your spools, over some months. */
+export interface UsageStats {
+	totals: {
+		prints: number;
+		failed_prints: number;
+		grams: number;
+		failed_grams: number;
+		costs: Costs;
+		failed_costs: Costs;
+		/** Prints still waiting for a spool: not counted until one is picked. */
+		pending_prints: number;
+	};
+	/** Oldest first; "2026-11". */
+	months: { month: string; prints: number; grams: number; failed_grams: number; costs: Costs }[];
+	by_material: UsageGroup[];
+	by_brand: UsageGroup[];
+	by_printer: UsageGroup[];
+	top_projects: UsageGroup[];
+}
+
+export interface UsageGroup {
+	id: string | null;
+	name: string;
+	prints: number;
+	grams: number;
+	costs: Costs;
 }
 
 /** One filament a print used, and the spool it came from. */

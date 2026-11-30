@@ -12,6 +12,9 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - Abrasive filament: carbon and glass fibre materials are marked abrasive, a filament can say otherwise, and printers get **Hardened nozzle**. Cards show an **abrasive** tag, and putting an abrasive spool in a printer without a hardened nozzle shows a warning. Filaments get `is_abrasive` (null: as the material), spools the result, printers `hardened_nozzle`.
 - Material defaults: materials have default nozzle and bed temperatures as well as drying and density, and a new filament takes them where its product page or form leaves them empty. Admins change them under **Settings › Materials** (`PUT /api/materials/{id}`).
 - Metres left on cards and the spool page, from the density and diameter (`remaining_length_m`).
+- **Stats** page: prints, filament used, cost and failed-print waste over the last 3 to 24 months, filament by month, and the totals by material, brand, printer and project (`GET /api/stats/usage?months=12`). `g u` goes there.
+- Projects: put prints in a project on the Prints page to see what it took and cost; filter the prints by project, and rename, archive or delete one there (`/api/projects`, `PUT /api/prints/{id}` with `project_id`).
+- Failed prints: **Mark failed** on a print. Its filament still counts as used, and Stats shows how much went to waste. A connected printer's print that stopped early is marked failed by itself. Prints get `outcome` (`success` or `failed`).
 - A migration for each database adds the columns, and backups include them.
 
 - Color chips on the dashboard narrow the list to a color family, and are kept in the address (`hue=`).

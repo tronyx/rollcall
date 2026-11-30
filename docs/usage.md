@@ -303,6 +303,16 @@ The script sends only the slicer's comment lines, a few kilobytes, and never cha
 - The same upload twice within 10 minutes counts once. A connected printer's prints show which printer they came from.
 - **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer.
 
+### 📁 Projects and failed prints
+
+Under each print, pick a project for it, or **+ New project…** to start one. Pick a project next to **All** and **Needs a spool** to see only its prints, with what they took and cost; **Rename**, **Archive** and **Delete…** are there too. Deleting a project keeps its prints. Archived projects drop out of the list under each print.
+
+**Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose.
+
+## 📊 Stats
+
+The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. Cost comes from each spool's purchase price, so spools without one add grams but no cost. A print waiting for a spool counts once you pick it.
+
 ## 📍 Locations and status
 
 A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`.
@@ -372,11 +382,11 @@ The top of the page shows how many spools you have (each roll counts, so a `2 ×
 
 The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
-The bar at the top of every page links to your spools, printers and equipment, prints, labels and settings.
+The bar at the top of every page links to your spools, printers and equipment, prints, stats, labels and settings.
 
 ### ⌨️ Keyboard shortcuts
 
-Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `l` or `t` goes to spools, printers and equipment, prints, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
+Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `u`, `l` or `t` goes to spools, printers and equipment, prints, stats, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
 
 ![The dashboard](images/dashboard.png)
 
@@ -431,7 +441,9 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
 | `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body |
-| `GET`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`) or skip it (`skip: true`); undo one |
+| `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`) or skip it (`skip: true`); undo one. `PUT` sets `{ "project_id", "outcome" }`, where `outcome` is `success` or `failed` |
 | `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is |
 | `GET /api/stats` | Dashboard numbers |
+| `GET /api/stats/usage?months=12` | What your prints used over the last 1 to 120 months: totals, by month, material, brand, printer and project |
+| `GET`, `POST /api/projects`; `GET`, `PUT`, `DELETE /api/projects/{id}` | Your projects: `{ "name", "notes", "archived" }`, with their print count, grams and costs. `GET /api/prints?project_id=` lists a project's prints |
 | `GET /api/health` | Health check |

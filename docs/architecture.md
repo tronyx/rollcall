@@ -83,7 +83,7 @@ rollcall/
 │   │   │   ├── filaments.rs     # list/get/edit, POST /filaments/parse-url
 │   │   │   ├── prints.rs        # slicer uploads, assigning spools, slicer presets
 │   │   │   ├── lookups.rs       # brands, materials, locations and sharing, printers
-│   │   │   └── ...              # auth, ai, backups, catalog, custom, equipment, humidity, labels, photos, settings, stats, tuned
+│   │   │   └── ...              # auth, ai, backups, catalog, custom, equipment, humidity, labels, photos, projects, settings, stats, tuned
 │   │   ├── models/              # FromRow structs + request/response DTOs
 │   │   ├── repo/                # SQL lives here, routes stay thin
 │   │   └── scraper/
