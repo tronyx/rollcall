@@ -9,7 +9,17 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const KINDS: &[&str] = &["ntfy", "webhook", "email", "home_assistant"];
+pub const KINDS: &[&str] = &[
+    "ntfy",
+    "webhook",
+    "email",
+    "home_assistant",
+    "slack",
+    "discord",
+    "telegram",
+    "pushover",
+    "gotify",
+];
 
 /// A place notifications go. `token` is never sent back.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -124,14 +134,17 @@ fn clean(input: SaveChannel, old_token: Option<String>) -> AppResult<SaveChannel
     let kind = input.kind.trim().to_ascii_lowercase();
     if !KINDS.contains(&kind.as_str()) {
         return Err(AppError::BadRequest(
-            "pick ntfy, webhook, email or home_assistant".into(),
+            "pick ntfy, webhook, email, home_assistant, slack, discord, telegram, pushover or gotify"
+                .into(),
         ));
     }
     let name = input.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 200 {
         return Err(AppError::BadRequest("a name is 1 to 200 characters".into()));
     }
-    let url = text(input.url).filter(|_| kind != "email");
+    // Email, Telegram and Pushover have fixed addresses.
+    let url =
+        text(input.url).filter(|_| !matches!(kind.as_str(), "email" | "telegram" | "pushover"));
     let target = text(input.target);
     let token = match input.token {
         None => old_token,
@@ -165,6 +178,55 @@ fn clean(input: SaveChannel, old_token: Option<String>) -> AppResult<SaveChannel
             {
                 return Err(AppError::BadRequest(
                     "give the notify service, like mobile_app_your_phone".into(),
+                ));
+            }
+        }
+        "slack" | "discord" if !http_url(url.as_deref()) => {
+            return Err(AppError::BadRequest(
+                "paste the channel's incoming webhook address".into(),
+            ));
+        }
+        "telegram" => {
+            if token.is_none() {
+                return Err(AppError::BadRequest(
+                    "add the bot's token from @BotFather".into(),
+                ));
+            }
+            let ok = target.as_deref().is_some_and(|t| {
+                t.strip_prefix('-')
+                    .unwrap_or(t)
+                    .chars()
+                    .all(|c| c.is_ascii_digit())
+                    || (t.starts_with('@') && t.len() > 1)
+            });
+            if !ok {
+                return Err(AppError::BadRequest(
+                    "give the chat id, like 123456789, or a channel like @my_channel".into(),
+                ));
+            }
+        }
+        "pushover" => {
+            if token.is_none() {
+                return Err(AppError::BadRequest(
+                    "add your Pushover application's API token".into(),
+                ));
+            }
+            if !target
+                .as_deref()
+                .is_some_and(|t| t.chars().all(|c| c.is_ascii_alphanumeric()))
+            {
+                return Err(AppError::BadRequest("give your Pushover user key".into()));
+            }
+        }
+        "gotify" => {
+            if !http_url(url.as_deref()) {
+                return Err(AppError::BadRequest(
+                    "give the Gotify server's address, like http://gotify.local".into(),
+                ));
+            }
+            if token.is_none() {
+                return Err(AppError::BadRequest(
+                    "add the token of a Gotify application".into(),
                 ));
             }
         }

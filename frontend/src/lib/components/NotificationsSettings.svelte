@@ -67,6 +67,39 @@
 			url: { label: 'Address to POST to', placeholder: 'https://example.com/hooks/rollcall' },
 			token: 'Bearer token (optional)',
 			help: 'Gets JSON with event, title, message, items and url, for Node-RED, n8n or your own script.'
+		},
+		{
+			value: 'slack',
+			title: 'Slack',
+			url: { label: 'Incoming webhook address', placeholder: 'https://hooks.slack.com/services/…' },
+			help: 'Add an incoming webhook to a channel in your Slack app’s settings, and paste its address. Mattermost and Rocket.Chat webhooks work too.'
+		},
+		{
+			value: 'discord',
+			title: 'Discord',
+			url: { label: 'Webhook address', placeholder: 'https://discord.com/api/webhooks/…' },
+			help: 'In the channel’s settings, Integrations › Webhooks › New Webhook, then Copy Webhook URL.'
+		},
+		{
+			value: 'telegram',
+			title: 'Telegram',
+			target: { label: 'Chat id', placeholder: '123456789 or @my_channel' },
+			token: 'Bot token (from @BotFather)',
+			help: 'Make a bot with @BotFather and send it a message. Your chat id is in https://api.telegram.org/bot<token>/getUpdates.'
+		},
+		{
+			value: 'pushover',
+			title: 'Pushover',
+			target: { label: 'User key', placeholder: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG' },
+			token: 'Application API token',
+			help: 'Your user key is on the Pushover dashboard; create an application there for the token.'
+		},
+		{
+			value: 'gotify',
+			title: 'Gotify',
+			url: { label: 'Gotify address', placeholder: 'http://gotify.local' },
+			token: 'Application token',
+			help: 'Create an application in Gotify and use its token.'
 		}
 	];
 	const kind = $derived(KINDS.find((k) => k.value === form.kind)!);
@@ -337,7 +370,8 @@
 	<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 {:else if !channels.length && !open}
 	<p class="text-sm text-slate-500 dark:text-slate-400">
-		None yet. Add ntfy, Home Assistant, email or a webhook.
+		None yet. Add ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a
+		webhook.
 	</p>
 {:else}
 	<ul class="divide-y divide-slate-200 dark:divide-slate-800">

@@ -356,6 +356,67 @@ impl Notifier {
                     .post(format!("{base}/api/services/notify/{service}"))
                     .json(&data)
             }
+            "slack" => {
+                // Slack's format; Mattermost and Rocket.Chat take it too.
+                let mut text = format!("*{}*\n{body}", msg.title);
+                if let Some(l) = &link {
+                    text.push_str(&format!("\n<{l}|Open in Rollcall>"));
+                }
+                self.http
+                    .post(c.url.as_deref().unwrap_or_default())
+                    .json(&json!({ "text": text }))
+            }
+            "discord" => {
+                let mut embed = json!({
+                    "title": msg.title,
+                    "description": body,
+                    "color": 0xc2410c,
+                });
+                if let Some(l) = &link {
+                    embed["url"] = json!(l);
+                }
+                self.http
+                    .post(c.url.as_deref().unwrap_or_default())
+                    .json(&json!({ "username": "Rollcall", "embeds": [embed] }))
+            }
+            "telegram" => {
+                let mut text = format!("{}\n{body}", msg.title);
+                if let Some(l) = &link {
+                    text.push_str(&format!("\n{l}"));
+                }
+                self.http
+                    .post(format!(
+                        "https://api.telegram.org/bot{}/sendMessage",
+                        c.token.as_deref().unwrap_or_default()
+                    ))
+                    .json(&json!({ "chat_id": c.target, "text": text, "disable_web_page_preview": true }))
+            }
+            "pushover" => {
+                let mut form = vec![
+                    ("token", c.token.clone().unwrap_or_default()),
+                    ("user", c.target.clone().unwrap_or_default()),
+                    ("title", msg.title.clone()),
+                    ("message", body),
+                ];
+                if let Some(l) = &link {
+                    form.push(("url", l.clone()));
+                    form.push(("url_title", "Open in Rollcall".into()));
+                }
+                self.http
+                    .post("https://api.pushover.net/1/messages.json")
+                    .form(&form)
+            }
+            "gotify" => {
+                let base = c.url.as_deref().unwrap_or_default().trim_end_matches('/');
+                let mut m = json!({ "title": msg.title, "message": body, "priority": 5 });
+                if let Some(l) = &link {
+                    m["extras"] = json!({ "client::notification": { "click": { "url": l } } });
+                }
+                self.http
+                    .post(format!("{base}/message"))
+                    .header("X-Gotify-Key", c.token.as_deref().unwrap_or_default())
+                    .json(&m)
+            }
             "email" => {
                 let server = notifications::server(&self.pool)
                     .await
@@ -374,7 +435,9 @@ impl Notifier {
             }
             other => return Err(format!("unknown kind {other}")),
         };
-        let req = match c.token.as_deref().filter(|t| !t.is_empty()) {
+        // The others carry their token in the address or the body.
+        let bearer = matches!(c.kind.as_str(), "ntfy" | "webhook" | "home_assistant");
+        let req = match c.token.as_deref().filter(|t| bearer && !t.is_empty()) {
             Some(t) => req.bearer_auth(t),
             None => req,
         };

@@ -338,6 +338,11 @@ Under **Settings › Notifications**, add where Rollcall should tell you about a
 | [ntfy](https://ntfy.sh/) | The topic's address, like `https://ntfy.sh/my-rollcall`, and an access token for a protected topic. Subscribe to the topic in the ntfy app |
 | Home Assistant | Its address, a long-lived access token (your profile, **Security**), and a notify service such as `mobile_app_your_phone` |
 | Email | Your address. An admin sets the mail server under **Settings › Email and Home Assistant** |
+| Slack | A channel's incoming webhook address. Mattermost and Rocket.Chat incoming webhooks work the same way |
+| Discord | A channel's webhook address (**Integrations › Webhooks**) |
+| Telegram | A bot token from @BotFather and the chat id (or `@channel`) to send to |
+| Pushover | An application's API token and your user key |
+| [Gotify](https://gotify.net/) | The server's address and an application token |
 | Webhook | An address to `POST` to, and an optional bearer token. It gets `{"event", "title", "message", "items": [{"id", "name", "detail"}], "url"}`, where `event` is `low_stock`, `print_pending`, `drying_due` or `test` |
 
 Set `PUBLIC_URL` (see [configuration](configuration.md)) and each notification links to its spool or page.

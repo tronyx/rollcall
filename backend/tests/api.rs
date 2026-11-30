@@ -5068,6 +5068,47 @@ async fn notifications_tell_once() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
+    // Slack and Discord get their own formats.
+    for (kind, check) in [("slack", "text"), ("discord", "embeds")] {
+        let (status, c) = call(
+            &app,
+            Method::POST,
+            "/notifications/channels",
+            Some(json!({ "kind": kind, "name": kind, "url": url })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{c}");
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("/notifications/channels/{}/test", c["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let got = got.lock().unwrap();
+        let last = &got.last().unwrap().1;
+        assert!(last.get(check).is_some(), "{kind}: {last}");
+        assert!(got.last().unwrap().0.get("authorization").is_none());
+    }
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "telegram", "name": "TG", "token": "1:abc", "target": "not a chat" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, tg) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "telegram", "name": "TG", "token": "1:abc", "target": "-100123", "url": "http://ignored" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(tg["url"], Value::Null);
+
     // Email needs a mail server, which an admin sets.
     let (status, i) = call(
         &app,

@@ -1,11 +1,11 @@
 -- Notifications: where to send them (ntfy, a webhook, email, Home
--- Assistant) and which events. The token is left out of backups.
+-- Assistant, Slack, Discord, Telegram, Pushover, Gotify) and which events. The token is left out of backups.
 CREATE TABLE notification_channels (
     id                UUID PRIMARY KEY DEFAULT uuidv7(),
     owner_id          UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     kind              TEXT NOT NULL
                       CONSTRAINT notification_channels_kind_ck
-                      CHECK (kind IN ('ntfy', 'webhook', 'email', 'home_assistant')),
+                      CHECK (kind IN ('ntfy', 'webhook', 'email', 'home_assistant', 'slack', 'discord', 'telegram', 'pushover', 'gotify')),
     name              TEXT NOT NULL CHECK (length(btrim(name)) > 0),
     url               TEXT,
     token             TEXT,

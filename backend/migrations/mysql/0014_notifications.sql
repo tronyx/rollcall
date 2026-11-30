@@ -1,9 +1,9 @@
 -- Notifications: where to send them (ntfy, a webhook, email, Home
--- Assistant) and which events. The token is left out of backups.
+-- Assistant, Slack, Discord, Telegram, Pushover, Gotify) and which events. The token is left out of backups.
 CREATE TABLE notification_channels (
     id                BINARY(16) PRIMARY KEY,
     owner_id          BINARY(16) NOT NULL,
-    kind              VARCHAR(20) NOT NULL CHECK (kind IN ('ntfy', 'webhook', 'email', 'home_assistant')),
+    kind              VARCHAR(20) NOT NULL CHECK (kind IN ('ntfy', 'webhook', 'email', 'home_assistant', 'slack', 'discord', 'telegram', 'pushover', 'gotify')),
     name              VARCHAR(200) NOT NULL CHECK (length(trim(name)) > 0),
     url               VARCHAR(1000),
     token             TEXT,

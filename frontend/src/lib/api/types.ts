@@ -816,7 +816,16 @@ export interface SaveAiSettings {
 	api_key?: string;
 }
 
-export type ChannelKind = 'ntfy' | 'webhook' | 'email' | 'home_assistant';
+export type ChannelKind =
+	| 'ntfy'
+	| 'webhook'
+	| 'email'
+	| 'home_assistant'
+	| 'slack'
+	| 'discord'
+	| 'telegram'
+	| 'pushover'
+	| 'gotify';
 
 /** Where notifications go. The token is never sent back. */
 export interface NotificationChannel {
