@@ -2437,6 +2437,187 @@ async fn as_user_in(state: AppState, username: &str) -> (Router, String) {
 }
 
 #[tokio::test]
+async fn nested_locations_and_activity() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let post = |name: &str, extra: Value| {
+        let mut body = json!({ "name": name, "kind": "shelf" });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        body
+    };
+    let (_, garage) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(post("Garage", json!({}))),
+    )
+    .await;
+    let garage_id = garage["id"].as_str().unwrap().to_string();
+    let (status, bx) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(post(
+            "Dry box",
+            json!({ "parent_id": garage_id, "capacity": 2 }),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{bx}");
+    assert_eq!(bx["parent_id"], garage_id.as_str());
+    assert_eq!(bx["capacity"], 2);
+    assert_eq!(bx["spools_here"], 0);
+    let box_id = bx["id"].as_str().unwrap().to_string();
+    // No loops, no zero capacity, and only your own locations as parents.
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{garage_id}"),
+        Some(post("Garage", json!({ "parent_id": box_id }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(post("Bin", json!({ "capacity": 0 }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        "/locations",
+        Some(post("Mine", json!({ "parent_id": garage_id }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Two rolls in the box fill it.
+    let mut body = new_spool("Red", "#ff0000", 0.0);
+    body.as_object_mut().unwrap().remove("remaining_weight_g");
+    body["initial_weight_g"] = json!(2000);
+    body["spool_count"] = json!(2);
+    body["location_id"] = json!(box_id);
+    let (_, red) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, locs) = call(&alice, Method::GET, "/locations", None).await;
+    let find = |locs: &Value, id: &str| {
+        locs.as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(find(&locs, &box_id)["spools_here"], 2);
+    assert_eq!(find(&locs, &garage_id)["spools_here"], 0);
+    // Filtering by the garage finds what's in the box on it.
+    let (_, list) = call(
+        &alice,
+        Method::GET,
+        &format!("/spools?location_id={garage_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+
+    // Moving, weighing and deleting all show in the feed, with who did it.
+    let edit = json!({
+        "filament_id": red["filament_id"], "status": "sealed", "initial_weight_g": 2000,
+        "currency": "USD", "spool_count": 2, "location_id": garage_id
+    });
+    let (status, moved) = call(
+        &alice,
+        Method::PUT,
+        &format!("/spools/{red_id}"),
+        Some(edit),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    call(
+        &alice,
+        Method::POST,
+        &format!("/spools/{red_id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -25 })),
+    )
+    .await;
+    let (_, feed) = call(&alice, Method::GET, "/activity", None).await;
+    let feed = feed.as_array().unwrap().clone();
+    let actions: Vec<&str> = feed.iter().map(|a| a["action"].as_str().unwrap()).collect();
+    assert_eq!(actions, ["weight", "moved", "added"], "{feed:?}");
+    assert_eq!(feed[0]["actor_username"], "alice");
+    assert_eq!(feed[0]["by_me"], true);
+    assert_eq!(feed[0]["spool_id"], red_id.as_str());
+    assert!(
+        feed[0]["detail"].as_str().unwrap().contains("−25 g"),
+        "{}",
+        feed[0]
+    );
+    assert_eq!(feed[1]["detail"], "Dry box → Garage");
+    // Paging back.
+    let (_, older) = call(
+        &alice,
+        Method::GET,
+        &format!(
+            "/activity?before={}&limit=1",
+            feed[0]["id"].as_str().unwrap()
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(older.as_array().unwrap().len(), 1);
+    assert_eq!(older[0]["action"], "moved");
+    // Bob sees none of it until the garage is shared with him.
+    let (_, none) = call(&bob, Method::GET, "/activity", None).await;
+    assert_eq!(none, json!([]));
+    call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{garage_id}/shares"),
+        Some(json!({ "username": "bob", "access": "edit" })),
+    )
+    .await;
+    call(
+        &bob,
+        Method::POST,
+        &format!("/spools/{red_id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -5 })),
+    )
+    .await;
+    let (_, feed) = call(&alice, Method::GET, "/activity?limit=1", None).await;
+    assert_eq!(feed[0]["actor_username"], "bob");
+    assert_eq!(feed[0]["by_me"], false);
+    let (_, feed) = call(&bob, Method::GET, "/activity", None).await;
+    assert_eq!(feed.as_array().unwrap().len(), 4, "{feed}");
+    assert_eq!(feed[1]["owner_username"], "alice");
+    // The box's parent isn't shared with Bob... the garage is, and has no parent.
+    let (_, locs) = call(&bob, Method::GET, "/locations", None).await;
+    assert_eq!(locs.as_array().unwrap().len(), 1);
+
+    // Deleting the garage lifts the box to the top.
+    let (status, _) = call(&alice, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, feed) = call(&alice, Method::GET, "/activity?limit=1", None).await;
+    assert_eq!(feed[0]["action"], "deleted");
+    assert!(feed[0]["spool_id"].is_null());
+    let (status, _) = call(
+        &alice,
+        Method::DELETE,
+        &format!("/locations/{garage_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, locs) = call(&alice, Method::GET, "/locations", None).await;
+    assert!(find(&locs, &box_id)["parent_id"].is_null());
+}
+
+#[tokio::test]
 async fn separate_inventories_and_shared_locations() {
     let pool = test_db().await;
     // Data from before accounts belongs to the first account.

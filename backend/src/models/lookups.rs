@@ -58,6 +58,14 @@ pub struct Location {
     pub owner_username: Option<String>,
     /// How many accounts you shared it with (your own locations only).
     pub share_count: i64,
+    /// The location this one sits in, such as the shelf a dry box is on.
+    pub parent_id: Option<Uuid>,
+    /// How many spools fit, if you said.
+    pub capacity: Option<i32>,
+    /// Spools in it now (not counting the locations inside it), each roll
+    /// counted, leaving out empty and archived ones.
+    #[sqlx(skip)]
+    pub spools_here: u32,
 }
 
 /// An account a location is shared with.
@@ -83,6 +91,10 @@ pub struct NewLocation {
     pub description: Option<String>,
     #[serde(default)]
     pub sort_order: i32,
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
+    #[serde(default)]
+    pub capacity: Option<i32>,
 }
 
 fn default_location_kind() -> LocationKind {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { locationLabel } from '#lib/util/locations.ts';
+	import { inTreeOrder, locationLabel } from '#lib/util/locations.ts';
 	import type { Brand, CustomField, Location, Material, SpoolFilter } from '#lib/api/types.ts';
 	import CustomFieldInput from './CustomFieldInput.svelte';
 	import {
@@ -124,7 +124,9 @@
 		</select>
 		<select bind:value={filter.location_id} class={field} aria-label="Location">
 			<option value={undefined}>All locations</option>
-			{#each locations as l (l.id)}<option value={l.id}>{locationLabel(l)}</option>{/each}
+			{#each inTreeOrder(locations) as { location: l } (l.id)}<option value={l.id}>
+					{locationLabel(l, locations)}
+				</option>{/each}
 		</select>
 		<input
 			type="text"

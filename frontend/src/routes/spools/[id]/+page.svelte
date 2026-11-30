@@ -22,7 +22,7 @@
 	import { spoolUpdate } from '#lib/util/spoolUpdate.ts';
 	import { autofocus } from '#lib/actions/focus.ts';
 	import { typing } from '#lib/util/shortcuts.ts';
-	import { locationLabel } from '#lib/util/locations.ts';
+	import { inTreeOrder, locationLabel, roomNote } from '#lib/util/locations.ts';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import TunedSettingsSection from '#lib/components/TunedSettingsSection.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -585,8 +585,10 @@
 									})}
 							>
 								<option value="">None</option>
-								{#each locations as l (l.id)}
-									<option value={l.id}>{locationLabel(l)}</option>
+								{#each inTreeOrder(locations) as { location: l } (l.id)}
+									<option value={l.id}>
+										{locationLabel(l, locations)}{l.id === spool.location_id ? '' : roomNote(l)}
+									</option>
 								{/each}
 							</select>
 						</label>

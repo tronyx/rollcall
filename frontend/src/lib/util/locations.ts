@@ -1,8 +1,83 @@
 import type { Location, Spool } from '#lib/api/types.ts';
 
-/** A location's name, with its owner's when someone shared it with you. */
-export function locationLabel(l: Location): string {
-	return l.owner_username ? `${l.name} (${l.owner_username})` : l.name;
+/** The deepest a location can sit inside others; also stops a bad loop. */
+const MAX_DEPTH = 8;
+
+/** The locations `l` sits inside, outermost first. */
+export function ancestors(l: Location, all: Location[]): Location[] {
+	const byId = new Map(all.map((x) => [x.id, x]));
+	const out: Location[] = [];
+	let at = l.parent_id ? byId.get(l.parent_id) : undefined;
+	while (at && out.length < MAX_DEPTH && at.id !== l.id) {
+		out.unshift(at);
+		at = at.parent_id ? byId.get(at.parent_id) : undefined;
+	}
+	return out;
+}
+
+/**
+ * A location's name, with the ones it sits in ("Garage › Dry box") when you
+ * pass them all, and its owner's when someone shared it with you.
+ */
+export function locationLabel(l: Location, all: Location[] = []): string {
+	const name = [...ancestors(l, all), l].map((x) => x.name).join(' › ');
+	return l.owner_username ? `${name} (${l.owner_username})` : name;
+}
+
+/** Spots left, or null when the location doesn't say how many spools fit. */
+export function free(l: Location): number | null {
+	return l.capacity == null ? null : Math.max(0, l.capacity - l.spools_here);
+}
+
+/** " · full" or " · 2 free" for a location with a capacity, for pickers. */
+export function roomNote(l: Location): string {
+	const n = free(l);
+	if (n === null) return '';
+	return n === 0 ? ' · full' : ` · ${n} free`;
+}
+
+/**
+ * The locations with each one's insides right after it, in the order given,
+ * with how deep each sits. A location whose parent isn't in the list is at
+ * the top.
+ */
+export function inTreeOrder(all: Location[]): { location: Location; depth: number }[] {
+	const ids = new Set(all.map((l) => l.id));
+	const children = new Map<string | null, Location[]>();
+	for (const l of all) {
+		const parent = l.parent_id && ids.has(l.parent_id) ? l.parent_id : null;
+		children.set(parent, [...(children.get(parent) ?? []), l]);
+	}
+	const out: { location: Location; depth: number }[] = [];
+	const seen = new Set<string>();
+	const walk = (parent: string | null, depth: number) => {
+		for (const l of children.get(parent) ?? []) {
+			if (seen.has(l.id)) continue;
+			seen.add(l.id);
+			out.push({ location: l, depth });
+			if (depth < MAX_DEPTH) walk(l.id, depth + 1);
+		}
+	};
+	walk(null, 0);
+	// Anything caught in a loop still shows.
+	for (const l of all) if (!seen.has(l.id)) out.push({ location: l, depth: 0 });
+	return out;
+}
+
+/** `l` and every location inside it, for keeping a location out of its own insides. */
+export function withInsides(l: Location, all: Location[]): Set<string> {
+	const out = new Set([l.id]);
+	let grew = true;
+	while (grew) {
+		grew = false;
+		for (const x of all) {
+			if (x.parent_id && out.has(x.parent_id) && !out.has(x.id)) {
+				out.add(x.id);
+				grew = true;
+			}
+		}
+	}
+	return out;
 }
 
 /**

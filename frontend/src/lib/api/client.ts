@@ -26,6 +26,7 @@ import type {
 	Filament,
 	HumidityReading,
 	InventoryStats,
+	Activity,
 	Location,
 	LocationShare,
 	ShareAccess,
@@ -227,6 +228,12 @@ export const api = {
 	updateMaterial: (id: string, body: MaterialDefaults) =>
 		request<Material>('PUT', `/materials/${id}`, body),
 	locations: () => request<Location[]>('GET', '/locations'),
+	activity: (q: { before?: string; spool_id?: string; limit?: number } = {}) => {
+		const p = new URLSearchParams();
+		for (const [k, v] of Object.entries(q)) if (v !== undefined) p.set(k, String(v));
+		const qs = p.toString();
+		return request<Activity[]>('GET', `/activity${qs ? `?${qs}` : ''}`);
+	},
 	createLocation: (body: NewLocation) => request<Location>('POST', '/locations', body),
 	updateLocation: (id: string, body: NewLocation) =>
 		request<Location>('PUT', `/locations/${id}`, body),
