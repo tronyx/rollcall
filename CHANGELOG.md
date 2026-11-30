@@ -8,6 +8,13 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Color chips on the dashboard narrow the list to a color family, and are kept in the address (`hue=`).
+- A **List** view on the dashboard: one dense row per spool, for long inventories. The browser remembers it.
+- What filament is worth: a spool with a purchase price shows the value of what's left on its card, list row and page, and the prints page shows what each logged filament and print cost. Print slots' `spool` gets `cost` and `currency` in the API.
+- Keyboard shortcuts: `?` lists them. `/` searches, `g` then a letter goes to a page, `n` adds a spool, `v` switches the dashboard view, and `w`, `p`, `r` weigh, log a print and set remaining on a spool's page.
+- **Take all** on the prints page takes every waiting filament of a print from the spools shown for them.
+- Section links at the top of Settings.
+
 - Logging prints straight from a Prusa printer: pick **Prusa (PrusaLink)** when connecting a printer, with its IP address and PrusaLink user name and password (or an older PrusaLink's API key), and pick the spool on each tool. Rollcall polls PrusaLink's state and job, takes the grams per tool from the print file's metadata or the file itself (binary G-code included), and logs each print that ends, or its share for a stopped one. See [Usage](docs/usage.md#-straight-from-a-prusa-printer).
 - Logging prints straight from a Klipper printer: pick **Klipper (Moonraker)** when connecting a printer, with its address and, if Moonraker asks for one, its API key, and pick the spool on each tool. Rollcall polls Moonraker's state and print history, takes the grams per tool from the G-code metadata Moonraker keeps (or the G-code itself), and logs each print that ends, or its share for a cancelled one, including prints that ended while Rollcall was down. A saved access code or API key no longer carries over when a connection changes kind. See [Usage](docs/usage.md#-straight-from-a-klipper-printer).
 - Logging prints straight from a Bambu Lab printer: connect the printer on **Printers and equipment** with its IP address, serial number and LAN access code, and pick the spool in each AMS slot. Rollcall follows the printer over its local MQTT connection, reads each print's grams per filament from its 3MF on the printer (over FTPS), and takes them off the spool in the slot it used, or its share for a print stopped partway. The slicer script stays for other printers. New endpoints `GET /api/printer-connections`, `PUT`/`DELETE /api/printers/{id}/connection` and `PUT /api/printers/{id}/slots/{slot}`; prints get `printer_id` and `printer_name`. A migration for each database adds the tables, and backups include them without the access code. See [Usage](docs/usage.md#-straight-from-a-bambu-lab-printer).
@@ -65,6 +72,8 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
   - The prints page leads with connecting a printer and folds the script guide; its spool picker fills the row, and suggests the spool with enough left, the brand the preset names, and the closest color, before preferring an open spool.
   - Printers show **connected**, **offline** or **not connected**, and a new printer is selected so you can connect it. Equipment kinds show as words (`BUILD_PLATE` as Build plate).
   - Prints logged by hand with **Log print** on a card or spool page show on the **Prints** page, and Undo removes them there too. Undoing a slicer's or printer's print from a spool's history puts it back under **Needs a spool**. Weight corrections take an optional `undoes` with the id of the event they undo.
+  - Every "are you sure" in place looks and works the same: what happens, a red button that's focused, and a way back.
+  - Adding a spool explains what went wrong in plain words with what to do next, and keeps what you entered when saving fails.
   - Deleting a humidity reading asks first, and delete confirmations put focus on the button.
   - Stronger contrast for orange buttons and grey text in dark mode, a visible focus outline, larger tap targets on touch screens, no zooming when a field is tapped on iPhone, and number keyboards for number fields.
 

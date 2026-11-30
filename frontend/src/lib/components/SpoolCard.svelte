@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool, WeightAdjustment, WeightEvent } from '#lib/api/types.ts';
-	import { grams, levelColor, netWeight, spoolsLeft } from '#lib/util/format.ts';
+	import { grams, levelColor, money, netWeight, spoolsLeft, valueLeft } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 	import { autofocus } from '#lib/actions/focus.ts';
 
@@ -26,6 +26,7 @@
 	};
 	const canDeduct = $derived(spool.remaining_weight_g > 0 && !busy);
 	const pct = $derived(Math.min(100, Math.max(0, spool.remaining_pct)));
+	const worth = $derived(valueLeft(spool));
 
 	async function adjust(body: WeightAdjustment) {
 		busy = true;
@@ -130,6 +131,9 @@
 					</span>{/if}
 				{#if spool.label_code}<span class="font-mono">#{spool.label_code}</span>{/if}
 				{#if Number(spool.diameter_mm) !== 1.75}<span>{spool.diameter_mm} mm</span>{/if}
+				{#if worth != null}<span title="What the filament left is worth">
+						{money(worth, spool.currency)} left
+					</span>{/if}
 			</p>
 			{#if spool.custom?.some((c) => c.value !== null)}
 				<p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">

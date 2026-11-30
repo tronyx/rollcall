@@ -13,10 +13,61 @@ export const SORTS: { value: SpoolSort; label: string }[] = [
 const TEXT = ['q', 'material_family', 'brand_id', 'location_id', 'color'] as const;
 const FLAGS = ['low_stock', 'include_empty'] as const;
 
+/** The color chips on the dashboard, each a family of hues. */
+export const COLOR_FAMILIES = [
+	{ id: 'red', label: 'Red', swatch: '#dc2626' },
+	{ id: 'orange', label: 'Orange', swatch: '#f97316' },
+	{ id: 'yellow', label: 'Yellow', swatch: '#facc15' },
+	{ id: 'green', label: 'Green', swatch: '#16a34a' },
+	{ id: 'blue', label: 'Blue', swatch: '#2563eb' },
+	{ id: 'purple', label: 'Purple', swatch: '#9333ea' },
+	{ id: 'pink', label: 'Pink', swatch: '#ec4899' },
+	{ id: 'brown', label: 'Brown', swatch: '#92400e' },
+	{ id: 'black', label: 'Black', swatch: '#111827' },
+	{ id: 'grey', label: 'Grey', swatch: '#9ca3af' },
+	{ id: 'white', label: 'White', swatch: '#ffffff' }
+] as const;
+export type ColorFamily = (typeof COLOR_FAMILIES)[number]['id'];
+
+function hsl(hex: string | null): [number, number, number] | null {
+	const h = hex?.replace('#', '');
+	if (!h || h.length < 6 || !/^[0-9a-f]{6}/i.test(h)) return null;
+	const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+	const max = Math.max(r, g, b);
+	const min = Math.min(r, g, b);
+	const l = (max + min) / 2;
+	const d = max - min;
+	if (d === 0) return [0, 0, l];
+	const sat = d / (1 - Math.abs(2 * l - 1));
+	let hue: number;
+	if (max === r) hue = ((g - b) / d + 6) % 6;
+	else if (max === g) hue = (b - r) / d + 2;
+	else hue = (r - g) / d + 4;
+	return [hue * 60, sat, l];
+}
+
+/** Which color chip a swatch belongs to; null without a color. */
+export function colorFamily(hex: string | null): ColorFamily | null {
+	const c = hsl(hex);
+	if (!c) return null;
+	const [h, s, l] = c;
+	if (l < 0.13) return 'black';
+	if (l > 0.9) return 'white';
+	if (s < 0.15) return l < 0.3 ? 'black' : l > 0.8 ? 'white' : 'grey';
+	if (h < 15 || h >= 345) return l < 0.3 ? 'brown' : 'red';
+	if (h < 45) return l < 0.4 || s < 0.45 ? 'brown' : 'orange';
+	if (h < 70) return l < 0.3 ? 'brown' : 'yellow';
+	if (h < 170) return 'green';
+	if (h < 255) return 'blue';
+	if (h < 290) return 'purple';
+	return 'pink';
+}
+
 /** The dashboard's filters and sort from its address, so Back and bookmarks keep them. */
 export function fromParams(p: { get(name: string): string | null }): {
 	filter: SpoolFilter;
 	sort: SpoolSort;
+	hue: ColorFamily | '';
 } {
 	const filter: SpoolFilter = {};
 	for (const k of TEXT) {
@@ -26,17 +77,20 @@ export function fromParams(p: { get(name: string): string | null }): {
 	for (const k of FLAGS) if (p.get(k) === '1') filter[k] = true;
 	const s = p.get('sort');
 	const sort = SORTS.some((x) => x.value === s) ? (s as SpoolSort) : 'default';
-	return { filter, sort };
+	const h = p.get('hue');
+	const hue = COLOR_FAMILIES.some((f) => f.id === h) ? (h as ColorFamily) : '';
+	return { filter, sort, hue };
 }
 
 /** The address query for the dashboard's filters and sort; empty when nothing is set. */
-export function toParams(filter: SpoolFilter, sort: SpoolSort): string {
+export function toParams(filter: SpoolFilter, sort: SpoolSort, hue: ColorFamily | '' = ''): string {
 	const p = new URLSearchParams();
 	for (const k of TEXT) {
 		const v = filter[k]?.trim();
 		if (v) p.set(k, v);
 	}
 	for (const k of FLAGS) if (filter[k]) p.set(k, '1');
+	if (hue) p.set('hue', hue);
 	if (sort !== 'default') p.set('sort', sort);
 	const q = p.toString();
 	return q ? `?${q}` : '';

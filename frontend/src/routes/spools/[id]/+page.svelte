@@ -21,6 +21,7 @@
 	import { openSpoolTag } from '#lib/util/openspool.ts';
 	import { spoolUpdate } from '#lib/util/spoolUpdate.ts';
 	import { autofocus } from '#lib/actions/focus.ts';
+	import { typing } from '#lib/util/shortcuts.ts';
 	import { locationLabel } from '#lib/util/locations.ts';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import TunedSettingsSection from '#lib/components/TunedSettingsSection.svelte';
@@ -34,8 +35,10 @@
 		levelColor,
 		range,
 		signedGrams,
+		money,
 		netWeight,
 		spoolsLeft,
+		valueLeft,
 		changesSpoolCount
 	} from '#lib/util/format.ts';
 
@@ -245,7 +248,20 @@
 </svelte:head>
 
 <!-- Escape closes the weigh, print or set form. -->
-<svelte:window onkeydown={(e) => e.key === 'Escape' && mode && (mode = null)} />
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key === 'Escape' && mode) {
+			mode = null;
+			return;
+		}
+		if (typing(e) || !spool || spool.access === 'view' || editing) return;
+		const m = ({ w: 'weigh', p: 'print', r: 'set' } as const)[e.key as 'w' | 'p' | 'r'];
+		if (m) {
+			e.preventDefault();
+			openMode(m);
+		}
+	}}
+/>
 
 <div class="mb-4 flex items-center justify-end gap-3">
 	{#if spool}
@@ -631,6 +647,11 @@
 							{spool.purchase_price != null
 								? `${spool.purchase_price.toFixed(2)} ${spool.currency}`
 								: '—'}
+							{#if valueLeft(spool) != null}
+								<span class="text-slate-500 dark:text-slate-400">
+									· {money(valueLeft(spool)!, spool.currency)} left
+								</span>
+							{/if}
 							{#if spool.discounted}
 								<span
 									class="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"

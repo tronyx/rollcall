@@ -1,7 +1,7 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPrinter, Printer } from '#lib/api/types.ts';
-	import { autofocus } from '#lib/actions/focus.ts';
 
 	let {
 		printers = $bindable(),
@@ -235,25 +235,12 @@
 						</p>
 					</button>
 					{#if confirmId === p.id}
-						<span class="text-xs text-slate-500 dark:text-slate-400">
-							Delete {p.name}? Its items stay, for any printer. Its tuned settings go.
-						</span>
-						<button
-							type="button"
-							class="rounded-lg bg-red-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
-							disabled={busy}
-							onclick={() => remove(p.id)}
-							use:autofocus
-						>
-							Delete
-						</button>
-						<button
-							type="button"
-							class="rounded-lg px-3 py-1.5 text-sm ring-1 ring-slate-300 dark:ring-slate-700"
-							onclick={() => (confirmId = null)}
-						>
-							Cancel
-						</button>
+						<ConfirmInline
+							message="Delete {p.name}? Its items stay, for any printer. Its tuned settings go."
+							{busy}
+							onconfirm={() => remove(p.id)}
+							oncancel={() => (confirmId = null)}
+						/>
 					{:else}
 						<button
 							type="button"

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		ConnectionKind,
@@ -307,20 +308,13 @@
 		<div class="flex flex-wrap items-center justify-end gap-2 sm:col-span-3">
 			{#if connection}
 				{#if confirmRemove}
-					<span class="text-xs text-slate-500 dark:text-slate-400">
-						Prints already logged stay.
-					</span>
-					<button
-						type="button"
-						class="text-sm font-semibold text-red-600 dark:text-red-400"
-						disabled={busy}
-						onclick={remove}
-					>
-						Remove connection
-					</button>
-					<button type="button" class="text-sm" onclick={() => (confirmRemove = false)}>
-						Keep it
-					</button>
+					<ConfirmInline
+						message="Prints already logged stay."
+						confirm="Remove connection"
+						{busy}
+						onconfirm={remove}
+						oncancel={() => (confirmRemove = false)}
+					/>
 				{:else}
 					<button
 						type="button"

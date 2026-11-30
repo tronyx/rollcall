@@ -1,6 +1,6 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import { autofocus } from '#lib/actions/focus.ts';
 	import type { HumidityReading } from '#lib/api/types.ts';
 	import {
 		dateTime,
@@ -240,23 +240,7 @@
 						</span>
 					</span>
 					{#if !readonly && confirmId === r.id}
-						<span class="flex shrink-0 items-center gap-1">
-							<button
-								type="button"
-								class="rounded-lg bg-red-700 px-2 py-1 text-xs font-semibold text-white"
-								onclick={() => remove(r)}
-								use:autofocus
-							>
-								Delete
-							</button>
-							<button
-								type="button"
-								class="rounded-lg px-2 py-1 text-xs ring-1 ring-slate-300 dark:ring-slate-700"
-								onclick={() => (confirmId = null)}
-							>
-								Keep
-							</button>
-						</span>
+						<ConfirmInline onconfirm={() => remove(r)} oncancel={() => (confirmId = null)} />
 					{:else if !readonly}
 						<button
 							type="button"

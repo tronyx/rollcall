@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { locationLabel, placeable } from '#lib/util/locations.ts';
-	import { api, ApiError } from '#lib/api/client.ts';
+	import { api } from '#lib/api/client.ts';
+	import { readProblem, saveProblem, type Problem } from '#lib/util/addSpoolErrors.ts';
 	import type {
 		FieldSource,
 		Location,
@@ -112,7 +113,7 @@
 	let url = $state('');
 	let parsing = $state(false);
 	let saving = $state(false);
-	let error = $state<string | null>(null);
+	let error = $state<Problem | null>(null);
 	let parsed = $state<ParseResult | null>(null);
 	let form = $state<Form>(emptyForm());
 	let hexTouched = $state(false);
@@ -172,7 +173,7 @@
 			applyDraft(res.draft, res.final_url);
 			step = 'review';
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not read that page.';
+			error = readProblem(err);
 		} finally {
 			parsing = false;
 		}
@@ -307,7 +308,7 @@
 			onCreated(spool);
 			close();
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not save the spool.';
+			error = saveProblem(err);
 		} finally {
 			saving = false;
 		}
@@ -319,6 +320,16 @@
 		h === 'missing' ? '!ring-red-400' : h === 'check' ? '!ring-amber-400' : '';
 	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
+
+{#snippet problem(p: Problem)}
+	<div
+		class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900 ring-1 ring-red-200 dark:bg-red-950 dark:text-red-100 dark:ring-red-900"
+		role="alert"
+	>
+		<p class="font-medium">{p.message}</p>
+		<p class="mt-0.5">{p.next}</p>
+	</div>
+{/snippet}
 
 {#snippet hintBadge(h: 'missing' | 'check' | null)}
 	{#if h === 'missing'}<span class="ml-1 text-red-600 dark:text-red-400">not found</span>{/if}
@@ -402,7 +413,7 @@
 			<p class="text-xs text-slate-500 dark:text-slate-400">
 				Rollcall reads the page and fills in what it can. You review everything before saving.
 			</p>
-			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
+			{#if error}{@render problem(error)}{/if}
 			<div class="flex flex-col gap-2 sm:flex-row-reverse">
 				<button
 					type="submit"
@@ -675,7 +686,7 @@
 				</label>
 			</section>
 
-			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
+			{#if error}{@render problem(error)}{/if}
 			<div
 				class="sticky bottom-0 -mx-4 flex gap-2 border-t border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
 			>

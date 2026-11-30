@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
 	import type { Photo, PhotoOwner } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
@@ -258,18 +259,12 @@
 				</p>
 				<div class="flex items-center gap-3">
 					{#if confirmDelete}
-						<span>Delete this photo?</span>
-						<button
-							type="button"
-							class="font-semibold text-red-600 dark:text-red-400"
-							disabled={busy}
-							onclick={remove}
-						>
-							Delete
-						</button>
-						<button type="button" class="font-semibold" onclick={() => (confirmDelete = false)}>
-							Keep
-						</button>
+						<ConfirmInline
+							message="Delete this photo?"
+							{busy}
+							onconfirm={remove}
+							oncancel={() => (confirmDelete = false)}
+						/>
 					{:else}
 						<a href={serverUrl(current.url)} target="_blank" rel="noopener" class={link}>
 							Full size

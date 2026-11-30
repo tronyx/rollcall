@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		AcquisitionKind,
@@ -203,21 +204,11 @@
 		<div>
 			{#if item}
 				{#if confirmDelete}
-					<span class="text-sm">Delete for good?</span>
-					<button
-						type="button"
-						class="ml-2 text-sm font-semibold text-red-600 dark:text-red-400"
-						onclick={remove}
-					>
-						Delete
-					</button>
-					<button
-						type="button"
-						class="ml-2 text-sm font-semibold"
-						onclick={() => (confirmDelete = false)}
-					>
-						Keep
-					</button>
+					<ConfirmInline
+						message="Delete for good?"
+						onconfirm={remove}
+						oncancel={() => (confirmDelete = false)}
+					/>
 				{:else}
 					<button
 						type="button"

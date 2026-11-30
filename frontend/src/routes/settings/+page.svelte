@@ -55,6 +55,22 @@
 	const input =
 		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
+
+	// Jump links to each section of this long page; the admin ones only for admins.
+	const sections = $derived([
+		{ id: 'general', label: 'General' },
+		{ id: 'locations', label: 'Locations' },
+		{ id: 'account', label: 'Your account' },
+		{ id: 'custom-fields', label: 'Custom fields' },
+		{ id: 'spreadsheet', label: 'Spreadsheet' },
+		...(session.user?.is_admin
+			? [
+					{ id: 'accounts', label: 'Accounts' },
+					{ id: 'backups', label: 'Backups' },
+					{ id: 'ai', label: 'AI' }
+				]
+			: [])
+	]);
 </script>
 
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
@@ -71,8 +87,18 @@
 {:else if !settings}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading settings…</p>
 {:else}
+	<nav aria-label="Settings sections" class="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 py-0.5">
+		{#each sections as sec (sec.id)}
+			<a
+				href="#{sec.id}"
+				class="shrink-0 rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+			>
+				{sec.label}
+			</a>
+		{/each}
+	</nav>
 	<div class="grid gap-4 lg:grid-cols-2">
-		<section class="{card} lg:col-span-2">
+		<section id="general" class="scroll-mt-4 {card} lg:col-span-2">
 			<h2 class="mb-2 font-semibold">General</h2>
 			<form onsubmit={saveGeneral} class="flex flex-wrap items-end gap-3">
 				<label class="w-48">
@@ -114,26 +140,26 @@
 				</p>{/if}
 		</section>
 
-		<section class="{card} lg:col-span-2">
+		<section id="locations" class="scroll-mt-4 {card} lg:col-span-2">
 			<LocationsSettings bind:locations />
 		</section>
-		<section class="{card} lg:col-span-2">
+		<section id="account" class="scroll-mt-4 {card} lg:col-span-2">
 			<AccountSettings />
 		</section>
-		<section class="{card} lg:col-span-2">
+		<section id="custom-fields" class="scroll-mt-4 {card} lg:col-span-2">
 			<CustomFieldsSettings />
 		</section>
-		<section class="{card} lg:col-span-2">
+		<section id="spreadsheet" class="scroll-mt-4 {card} lg:col-span-2">
 			<SpoolCsvSettings />
 		</section>
 		{#if session.user?.is_admin}
-			<section class="{card} lg:col-span-2">
+			<section id="accounts" class="scroll-mt-4 {card} lg:col-span-2">
 				<UsersSettings />
 			</section>
-			<section class="{card} lg:col-span-2">
+			<section id="backups" class="scroll-mt-4 {card} lg:col-span-2">
 				<BackupsSettings />
 			</section>
-			<section class="{card} lg:col-span-2">
+			<section id="ai" class="scroll-mt-4 {card} lg:col-span-2">
 				<AiSettingsSection />
 			</section>
 		{/if}

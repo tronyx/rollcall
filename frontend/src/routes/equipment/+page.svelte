@@ -259,6 +259,7 @@
 	<div class="flex flex-wrap items-center gap-2">
 		<input
 			type="search"
+			data-shortcut="search"
 			bind:value={filter.q}
 			placeholder="Search name, kind, model, notes…"
 			aria-label="Search equipment"

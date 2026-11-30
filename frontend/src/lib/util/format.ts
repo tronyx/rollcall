@@ -134,3 +134,22 @@ export type HumidityLevel = 'dry' | 'ok' | 'humid';
 export function humidityLevel(pct: number): HumidityLevel {
 	return pct < 20 ? 'dry' : pct <= 40 ? 'ok' : 'humid';
 }
+
+/** "$12.40" in the person's locale; a bad currency code falls back to "12.40 XYZ". */
+export function money(amount: number, currency: string): string {
+	try {
+		return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
+	} catch {
+		return `${amount.toFixed(2)} ${currency}`;
+	}
+}
+
+/** What the filament left is worth, from the purchase price; null without one. */
+export function valueLeft(s: {
+	purchase_price: number | null;
+	initial_weight_g: number;
+	remaining_weight_g: number;
+}): number | null {
+	if (s.purchase_price == null || s.initial_weight_g <= 0) return null;
+	return (s.purchase_price * Math.max(0, s.remaining_weight_g)) / s.initial_weight_g;
+}

@@ -2,11 +2,20 @@
 	import { locationLabel } from '#lib/util/locations.ts';
 	import type { Brand, CustomField, Location, Material, SpoolFilter } from '#lib/api/types.ts';
 	import CustomFieldInput from './CustomFieldInput.svelte';
-	import { filtering, SORTS, type SpoolSort } from '#lib/util/spoolList.ts';
+	import {
+		COLOR_FAMILIES,
+		filtering,
+		SORTS,
+		type ColorFamily,
+		type SpoolSort
+	} from '#lib/util/spoolList.ts';
 
 	let {
 		filter = $bindable(),
 		sort = $bindable('default'),
+		hue = $bindable(''),
+		compact = $bindable(false),
+		hues = [],
 		count = null,
 		brands,
 		materials,
@@ -15,6 +24,12 @@
 	}: {
 		filter: SpoolFilter;
 		sort?: SpoolSort;
+		/** The color chip picked, or '' for every color. */
+		hue?: ColorFamily | '';
+		/** Rows instead of cards. */
+		compact?: boolean;
+		/** The color families your spools have, for the chips. */
+		hues?: ColorFamily[];
 		/** How many entries the filters left, once loaded. */
 		count?: number | null;
 		brands: Brand[];
@@ -35,7 +50,8 @@
 	});
 
 	const families = $derived([...new Set(materials.map((m) => m.family))]);
-	const active = $derived(filtering(filter));
+	const active = $derived(filtering(filter) || !!hue);
+	const chips = $derived(COLOR_FAMILIES.filter((f) => hues.includes(f.id) || f.id === hue));
 	// How many of the drop-downs are set, for the phone's Filters button.
 	const set = $derived(
 		[
@@ -60,6 +76,7 @@
 			bind:value={filter.q}
 			class={field}
 			aria-label="Search spools"
+			data-shortcut="search"
 		/>
 		<button
 			type="button"
@@ -71,6 +88,28 @@
 			Filters{set ? ` (${set})` : ''}
 		</button>
 	</div>
+	{#if chips.length > 1}
+		<div class="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5" role="group" aria-label="Color">
+			{#each chips as c (c.id)}
+				<button
+					type="button"
+					aria-pressed={hue === c.id}
+					onclick={() => (hue = hue === c.id ? '' : c.id)}
+					class="flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3 pl-1.5 text-xs font-medium ring-1 {hue ===
+					c.id
+						? 'bg-orange-50 text-orange-900 ring-orange-400 dark:bg-orange-950/60 dark:text-orange-100 dark:ring-orange-600'
+						: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+				>
+					<span
+						class="size-4 rounded-full ring-1 ring-black/15 dark:ring-white/40"
+						style:background-color={c.swatch}
+						aria-hidden="true"
+					></span>
+					{c.label}
+				</button>
+			{/each}
+		</div>
+	{/if}
 	<div
 		id="spool-filters"
 		class="grid-cols-2 gap-2 sm:grid sm:grid-cols-5 {open ? 'grid' : 'hidden'}"
@@ -135,11 +174,30 @@
 			/>
 			Show empty spools
 		</label>
+		<div
+			class="flex rounded-lg ring-1 ring-slate-300 dark:ring-slate-700"
+			role="group"
+			aria-label="View"
+		>
+			{#each [{ v: false, label: 'Cards' }, { v: true, label: 'List' }] as o (o.label)}
+				<button
+					type="button"
+					aria-pressed={compact === o.v}
+					onclick={() => (compact = o.v)}
+					class="px-3 py-1 text-xs font-medium first:rounded-l-lg last:rounded-r-lg {compact === o.v
+						? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+						: 'text-slate-700 dark:text-slate-200'}"
+				>
+					{o.label}
+				</button>
+			{/each}
+		</div>
 		{#if active}
 			<button
 				type="button"
 				class="font-medium text-orange-700 hover:underline dark:text-orange-400"
 				onclick={() => {
+					hue = '';
 					filter = { include_empty: filter.include_empty };
 					fieldId = '';
 					fieldValue = '';

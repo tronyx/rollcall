@@ -64,7 +64,7 @@
 			<p class="mt-2 text-sm text-slate-500 dark:text-slate-400">
 				Add your own fields, such as the dryer you use or where you bought it, in
 				<a
-					href={resolve('/settings')}
+					href={resolve('/settings') + '#custom-fields'}
 					class="font-medium text-orange-700 hover:underline dark:text-orange-400"
 				>
 					Settings
