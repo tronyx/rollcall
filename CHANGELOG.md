@@ -63,6 +63,10 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 - Phone scanning (**Scan barcode**, **Photo of label** and `/api/scan`), to keep Rollcall simple. **Upgrading from `develop`:** a migration for each database drops the `barcodes` table. Print logging and the **Log print** button were taken out for a day and are back: if you ran `develop` in between, the print tables were dropped and a new migration creates them again, empty. Spool weights that logged prints took off, and each spool's weight history, stayed as they were. The AI step in **Settings › AI** still reads product pages.
 
+### Fixed
+
+- The browser tab says Rollcall again on the dashboard, instead of keeping the name of the last page you opened, like Equipment.
+
 ### Security
 
 - The Docker image is now built on Debian 13 (trixie) instead of Debian 12, which clears the 8 PAM vulnerabilities (CVE-2025-6020, CVE-2024-22365) that Trivy reported in the Debian 12 base.
