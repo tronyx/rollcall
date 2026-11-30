@@ -27,6 +27,7 @@ mod filaments;
 mod humidity;
 mod labels;
 mod lookups;
+mod notifications;
 mod photos;
 mod prints;
 mod projects;
@@ -46,6 +47,7 @@ pub fn api(state: AppState) -> Router {
         .merge(custom::routes())
         .merge(filaments::routes())
         .merge(lookups::routes())
+        .merge(notifications::routes())
         .merge(stats::routes())
         .merge(settings::routes())
         .merge(connections::routes())

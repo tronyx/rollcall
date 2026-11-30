@@ -77,13 +77,15 @@ rollcall/
 │   │   │   ├── mqtt.rs, ftps.rs # small MQTT 3.1.1 and implicit-FTPS clients
 │   │   │   ├── threemf.rs       # reads the grams per filament from a print's 3MF
 │   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
+│   │   ├── notify/              # notifications (ntfy, webhook, email, Home Assistant), checked after changes and every 15 minutes
+│   │   │   └── homeassistant.rs # Home Assistant sensors over MQTT, with discovery
 │   │   ├── routes/              # one module per resource
 │   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH
 │   │   │   ├── spools.rs        # CRUD, weight changes, duplicates and merging, CSV
 │   │   │   ├── filaments.rs     # list/get/edit, POST /filaments/parse-url
 │   │   │   ├── prints.rs        # slicer uploads, assigning spools, slicer presets
 │   │   │   ├── lookups.rs       # brands, materials, locations and sharing, printers
-│   │   │   └── ...              # auth, ai, backups, catalog, custom, equipment, humidity, labels, photos, projects, settings, stats, tuned
+│   │   │   └── ...              # auth, ai, backups, catalog, custom, equipment, humidity, labels, notifications, photos, projects, settings, stats, tuned
 │   │   ├── models/              # FromRow structs + request/response DTOs
 │   │   ├── repo/                # SQL lives here, routes stay thin
 │   │   └── scraper/

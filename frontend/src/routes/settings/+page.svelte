@@ -5,7 +5,9 @@
 	import AiSettingsSection from '#lib/components/AiSettingsSection.svelte';
 	import BackupsSettings from '#lib/components/BackupsSettings.svelte';
 	import CustomFieldsSettings from '#lib/components/CustomFieldsSettings.svelte';
+	import IntegrationsSettings from '#lib/components/IntegrationsSettings.svelte';
 	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
+	import NotificationsSettings from '#lib/components/NotificationsSettings.svelte';
 	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
 	import MaterialsSettings from '#lib/components/MaterialsSettings.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
@@ -62,6 +64,7 @@
 		{ id: 'general', label: 'General' },
 		{ id: 'locations', label: 'Locations' },
 		{ id: 'account', label: 'Your account' },
+		{ id: 'notifications', label: 'Notifications' },
 		{ id: 'custom-fields', label: 'Custom fields' },
 		{ id: 'spreadsheet', label: 'Spreadsheet' },
 		...(session.user?.is_admin
@@ -69,7 +72,8 @@
 					{ id: 'accounts', label: 'Accounts' },
 					{ id: 'materials', label: 'Materials' },
 					{ id: 'backups', label: 'Backups' },
-					{ id: 'ai', label: 'AI' }
+					{ id: 'ai', label: 'AI' },
+					{ id: 'integrations', label: 'Email and Home Assistant' }
 				]
 			: [])
 	]);
@@ -148,6 +152,9 @@
 		<section id="account" class="scroll-mt-4 {card} lg:col-span-2">
 			<AccountSettings />
 		</section>
+		<section id="notifications" class="scroll-mt-4 {card} lg:col-span-2">
+			<NotificationsSettings />
+		</section>
 		<section id="custom-fields" class="scroll-mt-4 {card} lg:col-span-2">
 			<CustomFieldsSettings />
 		</section>
@@ -166,6 +173,9 @@
 			</section>
 			<section id="ai" class="scroll-mt-4 {card} lg:col-span-2">
 				<AiSettingsSection />
+			</section>
+			<section id="integrations" class="scroll-mt-4 {card} lg:col-span-2">
+				<IntegrationsSettings />
 			</section>
 		{/if}
 	</div>

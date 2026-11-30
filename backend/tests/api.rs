@@ -85,6 +85,7 @@ fn state(pool: Db) -> AppState {
         catalog: test_catalog(),
         events: Default::default(),
         printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
+        notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
     }
 }
 
@@ -686,6 +687,7 @@ async fn serves_frontend_with_spa_fallback() {
             static_dir: Some(dir.clone()),
             cors_origin: None,
             base_path: base.to_string(),
+            public_url: None,
             scraper: ScraperConfig::default(),
             llm: None,
             upload_dir: test_upload_dir(),
@@ -704,6 +706,7 @@ async fn serves_frontend_with_spa_fallback() {
             catalog: test_catalog(),
             events: Default::default(),
             printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
+            notify: rollcall::notify::Notifier::new(pool.clone(), None),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));
@@ -1446,6 +1449,7 @@ async fn photos() {
         catalog: test_catalog(),
         events: Default::default(),
         printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
+        notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
     })
     .await;
     let files = || std::fs::read_dir(&dir).unwrap().count();
@@ -4873,4 +4877,427 @@ async fn projects_failed_prints_and_usage() {
     assert_eq!(list.as_array().unwrap().len(), 2);
     assert_eq!(list[0]["project_id"], Value::Null);
     assert_eq!(list[0]["outcome"], "failed");
+}
+
+/// A webhook receiver on a random local port: what it got, as JSON.
+async fn webhook_receiver() -> (String, Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>) {
+    let got: Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>> = Default::default();
+    let keep = got.clone();
+    let app = Router::new().route(
+        "/hook",
+        axum::routing::post(move |headers: HeaderMap, body: String| {
+            let keep = keep.clone();
+            async move {
+                let v = serde_json::from_str(&body).unwrap_or(Value::String(body));
+                keep.lock().unwrap().push((headers, v));
+                StatusCode::NO_CONTENT
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}/hook"), got)
+}
+
+#[tokio::test]
+async fn notifications_tell_once() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+
+    // Checking it.
+    let (status, bad) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "ntfy", "name": "Phone", "url": "not a url" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "home_assistant", "name": "HA", "url": "http://ha.local:8123", "target": "mobile_app_x" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "Home Assistant needs a token"
+    );
+
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({
+            "kind": "webhook", "name": "Hook", "url": url, "token": "s3cret",
+            "on_drying_due": false
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    assert_eq!(channel["token_set"], true);
+    assert!(channel.get("token").is_none());
+    let cid = channel["id"].as_str().unwrap().to_string();
+
+    // A test message, with the token.
+    let (status, tested) = call(
+        &app,
+        Method::POST,
+        &format!("/notifications/channels/{cid}/test"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{tested}");
+    assert!(tested["last_sent_at"].is_string());
+    {
+        let got = got.lock().unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].0["authorization"], "Bearer s3cret");
+        assert_eq!(got[0].1["event"], "test");
+    }
+
+    // A low spool is told once.
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 120.0)),
+    )
+    .await;
+    let sid = spool["id"].as_str().unwrap().to_string();
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    {
+        let got = got.lock().unwrap();
+        assert_eq!(
+            got.len(),
+            2,
+            "{:?}",
+            got.iter().map(|g| &g.1).collect::<Vec<_>>()
+        );
+        assert_eq!(got[1].1["event"], "low_stock");
+        assert_eq!(got[1].1["title"], "A spool is running low");
+        assert_eq!(got[1].1["items"][0]["id"], sid.as_str());
+        assert_eq!(
+            got[1].1["url"],
+            format!("http://rollcall.test/spools/{sid}")
+        );
+    }
+    // Topped up, then low again: told again.
+    let weight = format!("/spools/{sid}/weight");
+    call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "correction", "delta_g": 500 })),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "correction", "delta_g": -500 })),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(got.lock().unwrap().len(), 3);
+
+    // Turned off, nothing goes.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/notifications/channels/{cid}"),
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": url, "enabled": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = call(&app, Method::GET, "/notifications/channels", None).await;
+    assert_eq!(list[0]["token_set"], true, "kept with the same address");
+    call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "correction", "delta_g": 500 })),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "correction", "delta_g": -500 })),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(got.lock().unwrap().len(), 3);
+
+    // A failing channel says why.
+    let (_, dead) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "ntfy", "name": "Gone", "url": "http://127.0.0.1:9/topic" })),
+    )
+    .await;
+    let (status, err) = call(
+        &app,
+        Method::POST,
+        &format!(
+            "/notifications/channels/{}/test",
+            dead["id"].as_str().unwrap()
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{err}");
+    let (_, list) = call(&app, Method::GET, "/notifications/channels", None).await;
+    assert!(list[1]["last_error"].is_string());
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/notifications/channels/{}", dead["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Slack and Discord get their own formats.
+    for (kind, check) in [("slack", "text"), ("discord", "embeds")] {
+        let (status, c) = call(
+            &app,
+            Method::POST,
+            "/notifications/channels",
+            Some(json!({ "kind": kind, "name": kind, "url": url })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{c}");
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("/notifications/channels/{}/test", c["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let got = got.lock().unwrap();
+        let last = &got.last().unwrap().1;
+        assert!(last.get(check).is_some(), "{kind}: {last}");
+        assert!(got.last().unwrap().0.get("authorization").is_none());
+    }
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "telegram", "name": "TG", "token": "1:abc", "target": "not a chat" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, tg) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "telegram", "name": "TG", "token": "1:abc", "target": "-100123", "url": "http://ignored" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(tg["url"], Value::Null);
+
+    // Email needs a mail server, which an admin sets.
+    let (status, i) = call(
+        &app,
+        Method::PUT,
+        "/admin/integrations",
+        Some(json!({
+            "smtp_host": "mail.example.com", "smtp_port": 587, "smtp_from": "rollcall@example.com",
+            "smtp_password": "pw", "mqtt_enabled": true, "mqtt_host": "broker.local"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{i}");
+    assert_eq!(i["smtp_password_set"], true);
+    assert_eq!(i["mqtt_prefix"], "homeassistant");
+    assert!(i.get("smtp_password").is_none());
+    let (_, i) = call(
+        &app,
+        Method::PUT,
+        "/admin/integrations",
+        Some(json!({ "smtp_host": "mail.example.com", "smtp_from": "rollcall@example.com" })),
+    )
+    .await;
+    assert_eq!(i["smtp_password_set"], true, "left out keeps it");
+    assert_eq!(i["mqtt_enabled"], false);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "email", "name": "Mail", "target": "not an address" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_scale_weighs_by_tag() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let id = spool["id"].as_str().unwrap().to_string();
+
+    // The first time, with what an OpenSpool tag holds and its serial number.
+    let open = format!(r#"{{"protocol":"openspool","type":"PETG","rollcall_id":"{id}"}}"#);
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": open, "tag_uid": "04:a2:3b:4c", "weight_g": 1000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["changed"], true);
+    assert_eq!(r["spool"]["remaining_weight_g"], 750.0);
+    // Then by the serial number alone; the same reading again logs nothing.
+    let (_, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "tag_uid": "04A23B4C", "weight_g": 1000.4 })),
+    )
+    .await;
+    assert_eq!(r["changed"], false);
+    let (_, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "tag_uid": "04a23b4c", "weight_g": 900 })),
+    )
+    .await;
+    assert_eq!(r["spool"]["remaining_weight_g"], 650.0);
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(history[0]["kind"], "weigh_in");
+    assert_eq!(history[0]["note"], "From the scale");
+
+    // A link tag's address works too; unknown tags don't.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": format!("https://r.example/spools/{id}"), "weight_g": 880 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "tag_uid": "DEADBEEF", "weight_g": 880 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "weight_g": 880 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn home_assistant_sensors() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me = me.replace('-', "");
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 120.0)),
+    )
+    .await;
+    let sid = spool["id"].as_str().unwrap().replace('-', "");
+    // Open it, so it gets a sensor of its own.
+    pool.run(
+        rollcall::db::q("UPDATE spools SET status = 'active' WHERE id = $1")
+            .bind(spool["id"].as_str().unwrap().parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+
+    // A broker that says yes, then keeps what's published.
+    let (ours, mut broker) = tokio::io::duplex(1 << 20);
+    broker.write_all(&[0x20, 2, 0, 0]).await.unwrap();
+    let mut client = rollcall::connect::mqtt::Client::connect(ours, "test", "", "", 60)
+        .await
+        .unwrap();
+    rollcall::notify::homeassistant::publish_once(&st.notify, &mut client, "homeassistant")
+        .await
+        .unwrap();
+    drop(client);
+    let mut raw = Vec::new();
+    broker.read_to_end(&mut raw).await.unwrap();
+
+    // CONNECT first, then retained PUBLISHes: topic and payload.
+    let mut published: Vec<(String, Value)> = Vec::new();
+    let mut i = 0;
+    while i < raw.len() {
+        let kind = raw[i];
+        let (mut len, mut mult, mut j) = (0usize, 1usize, i + 1);
+        loop {
+            let b = raw[j] as usize;
+            len += (b & 127) * mult;
+            mult *= 128;
+            j += 1;
+            if b & 128 == 0 {
+                break;
+            }
+        }
+        let body = &raw[j..j + len];
+        if kind == 0x31 {
+            let tlen = u16::from_be_bytes([body[0], body[1]]) as usize;
+            let topic = String::from_utf8(body[2..2 + tlen].to_vec()).unwrap();
+            let payload = serde_json::from_slice(&body[2 + tlen..]).unwrap_or(Value::Null);
+            published.push((topic, payload));
+        }
+        i = j + len;
+    }
+    let find = |t: &str| published.iter().find(|p| p.0 == t).map(|p| p.1.clone());
+    let low = find(&format!(
+        "homeassistant/sensor/rollcall_{me}/low_stock/config"
+    ))
+    .unwrap();
+    assert_eq!(low["state_topic"], format!("rollcall/{me}/state"));
+    assert_eq!(low["device"]["name"], "Rollcall alice");
+    let state = find(&format!("rollcall/{me}/state")).unwrap();
+    assert_eq!(state["low_stock"], 1);
+    assert_eq!(state["spools"], 1);
+    let sensor = find(&format!(
+        "homeassistant/sensor/rollcall_{me}/spool_{sid}/config"
+    ))
+    .unwrap();
+    assert_eq!(sensor["unit_of_measurement"], "g");
+    assert_eq!(sensor["name"], "Bambu Lab PETG HF Green");
+    let spool_state = find(&format!("rollcall/{me}/spool/{sid}")).unwrap();
+    assert_eq!(spool_state["remaining_g"], 120.0);
 }

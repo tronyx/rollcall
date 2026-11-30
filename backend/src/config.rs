@@ -16,6 +16,9 @@ pub struct Config {
     /// The path Rollcall is served under behind a reverse proxy, like
     /// `/rollcall`. Empty when it's served at the root.
     pub base_path: String,
+    /// The address people reach Rollcall at, like https://rollcall.example.com,
+    /// for links in notifications.
+    pub public_url: Option<String>,
     pub scraper: ScraperConfig,
     pub llm: Option<LlmConfig>,
     pub catalog: CatalogConfig,
@@ -143,6 +146,9 @@ impl Config {
                 .unwrap_or_else(|| PathBuf::from("backups")),
             cors_origin: var("CORS_ORIGIN")?,
             base_path: base_path(var("BASE_PATH")?.as_deref().unwrap_or(""))?,
+            public_url: var("PUBLIC_URL")?
+                .map(|u| u.trim().trim_end_matches('/').to_string())
+                .filter(|u| u.starts_with("http://") || u.starts_with("https://")),
             scraper,
             llm,
             catalog: {

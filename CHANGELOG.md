@@ -15,6 +15,9 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - **Stats** page: prints, filament used, cost and failed-print waste over the last 3 to 24 months, filament by month, and the totals by material, brand, printer and project (`GET /api/stats/usage?months=12`). `g u` goes there.
 - Projects: put prints in a project on the Prints page to see what it took and cost; filter the prints by project, and rename, archive or delete one there (`/api/projects`, `PUT /api/prints/{id}` with `project_id`).
 - Failed prints: **Mark failed** on a print. Its filament still counts as used, and Stats shows how much went to waste. A connected printer's print that stopped early is marked failed by itself. Prints get `outcome` (`success` or `failed`).
+- Notifications through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a webhook when a spool runs low, a print needs a spool picked, or an open spool is due for drying, each told once (**Settings › Notifications**, `/api/notifications/channels`). Admins set the mail server under **Settings › Email and Home Assistant**. `PUBLIC_URL` makes them link to the spool or page.
+- Home Assistant sensors over MQTT with discovery: each account's spools, kilograms left, low spools, prints needing a spool and spools due for drying, and a sensor for each open spool's grams left.
+- A scale endpoint, `POST /api/spools/scale`: a scale sends its reading with what the spool's NFC tag holds (or, once it's linked, the tag's serial number), and Rollcall logs a weigh-in.
 - A migration for each database adds the columns, and backups include them.
 
 - Color chips on the dashboard narrow the list to a color family, and are kept in the address (`hue=`).

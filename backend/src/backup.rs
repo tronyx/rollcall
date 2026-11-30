@@ -108,6 +108,17 @@ pub const TABLES: &[Table] = &[
             ("ai_provider", Kind::Text),
             ("ai_url", Kind::Text),
             ("ai_model", Kind::Text),
+            // The mail server and MQTT broker, but not their passwords.
+            ("smtp_host", Kind::Text),
+            ("smtp_port", Kind::I32),
+            ("smtp_security", Kind::Text),
+            ("smtp_username", Kind::Text),
+            ("smtp_from", Kind::Text),
+            ("mqtt_enabled", Kind::Bool),
+            ("mqtt_host", Kind::Text),
+            ("mqtt_port", Kind::I32),
+            ("mqtt_username", Kind::Text),
+            ("mqtt_prefix", Kind::Text),
         ],
     },
     Table {
@@ -232,6 +243,7 @@ pub const TABLES: &[Table] = &[
             ("lot_number", Kind::Text),
             ("opened_at", Kind::Time),
             ("last_dried_at", Kind::Time),
+            ("nfc_uid", Kind::Text),
             ("emptied_at", Kind::Time),
             ("notes", Kind::Text),
             ("created_at", Kind::Time),
@@ -412,6 +424,31 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("slot", Kind::I16),
             ("spool_id", Kind::Uuid),
+        ],
+    },
+    // Where notifications go, but not the token.
+    Table {
+        name: "notification_channels",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("kind", Kind::Text),
+            ("name", Kind::Text),
+            ("url", Kind::Text),
+            ("target", Kind::Text),
+            ("on_low_stock", Kind::Bool),
+            ("on_print_pending", Kind::Bool),
+            ("on_drying_due", Kind::Bool),
+            ("enabled", Kind::Bool),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "notification_state",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("event_key", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
 ];

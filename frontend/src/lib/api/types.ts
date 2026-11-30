@@ -815,3 +815,73 @@ export interface SaveAiSettings {
 	model?: string | null;
 	api_key?: string;
 }
+
+export type ChannelKind =
+	| 'ntfy'
+	| 'webhook'
+	| 'email'
+	| 'home_assistant'
+	| 'slack'
+	| 'discord'
+	| 'telegram'
+	| 'pushover'
+	| 'gotify';
+
+/** Where notifications go. The token is never sent back. */
+export interface NotificationChannel {
+	id: string;
+	kind: ChannelKind;
+	name: string;
+	/** ntfy: the topic's address; webhook: where to POST; Home Assistant: its address. */
+	url: string | null;
+	/** Email: the address; Home Assistant: the notify service. */
+	target: string | null;
+	on_low_stock: boolean;
+	on_print_pending: boolean;
+	on_drying_due: boolean;
+	enabled: boolean;
+	last_sent_at: string | null;
+	last_error: string | null;
+	created_at: string;
+	token_set: boolean;
+}
+
+export interface SaveChannel {
+	kind: ChannelKind;
+	name: string;
+	url?: string | null;
+	/** Left out keeps the saved token; empty removes it. */
+	token?: string;
+	target?: string | null;
+	on_low_stock: boolean;
+	on_print_pending: boolean;
+	on_drying_due: boolean;
+	enabled: boolean;
+}
+
+/** The mail server and MQTT broker (admin), without passwords. */
+export interface Integrations {
+	smtp_host: string | null;
+	smtp_port: number | null;
+	smtp_security: 'starttls' | 'tls' | 'none';
+	smtp_username: string | null;
+	smtp_password_set: boolean;
+	smtp_from: string | null;
+	mqtt_enabled: boolean;
+	mqtt_host: string | null;
+	mqtt_port: number | null;
+	mqtt_username: string | null;
+	mqtt_password_set: boolean;
+	mqtt_prefix: string;
+	/** `off`, `connecting`, `connected`, or `error: …`. */
+	mqtt_status: string;
+}
+
+export type SaveIntegrations = Omit<
+	Integrations,
+	'smtp_password_set' | 'mqtt_password_set' | 'mqtt_status'
+> & {
+	/** Left out keeps the saved one; empty removes it. */
+	smtp_password?: string;
+	mqtt_password?: string;
+};
