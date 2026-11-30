@@ -24,6 +24,8 @@ describe('format', () => {
 	it('formats grams', () => {
 		expect(grams(1234.5)).toBe('1,235 g');
 		expect(grams(12.3)).toBe('12.3 g');
+		expect(grams(12.34)).toBe('12.34 g');
+		expect(grams(12.345)).toBe('12.35 g');
 		expect(grams(0)).toBe('0 g');
 	});
 

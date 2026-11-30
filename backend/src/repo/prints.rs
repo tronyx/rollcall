@@ -317,8 +317,8 @@ async fn log_slot(
             "this filament is already logged or skipped; undo it first".into(),
         ));
     }
-    // Weights are kept to 0.1 g; never round a real use down to nothing.
-    let grams = row.grams.round_dp(1).max(Decimal::new(1, 1));
+    // Weights are kept to 0.01 g; never round a real use down to nothing.
+    let grams = row.grams.round_dp(2).max(Decimal::new(1, 2));
     let change = spools::adjust_weight(
         pool,
         me,

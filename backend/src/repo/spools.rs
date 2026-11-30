@@ -561,7 +561,7 @@ pub async fn adjust_weight(
             cur.spool_count,
         );
     }
-    let max = (cur.initial_weight_g * MAX_OVERFILL).round_dp(1);
+    let max = (cur.initial_weight_g * MAX_OVERFILL).round_dp(2);
     if target > max {
         return Err(AppError::BadRequest(format!(
             "remaining weight {target} g would exceed {max} g (initial weight + 10%); \
@@ -686,7 +686,7 @@ fn check_spool_count(n: u32) -> AppResult<()> {
 
 /// One spool's net weight, out of an entry's total.
 pub fn per_spool(total: Decimal, count: u32) -> Decimal {
-    (total / Decimal::from(count.max(1))).round_dp(1)
+    (total / Decimal::from(count.max(1))).round_dp(2)
 }
 
 /// Spools not used up yet, counting a started one, out of `count` spools of
@@ -968,7 +968,8 @@ pub fn compute_new_weight(
             current + delta
         }
     };
-    Ok(raw.max(Decimal::ZERO).round_dp(1))
+    // Hundredths of a gram, as slicers show them.
+    Ok(raw.max(Decimal::ZERO).round_dp(2))
 }
 
 fn next_status(current: SpoolStatus, new_weight: Decimal, delta: Decimal) -> SpoolStatus {

@@ -1,7 +1,10 @@
-/** 1234.5 → "1,235 g"; 12.3 → "12.3 g" (decimals only below 100 g). */
+/**
+ * 1234.5 → "1,235 g"; 12.3 → "12.3 g"; 12.34 → "12.34 g" (decimals, up to
+ * the two slicers show, only below 100 g).
+ */
 export function grams(g: number): string {
-	const digits = Math.abs(g) < 100 && g % 1 !== 0 ? 1 : 0;
-	return `${g.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits })} g`;
+	const digits = Math.abs(g) < 100 ? 2 : 0;
+	return `${g.toLocaleString('en-US', { maximumFractionDigits: digits })} g`;
 }
 
 /** A spool entry's net weight: "1,000 g", or "2 × 1,000 g" for several spools. */

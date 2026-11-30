@@ -215,8 +215,8 @@
 					<input
 						type="number"
 						inputmode="decimal"
-						min="0.1"
-						step="0.1"
+						min="0.01"
+						step="0.01"
 						bind:value={printGrams}
 						use:autofocus
 						class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"

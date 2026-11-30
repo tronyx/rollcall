@@ -85,6 +85,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Changed
 
+- Grams are kept to two decimals, as slicers show them: **Log print** takes 12.34 g, and spool weights and their history keep the hundredths (a migration widens the columns on PostgreSQL and MySQL/MariaDB). Under 100 g, weights show up to two decimals.
 - **Settings** has a menu on the left, in two groups (your settings, and the server's for admins), and shows one section at a time instead of a row of tabs that scrolled sideways. The top bar and the Settings menu use line icons instead of emoji. On a phone, a **Section** picker replaces the menu. Links such as `/settings#notifications` still open that section.
 - A round of fixes from a review of the app as a new user, on a phone, for accessibility, and for someone with a lot of spools:
   - **Weigh** comes first on the spool page and always works: without an empty-spool weight it asks for one and saves it. The weight forms are labeled, focus their field, show what will be left, and close with Escape.
