@@ -64,7 +64,7 @@ The printer card on **Printers and equipment** says why:
 
 ## 🔄 Pages don't update by themselves
 
-Live updates come over one long-lived request to `/api/events`. A reverse proxy that buffers responses or closes idle requests stops them. Rollcall sends `X-Accel-Buffering: no`, which nginx honors, and a keep-alive every 15 seconds. For other proxies, turn off response buffering for `/api/events` and allow requests to stay open for at least a minute. Pages still show changes when you reload them.
+Live updates come over one long-lived request to `/api/events`. A reverse proxy that buffers responses or closes idle requests stops them. Rollcall sends `X-Accel-Buffering: no`, which nginx honors, and a keep-alive every 15 seconds. For other proxies, turn off response buffering for `/api/events` and allow requests to stay open for at least a minute. [Reverse proxy](reverse-proxy.md) has working setups for the common ones. Pages still show changes when you reload them.
 
 ## 🪲 Still stuck?
 

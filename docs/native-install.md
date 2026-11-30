@@ -48,7 +48,7 @@ The install script:
 3. Writes a settings file, using SQLite, so Rollcall works right away with no database server.
 4. Sets up the service (systemd on Linux, rc.d on FreeBSD), turns it on at boot, and starts it.
 
-Then open `http://SERVER:8080` and create the first account, which is the admin. If you make Rollcall reachable from the internet, put it behind a reverse proxy with HTTPS; see the [security policy](../.github/SECURITY.md).
+Then open `http://SERVER:8080` and create the first account, which is the admin. If you make Rollcall reachable from the internet, put it behind a [reverse proxy](reverse-proxy.md) with HTTPS; see the [security policy](../.github/SECURITY.md).
 
 What goes where:
 

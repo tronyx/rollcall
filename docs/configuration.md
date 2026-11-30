@@ -47,7 +47,7 @@ Names are compared without regard to case on all three. On MySQL and MariaDB, th
 
 ## 🧭 A sub-path
 
-To serve Rollcall at `https://example.com/rollcall/` instead of its own host name, set `BASE_PATH=/rollcall` and have your reverse proxy pass the whole path through, without removing `/rollcall`. The web interface, the API (`/rollcall/api/...`), and photos all move under it, and `/` redirects to `/rollcall/`. With nginx:
+To serve Rollcall at `https://example.com/rollcall/` instead of its own host name, set `BASE_PATH=/rollcall` and have your reverse proxy pass the whole path through, without removing `/rollcall`. The web interface, the API (`/rollcall/api/...`), and photos all move under it, and `/` redirects to `/rollcall/`. [Reverse proxy](reverse-proxy.md#-a-sub-path) has the setup for each proxy. With nginx:
 
 ```nginx
 location /rollcall/ {
