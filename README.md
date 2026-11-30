@@ -4,6 +4,9 @@
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/tronyx/rollcall/tests.yml?branch=develop&label=tests)](https://github.com/tronyx/rollcall/actions/workflows/tests.yml?query=branch%3Adevelop)
 [![Databases](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite%20%7C%20MySQL%2FMariaDB-blue)](docs/configuration.md#%EF%B8%8F-the-database)
+[![Docker pulls](https://img.shields.io/docker/pulls/tronyx/rollcall?label=docker%20pulls)](https://hub.docker.com/r/tronyx/rollcall)
+[![Image size (amd64)](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=amd64&label=image%20size%20amd64)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
+[![Image size (arm64)](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&label=image%20size%20arm64)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE.md)
 
 Rollcall is a self-hosted inventory for 3D printer filament. It tracks every spool, how much is left, where it lives, and the print settings that work for you.
