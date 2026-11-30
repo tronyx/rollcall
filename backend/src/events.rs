@@ -81,9 +81,8 @@ fn client_id(headers: &HeaderMap) -> Option<String> {
 
 /// The accounts that see `me`'s changes: `me`, the accounts `me` shares a
 /// location with, and the owners of locations shared with `me`.
-async fn audience(state: &AppState, me: Uuid) -> AppResult<Vec<Uuid>> {
-    let mut users: Vec<Uuid> = state
-        .pool
+pub async fn audience(pool: &crate::db::Db, me: Uuid) -> AppResult<Vec<Uuid>> {
+    let mut users: Vec<Uuid> = pool
         .column(
             q("SELECT ls.user_id FROM location_shares ls \
                JOIN locations l ON l.id = ls.location_id WHERE l.owner_id = $1 \
@@ -118,11 +117,11 @@ pub async fn announce(State(state): State<AppState>, req: Request, next: Next) -
     let client = client_id(req.headers());
     // Who could see it before, too: a share that this change removes still
     // needs the other account to reload.
-    let before = audience(&state, me).await.unwrap_or_default();
+    let before = audience(&state.pool, me).await.unwrap_or_default();
 
     let res = next.run(req).await;
     if res.status().is_success() {
-        let mut users = audience(&state, me).await.unwrap_or_default();
+        let mut users = audience(&state.pool, me).await.unwrap_or_default();
         users.extend(before);
         users.sort();
         users.dedup();

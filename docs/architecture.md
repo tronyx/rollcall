@@ -68,6 +68,12 @@ rollcall/
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
 │   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events)
 │   │   ├── gcode.rs             # reads each filament's grams from a slicer's G-code comments
+│   │   ├── connect/             # printer connections: one background task per printer
+│   │   │   ├── mod.rs           # starts and restarts them, logs a print when it ends
+│   │   │   ├── bambu.rs         # Bambu Lab: follows the MQTT reports, finds each filament's AMS slot
+│   │   │   ├── mqtt.rs, ftps.rs # small MQTT 3.1.1 and implicit-FTPS clients
+│   │   │   ├── threemf.rs       # reads the grams per filament from a print's 3MF
+│   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
 │   │   ├── routes/              # one module per resource
 │   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH
 │   │   │   ├── spools.rs        # CRUD, weight changes, duplicates and merging, CSV

@@ -6,6 +6,7 @@
 		printers = $bindable(),
 		selected = $bindable(''),
 		itemCounts = {},
+		linked = {},
 		onchange
 	}: {
 		printers: Printer[];
@@ -13,6 +14,8 @@
 		selected?: string;
 		/** Equipment and accessories per printer id. */
 		itemCounts?: Record<string, number>;
+		/** Connected printers' link state, by printer id. */
+		linked?: Record<string, string>;
 		/** After a printer is renamed or deleted, so items can show the change. */
 		onchange?: () => void;
 	} = $props();
@@ -156,8 +159,8 @@
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
 	Add your printers here, then add the equipment and accessories for each one. Tuned settings are
-	kept per printer too. Select a printer to see its items, and select it again or pick All printers
-	to see everything.
+	kept per printer too. Select a printer to see its items and connect it, and select it again or
+	pick All printers to see everything.
 </p>
 
 {#if editingId === 'new'}{@render editor()}{/if}
@@ -199,6 +202,16 @@
 					>
 						<p class="font-medium">
 							{p.name}
+							{#if linked[p.id]}
+								<span
+									class="ml-1 inline-block size-2 rounded-full {linked[p.id] === 'online'
+										? 'bg-emerald-500'
+										: linked[p.id] === 'offline'
+											? 'bg-red-500'
+											: 'bg-amber-400'}"
+									title={linked[p.id] === 'online' ? 'Connected' : 'Not connected'}
+								></span>
+							{/if}
 							{#if p.is_default}
 								<span
 									class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"

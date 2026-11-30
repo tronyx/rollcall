@@ -208,11 +208,35 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 
 ## 🧾 Prints from your slicer
 
-Rollcall can take the filament each print uses off the right spool by itself. OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
+Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
+
+- **[Straight from a Bambu Lab printer](#-straight-from-a-bambu-lab-printer)**: Rollcall connects to the printer over your network and logs each print when it ends. Nothing runs in the slicer.
+- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
+
+Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
 
 ![The prints page](images/prints.png)
 
-### Set it up once
+### 🔌 Straight from a Bambu Lab printer
+
+Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall downloads the print's file from the printer and reads how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
+
+1. On the printer's screen, find its **IP address** and **access code** in the network (WLAN) settings, and its **serial number** in the device settings.
+2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect a Bambu Lab printer**. Enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
+3. Under **Spools in the printer**, pick the spool in each AMS slot and the external spool holder. Change it when you swap a spool.
+
+For each filament a print used, Rollcall takes the grams from the spool in the slot the printer fed it from. When it can't tell the slot, it falls back to the slicer preset, as the script does, or the print waits under **Needs a spool**.
+
+Things to know:
+
+- Rollcall must be on the same network as the printer, and reach it on ports 8883 (MQTT) and 990 (FTPS). In Docker, the default bridge network can reach your LAN.
+- Bambu Lab limits third-party access on newer firmware. If Rollcall can't connect, turn on **LAN Only** mode and **Developer Mode** on the printer. Developer Mode disconnects the printer from Bambu's cloud, so Bambu Handy and cloud printing stop working.
+- The connection is encrypted, but Rollcall doesn't check the printer's certificate, which Bambu Lab signs itself. The access code keeps others out.
+- Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
+- The access code isn't in backups. Enter it again after restoring on a new server.
+- Use one way per printer: a print sent from Bambu Studio with the script set up and the printer connected is logged twice. Remove the script line from that printer's process preset.
+
+### Set up the slicer script once
 
 1. On the **Prints** page, open **Log prints from your slicer automatically** and download `rollcall-print.py`. It needs Python 3 and nothing else.
 2. Create an [API token](#-accounts-and-signing-in) under **Settings › Your account**, and copy it.
@@ -232,7 +256,7 @@ The script sends only the slicer's comment lines, a few kilobytes, and never cha
 - For each filament the print uses, Rollcall looks up the slicer preset. If its filament has exactly one open spool (active or drying), or no open spool and exactly one sealed one, the grams are taken from that spool, as a **print** in its weight history.
 - Otherwise the print waits under **Needs a spool**, and the dashboard says how many prints are waiting. Pick the spool, or **Skip** a filament you didn't use. The list puts the likeliest spools first: the preset's filament, then the same material, then the closest color.
 - **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took. The slicer runs the script when you export or send, so use this for a print you didn't make.
-- The same upload twice within 10 minutes counts once.
+- The same upload twice within 10 minutes counts once. A connected printer's prints show which printer they came from.
 - **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer.
 
 ## 📍 Locations and status

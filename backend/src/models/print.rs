@@ -4,7 +4,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A print logged from the slicer, with the filament slots it used.
+/// A print logged from the slicer or a connected printer, with the filament slots it used.
 #[derive(Debug, Clone, Serialize)]
 pub struct Print {
     pub id: Uuid,
@@ -12,6 +12,9 @@ pub struct Print {
     pub slicer: Option<String>,
     pub printer_preset: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// The connected printer that reported it; None for a slicer upload.
+    pub printer_id: Option<Uuid>,
+    pub printer_name: Option<String>,
     pub slots: Vec<PrintSlot>,
 }
 

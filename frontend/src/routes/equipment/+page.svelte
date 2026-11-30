@@ -8,8 +8,11 @@
 		EquipmentCategory,
 		EquipmentFilter,
 		Photo,
-		Printer
+		Printer,
+		PrinterConnection as Connection,
+		Spool
 	} from '#lib/api/types.ts';
+	import PrinterConnection from '#lib/components/PrinterConnection.svelte';
 	import EquipmentForm from '#lib/components/EquipmentForm.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import Printers from '#lib/components/Printers.svelte';
@@ -20,6 +23,8 @@
 	let items = $state<Equipment[]>([]);
 	let brands = $state<Brand[]>([]);
 	let printers = $state<Printer[]>([]);
+	let connections = $state<Connection[]>([]);
+	let spools = $state<Spool[]>([]);
 	let currency = $state('USD');
 	let loading = $state(true);
 	let error = $state<string | null>(null);
@@ -50,12 +55,51 @@
 			brands = b;
 			printers = p;
 			currency = s.default_currency;
+			await loadConnections();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load your equipment.';
 		} finally {
 			loading = false;
 		}
 	});
+
+	async function loadConnections() {
+		try {
+			const [c, sp] = await Promise.all([api.printerConnections(), api.spools()]);
+			connections = c;
+			spools = sp;
+		} catch {
+			// The page works without them.
+		}
+	}
+
+	// What connected printers are doing changes by itself: check now and then.
+	onMount(() => {
+		const timer = setInterval(async () => {
+			if (document.hidden || connections.length === 0) return;
+			try {
+				connections = await api.printerConnections();
+			} catch {
+				// Try again next time.
+			}
+		}, 10_000);
+		return () => clearInterval(timer);
+	});
+
+	const linked = $derived(
+		Object.fromEntries(
+			connections.filter((c) => c.enabled).map((c) => [c.printer_id, c.live.state])
+		)
+	);
+	const selectedConnection = $derived(
+		connections.find((c) => c.printer_id === filter.printer) ?? null
+	);
+
+	function connectionChanged(id: string, c: Connection | null) {
+		connections = c
+			? [...connections.filter((x) => x.printer_id !== id), c]
+			: connections.filter((x) => x.printer_id !== id);
+	}
 
 	const shown = $derived(filterEquipment(items, filter));
 	const used = $derived(usedIds(items));
@@ -132,8 +176,24 @@
 
 {#if !loading && !error}
 	<section class="{card} mb-6">
-		<Printers bind:printers bind:selected={filter.printer} {itemCounts} onchange={reloadItems} />
+		<Printers
+			bind:printers
+			bind:selected={filter.printer}
+			{itemCounts}
+			{linked}
+			onchange={reloadItems}
+		/>
 	</section>
+	{#if selectedPrinter}
+		<section class="{card} mb-6">
+			<PrinterConnection
+				printer={selectedPrinter}
+				connection={selectedConnection}
+				{spools}
+				onchange={(c) => connectionChanged(selectedPrinter.id, c)}
+			/>
+		</section>
+	{/if}
 {/if}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
