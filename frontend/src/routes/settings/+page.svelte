@@ -11,6 +11,7 @@
 	import NotificationsSettings from '#lib/components/NotificationsSettings.svelte';
 	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
 	import MaterialsSettings from '#lib/components/MaterialsSettings.svelte';
+	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
@@ -62,22 +63,22 @@
 
 	// One section shows at a time, picked from the menu; the address keeps it
 	// (#notifications), so links and the back button land on it.
-	type Section = { id: string; label: string; icon: string };
+	type Section = { id: string; label: string; icon: IconName };
 	const mine: Section[] = [
-		{ id: 'general', label: 'General', icon: '⚙️' },
-		{ id: 'locations', label: 'Locations', icon: '📍' },
-		{ id: 'account', label: 'Your account', icon: '👤' },
-		{ id: 'notifications', label: 'Notifications', icon: '🔔' },
-		{ id: 'assistants', label: 'AI assistants', icon: '🤖' },
-		{ id: 'custom-fields', label: 'Custom fields', icon: '🧩' },
-		{ id: 'spreadsheet', label: 'Spreadsheet', icon: '📄' }
+		{ id: 'general', label: 'General', icon: 'sliders' },
+		{ id: 'locations', label: 'Locations', icon: 'pin' },
+		{ id: 'account', label: 'Your account', icon: 'user' },
+		{ id: 'notifications', label: 'Notifications', icon: 'bell' },
+		{ id: 'assistants', label: 'AI assistants', icon: 'bot' },
+		{ id: 'custom-fields', label: 'Custom fields', icon: 'fields' },
+		{ id: 'spreadsheet', label: 'Spreadsheet', icon: 'sheet' }
 	];
 	const server: Section[] = [
-		{ id: 'accounts', label: 'Accounts', icon: '👥' },
-		{ id: 'materials', label: 'Materials', icon: '🧪' },
-		{ id: 'backups', label: 'Backups', icon: '💾' },
-		{ id: 'ai', label: 'AI', icon: '✨' },
-		{ id: 'integrations', label: 'Email and Home Assistant', icon: '📨' }
+		{ id: 'accounts', label: 'Accounts', icon: 'users' },
+		{ id: 'materials', label: 'Materials', icon: 'flask' },
+		{ id: 'backups', label: 'Backups', icon: 'archive' },
+		{ id: 'ai', label: 'AI', icon: 'sparkle' },
+		{ id: 'integrations', label: 'Email and Home Assistant', icon: 'mail' }
 	];
 	const groups = $derived([
 		{ title: 'Your settings', items: mine },
@@ -133,7 +134,7 @@
 				{#each groups as g (g.title)}
 					<optgroup label={g.title}>
 						{#each g.items as sec (sec.id)}
-							<option value={sec.id}>{sec.icon} {sec.label}</option>
+							<option value={sec.id}>{sec.label}</option>
 						{/each}
 					</optgroup>
 				{/each}
@@ -163,7 +164,12 @@
 											? 'bg-orange-50 text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900'
 											: 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'}"
 									>
-										<span aria-hidden="true" class="w-5 text-center">{sec.icon}</span>
+										<MenuIcon
+											name={sec.icon}
+											class="size-[1.125rem] shrink-0 {sec.id === active
+												? ''
+												: 'text-slate-400 dark:text-slate-500'}"
+										/>
 										{sec.label}
 									</a>
 								</li>
