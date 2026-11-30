@@ -9,6 +9,7 @@ The [README](../README.md) tells you what Rollcall does and how to start. These 
 | [🖥️ Installing without Docker](native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
 | [🐳 Docker](docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](configuration.md) | Every environment variable |
+| [🔀 Reverse proxy](reverse-proxy.md) | HTTPS and your own address with nginx, Nginx Proxy Manager, Apache, Caddy, Traefik, HAProxy or Cloudflare Tunnel, and under a sub-path |
 | [🔗 Link parser](link-parser.md) | How Rollcall reads a product page, and what it does when a store blocks it |
 | [🏗️ Architecture](architecture.md) | The stack, the repository layout, and the data model |
 | [🧪 How it is tested](testing.md) | The tests, and the checks that GitHub runs on each change |

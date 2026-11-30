@@ -92,6 +92,7 @@ cd frontend && npm install && npm run dev   # web interface on :5173, in a secon
 | [🖥️ Installing without Docker](docs/native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
 | [🐳 Docker](docs/docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](docs/configuration.md) | Every environment variable |
+| [🔀 Reverse proxy](docs/reverse-proxy.md) | HTTPS and your own address with nginx, Nginx Proxy Manager, Apache, Caddy, Traefik, HAProxy or Cloudflare Tunnel, and under a sub-path |
 | [🔗 Link parser](docs/link-parser.md) | How Rollcall reads a product page, and what it does when a store blocks it |
 | [🏗️ Architecture](docs/architecture.md) | The stack, the repository layout, and the data model |
 | [🧪 How it is tested](docs/testing.md) | The tests, and the checks that GitHub runs on each change |
