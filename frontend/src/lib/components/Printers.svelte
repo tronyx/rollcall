@@ -156,7 +156,8 @@
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
 	Add your printers here, then add the equipment and accessories for each one. Tuned settings are
-	kept per printer too. Select a printer to see its items.
+	kept per printer too. Select a printer to see its items, and select it again or pick All printers
+	to see everything.
 </p>
 
 {#if editingId === 'new'}{@render editor()}{/if}
@@ -165,6 +166,23 @@
 	<p class="py-2 text-sm text-slate-500">No printers yet.</p>
 {/if}
 <ul class="divide-y divide-slate-100 dark:divide-slate-800">
+	{#if printers.length > 0}
+		<li class="py-2 text-sm">
+			<button
+				type="button"
+				class="w-full rounded-lg px-2 py-1 text-left {selected === ''
+					? 'bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950/40 dark:ring-orange-800'
+					: 'hover:bg-slate-50 dark:hover:bg-slate-800'}"
+				aria-pressed={selected === ''}
+				onclick={() => (selected = '')}
+			>
+				<p class="font-medium">All printers</p>
+				<p class="text-xs text-slate-500 dark:text-slate-400">
+					Every item, for any printer or none
+				</p>
+			</button>
+		</li>
+	{/if}
 	{#each printers as p (p.id)}
 		<li>
 			{#if editingId === p.id}

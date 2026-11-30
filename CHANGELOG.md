@@ -53,7 +53,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Changed
 
-- Printers moved from **Settings** to the equipment page, now **Printers and equipment**. Add, edit and delete printers there, see how many items each has, and select one to see and add its items. See [Usage](docs/usage.md#-printers-and-equipment).
+- Printers moved from **Settings** to the equipment page, now **Printers and equipment**. Add, edit and delete printers there, see how many items each has, and select one to see and add its items; **All printers** or **× Show all** shows everything again. See [Usage](docs/usage.md#-printers-and-equipment).
 - New logo and icon: the app header, sign-in page, browser tab and README use them, and PNG icons (32, 64, 256 and 512 px, plus `logo.png`) are in `frontend/static`. Phones that save Rollcall to the home screen get the 256 px icon.
 - The link back to the dashboard on the spool, settings, labels and equipment pages is now a **← Dashboard** button instead of "← All spools".
 
