@@ -304,6 +304,60 @@ export interface Printer {
 
 export type NewPrinter = Omit<Printer, 'id'>;
 
+/** How Rollcall reaches a printer. */
+export type ConnectionKind = 'bambu';
+
+export type LinkState = 'off' | 'connecting' | 'online' | 'offline';
+
+/** One of the printer's filament slots, as the printer reports it. */
+export interface Tray {
+	slot: number;
+	/** "AMS 1 slot 2", "AMS HT 1" or "External spool". */
+	label: string;
+	filament_type: string | null;
+	color_hex: string | null;
+	name: string | null;
+}
+
+/** What a connected printer is doing, as last heard. */
+export interface PrinterLive {
+	state: LinkState;
+	/** Why it's offline, or a problem logging a print. */
+	message: string | null;
+	print_state: string | null;
+	job: string | null;
+	progress: number | null;
+	trays: Tray[];
+	last_seen_at: string | null;
+}
+
+export interface PrinterSlot {
+	slot: number;
+	spool_id: string;
+}
+
+export interface PrinterConnection {
+	printer_id: string;
+	kind: ConnectionKind;
+	host: string;
+	serial: string | null;
+	username: string | null;
+	has_secret: boolean;
+	enabled: boolean;
+	live: PrinterLive;
+	slots: PrinterSlot[];
+}
+
+export interface SaveConnection {
+	kind: ConnectionKind;
+	host: string;
+	serial?: string | null;
+	username?: string | null;
+	/** Left out to keep the saved one. */
+	secret?: string | null;
+	enabled: boolean;
+}
+
 /** The values you can tune per printer. Empty ones fall back to the filament's. */
 export interface TunedValues {
 	nozzle_temp_c: number | null;
@@ -479,6 +533,9 @@ export interface Print {
 	slicer: string | null;
 	printer_preset: string | null;
 	created_at: string;
+	/** The connected printer that reported it; null for a slicer upload. */
+	printer_id: string | null;
+	printer_name: string | null;
 	slots: PrintSlot[];
 }
 

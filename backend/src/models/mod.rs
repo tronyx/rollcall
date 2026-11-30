@@ -4,6 +4,7 @@
 //! numbers so the frontend can do arithmetic directly.
 
 mod account;
+mod connection;
 mod custom;
 mod enums;
 mod equipment;
@@ -18,6 +19,7 @@ mod stats;
 mod tuned;
 
 pub use account::*;
+pub use connection::*;
 pub use custom::*;
 pub use enums::*;
 pub use equipment::*;

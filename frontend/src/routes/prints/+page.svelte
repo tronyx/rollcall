@@ -176,6 +176,10 @@
 	<summary class="cursor-pointer font-semibold">Log prints from your slicer automatically</summary>
 	<div class="mt-3 space-y-3 text-sm text-slate-700 dark:text-slate-300">
 		<p>
+			Have a Bambu Lab printer? <a href={resolve('/equipment')} class={small}>Connect it</a> on the Printers
+			and equipment page instead, and Rollcall logs each print straight from the printer.
+		</p>
+		<p>
 			OrcaSlicer and Bambu Studio can run a script each time they export G-code. Rollcall's script
 			sends the grams of each filament here and deducts them from the right spool. It needs Python
 			3.
@@ -277,6 +281,7 @@
 						<h2 class="font-semibold break-words">{p.name}</h2>
 						<p class="text-xs text-slate-500 dark:text-slate-400">
 							{dateTime(p.created_at)}
+							{#if p.printer_name}· from {p.printer_name}{/if}
 							{#if p.slicer}· {p.slicer}{/if}
 							{#if p.printer_preset}· {p.printer_preset}{/if}
 						</p>

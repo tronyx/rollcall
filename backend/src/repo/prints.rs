@@ -9,6 +9,7 @@ use crate::{
     repo::spools,
 };
 use rust_decimal::Decimal;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// The same upload within this many minutes is the same print.
@@ -22,12 +23,50 @@ pub async fn create(
     name: &str,
     sliced: &SlicedPrint,
 ) -> AppResult<(Print, bool)> {
+    let fingerprint = fingerprint(name, sliced);
+    insert(pool, me, name, sliced, fingerprint, None, &HashMap::new()).await
+}
+
+/// Records a print a connected printer finished (or stopped). `spools` has
+/// the spool for each slot the printer said it fed from; the other slots
+/// are matched by slicer preset, as for an upload. `job` is the printer's
+/// own id for the print, so the same print is never logged twice.
+pub async fn create_from_printer(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+    name: &str,
+    sliced: &SlicedPrint,
+    spools: &HashMap<i16, Uuid>,
+) -> AppResult<(Print, bool)> {
+    let fingerprint = format!("printer:{printer_id}:{job}");
+    insert(
+        pool,
+        me,
+        name,
+        sliced,
+        fingerprint,
+        Some(printer_id),
+        spools,
+    )
+    .await
+}
+
+async fn insert(
+    pool: &Db,
+    me: Uuid,
+    name: &str,
+    sliced: &SlicedPrint,
+    fingerprint: String,
+    printer_id: Option<Uuid>,
+    spools: &HashMap<i16, Uuid>,
+) -> AppResult<(Print, bool)> {
     if sliced.slots.is_empty() {
         return Err(AppError::BadRequest(
             "no filament use found; send G-code from OrcaSlicer or Bambu Studio".into(),
         ));
     }
-    let fingerprint = fingerprint(name, sliced);
     let existing: Option<Uuid> = pool
         .scalar_opt(
             q(r#"
@@ -48,8 +87,9 @@ pub async fn create(
     let id = new_id();
     tx.run(
         q(r#"
-        INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at,
+                            printer_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         "#)
         .bind(id)
         .bind(name)
@@ -57,7 +97,8 @@ pub async fn create(
         .bind(&sliced.printer)
         .bind(&fingerprint)
         .bind(me)
-        .bind(now()),
+        .bind(now())
+        .bind(printer_id),
     )
     .await?;
     for s in &sliced.slots {
@@ -77,10 +118,24 @@ pub async fn create(
     }
     tx.commit().await?;
 
+    let note = if printer_id.is_some() {
+        "Logged from the printer"
+    } else {
+        "Logged from the slicer"
+    };
     for s in &sliced.slots {
-        let Some(profile) = &s.profile else { continue };
-        if let Some(spool_id) = match_spool(pool, me, profile).await? {
-            log_slot(pool, me, id, s.slot, spool_id).await?;
+        let spool = match (spools.get(&s.slot), &s.profile) {
+            (Some(id), _) => Some(*id),
+            (None, Some(profile)) => match_spool(pool, me, profile).await?,
+            (None, None) => None,
+        };
+        if let Some(spool_id) = spool {
+            // A spool that's gone or no longer yours leaves the slot waiting.
+            match log_slot(pool, me, id, s.slot, spool_id, note).await {
+                Ok(()) => {}
+                Err(AppError::NotFound(_) | AppError::Forbidden(_)) => {}
+                Err(e) => return Err(e),
+            }
         }
     }
     Ok((get(pool, me, id).await?, true))
@@ -168,7 +223,14 @@ async fn slot_row(pool: &Db, print_id: Uuid, slot: i16) -> AppResult<SlotRow> {
 }
 
 /// Deducts a pending slot's grams from the spool.
-async fn log_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16, spool_id: Uuid) -> AppResult<()> {
+async fn log_slot(
+    pool: &Db,
+    me: Uuid,
+    print_id: Uuid,
+    slot: i16,
+    spool_id: Uuid,
+    note: &str,
+) -> AppResult<()> {
     let row = slot_row(pool, print_id, slot).await?;
     if row.status != PrintSlotStatus::Pending {
         return Err(AppError::Conflict(
@@ -186,7 +248,7 @@ async fn log_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16, spool_id: Uuid
             delta_g: Some(-grams),
             gross_reading_g: None,
             print_name: Some(row.print_name),
-            note: Some("Logged from the slicer".into()),
+            note: Some(note.into()),
         },
     )
     .await?;
@@ -215,7 +277,7 @@ pub async fn assign(
     get(pool, me, print_id).await?;
     match (body.spool_id, body.skip) {
         (Some(spool_id), false) => {
-            log_slot(pool, me, print_id, slot, spool_id).await?;
+            log_slot(pool, me, print_id, slot, spool_id, "Logged from the slicer").await?;
             if body.remember.unwrap_or(true) {
                 let sql = upsert(
                     pool.backend(),
@@ -351,6 +413,8 @@ struct PrintRow {
     slicer: Option<String>,
     printer_preset: Option<String>,
     created_at: chrono::DateTime<chrono::Utc>,
+    printer_id: Option<Uuid>,
+    printer_name: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -386,8 +450,10 @@ async fn load(
     let prints: Vec<PrintRow> = pool
         .all(
             q(r#"
-        SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at
+        SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.printer_id,
+               pr.name AS printer_name
         FROM prints p
+        LEFT JOIN printers pr ON pr.id = p.printer_id
         WHERE p.owner_id = $4 AND ($1 IS NULL OR p.id = $1)
           AND (NOT $2 OR EXISTS (SELECT 1 FROM print_slots ps
                                  WHERE ps.print_id = p.id AND ps.status = 'pending'))
@@ -475,6 +541,8 @@ async fn load(
             slicer: p.slicer,
             printer_preset: p.printer_preset,
             created_at: p.created_at,
+            printer_id: p.printer_id,
+            printer_name: p.printer_name,
         })
         .collect())
 }

@@ -72,14 +72,18 @@ async fn main() -> anyhow::Result<()> {
         Err(e) => tracing::warn!("could not clean up photo files: {e}"),
     }
 
+    let events = rollcall::events::Events::default();
+    let printers = rollcall::connect::Connections::new(pool.clone(), events.clone());
     let state = AppState {
         pool,
         scraper: Arc::new(ScraperService::new(&config.scraper, config.llm.clone())?),
         uploads: Arc::new(config.upload_dir.clone()),
         backups: Arc::new(config.backup_dir.clone()),
         catalog: Arc::new(rollcall::catalog::Catalog::new(config.catalog.clone())?),
-        events: Default::default(),
+        events,
+        printers,
     };
+    state.printers.start_all().await;
     rollcall::repo::ai::apply(&state.pool, &state.scraper).await?;
     rollcall::backup::spawn_schedule(
         state.pool.clone(),

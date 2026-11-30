@@ -345,6 +345,7 @@ pub const TABLES: &[Table] = &[
             ("fingerprint", Kind::Text),
             ("created_at", Kind::Time),
             ("owner_id", Kind::Uuid),
+            ("printer_id", Kind::Uuid),
         ],
     },
     Table {
@@ -368,6 +369,28 @@ pub const TABLES: &[Table] = &[
             ("filament_id", Kind::Uuid),
             ("updated_at", Kind::Time),
             ("owner_id", Kind::Uuid),
+        ],
+    },
+    // A printer's connection, but not its access code, password or API
+    // key, which stays out of backups like the AI key.
+    Table {
+        name: "printer_connections",
+        columns: &[
+            ("printer_id", Kind::Uuid),
+            ("kind", Kind::Text),
+            ("host", Kind::Text),
+            ("serial", Kind::Text),
+            ("username", Kind::Text),
+            ("enabled", Kind::Bool),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "printer_slots",
+        columns: &[
+            ("printer_id", Kind::Uuid),
+            ("slot", Kind::I16),
+            ("spool_id", Kind::Uuid),
         ],
     },
 ];

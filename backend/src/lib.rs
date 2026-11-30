@@ -4,6 +4,7 @@ pub mod auth;
 pub mod backup;
 pub mod catalog;
 pub mod config;
+pub mod connect;
 pub mod db;
 pub mod error;
 pub mod events;
@@ -30,4 +31,6 @@ pub struct AppState {
     pub catalog: Arc<catalog::Catalog>,
     /// Live updates for open pages.
     pub events: events::Events,
+    /// The printers Rollcall follows.
+    pub printers: std::sync::Arc<connect::Connections>,
 }

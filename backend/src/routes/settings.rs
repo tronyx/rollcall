@@ -70,5 +70,6 @@ async fn delete_printer(
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
     settings::delete_printer(&s.pool, me.id, id).await?;
+    s.printers.stop(id).await;
     Ok(StatusCode::NO_CONTENT)
 }

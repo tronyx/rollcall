@@ -125,6 +125,7 @@ async fn restore_saved(
     }
     let restored = backup::restore(&s.pool, &s.uploads, &path).await?;
     crate::repo::ai::apply(&s.pool, &s.scraper).await?;
+    s.printers.restart_all().await;
     Ok(Json(restored))
 }
 
@@ -158,7 +159,8 @@ async fn restore_upload(
     .await;
     let _ = tokio::fs::remove_file(&tmp).await;
     let restored = result?;
-    // The backup may pick another AI step.
+    // The backup may pick another AI step, and has its own printers.
     crate::repo::ai::apply(&s.pool, &s.scraper).await?;
+    s.printers.restart_all().await;
     Ok(Json(restored))
 }

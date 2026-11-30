@@ -5,7 +5,7 @@ The [README](../README.md) tells you what Rollcall does and how to start. These 
 | Page | Contents |
 | --- | --- |
 | [📦 Installation](installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
-| [🚀 Usage](usage.md) | Accounts and sharing, adding spools, weights, QR labels and NFC tags (OpenSpool or links), tuned settings, prints from your slicer, equipment, settings, and the API |
+| [🚀 Usage](usage.md) | Accounts and sharing, adding spools, weights, QR labels and NFC tags (OpenSpool or links), tuned settings, prints from your printer or slicer, equipment, settings, and the API |
 | [🖥️ Installing without Docker](native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
 | [🐳 Docker](docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](configuration.md) | Every environment variable |

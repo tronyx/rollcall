@@ -4,6 +4,7 @@
 
 pub mod accounts;
 pub mod ai;
+pub mod connections;
 pub mod custom;
 pub mod equipment;
 pub mod filaments;

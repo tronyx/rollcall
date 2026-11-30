@@ -78,12 +78,13 @@ fn test_catalog() -> Arc<rollcall::catalog::Catalog> {
 
 fn state(pool: Db) -> AppState {
     AppState {
-        pool,
+        pool: pool.clone(),
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(test_upload_dir()),
         backups: Arc::new(test_upload_dir()),
         catalog: test_catalog(),
         events: Default::default(),
+        printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
     }
 }
 
@@ -611,6 +612,7 @@ async fn serves_frontend_with_spa_fallback() {
             backups: Arc::new(config.backup_dir.clone()),
             catalog: test_catalog(),
             events: Default::default(),
+            printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
         };
         let web = rollcall::web::WebApp::load(&dir, base).unwrap();
         let app = routes::router(state, &config, Some(web));
@@ -1352,6 +1354,7 @@ async fn photos() {
         backups: Arc::new(test_upload_dir()),
         catalog: test_catalog(),
         events: Default::default(),
+        printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
     })
     .await;
     let files = || std::fs::read_dir(&dir).unwrap().count();
@@ -3595,4 +3598,380 @@ async fn choosing_the_ai_step() {
     .await;
     rollcall::repo::ai::apply(&pool, &restarted).await.unwrap();
     assert!(restarted.ai().is_some());
+}
+
+/// A simulated Bambu Lab printer: an MQTT broker and an FTPS server, both
+/// over TLS with a self-signed certificate, as on the real thing.
+mod sim_bambu {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use serde_json::Value;
+    use std::{collections::HashMap, sync::Arc};
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+        sync::{Mutex, mpsc},
+    };
+    use tokio_rustls::TlsAcceptor;
+
+    pub struct Printer {
+        pub mqtt_port: u16,
+        pub ftps_port: u16,
+        pub reports: mpsc::UnboundedSender<Value>,
+    }
+
+    fn acceptor() -> TlsAcceptor {
+        let cert = rcgen::generate_simple_self_signed(vec!["bambu-printer".into()]).unwrap();
+        let der = CertificateDer::from(cert.cert.der().to_vec());
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![der], key)
+        .unwrap();
+        TlsAcceptor::from(Arc::new(config))
+    }
+
+    async fn read_packet<R: AsyncReadExt + Unpin>(r: &mut R) -> Option<(u8, Vec<u8>)> {
+        let kind = r.read_u8().await.ok()?;
+        let (mut len, mut mult) = (0usize, 1usize);
+        loop {
+            let b = r.read_u8().await.ok()?;
+            len += (b & 0x7f) as usize * mult;
+            mult *= 128;
+            if b & 0x80 == 0 {
+                break;
+            }
+        }
+        let mut body = vec![0; len];
+        r.read_exact(&mut body).await.ok()?;
+        Some((kind, body))
+    }
+
+    fn publish(topic: &str, payload: &[u8]) -> Vec<u8> {
+        let mut body = (topic.len() as u16).to_be_bytes().to_vec();
+        body.extend_from_slice(topic.as_bytes());
+        body.extend_from_slice(payload);
+        let mut out = vec![0x30];
+        let mut len = body.len();
+        loop {
+            let mut b = (len % 128) as u8;
+            len /= 128;
+            if len > 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if len == 0 {
+                break;
+            }
+        }
+        out.extend_from_slice(&body);
+        out
+    }
+
+    pub async fn start(serial: &str, code: &str, files: HashMap<String, Vec<u8>>) -> Printer {
+        let tls = acceptor();
+        let (tx, rx) = mpsc::unbounded_channel::<Value>();
+        let rx = Arc::new(Mutex::new(rx));
+
+        let mqtt = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mqtt_port = mqtt.local_addr().unwrap().port();
+        let (acc, topic, code_m) = (
+            tls.clone(),
+            format!("device/{serial}/report"),
+            code.to_string(),
+        );
+        tokio::spawn(async move {
+            loop {
+                let (tcp, _) = mqtt.accept().await.unwrap();
+                let Ok(mut s) = acc.accept(tcp).await else {
+                    continue;
+                };
+                let Some((0x10, connect)) = read_packet(&mut s).await else {
+                    continue;
+                };
+                let ok = connect
+                    .windows(code_m.len())
+                    .any(|w| w == code_m.as_bytes());
+                s.write_all(&[0x20, 2, 0, if ok { 0 } else { 5 }])
+                    .await
+                    .unwrap();
+                if !ok {
+                    continue;
+                }
+                let rx = rx.clone();
+                let topic = topic.clone();
+                let mut rx = rx.lock().await;
+                loop {
+                    tokio::select! {
+                        p = read_packet(&mut s) => match p {
+                            Some((0x82, body)) => {
+                                s.write_all(&[0x90, 3, body[0], body[1], 0]).await.unwrap();
+                            }
+                            Some((0xc0, _)) => s.write_all(&[0xd0, 0]).await.unwrap(),
+                            Some(_) => {}
+                            None => break,
+                        },
+                        r = rx.recv() => match r {
+                            Some(v) => s.write_all(&publish(&topic, v.to_string().as_bytes())).await.unwrap(),
+                            None => return,
+                        },
+                    }
+                }
+            }
+        });
+
+        let ftps = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ftps_port = ftps.local_addr().unwrap().port();
+        let (acc, code_f, files) = (tls, code.to_string(), Arc::new(files));
+        tokio::spawn(async move {
+            loop {
+                let (tcp, _) = ftps.accept().await.unwrap();
+                let Ok(s) = acc.accept(tcp).await else {
+                    continue;
+                };
+                let (acc, code, files) = (acc.clone(), code_f.clone(), files.clone());
+                tokio::spawn(async move {
+                    let mut s = BufReader::new(s);
+                    s.get_mut().write_all(b"220 Bambu\r\n").await.unwrap();
+                    let mut data: Option<TcpListener> = None;
+                    loop {
+                        let mut line = String::new();
+                        if s.read_line(&mut line).await.unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let line = line.trim_end();
+                        let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
+                        let reply: String = match cmd {
+                            "USER" => "331 password\r\n".into(),
+                            "PASS" if arg == code => "230 in\r\n".into(),
+                            "PASS" => "530 no\r\n".into(),
+                            "PBSZ" | "PROT" | "TYPE" => "200 ok\r\n".into(),
+                            "PASV" => {
+                                let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                                let p = l.local_addr().unwrap().port();
+                                data = Some(l);
+                                format!(
+                                    "227 Entering Passive Mode (10,0,0,9,{},{}).\r\n",
+                                    p / 256,
+                                    p % 256
+                                )
+                            }
+                            "RETR" => match (files.get(arg), data.take()) {
+                                (Some(bytes), Some(l)) => {
+                                    s.get_mut().write_all(b"150 sending\r\n").await.unwrap();
+                                    let (tcp, _) = l.accept().await.unwrap();
+                                    let mut d = acc.accept(tcp).await.unwrap();
+                                    d.write_all(bytes).await.unwrap();
+                                    d.shutdown().await.unwrap();
+                                    "226 done\r\n".into()
+                                }
+                                _ => "550 no such file\r\n".into(),
+                            },
+                            "QUIT" => {
+                                let _ = s.get_mut().write_all(b"221 bye\r\n").await;
+                                return;
+                            }
+                            _ => "502 no\r\n".into(),
+                        };
+                        s.get_mut().write_all(reply.as_bytes()).await.unwrap();
+                    }
+                });
+            }
+        });
+        Printer {
+            mqtt_port,
+            ftps_port,
+            reports: tx,
+        }
+    }
+
+    /// A 3MF as Bambu Studio sends it, with one plate's G-code.
+    pub fn three_mf(filament_type: &str, color: &str, profile: &str, grams: &str) -> Vec<u8> {
+        use std::io::Write;
+        let gcode = format!(
+            "; BambuStudio 02.04.00.70\n; filament: 1\n; total filament weight [g] : {grams}\n\
+             ; CONFIG_BLOCK_START\n; filament_settings_id = \"{profile}\"\n; filament_type = {filament_type}\n\
+             ; filament_colour = {color}\n; printer_settings_id = \"Bambu Lab X1 Carbon 0.4 nozzle\"\n; CONFIG_BLOCK_END\n"
+        );
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut z = zip::ZipWriter::new(&mut out);
+        z.start_file(
+            "Metadata/plate_1.gcode",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        z.write_all(gcode.as_bytes()).unwrap();
+        z.finish().unwrap();
+        out.into_inner()
+    }
+}
+
+#[tokio::test]
+async fn prints_from_a_bambu_printer() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "X1C"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+
+    // The connection needs a serial number and an access code.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01S00A"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // Saved turned off here: the test runs the connection itself, on the
+    // simulated printer's ports.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(
+            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
+                    "secret": "12345678", "enabled": false}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["has_secret"], true);
+    assert!(body.get("secret").is_none());
+    // The red PETG spool is in AMS 1 slot 3.
+    let (status, slots) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/2"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(slots, json!([{"slot": 2, "spool_id": red_id}]));
+
+    let mut files = std::collections::HashMap::new();
+    files.insert(
+        "/cache/Benchy.gcode.3mf".to_string(),
+        sim_bambu::three_mf("PETG", "#FF0000", "Bambu PETG HF @BBL X1C", "12.5"),
+    );
+    files.insert(
+        "/Cube.3mf".to_string(),
+        sim_bambu::three_mf("PLA", "#FFFFFF", "Bambu PLA Basic @BBL X1C", "10"),
+    );
+    let sim = sim_bambu::start("01S00A", "12345678", files).await;
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01S00A".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+        },
+        live.clone(),
+    ));
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    let prints = || {
+        let app = app.clone();
+        async move { call(&app, Method::GET, "/prints", None).await.1 }
+    };
+    // A print shows before its slots are logged, so wait for those too.
+    let wait_for = |n: usize, status: &'static str| async move {
+        for _ in 0..100 {
+            let p = prints().await;
+            if p.as_array().unwrap().len() >= n && p[0]["slots"][0]["status"] == status {
+                return p;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("no print logged");
+    };
+
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "ams": {"ams": [{"id": "0", "tray": [
+            {"id": "0", "tray_type": "PLA", "tray_color": "FFFFFFFF"},
+            {"id": "2", "tray_type": "PETG", "tray_color": "FF0000FF"}]}], "tray_now": "255"}}}),
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Benchy", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764500000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let list = wait_for(1, "logged").await;
+    let p = &list[0];
+    assert_eq!(p["name"], "Benchy");
+    assert_eq!(p["printer_name"], "X1C");
+    assert_eq!(p["slicer"], "BambuStudio 02.04.00.70");
+    assert_eq!(p["slots"][0]["status"], "logged");
+    assert_eq!(p["slots"][0]["spool_id"], red_id.as_str());
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(887.5));
+    {
+        let l = live.read().await;
+        assert_eq!(l.state, rollcall::models::LinkState::Online);
+        assert_eq!(l.trays.len(), 2);
+    }
+
+    // The same end reported again isn't a second print.
+    send(json!({"print": {"gcode_state": "FINISH"}}));
+
+    // A print cancelled at 40% takes 40% of its filament. Nothing says
+    // which spool the white PLA is, so it waits for one.
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Cube", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764503600"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 40, "ams": {"tray_now": "0"}}}));
+    send(json!({"print": {"gcode_state": "FAILED", "mc_percent": 0}}));
+    let list = wait_for(2, "pending").await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    let cube = &list[0];
+    assert_eq!(cube["name"], "Cube (stopped at 40%)");
+    assert_eq!(cube["slots"][0]["grams"].as_f64(), Some(4.0));
+    assert_eq!(cube["slots"][0]["status"], "pending");
+    task.abort();
+
+    // The connection list shows it without its secret.
+    let (_, conns) = call(&app, Method::GET, "/printer-connections", None).await;
+    assert_eq!(conns[0]["serial"], "01S00A");
+    assert_eq!(conns[0]["slots"][0]["slot"], 2);
+    // Deleting the spool empties its slot.
+    call(&app, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    let (_, conns) = call(&app, Method::GET, "/printer-connections", None).await;
+    assert_eq!(conns[0]["slots"], json!([]));
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/printers/{printer_id}/connection"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 }

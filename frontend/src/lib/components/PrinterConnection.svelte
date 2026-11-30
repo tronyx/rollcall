@@ -1,0 +1,303 @@
+<script lang="ts">
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { PrintSlot, Printer, PrinterConnection, Spool, Tray } from '#lib/api/types.ts';
+	import { spoolChoices, spoolLabel } from '#lib/util/prints.ts';
+	import { contrastText } from '#lib/util/format.ts';
+
+	let {
+		printer,
+		connection,
+		spools,
+		onchange
+	}: {
+		printer: Printer;
+		connection: PrinterConnection | null;
+		spools: Spool[];
+		/** After the connection or a slot changed. */
+		onchange: (c: PrinterConnection | null) => void;
+	} = $props();
+
+	let editing = $state(false);
+	let form = $state({ host: '', serial: '', secret: '', enabled: true });
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+	let confirmRemove = $state(false);
+
+	function startEdit() {
+		form = {
+			host: connection?.host ?? '',
+			serial: connection?.serial ?? '',
+			secret: '',
+			enabled: connection?.enabled ?? true
+		};
+		editing = true;
+		error = null;
+	}
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		busy = true;
+		error = null;
+		try {
+			const c = await api.saveConnection(printer.id, {
+				kind: 'bambu',
+				host: form.host.trim(),
+				serial: form.serial.trim() || null,
+				secret: form.secret.trim() || null,
+				enabled: form.enabled
+			});
+			editing = false;
+			onchange(c);
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not save the connection.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function remove() {
+		busy = true;
+		error = null;
+		try {
+			await api.deleteConnection(printer.id);
+			confirmRemove = false;
+			editing = false;
+			onchange(null);
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not remove the connection.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function setSlot(slot: number, spoolId: string) {
+		if (!connection) return;
+		error = null;
+		try {
+			const slots = await api.setPrinterSlot(printer.id, slot, spoolId || null);
+			onchange({ ...connection, slots });
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not change the slot.';
+		}
+	}
+
+	/** The printer's slots: the ones it reports, and any with a spool it doesn't report now. */
+	const trays = $derived.by((): Tray[] => {
+		if (!connection) return [];
+		const out = [...connection.live.trays];
+		for (const s of connection.slots) {
+			if (!out.some((t) => t.slot === s.slot)) {
+				out.push({
+					slot: s.slot,
+					label:
+						s.slot < 128
+							? `AMS ${Math.floor(s.slot / 4) + 1} slot ${(s.slot % 4) + 1}`
+							: s.slot < 254
+								? `AMS HT ${s.slot - 127}`
+								: 'External spool',
+					filament_type: null,
+					color_hex: null,
+					name: null
+				});
+			}
+		}
+		return out.sort((a, b) => a.slot - b.slot);
+	});
+
+	function choices(t: Tray, current: string | undefined): Spool[] {
+		const slot = {
+			filament_type: t.filament_type,
+			color_hex: t.color_hex,
+			profile_filament_id: null
+		} as unknown as PrintSlot;
+		const list = spoolChoices(slot, spools);
+		const cur = current ? spools.find((s) => s.id === current) : undefined;
+		return cur && !list.includes(cur) ? [cur, ...list] : list;
+	}
+
+	const status = $derived.by(() => {
+		const l = connection?.live;
+		if (!connection || !l) return null;
+		if (!connection.enabled) return { dot: 'bg-slate-400', text: 'Turned off' };
+		switch (l.state) {
+			case 'online': {
+				const s = l.print_state;
+				const doing =
+					s && ['PREPARE', 'RUNNING', 'PAUSE'].includes(s) && l.job
+						? `${s === 'PAUSE' ? 'Paused on' : 'Printing'} ${l.job}${l.progress != null ? `, ${l.progress}%` : ''}`
+						: 'Idle';
+				return { dot: 'bg-emerald-500', text: `Connected · ${doing}` };
+			}
+			case 'connecting':
+				return { dot: 'bg-amber-400', text: 'Connecting…' };
+			case 'offline':
+				return { dot: 'bg-red-500', text: 'Not connected' };
+			default:
+				return { dot: 'bg-slate-400', text: 'Starting…' };
+		}
+	});
+
+	const input =
+		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
+	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
+	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
+</script>
+
+<div class="mb-1 flex items-center justify-between gap-2">
+	<h2 class="font-semibold">🔌 Log prints from {printer.name}</h2>
+	{#if connection && !editing}
+		<button type="button" class={link} onclick={startEdit}>Edit</button>
+	{/if}
+</div>
+
+{#if editing}
+	<form onsubmit={save} class="grid gap-3 py-2 sm:grid-cols-3">
+		<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
+			A Bambu Lab printer on your network. On the printer's screen, find its <strong>
+				IP address
+			</strong>
+			and <strong>access code</strong> under the network (WLAN) settings, and its
+			<strong>serial number</strong> under the device settings. The printer must be on the same network
+			as Rollcall.
+		</p>
+		<label>
+			<span class={label}>IP address *</span>
+			<input
+				type="text"
+				bind:value={form.host}
+				placeholder="192.168.1.50"
+				class="{input} mt-1"
+				required
+			/>
+		</label>
+		<label>
+			<span class={label}>Serial number *</span>
+			<input
+				type="text"
+				bind:value={form.serial}
+				placeholder="01P00A123456789"
+				class="{input} mt-1"
+				required
+			/>
+		</label>
+		<label>
+			<span class={label}>Access code {connection?.has_secret ? '' : '*'}</span>
+			<input
+				type="password"
+				autocomplete="off"
+				bind:value={form.secret}
+				placeholder={connection?.has_secret ? 'Saved; leave empty to keep it' : '12345678'}
+				class="{input} mt-1"
+				required={!connection?.has_secret}
+			/>
+		</label>
+		<label class="flex items-center gap-2 text-sm sm:col-span-3">
+			<input type="checkbox" bind:checked={form.enabled} class="size-4 accent-orange-600" />
+			Connected: log each print by itself
+		</label>
+		<div class="flex flex-wrap items-center justify-end gap-2 sm:col-span-3">
+			{#if connection}
+				{#if confirmRemove}
+					<span class="text-xs text-slate-500 dark:text-slate-400">
+						Prints already logged stay.
+					</span>
+					<button
+						type="button"
+						class="text-sm font-semibold text-red-600"
+						disabled={busy}
+						onclick={remove}
+					>
+						Remove connection
+					</button>
+					<button type="button" class="text-sm" onclick={() => (confirmRemove = false)}>
+						Keep it
+					</button>
+				{:else}
+					<button
+						type="button"
+						class="mr-auto text-sm text-slate-500 hover:text-red-600"
+						onclick={() => (confirmRemove = true)}
+					>
+						Remove…
+					</button>
+				{/if}
+			{/if}
+			<button
+				type="button"
+				onclick={() => (editing = false)}
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+			>
+				Cancel
+			</button>
+			<button
+				type="submit"
+				disabled={busy}
+				class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+			>
+				{connection ? 'Save' : 'Connect'}
+			</button>
+		</div>
+	</form>
+{:else if !connection}
+	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
+		Connect a Bambu Lab printer and Rollcall follows it over your network: each print it finishes,
+		or stops partway, comes off the right spool by itself, with no slicer script.
+	</p>
+	<button type="button" class={link} onclick={startEdit}>+ Connect a Bambu Lab printer</button>
+{:else}
+	{#if status}
+		<p class="flex items-center gap-2 text-sm">
+			<span class="size-2.5 shrink-0 rounded-full {status.dot}" aria-hidden="true"></span>
+			{status.text}
+			<span class="text-xs text-slate-500 dark:text-slate-400">· {connection.host}</span>
+		</p>
+	{/if}
+	{#if connection.live.message}
+		<p class="mt-1 text-sm text-amber-700 dark:text-amber-400">{connection.live.message}</p>
+	{/if}
+	<h3 class="mt-4 mb-1 text-sm font-semibold">Spools in the printer</h3>
+	<p class="mb-2 text-xs text-slate-500 dark:text-slate-400">
+		Pick the spool in each slot, so a print comes off the right one. A slot without a spool falls
+		back to the slicer preset, or waits under Needs a spool on the prints page.
+	</p>
+	{#if trays.length === 0}
+		<p class="text-sm text-slate-500">
+			{connection.live.state === 'online'
+				? "The printer hasn't reported any filament."
+				: 'The slots show once the printer is connected.'}
+		</p>
+	{:else}
+		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+			{#each trays as t (t.slot)}
+				{@const current = connection.slots.find((s) => s.slot === t.slot)?.spool_id}
+				<li class="flex flex-wrap items-center gap-3 py-2 text-sm">
+					<span
+						class="flex h-7 min-w-14 items-center justify-center rounded-md px-1.5 text-xs font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+						style:background-color={t.color_hex ?? 'transparent'}
+						style:color={t.color_hex ? contrastText(t.color_hex) : undefined}
+					>
+						{t.filament_type ?? '—'}
+					</span>
+					<span class="w-32 shrink-0">
+						{t.label}
+						{#if t.name}<span class="block text-xs text-slate-500 dark:text-slate-400">
+								{t.name}
+							</span>{/if}
+					</span>
+					<select
+						class="{input} min-w-0 flex-1"
+						aria-label="Spool in {t.label}"
+						value={current ?? ''}
+						onchange={(e) => setSlot(t.slot, (e.currentTarget as HTMLSelectElement).value)}
+					>
+						<option value="">No spool picked</option>
+						{#each choices(t, current) as s (s.id)}
+							<option value={s.id}>{spoolLabel(s)}</option>
+						{/each}
+					</select>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+{/if}
+{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}

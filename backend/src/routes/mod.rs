@@ -20,6 +20,7 @@ mod ai;
 mod auth;
 mod backups;
 mod catalog;
+mod connections;
 mod custom;
 mod equipment;
 mod filaments;
@@ -46,6 +47,7 @@ pub fn api(state: AppState) -> Router {
         .merge(lookups::routes())
         .merge(stats::routes())
         .merge(settings::routes())
+        .merge(connections::routes())
         .merge(tuned::routes())
         .merge(humidity::routes())
         .merge(equipment::routes())

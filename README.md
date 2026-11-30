@@ -33,7 +33,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 💧 **Humidity log**: record hygrometer readings for each spool, with a dry, OK, or humid tag and a trend line.
 - 🧰 **Printers and equipment**: add your printers, then the nozzles, AMS units, dryers, build plates, tools, and spares for each one, with brand, quantity, and how you got them, filtered by brand and printer.
 - 📷 **Photos**: add your own photos to spools, filaments, equipment, and accessories, with captions.
-- 🧾 **Print logging**: OrcaSlicer and Bambu Studio send each print's filament use to Rollcall, which takes it off the right spool.
+- 🧾 **Print logging**: Rollcall connects to Bambu Lab printers on your network and takes each print's filament off the spool in the AMS slot it used, even for a print stopped partway. For other printers, OrcaSlicer and Bambu Studio send each print's filament use through a small script.
 - 🧵 **Spool page**: the full weight history, and editing of the spool and its filament.
 - 🔐 **Accounts**: each account has its own inventory, and you can share a location with other accounts to view, or to edit and add spools. Sign in with a username and password. The first account is the admin, who decides whether people can register and manages the others. API tokens let scripts, such as the print logger, sign in.
 - ⚙️ **Settings**: your locations, the low-stock threshold, and the default currency.
@@ -88,7 +88,7 @@ cd frontend && npm install && npm run dev   # web interface on :5173, in a secon
 | Page | Contents |
 | --- | --- |
 | [📦 Installation](docs/installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
-| [🚀 Usage](docs/usage.md) | Accounts and sharing, adding spools, weights, QR labels and NFC tags (OpenSpool or links), tuned settings, prints from your slicer, equipment, settings, and the API |
+| [🚀 Usage](docs/usage.md) | Accounts and sharing, adding spools, weights, QR labels and NFC tags (OpenSpool or links), tuned settings, prints from your printer or slicer, equipment, settings, and the API |
 | [🖥️ Installing without Docker](docs/native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
 | [🐳 Docker](docs/docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](docs/configuration.md) | Every environment variable |

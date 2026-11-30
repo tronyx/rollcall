@@ -1,0 +1,243 @@
+//! Printer connections and the spool in each printer slot.
+
+use crate::{
+    db::{Db, now, q, upsert},
+    error::{AppError, AppResult},
+    models::{ConnectionKind, PrinterSlot, SaveConnection, trim_opt},
+};
+use uuid::Uuid;
+
+/// A connection as stored, secret included. Never sent to a browser.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Stored {
+    pub printer_id: Uuid,
+    pub owner_id: Uuid,
+    pub kind: String,
+    pub host: String,
+    pub serial: Option<String>,
+    pub username: Option<String>,
+    pub secret: Option<String>,
+    pub enabled: bool,
+}
+
+impl Stored {
+    pub fn kind(&self) -> Option<ConnectionKind> {
+        ConnectionKind::parse(&self.kind)
+    }
+
+    pub fn has_secret(&self) -> bool {
+        self.secret.as_deref().is_some_and(|s| !s.is_empty())
+    }
+}
+
+const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
+                       c.secret, c.enabled";
+
+pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
+    Ok(pool
+        .all(
+            q(format!(
+                "SELECT {COLUMNS} FROM printer_connections c \
+                 JOIN printers p ON p.id = c.printer_id WHERE p.owner_id = $1"
+            ))
+            .bind(me),
+        )
+        .await?)
+}
+
+pub async fn get(pool: &Db, printer_id: Uuid) -> AppResult<Option<Stored>> {
+    Ok(pool
+        .opt(
+            q(format!(
+                "SELECT {COLUMNS} FROM printer_connections c \
+                 JOIN printers p ON p.id = c.printer_id WHERE c.printer_id = $1"
+            ))
+            .bind(printer_id),
+        )
+        .await?)
+}
+
+/// Every connection that's turned on, for starting them all.
+pub async fn enabled(pool: &Db) -> AppResult<Vec<Stored>> {
+    Ok(pool
+        .all(q(format!(
+            "SELECT {COLUMNS} FROM printer_connections c \
+             JOIN printers p ON p.id = c.printer_id WHERE c.enabled"
+        )))
+        .await?)
+}
+
+async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
+    let ok: bool = pool
+        .scalar(
+            q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1 AND owner_id = $2)")
+                .bind(printer_id)
+                .bind(me),
+        )
+        .await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("printer"))
+    }
+}
+
+pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) -> AppResult<()> {
+    own_printer(pool, me, printer_id).await?;
+    let host = input.host.trim().to_string();
+    if host.is_empty() || host.contains(['/', ' ']) {
+        return Err(AppError::BadRequest(
+            "the printer's address is its IP address or host name, like 192.168.1.50".into(),
+        ));
+    }
+    let serial = trim_opt(input.serial);
+    let username = trim_opt(input.username);
+    let secret = trim_opt(input.secret);
+    let existing = get(pool, printer_id).await?;
+    let keeps_secret = existing.as_ref().is_some_and(Stored::has_secret);
+    match input.kind {
+        ConnectionKind::Bambu => {
+            if serial.is_none() {
+                return Err(AppError::BadRequest(
+                    "a Bambu Lab printer needs its serial number".into(),
+                ));
+            }
+            if secret.is_none() && !keeps_secret {
+                return Err(AppError::BadRequest(
+                    "a Bambu Lab printer needs its LAN access code".into(),
+                ));
+            }
+        }
+    }
+    if existing.is_some() {
+        pool.run(
+            q(r#"
+            UPDATE printer_connections
+            SET kind = $2, host = $3, serial = $4, username = $5,
+                secret = COALESCE($6, secret), enabled = $7, updated_at = $8
+            WHERE printer_id = $1
+            "#)
+            .bind(printer_id)
+            .bind(input.kind.as_str())
+            .bind(&host)
+            .bind(&serial)
+            .bind(&username)
+            .bind(&secret)
+            .bind(input.enabled)
+            .bind(now()),
+        )
+        .await?;
+    } else {
+        pool.run(
+            q(r#"
+            INSERT INTO printer_connections
+                (printer_id, kind, host, serial, username, secret, enabled, job_logged, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8)
+            "#)
+            .bind(printer_id)
+            .bind(input.kind.as_str())
+            .bind(&host)
+            .bind(&serial)
+            .bind(&username)
+            .bind(&secret)
+            .bind(input.enabled)
+            .bind(now()),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn delete(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
+    own_printer(pool, me, printer_id).await?;
+    pool.run(q("DELETE FROM printer_connections WHERE printer_id = $1").bind(printer_id))
+        .await?;
+    Ok(())
+}
+
+/// The print the printer last started, and whether it's logged.
+pub async fn job(pool: &Db, printer_id: Uuid) -> AppResult<(Option<String>, bool)> {
+    Ok(pool
+        .opt(
+            q("SELECT job_key, job_logged FROM printer_connections WHERE printer_id = $1")
+                .bind(printer_id),
+        )
+        .await?
+        .unwrap_or((None, false)))
+}
+
+pub async fn set_job(pool: &Db, printer_id: Uuid, key: &str, logged: bool) -> AppResult<()> {
+    pool.run(
+        q("UPDATE printer_connections SET job_key = $2, job_logged = $3 WHERE printer_id = $1")
+            .bind(printer_id)
+            .bind(key)
+            .bind(logged),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn slots(pool: &Db, printer_id: Uuid) -> AppResult<Vec<PrinterSlot>> {
+    Ok(pool
+        .all(
+            q("SELECT slot, spool_id FROM printer_slots WHERE printer_id = $1 ORDER BY slot")
+                .bind(printer_id),
+        )
+        .await?)
+}
+
+/// Puts a spool in one of the printer's slots, or empties it. A spool is
+/// in one slot at a time, so it leaves any other.
+pub async fn set_slot(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    slot: i16,
+    spool_id: Option<Uuid>,
+) -> AppResult<Vec<PrinterSlot>> {
+    own_printer(pool, me, printer_id).await?;
+    if !(0..=255).contains(&slot) {
+        return Err(AppError::BadRequest("no such slot".into()));
+    }
+    let mut tx = pool.begin().await?;
+    tx.run(
+        q("DELETE FROM printer_slots WHERE printer_id = $1 AND slot = $2")
+            .bind(printer_id)
+            .bind(slot),
+    )
+    .await?;
+    if let Some(spool_id) = spool_id {
+        let ok: bool = tx
+            .scalar(
+                q(format!(
+                    "SELECT EXISTS (SELECT 1 FROM spools s WHERE s.id = $1 AND {} IN ('owner', 'edit'))",
+                    super::spool_access("s.owner_id", "s.location_id", "$2")
+                ))
+                .bind(spool_id)
+                .bind(me),
+            )
+            .await?;
+        if !ok {
+            return Err(AppError::NotFound("spool"));
+        }
+        tx.run(
+            q(
+                "DELETE FROM printer_slots WHERE spool_id = $1 AND printer_id IN \
+               (SELECT id FROM printers WHERE owner_id = $2)",
+            )
+            .bind(spool_id)
+            .bind(me),
+        )
+        .await?;
+        let sql = upsert(
+            pool.backend(),
+            "INSERT INTO printer_slots (printer_id, slot, spool_id) VALUES ($1, $2, $3)",
+            "printer_id, slot",
+            &["spool_id"],
+        );
+        tx.run(q(sql).bind(printer_id).bind(slot).bind(spool_id))
+            .await?;
+    }
+    tx.commit().await?;
+    slots(pool, printer_id).await
+}

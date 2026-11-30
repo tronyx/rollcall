@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 # Web
 axum = { version = "0.8", features = ["macros", "multipart"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "io-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "io-util", "time", "sync"] }
 tokio-util = { version = "0.7", features = ["io"] }
 http-body-util = "0.1"
 tower-http = { version = "0.7", features = ["cors", "trace", "compression-gzip"] }
@@ -64,8 +64,14 @@ mime_guess = "2"
 tower = { version = "0.5", features = ["util"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
+# Printer connections (Bambu Lab: MQTT and FTPS over TLS on the local network)
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
 [dev-dependencies]
 rust_decimal_macros = "1"
+# A simulated Bambu Lab printer's TLS certificate in tests.
+rcgen = { version = "0.13", default-features = false, features = ["ring"] }
 
 [profile.release]
 lto = "thin"

@@ -33,6 +33,7 @@ import type {
 	NewHumidityReading,
 	NewLocation,
 	NewPrinter,
+	SaveConnection,
 	Photo,
 	Print,
 	AssignSlot,
@@ -41,6 +42,8 @@ import type {
 	ParseResult,
 	ParseDraft,
 	Printer,
+	PrinterConnection,
+	PrinterSlot,
 	SaveEquipment,
 	SaveTunedSettings,
 	Spool,
@@ -218,6 +221,13 @@ export const api = {
 	createPrinter: (body: NewPrinter) => request<Printer>('POST', '/printers', body),
 	updatePrinter: (id: string, body: NewPrinter) => request<Printer>('PUT', `/printers/${id}`, body),
 	deletePrinter: (id: string) => request<void>('DELETE', `/printers/${id}`),
+	printerConnections: () => request<PrinterConnection[]>('GET', '/printer-connections'),
+	saveConnection: (printerId: string, body: SaveConnection) =>
+		request<PrinterConnection>('PUT', `/printers/${printerId}/connection`, body),
+	deleteConnection: (printerId: string) =>
+		request<void>('DELETE', `/printers/${printerId}/connection`),
+	setPrinterSlot: (printerId: string, slot: number, spoolId: string | null) =>
+		request<PrinterSlot[]>('PUT', `/printers/${printerId}/slots/${slot}`, { spool_id: spoolId }),
 	equipment: (filter: EquipmentFilter = {}) =>
 		request<Equipment[]>('GET', `/equipment${toQuery(filter)}`),
 	createEquipment: (body: SaveEquipment) => request<Equipment>('POST', '/equipment', body),
