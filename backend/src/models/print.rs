@@ -1,7 +1,8 @@
-use super::PrintSlotStatus;
+use super::{PrintOutcome, PrintSlotStatus};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// A print logged from the slicer or a connected printer, with the filament slots it used.
@@ -15,7 +16,43 @@ pub struct Print {
     /// The connected printer that reported it; None for a slicer upload.
     pub printer_id: Option<Uuid>,
     pub printer_name: Option<String>,
+    /// The project it was for, if any.
+    pub project_id: Option<Uuid>,
+    pub project_name: Option<String>,
+    pub outcome: PrintOutcome,
     pub slots: Vec<PrintSlot>,
+}
+
+/// `PUT /api/prints/{id}`: what it was for and how it went.
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdatePrint {
+    pub project_id: Option<Uuid>,
+    pub outcome: PrintOutcome,
+}
+
+/// A group of prints, to see what one thing took and cost.
+#[derive(Debug, Clone, Serialize)]
+pub struct Project {
+    pub id: Uuid,
+    pub name: String,
+    pub notes: Option<String>,
+    pub archived: bool,
+    pub created_at: DateTime<Utc>,
+    pub print_count: i64,
+    pub failed_count: i64,
+    /// Filament taken from spools for its prints.
+    pub grams: Decimal,
+    /// What that filament cost, by currency; spools without a price add nothing.
+    pub costs: BTreeMap<String, Decimal>,
+}
+
+/// `POST /api/projects` and `PUT /api/projects/{id}`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewProject {
+    pub name: String,
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub archived: bool,
 }
 
 /// One filament a print used, and the spool it was taken from.
@@ -58,6 +95,8 @@ pub struct PrintFilter {
     /// Only prints with a slot that still needs a spool.
     #[serde(default)]
     pub pending: bool,
+    /// Only the prints of this project.
+    pub project_id: Option<Uuid>,
     pub limit: Option<i64>,
 }
 

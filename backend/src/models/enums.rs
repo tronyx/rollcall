@@ -65,6 +65,14 @@ pub enum PrintSlotStatus {
     Skipped,
 }
 
+/// How a print went. A failed print still used its filament.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintOutcome {
+    Success,
+    Failed,
+}
+
 /// What another account may do in a shared location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -111,6 +119,7 @@ crate::text_enum!(SpecSource { Manual => "manual", Scraped => "scraped", Llm => 
 crate::text_enum!(AcquisitionKind { Bought => "bought", Gift => "gift", Other => "other" });
 crate::text_enum!(EquipmentCategory { Equipment => "equipment", Accessory => "accessory" });
 crate::text_enum!(PrintSlotStatus { Pending => "pending", Logged => "logged", Skipped => "skipped" });
+crate::text_enum!(PrintOutcome { Success => "success", Failed => "failed" });
 crate::text_enum!(ShareAccess { View => "view", Edit => "edit" });
 crate::text_enum!(FieldKind { Text => "text", Number => "number", Boolean => "boolean", Choice => "choice", Date => "date" });
 crate::text_enum!(Access { View => "view", Edit => "edit", Owner => "owner" });

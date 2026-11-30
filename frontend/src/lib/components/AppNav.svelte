@@ -23,6 +23,12 @@
 			match: (id: string) => id === '/prints'
 		},
 		{
+			href: resolve('/stats'),
+			icon: '📊',
+			label: 'Stats',
+			match: (id: string) => id === '/stats'
+		},
+		{
 			href: resolve('/labels'),
 			icon: '🏷️',
 			label: 'Labels',

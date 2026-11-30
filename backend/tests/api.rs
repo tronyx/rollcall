@@ -4705,3 +4705,172 @@ async fn prints_from_a_prusa_printer() {
     assert!(live.read().await.message.is_none());
     task.abort();
 }
+
+#[tokio::test]
+async fn projects_failed_prints_and_usage() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let id = spool["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{id}/weight");
+    for (name, grams) in [("Bracket", -42.5), ("Hinge", -20.0)] {
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &weight,
+            Some(json!({ "kind": "print", "delta_g": grams, "print_name": name })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    let hinge = list[0]["id"].as_str().unwrap().to_string();
+    let bracket = list[1]["id"].as_str().unwrap().to_string();
+    assert_eq!(list[0]["outcome"], "success");
+    assert_eq!(list[0]["project_id"], Value::Null);
+
+    // A project; names are unique per account, ignoring case.
+    let (status, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Shelf", "notes": "  " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    assert_eq!(project["notes"], Value::Null);
+    assert_eq!(project["print_count"], 0);
+    let pid = project["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": " " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Put both prints in it; one failed.
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{bracket}"),
+        Some(json!({ "project_id": pid, "outcome": "success" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["project_name"], "Shelf");
+    let (_, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": pid, "outcome": "failed" })),
+    )
+    .await;
+    assert_eq!(p["outcome"], "failed");
+    // Setting the same again is fine (MySQL calls that no change).
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": pid, "outcome": "failed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Someone else's print, or a project that isn't yours, can't be used.
+    let (status, _) = call(
+        &bob,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": null, "outcome": "success" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, bobs) = call(&bob, Method::GET, "/projects", None).await;
+    let bobs = bobs[0]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": bobs, "outcome": "failed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The project adds up its prints.
+    let (_, project) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(project["print_count"], 2);
+    assert_eq!(project["failed_count"], 1);
+    assert_eq!(project["grams"], 62.5);
+    // 62.5 g of a 1000 g spool at 19.99.
+    assert_eq!(project["costs"]["USD"], 1.25);
+    let (_, only) = call(
+        &app,
+        Method::GET,
+        &format!("/prints?project_id={pid}"),
+        None,
+    )
+    .await;
+    assert_eq!(only.as_array().unwrap().len(), 2);
+
+    // Usage: totals, this month, by material and brand, failed waste.
+    let (status, usage) = call(&app, Method::GET, "/stats/usage?months=3", None).await;
+    assert_eq!(status, StatusCode::OK, "{usage}");
+    assert_eq!(usage["totals"]["prints"], 2);
+    assert_eq!(usage["totals"]["failed_prints"], 1);
+    assert_eq!(usage["totals"]["grams"], 62.5);
+    assert_eq!(usage["totals"]["failed_grams"], 20.0);
+    assert_eq!(usage["totals"]["failed_costs"]["USD"], 0.4);
+    let months = usage["months"].as_array().unwrap();
+    assert_eq!(months.len(), 3);
+    assert_eq!(months[2]["grams"], 62.5);
+    assert_eq!(months[0]["grams"], 0.0);
+    assert_eq!(usage["by_material"][0]["name"], "PETG");
+    assert_eq!(usage["by_brand"][0]["prints"], 2);
+    assert_eq!(usage["top_projects"][0]["name"], "Shelf");
+    let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
+    assert_eq!(theirs["totals"]["prints"], 0);
+    assert_eq!(theirs["months"].as_array().unwrap().len(), 12);
+
+    // Renaming and archiving; deleting keeps the prints.
+    let (status, renamed) = call(
+        &app,
+        Method::PUT,
+        &format!("/projects/{pid}"),
+        Some(json!({ "name": "Wall shelf", "archived": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["archived"], true);
+    let (status, _) = call(&bob, Method::DELETE, &format!("/projects/{pid}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&app, Method::DELETE, &format!("/projects/{pid}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert_eq!(list[0]["project_id"], Value::Null);
+    assert_eq!(list[0]["outcome"], "failed");
+}

@@ -3,8 +3,8 @@ use crate::{
     error::{AppError, AppResult},
     gcode::SlicedPrint,
     models::{
-        AssignSlot, Print, PrintFilter, PrintSlot, PrintSlotStatus, PrintSpool, SlicerProfile,
-        SpoolStatus, WeightAdjustment, WeightEventKind,
+        AssignSlot, Print, PrintFilter, PrintOutcome, PrintSlot, PrintSlotStatus, PrintSpool,
+        SlicerProfile, SpoolStatus, WeightAdjustment, WeightEventKind,
     },
     repo::spools,
 };
@@ -24,13 +24,25 @@ pub async fn create(
     sliced: &SlicedPrint,
 ) -> AppResult<(Print, bool)> {
     let fingerprint = fingerprint(name, sliced);
-    insert(pool, me, name, sliced, fingerprint, None, &HashMap::new()).await
+    insert(
+        pool,
+        me,
+        name,
+        sliced,
+        fingerprint,
+        None,
+        &HashMap::new(),
+        PrintOutcome::Success,
+    )
+    .await
 }
 
 /// Records a print a connected printer finished (or stopped). `spools` has
 /// the spool for each slot the printer said it fed from; the other slots
 /// are matched by slicer preset, as for an upload. `job` is the printer's
-/// own id for the print, so the same print is never logged twice.
+/// own id for the print, so the same print is never logged twice. A print
+/// that stopped early is marked failed.
+#[allow(clippy::too_many_arguments)]
 pub async fn create_from_printer(
     pool: &Db,
     me: Uuid,
@@ -39,8 +51,14 @@ pub async fn create_from_printer(
     name: &str,
     sliced: &SlicedPrint,
     spools: &HashMap<i16, Uuid>,
+    finished: bool,
 ) -> AppResult<(Print, bool)> {
     let fingerprint = format!("printer:{printer_id}:{job}");
+    let outcome = if finished {
+        PrintOutcome::Success
+    } else {
+        PrintOutcome::Failed
+    };
     insert(
         pool,
         me,
@@ -49,10 +67,12 @@ pub async fn create_from_printer(
         fingerprint,
         Some(printer_id),
         spools,
+        outcome,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn insert(
     pool: &Db,
     me: Uuid,
@@ -61,6 +81,7 @@ async fn insert(
     fingerprint: String,
     printer_id: Option<Uuid>,
     spools: &HashMap<i16, Uuid>,
+    outcome: PrintOutcome,
 ) -> AppResult<(Print, bool)> {
     if sliced.slots.is_empty() {
         return Err(AppError::BadRequest(
@@ -88,8 +109,8 @@ async fn insert(
     tx.run(
         q(r#"
         INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at,
-                            printer_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                            printer_id, outcome)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         "#)
         .bind(id)
         .bind(name)
@@ -98,7 +119,8 @@ async fn insert(
         .bind(&fingerprint)
         .bind(me)
         .bind(now())
-        .bind(printer_id),
+        .bind(printer_id)
+        .bind(outcome),
     )
     .await?;
     for s in &sliced.slots {
@@ -499,7 +521,7 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
 }
 
 pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
-    let mut found = load(pool, me, Some(id), false, 1).await?;
+    let mut found = load(pool, me, Some(id), false, None, 1).await?;
     found.pop().ok_or(AppError::NotFound("print"))
 }
 
@@ -509,6 +531,7 @@ pub async fn list(pool: &Db, me: Uuid, f: &PrintFilter) -> AppResult<Vec<Print>>
         me,
         None,
         f.pending,
+        f.project_id,
         f.limit.unwrap_or(50).clamp(1, 500),
     )
     .await
@@ -523,6 +546,9 @@ struct PrintRow {
     created_at: chrono::DateTime<chrono::Utc>,
     printer_id: Option<Uuid>,
     printer_name: Option<String>,
+    project_id: Option<Uuid>,
+    project_name: Option<String>,
+    outcome: PrintOutcome,
 }
 
 #[derive(sqlx::FromRow)]
@@ -558,16 +584,19 @@ async fn load(
     me: Uuid,
     id: Option<Uuid>,
     pending: bool,
+    project: Option<Uuid>,
     limit: i64,
 ) -> AppResult<Vec<Print>> {
     let prints: Vec<PrintRow> = pool
         .all(
             q(r#"
         SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.printer_id,
-               pr.name AS printer_name
+               pr.name AS printer_name, p.project_id, pj.name AS project_name, p.outcome
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
+        LEFT JOIN projects pj ON pj.id = p.project_id
         WHERE p.owner_id = $4 AND ($1 IS NULL OR p.id = $1)
+          AND ($5 IS NULL OR p.project_id = $5)
           AND (NOT $2 OR EXISTS (SELECT 1 FROM print_slots ps
                                  WHERE ps.print_id = p.id AND ps.status = 'pending'))
         ORDER BY p.created_at DESC, p.id DESC
@@ -576,7 +605,8 @@ async fn load(
             .bind(id)
             .bind(pending)
             .bind(limit)
-            .bind(me),
+            .bind(me)
+            .bind(project),
         )
         .await?;
     if prints.is_empty() {
@@ -658,6 +688,9 @@ async fn load(
             created_at: p.created_at,
             printer_id: p.printer_id,
             printer_name: p.printer_name,
+            project_id: p.project_id,
+            project_name: p.project_name,
+            outcome: p.outcome,
         })
         .collect())
 }

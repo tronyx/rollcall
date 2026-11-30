@@ -37,6 +37,10 @@ import type {
 	SaveConnection,
 	Photo,
 	Print,
+	PrintOutcome,
+	Project,
+	NewProject,
+	UsageStats,
 	AssignSlot,
 	SlicerProfile,
 	PhotoOwner,
@@ -252,8 +256,16 @@ export const api = {
 	setPhotoCaption: (id: string, caption: string | null) =>
 		request<Photo>('PATCH', `/photos/${id}`, { caption }),
 	deletePhoto: (id: string) => request<void>('DELETE', `/photos/${id}`),
-	prints: (filter: { pending?: boolean; limit?: number } = {}) =>
+	prints: (filter: { pending?: boolean; project_id?: string; limit?: number } = {}) =>
 		request<Print[]>('GET', `/prints${toQuery(filter)}`),
+	/** Sets what the print was for and whether it failed. */
+	updatePrint: (id: string, body: { project_id: string | null; outcome: PrintOutcome }) =>
+		request<Print>('PUT', `/prints/${id}`, body),
+	projects: () => request<Project[]>('GET', '/projects'),
+	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
+	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),
+	deleteProject: (id: string) => request<void>('DELETE', `/projects/${id}`),
+	usage: (months = 12) => request<UsageStats>('GET', `/stats/usage${toQuery({ months })}`),
 	/** G-code, or just its comment lines (see `gcodeSummary`). */
 	logPrint: (name: string, gcode: string) =>
 		request<Print>(
