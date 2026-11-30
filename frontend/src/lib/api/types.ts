@@ -156,6 +156,8 @@ export interface Filament extends FilamentSpecs {
 	image_url: string | null;
 	/** Null: as its material is. */
 	is_abrasive: boolean | null;
+	/** Keep at least this many spools; below it, it's time to reorder. */
+	reorder_below: number | null;
 	spec_source: SpecSource;
 	scraped_at: string | null;
 	created_at: string;
@@ -885,3 +887,14 @@ export type SaveIntegrations = Omit<
 	smtp_password?: string;
 	mqtt_password?: string;
 };
+
+/** A filament with fewer spools left than you keep. */
+export interface Reorder {
+	filament_id: string;
+	name: string;
+	color_hex: string | null;
+	spools_left: number;
+	reorder_below: number;
+	/** One of its spools, for opening its page. */
+	spool_id: string | null;
+}

@@ -48,6 +48,8 @@ pub struct Filament {
     pub image_url: Option<String>,
     /// Abrasive (needs a hardened nozzle); `None` means as its material is.
     pub is_abrasive: Option<bool>,
+    /// Keep at least this many spools: below it, it's time to reorder.
+    pub reorder_below: Option<i32>,
     pub spec_source: SpecSource,
     pub scraped_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,

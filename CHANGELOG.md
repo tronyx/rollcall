@@ -20,6 +20,8 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - A scale endpoint, `POST /api/spools/scale`: a scale sends its reading with what the spool's NFC tag holds (or, once it's linked, the tag's serial number), and Rollcall logs a weigh-in.
 - **Wall view** (`/wall`, from the Printers page): a full-screen page for a screen by the printers, with each connected printer's state and progress and the spool in each slot, its grams left and tags. Refreshes by itself and keeps the screen awake.
 - An MCP server at `/api/mcp`, so AI assistants such as Claude can search spools and read prints, usage and printers with an API token. Logging prints, setting what's left and picking a print's spool need **Allow changes** under **Settings › AI assistants**, which is off by default.
+- Reorder alerts: set **Reorder** on a spool's page to the fewest spools of a filament you keep. With fewer left, the dashboard lists it under **Time to reorder** and the low stock notification tells you (`PUT /api/filaments/{id}/reorder`, `GET /api/reorder`, webhook event `reorder`).
+- **Print again** on the Prints page logs a print once more from the same spools (`POST /api/prints/{id}/again`).
 - A migration for each database adds the columns, and backups include them.
 - [Reverse proxy](docs/reverse-proxy.md) docs: tested setups for nginx, Nginx Proxy Manager, Apache, Caddy, Traefik and HAProxy, notes for Cloudflare Tunnel, and each under a sub-path.
 - A [sponsoring page](.github/SPONSORS.md), linked from the README: GitHub Sponsors, where the money goes, and other ways to help.

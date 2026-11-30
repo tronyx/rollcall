@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/prints/{id}", get(show).put(update).delete(remove))
         .route("/prints/{id}/slots/{slot}", put(assign))
+        .route("/prints/{id}/again", post(again))
         .route("/prints/{id}/slots/{slot}/undo", post(undo))
         .route("/slicer-profiles", get(profiles).put(save_profile))
         .route(
@@ -112,6 +113,18 @@ async fn update(
 ) -> AppResult<Json<Print>> {
     projects::set_print(&s.pool, me.id, id, body.project_id, body.outcome).await?;
     Ok(Json(prints::get(&s.pool, me.id, id).await?))
+}
+
+/// `POST /api/prints/{id}/again`: logs the same print once more.
+async fn again(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<(StatusCode, Json<Print>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(prints::again(&s.pool, me.id, id).await?),
+    ))
 }
 
 async fn remove(

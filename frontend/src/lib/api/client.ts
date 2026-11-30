@@ -42,6 +42,7 @@ import type {
 	Integrations,
 	SaveIntegrations,
 	PrintOutcome,
+	Reorder,
 	Project,
 	NewProject,
 	UsageStats,
@@ -211,6 +212,11 @@ export const api = {
 	weightEvents: (id: string, limit = 50) =>
 		request<WeightEvent[]>('GET', `/spools/${id}/weight-events?limit=${limit}`),
 	filament: (id: string) => request<Filament>('GET', `/filaments/${id}`),
+	/** Keep at least `below` spools of the filament; null turns it off. */
+	setReorder: (id: string, below: number | null) =>
+		request<Filament>('PUT', `/filaments/${id}/reorder`, { reorder_below: below }),
+	/** Your filaments with fewer spools left than you keep. */
+	reorders: () => request<Reorder[]>('GET', '/reorder'),
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }),
@@ -296,6 +302,8 @@ export const api = {
 	undoPrintSlot: (id: string, slot: number) =>
 		request<Print>('POST', `/prints/${id}/slots/${slot}/undo`),
 	deletePrint: (id: string) => request<void>('DELETE', `/prints/${id}`),
+	/** Logs the same print once more, from the same spools. */
+	printAgain: (id: string) => request<Print>('POST', `/prints/${id}/again`),
 	slicerProfiles: (filamentId?: string) =>
 		request<SlicerProfile[]>('GET', `/slicer-profiles${toQuery({ filament_id: filamentId })}`),
 	saveSlicerProfile: (body: SlicerProfile) =>

@@ -119,6 +119,7 @@ Select a spool's color name to open its page. It has:
 - **Abrasive**: carbon and glass fibre filaments wear out brass nozzles. They're marked from their material (change it under the filament's **Abrasive**), and Rollcall warns when one goes in a printer slot of a printer without **Hardened nozzle** ticked.
 - How many metres are left, worked out from the filament's density and diameter.
 - **Tuned settings**: what you've dialed in for this filament on each printer. See below.
+- **Reorder**: the fewest spools of this filament you like to keep. When fewer are left (empty and archived spools don't count), the dashboard lists it under **Time to reorder**, and a low stock notification says so.
 - **Delete spool**: removes the spool and its history. To keep the history, set the status to `archived` instead.
 
 The page has its own address, `/spools/<id>`, so you can bookmark it.
@@ -323,6 +324,8 @@ The script sends only the slicer's comment lines, a few kilobytes, and never cha
 
 Under each print, pick a project for it, or **+ New project…** to start one. Pick a project next to **All** and **Needs a spool** to see only its prints, with what they took and cost; **Rename**, **Archive** and **Delete…** are there too. Deleting a project keeps its prints. Archived projects drop out of the list under each print.
 
+**Print again** logs the same print once more and takes the same grams from the same spools, for a part you print more than once. A filament whose spool was never picked waits under **Needs a spool** as usual.
+
 **Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose.
 
 ## 📊 Stats
@@ -331,7 +334,7 @@ The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, h
 
 ## 🔔 Notifications
 
-Under **Settings › Notifications**, add where Rollcall should tell you about a spool running low, a print that needs a spool picked, or an open spool due for drying. Each is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true.
+Under **Settings › Notifications**, add where Rollcall should tell you about a spool running low, a filament to reorder, a print that needs a spool picked, or an open spool due for drying. Each is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true.
 
 | Send with | What to give it |
 | --- | --- |
@@ -343,7 +346,7 @@ Under **Settings › Notifications**, add where Rollcall should tell you about a
 | Telegram | A bot token from @BotFather and the chat id (or `@channel`) to send to |
 | Pushover | An application's API token and your user key |
 | [Gotify](https://gotify.net/) | The server's address and an application token |
-| Webhook | An address to `POST` to, and an optional bearer token. It gets `{"event", "title", "message", "items": [{"id", "name", "detail"}], "url"}`, where `event` is `low_stock`, `print_pending`, `drying_due` or `test` |
+| Webhook | An address to `POST` to, and an optional bearer token. It gets `{"event", "title", "message", "items": [{"id", "name", "detail"}], "url"}`, where `event` is `low_stock`, `reorder`, `print_pending`, `drying_due` or `test` |
 
 Set `PUBLIC_URL` (see [configuration](configuration.md)) and each notification links to its spool or page.
 
@@ -477,6 +480,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
 | `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products |
 | `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it) |
+| `PUT /api/filaments/{id}/reorder`; `GET /api/reorder` | Keep at least `{ "reorder_below": n }` spools of a filament (`null` turns it off); the filaments with fewer left |
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
 | `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
 | `GET /api/catalog?q=` | Search the community filament catalog |
@@ -503,6 +507,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
 | `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body |
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`) or skip it (`skip: true`); undo one. `PUT` sets `{ "project_id", "outcome" }`, where `outcome` is `success` or `failed` |
+| `POST /api/prints/{id}/again` | Log a print once more, from the same spools |
 | `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is |
 | `GET /api/stats` | Dashboard numbers |
 | `POST /api/mcp` | The MCP server for AI assistants (Streamable HTTP, JSON-RPC). `GET`, `PUT /api/mcp/settings` with `{ "write" }` turns changes on or off |
