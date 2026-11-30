@@ -3900,18 +3900,15 @@ async fn prints_from_a_bambu_printer() {
         let app = app.clone();
         async move { call(&app, Method::GET, "/prints", None).await.1 }
     };
-    let wait_for = |n: usize| {
-        let prints = prints;
-        async move {
-            for _ in 0..100 {
-                let p = prints().await;
-                if p.as_array().unwrap().len() >= n {
-                    return p;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let wait_for = |n: usize| async move {
+        for _ in 0..100 {
+            let p = prints().await;
+            if p.as_array().unwrap().len() >= n {
+                return p;
             }
-            panic!("no print logged");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
+        panic!("no print logged");
     };
 
     send(
