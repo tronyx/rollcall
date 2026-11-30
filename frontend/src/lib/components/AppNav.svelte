@@ -1,42 +1,43 @@
 <script lang="ts">
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 
 	// The same bar on every page, so each page is one tap from the others.
-	const links = [
+	const links: { href: string; icon: IconName; label: string; match: (id: string) => boolean }[] = [
 		{
 			href: resolve('/'),
-			icon: '🧵',
+			icon: 'spool',
 			label: 'Spools',
 			match: (id: string) => id === '/' || id.startsWith('/spools')
 		},
 		{
 			href: resolve('/equipment'),
-			icon: '🧰',
+			icon: 'printer',
 			label: 'Printers',
 			match: (id: string) => id === '/equipment'
 		},
 		{
 			href: resolve('/prints'),
-			icon: '🧾',
+			icon: 'list',
 			label: 'Prints',
 			match: (id: string) => id === '/prints'
 		},
 		{
 			href: resolve('/stats'),
-			icon: '📊',
+			icon: 'chart',
 			label: 'Stats',
 			match: (id: string) => id === '/stats'
 		},
 		{
 			href: resolve('/labels'),
-			icon: '🏷️',
+			icon: 'tag',
 			label: 'Labels',
 			match: (id: string) => id === '/labels'
 		},
 		{
 			href: resolve('/settings'),
-			icon: '⚙️',
+			icon: 'sliders',
 			label: 'Settings',
 			match: (id: string) => id === '/settings'
 		}
@@ -65,7 +66,7 @@
 							? 'bg-orange-50 text-orange-800 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-800'
 							: 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'}"
 					>
-						<span aria-hidden="true" class="text-base leading-none">{l.icon}</span>
+						<MenuIcon name={l.icon} class="size-5 shrink-0" />
 						<span>{l.label}</span>
 					</a>
 				</li>
