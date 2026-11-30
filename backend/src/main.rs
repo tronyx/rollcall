@@ -10,7 +10,14 @@ async fn main() -> anyhow::Result<()> {
         std::env::args().nth(1).as_deref(),
         Some("--version" | "-V" | "version")
     ) {
-        println!("rollcall {}", env!("CARGO_PKG_VERSION"));
+        match (rollcall::update::branch(), rollcall::update::commit()) {
+            (Some(branch), Some(commit)) => println!(
+                "rollcall {} ({branch} {})",
+                env!("CARGO_PKG_VERSION"),
+                &commit[..commit.len().min(7)]
+            ),
+            _ => println!("rollcall {}", env!("CARGO_PKG_VERSION")),
+        }
         return Ok(());
     }
     dotenvy::dotenv().ok();
@@ -87,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
         printers,
     };
     state.printers.start_all().await;
+    rollcall::update::spawn(config.update_check);
     rollcall::repo::ai::apply(&state.pool, &state.scraper).await?;
     rollcall::backup::spawn_schedule(
         state.pool.clone(),

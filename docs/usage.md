@@ -10,6 +10,7 @@ Rollcall asks you to sign in before it shows anything.
 - **Registration is off by default.** The admin can turn on **Let people create their own accounts** in **Settings › Accounts**. While it's off, the login page has no sign-up, and only the admin can add accounts.
 - **The admin manages accounts** in **Settings › Accounts**: add one, make another account an admin, reset a password, or remove an account. There's always at least one admin, and you can't remove your own account.
 - **Your account** in **Settings** changes your password (which signs out your other devices) and signs you out.
+- **Updates**: when a newer build of the image or download you run is out (a release on `latest`, a preview on `develop`), admins see a note at the top of each page with the number of changes and a link to them. **Dismiss** hides it until the next one. Turn the check off with `UPDATE_CHECK=false` (see [configuration](configuration.md)).
 - **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages: none, a model on your own server (such as Ollama), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
 - **API tokens**, also in **Settings › Your account**, let scripts sign in as you. Rollcall shows a new token once, so copy it then. A token can do anything your account can, so delete the ones you don't use. Scripts send it as `Authorization: Bearer <token>`.
 - **Forgot your password?** Ask the admin to reset it. If you're the only admin, run this in the container to get a new random password:
@@ -503,6 +504,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT /api/locations/{id}/shares`; `DELETE /api/locations/{id}/shares/{user_id}` | Who your location is shared with; share it, change the access, or stop sharing |
 | `GET`, `POST /api/users`; `PUT`, `DELETE /api/users/{id}`; `PUT /api/users/{id}/password` | Accounts (admins only) |
 | `GET`, `PUT /api/admin/settings` | Whether registration is open (admins only) |
+| `GET /api/update` | Whether a newer build is out: `commit`, `channel`, `checking`, `checked_at`, and `newer` with its `commit`, `changes`, `published_at` and `url` (admins only) |
 | `GET`, `POST /api/admin/backups` | List the backups and their schedule, or make one now (admins only) |
 | `PUT /api/admin/backups/settings` | Change the schedule: `enabled`, `interval_hours`, `keep` |
 | `GET`, `DELETE /api/admin/backups/{name}` | Download or delete a backup |

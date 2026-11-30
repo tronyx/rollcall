@@ -902,3 +902,20 @@ export interface Reorder {
 	/** One of its spools, for opening its page. */
 	spool_id: string | null;
 }
+
+/** Whether a newer Rollcall build is out (admins only). */
+export interface UpdateStatus {
+	/** This build's commit; null for a build made by hand. */
+	commit: string | null;
+	/** `main` (releases) or `develop` (previews). */
+	channel: string | null;
+	/** False when the check is off or this build can't tell. */
+	checking: boolean;
+	checked_at: string | null;
+	newer: {
+		commit: string;
+		changes: number;
+		published_at: string | null;
+		url: string;
+	} | null;
+}

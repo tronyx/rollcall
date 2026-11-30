@@ -15,6 +15,7 @@ pub mod notify;
 pub mod repo;
 pub mod routes;
 pub mod scraper;
+pub mod update;
 pub mod web;
 
 use db::Db;

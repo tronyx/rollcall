@@ -19,6 +19,9 @@ pub struct Config {
     /// The address people reach Rollcall at, like https://rollcall.example.com,
     /// for links in notifications.
     pub public_url: Option<String>,
+    /// Look on GitHub once a day for a newer build (`UPDATE_CHECK`, on
+    /// unless set to false).
+    pub update_check: bool,
     pub scraper: ScraperConfig,
     pub llm: Option<LlmConfig>,
     pub catalog: CatalogConfig,
@@ -149,6 +152,12 @@ impl Config {
             public_url: var("PUBLIC_URL")?
                 .map(|u| u.trim().trim_end_matches('/').to_string())
                 .filter(|u| u.starts_with("http://") || u.starts_with("https://")),
+            update_check: !matches!(
+                var("UPDATE_CHECK")?
+                    .map(|v| v.trim().to_ascii_lowercase())
+                    .as_deref(),
+                Some("0" | "false" | "no" | "off")
+            ),
             scraper,
             llm,
             catalog: {
