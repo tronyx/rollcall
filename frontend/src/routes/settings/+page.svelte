@@ -11,6 +11,7 @@
 	import NotificationsSettings from '#lib/components/NotificationsSettings.svelte';
 	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
 	import MaterialsSettings from '#lib/components/MaterialsSettings.svelte';
+	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
@@ -60,25 +61,51 @@
 		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 
-	// Jump links to each section of this long page; the admin ones only for admins.
-	const sections = $derived([
-		{ id: 'general', label: 'General' },
-		{ id: 'locations', label: 'Locations' },
-		{ id: 'account', label: 'Your account' },
-		{ id: 'notifications', label: 'Notifications' },
-		{ id: 'assistants', label: 'AI assistants' },
-		{ id: 'custom-fields', label: 'Custom fields' },
-		{ id: 'spreadsheet', label: 'Spreadsheet' },
-		...(session.user?.is_admin
-			? [
-					{ id: 'accounts', label: 'Accounts' },
-					{ id: 'materials', label: 'Materials' },
-					{ id: 'backups', label: 'Backups' },
-					{ id: 'ai', label: 'AI' },
-					{ id: 'integrations', label: 'Email and Home Assistant' }
-				]
-			: [])
+	// One section shows at a time, picked from the menu; the address keeps it
+	// (#notifications), so links and the back button land on it.
+	type Section = { id: string; label: string; icon: IconName };
+	const mine: Section[] = [
+		{ id: 'general', label: 'General', icon: 'toggle' },
+		{ id: 'locations', label: 'Locations', icon: 'pin' },
+		{ id: 'account', label: 'Your account', icon: 'user' },
+		{ id: 'notifications', label: 'Notifications', icon: 'bell' },
+		{ id: 'assistants', label: 'AI assistants', icon: 'bot' },
+		{ id: 'custom-fields', label: 'Custom fields', icon: 'fields' },
+		{ id: 'spreadsheet', label: 'Spreadsheet', icon: 'sheet' }
+	];
+	const server: Section[] = [
+		{ id: 'accounts', label: 'Accounts', icon: 'users' },
+		{ id: 'materials', label: 'Materials', icon: 'flask' },
+		{ id: 'backups', label: 'Backups', icon: 'archive' },
+		{ id: 'ai', label: 'AI', icon: 'sparkle' },
+		{ id: 'integrations', label: 'Email and Home Assistant', icon: 'mail' }
+	];
+	const groups = $derived([
+		{ title: 'Your settings', items: mine },
+		...(session.user?.is_admin ? [{ title: 'Server', items: server }] : [])
 	]);
+	const all = $derived(groups.flatMap((g) => g.items));
+
+	let active = $state('general');
+	function fromHash() {
+		const id = decodeURIComponent(location.hash.slice(1));
+		active = all.some((s) => s.id === id) ? id : 'general';
+	}
+	onMount(() => {
+		fromHash();
+		window.addEventListener('hashchange', fromHash);
+		return () => window.removeEventListener('hashchange', fromHash);
+	});
+	// The admin sections are known once the session is.
+	$effect(() => {
+		if (session.user) fromHash();
+	});
+	function pick(id: string) {
+		if (id === active) return;
+		location.hash = id;
+		window.scrollTo({ top: 0 });
+	}
+	const current = $derived(all.find((s) => s.id === active) ?? mine[0]);
 </script>
 
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
@@ -95,93 +122,133 @@
 {:else if !settings}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading settings…</p>
 {:else}
-	<nav aria-label="Settings sections" class="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 py-0.5">
-		{#each sections as sec (sec.id)}
-			<a
-				href="#{sec.id}"
-				class="shrink-0 rounded-full px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+	<div class="md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:gap-6">
+		<!-- A menu on the left from tablet width up; a picker above the section on phones. -->
+		<label class="mb-4 block md:hidden">
+			<span class={label}>Section</span>
+			<select
+				class={input}
+				value={active}
+				onchange={(e) => pick((e.currentTarget as HTMLSelectElement).value)}
 			>
-				{sec.label}
-			</a>
-		{/each}
-	</nav>
-	<div class="grid gap-4 lg:grid-cols-2">
-		<section id="general" class="scroll-mt-4 {card} lg:col-span-2">
-			<h2 class="mb-2 font-semibold">General</h2>
-			<form onsubmit={saveGeneral} class="flex flex-wrap items-end gap-3">
-				<label class="w-48">
-					<span class={label}>Low-stock alert below (g)</span>
-					<input
-						type="number"
-						inputmode="numeric"
-						min="0"
-						step="1"
-						bind:value={settings.low_stock_threshold_g}
-						class={input}
-					/>
-				</label>
-				<label class="w-32">
-					<span class={label}>Default currency</span>
-					<input
-						type="text"
-						maxlength="3"
-						bind:value={settings.default_currency}
-						class="{input} uppercase"
-					/>
-				</label>
-				<button
-					type="submit"
-					disabled={saving}
-					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-				>
-					{saving ? 'Saving…' : 'Save'}
-				</button>
-				{#if saved}<span class="py-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">
-						Saved.
-					</span>{/if}
-			</form>
-			<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-				The currency is used for new spools that don't name one.
-			</p>
-			{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
-					{error}
-				</p>{/if}
-		</section>
+				{#each groups as g (g.title)}
+					<optgroup label={g.title}>
+						{#each g.items as sec (sec.id)}
+							<option value={sec.id}>{sec.label}</option>
+						{/each}
+					</optgroup>
+				{/each}
+			</select>
+		</label>
+		<nav aria-label="Settings sections" class="hidden md:block">
+			<div class="sticky top-4 space-y-5">
+				{#each groups as g (g.title)}
+					<div>
+						<h2
+							class="mb-1 px-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400"
+						>
+							{g.title}
+						</h2>
+						<ul class="space-y-0.5">
+							{#each g.items as sec (sec.id)}
+								<li>
+									<a
+										href="#{sec.id}"
+										aria-current={sec.id === active ? 'page' : undefined}
+										onclick={(e) => {
+											e.preventDefault();
+											pick(sec.id);
+										}}
+										class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium {sec.id ===
+										active
+											? 'bg-orange-50 text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900'
+											: 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'}"
+									>
+										<MenuIcon
+											name={sec.icon}
+											class="size-[1.125rem] shrink-0 {sec.id === active
+												? ''
+												: 'text-slate-400 dark:text-slate-500'}"
+										/>
+										{sec.label}
+									</a>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/each}
+			</div>
+		</nav>
 
-		<section id="locations" class="scroll-mt-4 {card} lg:col-span-2">
-			<LocationsSettings bind:locations />
-		</section>
-		<section id="account" class="scroll-mt-4 {card} lg:col-span-2">
-			<AccountSettings />
-		</section>
-		<section id="notifications" class="scroll-mt-4 {card} lg:col-span-2">
-			<NotificationsSettings />
-		</section>
-		<section id="assistants" class="scroll-mt-4 {card} lg:col-span-2">
-			<AssistantsSettings />
-		</section>
-		<section id="custom-fields" class="scroll-mt-4 {card} lg:col-span-2">
-			<CustomFieldsSettings />
-		</section>
-		<section id="spreadsheet" class="scroll-mt-4 {card} lg:col-span-2">
-			<SpoolCsvSettings />
-		</section>
-		{#if session.user?.is_admin}
-			<section id="accounts" class="scroll-mt-4 {card} lg:col-span-2">
-				<UsersSettings />
-			</section>
-			<section id="materials" class="scroll-mt-4 {card} lg:col-span-2">
-				<MaterialsSettings />
-			</section>
-			<section id="backups" class="scroll-mt-4 {card} lg:col-span-2">
-				<BackupsSettings />
-			</section>
-			<section id="ai" class="scroll-mt-4 {card} lg:col-span-2">
-				<AiSettingsSection />
-			</section>
-			<section id="integrations" class="scroll-mt-4 {card} lg:col-span-2">
-				<IntegrationsSettings />
-			</section>
-		{/if}
+		<div class="min-w-0" aria-label={current.label} role="region">
+			{#if active === 'general'}
+				<section class={card}>
+					<h2 class="mb-2 font-semibold">General</h2>
+					<form onsubmit={saveGeneral} class="flex flex-wrap items-end gap-3">
+						<label class="w-48">
+							<span class={label}>Low-stock alert below (g)</span>
+							<input
+								type="number"
+								inputmode="numeric"
+								min="0"
+								step="1"
+								bind:value={settings.low_stock_threshold_g}
+								class={input}
+							/>
+						</label>
+						<label class="w-32">
+							<span class={label}>Default currency</span>
+							<input
+								type="text"
+								maxlength="3"
+								bind:value={settings.default_currency}
+								class="{input} uppercase"
+							/>
+						</label>
+						<button
+							type="submit"
+							disabled={saving}
+							class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+						>
+							{saving ? 'Saving…' : 'Save'}
+						</button>
+						{#if saved}<span
+								class="py-2 text-sm text-emerald-700 dark:text-emerald-400"
+								role="status"
+							>
+								Saved.
+							</span>{/if}
+					</form>
+					<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+						The currency is used for new spools that don't name one.
+					</p>
+					{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
+							{error}
+						</p>{/if}
+				</section>
+			{:else if active === 'locations'}
+				<section class={card}><LocationsSettings bind:locations /></section>
+			{:else if active === 'account'}
+				<section class={card}><AccountSettings /></section>
+			{:else if active === 'notifications'}
+				<section class={card}><NotificationsSettings /></section>
+			{:else if active === 'assistants'}
+				<section class={card}><AssistantsSettings /></section>
+			{:else if active === 'custom-fields'}
+				<section class={card}><CustomFieldsSettings /></section>
+			{:else if active === 'spreadsheet'}
+				<section class={card}><SpoolCsvSettings /></section>
+			{:else if active === 'accounts'}
+				<section class={card}><UsersSettings /></section>
+			{:else if active === 'materials'}
+				<section class={card}><MaterialsSettings /></section>
+			{:else if active === 'backups'}
+				<section class={card}><BackupsSettings /></section>
+			{:else if active === 'ai'}
+				<section class={card}><AiSettingsSection /></section>
+			{:else if active === 'integrations'}
+				<section class={card}><IntegrationsSettings /></section>
+			{/if}
+		</div>
 	</div>
 {/if}
