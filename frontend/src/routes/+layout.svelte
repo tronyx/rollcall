@@ -8,6 +8,7 @@
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
 	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
+	import { apply, followDevice, savedMode, savedTheme } from '#lib/theme.ts';
 	import { onMount } from 'svelte';
 
 	let { children } = $props();
@@ -24,6 +25,12 @@
 		const next = page.url.pathname + page.url.search;
 		goto(`${resolve('/login')}?next=${encodeURIComponent(next)}`, { replaceState: true });
 	}
+
+	// The saved theme, and light or dark following the device when it's set to.
+	onMount(() => {
+		apply(savedTheme(), savedMode());
+		return followDevice();
+	});
 
 	onMount(async () => {
 		handleSignedOut(toLogin);

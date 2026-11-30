@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Themes: **Settings › Appearance** picks a color theme (Rollcall's orange, or the colors of Bambu Lab, Prusa, Snapmaker, Elegoo, Creality or Anycubic) and Light, Dark or Match device. It's saved in the browser and applied before the page shows.
 - Drying reminders: each material has a number of days an open spool stays dry (PLA 60, PETG 30, nylon 3, PVA 2 and so on). An open spool past that since it was opened or last dried gets a **needs drying** tag, the dashboard says how many are due, and **Dried it today** on the spool page resets it. Spools get `dry_by` and `needs_drying` in the API.
 - Abrasive filament: carbon and glass fibre materials are marked abrasive, a filament can say otherwise, and printers get **Hardened nozzle**. Cards show an **abrasive** tag, and putting an abrasive spool in a printer without a hardened nozzle shows a warning. Filaments get `is_abrasive` (null: as the material), spools the result, printers `hardened_nozzle`.
 - Material defaults: materials have default nozzle and bed temperatures as well as drying and density, and a new filament takes them where its product page or form leaves them empty. Admins change them under **Settings › Materials** (`PUT /api/materials/{id}`).

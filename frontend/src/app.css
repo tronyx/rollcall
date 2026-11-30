@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* Dark mode is a class on <html>, set from Settings › Appearance or the device. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
 	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
@@ -23,4 +26,63 @@
 	textarea {
 		font-size: 16px;
 	}
+}
+
+/* Themes in printer makers' colors. Each swaps the orange accent for the
+   maker's color and tints the greys toward it; Rollcall's own theme keeps
+   Tailwind's orange and slate. The accent is the 500 step, and the rest are
+   mixed from it with white and black. */
+[data-theme] {
+	--color-orange-50: color-mix(in oklab, var(--accent) 8%, white);
+	--color-orange-100: color-mix(in oklab, var(--accent) 16%, white);
+	--color-orange-200: color-mix(in oklab, var(--accent) 32%, white);
+	--color-orange-300: color-mix(in oklab, var(--accent) 52%, white);
+	--color-orange-400: color-mix(in oklab, var(--accent) 76%, white);
+	--color-orange-500: var(--accent);
+	--color-orange-600: color-mix(in oklab, var(--accent) 86%, black);
+	--color-orange-700: color-mix(in oklab, var(--accent) 72%, black);
+	--color-orange-800: color-mix(in oklab, var(--accent) 58%, black);
+	--color-orange-900: color-mix(in oklab, var(--accent) 46%, black);
+	--color-orange-950: color-mix(in oklab, var(--accent) 30%, black);
+	--color-slate-50: oklch(98.4% 0.003 var(--hue));
+	--color-slate-100: oklch(96.8% 0.004 var(--hue));
+	--color-slate-200: oklch(92.9% 0.006 var(--hue));
+	--color-slate-300: oklch(86.9% 0.008 var(--hue));
+	--color-slate-400: oklch(70.4% 0.012 var(--hue));
+	--color-slate-500: oklch(55.4% 0.014 var(--hue));
+	--color-slate-600: oklch(44.6% 0.014 var(--hue));
+	--color-slate-700: oklch(37.2% 0.014 var(--hue));
+	--color-slate-800: oklch(27.9% 0.013 var(--hue));
+	--color-slate-900: oklch(20.8% 0.012 var(--hue));
+	--color-slate-950: oklch(13.5% 0.012 var(--hue));
+}
+
+[data-theme='bambu'] {
+	--accent: #00ae42;
+	--hue: 150;
+}
+
+[data-theme='prusa'] {
+	--accent: #fa6831;
+	--hue: 40;
+}
+
+[data-theme='snapmaker'] {
+	--accent: #00a0d2;
+	--hue: 225;
+}
+
+[data-theme='elegoo'] {
+	--accent: #2f6fed;
+	--hue: 262;
+}
+
+[data-theme='creality'] {
+	--accent: #00b39b;
+	--hue: 180;
+}
+
+[data-theme='anycubic'] {
+	--accent: #7b4fd6;
+	--hue: 295;
 }
