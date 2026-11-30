@@ -87,6 +87,11 @@ pub const TABLES: &[Table] = &[
             ("is_abrasive", Kind::Bool),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("default_nozzle_temp_min_c", Kind::I16),
+            ("default_nozzle_temp_max_c", Kind::I16),
+            ("default_bed_temp_min_c", Kind::I16),
+            ("default_bed_temp_max_c", Kind::I16),
+            ("dry_after_days", Kind::I32),
         ],
     },
     Table {
@@ -148,6 +153,7 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
             ("owner_id", Kind::Uuid),
+            ("hardened_nozzle", Kind::Bool),
         ],
     },
     Table {
@@ -173,6 +179,7 @@ pub const TABLES: &[Table] = &[
             ("drying_time_min", Kind::I32),
             ("density_g_cm3", Kind::Dec),
             ("td_value", Kind::Dec),
+            ("is_abrasive", Kind::Bool),
             ("source_url", Kind::Text),
             ("image_url", Kind::Text),
             ("spec_source", Kind::Text),

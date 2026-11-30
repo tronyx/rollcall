@@ -46,6 +46,8 @@ pub struct Filament {
     pub specs: FilamentSpecs,
     pub source_url: Option<String>,
     pub image_url: Option<String>,
+    /// Abrasive (needs a hardened nozzle); `None` means as its material is.
+    pub is_abrasive: Option<bool>,
     pub spec_source: SpecSource,
     pub scraped_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -71,6 +73,9 @@ pub struct NewFilament {
     pub specs: FilamentSpecs,
     pub source_url: Option<String>,
     pub image_url: Option<String>,
+    /// Abrasive (needs a hardened nozzle); leave out to go by the material.
+    #[serde(default)]
+    pub is_abrasive: Option<bool>,
     #[serde(default)]
     pub spec_source: SpecSource,
     /// Raw parser output, stored for later re-mapping.

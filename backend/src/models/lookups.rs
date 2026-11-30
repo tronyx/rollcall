@@ -21,6 +21,28 @@ pub struct Material {
     pub default_drying_temp_c: Option<i16>,
     pub default_drying_time_min: Option<i32>,
     pub is_abrasive: bool,
+    pub default_nozzle_temp_min_c: Option<i16>,
+    pub default_nozzle_temp_max_c: Option<i16>,
+    pub default_bed_temp_min_c: Option<i16>,
+    pub default_bed_temp_max_c: Option<i16>,
+    /// Days an opened spool stays dry enough; `None`: no drying reminder.
+    pub dry_after_days: Option<i32>,
+}
+
+/// `PUT /api/materials/{id}` (admins): the defaults new filaments start from.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MaterialDefaults {
+    pub display_name: String,
+    pub density_g_cm3: Option<Decimal>,
+    pub default_drying_temp_c: Option<i16>,
+    pub default_drying_time_min: Option<i32>,
+    #[serde(default)]
+    pub is_abrasive: bool,
+    pub default_nozzle_temp_min_c: Option<i16>,
+    pub default_nozzle_temp_max_c: Option<i16>,
+    pub default_bed_temp_min_c: Option<i16>,
+    pub default_bed_temp_max_c: Option<i16>,
+    pub dry_after_days: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -76,6 +98,8 @@ pub struct Printer {
     pub nozzle_diameter_mm: Decimal,
     pub is_default: bool,
     pub notes: Option<String>,
+    /// Hardened steel (or similar) nozzle, fit for abrasive filament.
+    pub hardened_nozzle: bool,
 }
 
 /// `POST /api/printers` and `PUT /api/printers/{id}`.
@@ -89,6 +113,8 @@ pub struct NewPrinter {
     #[serde(default)]
     pub is_default: bool,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub hardened_nozzle: bool,
 }
 
 fn default_nozzle() -> Decimal {

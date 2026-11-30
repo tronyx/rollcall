@@ -30,6 +30,7 @@ import type {
 	LocationShare,
 	ShareAccess,
 	Material,
+	MaterialDefaults,
 	NewHumidityReading,
 	NewLocation,
 	NewPrinter,
@@ -207,6 +208,8 @@ export const api = {
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }),
 	brands: () => request<Brand[]>('GET', '/brands'),
 	materials: () => request<Material[]>('GET', '/materials'),
+	updateMaterial: (id: string, body: MaterialDefaults) =>
+		request<Material>('PUT', `/materials/${id}`, body),
 	locations: () => request<Location[]>('GET', '/locations'),
 	createLocation: (body: NewLocation) => request<Location>('POST', '/locations', body),
 	updateLocation: (id: string, body: NewLocation) =>

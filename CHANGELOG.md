@@ -8,6 +8,12 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Drying reminders: each material has a number of days an open spool stays dry (PLA 60, PETG 30, nylon 3, PVA 2 and so on). An open spool past that since it was opened or last dried gets a **needs drying** tag, the dashboard says how many are due, and **Dried it today** on the spool page resets it. Spools get `dry_by` and `needs_drying` in the API.
+- Abrasive filament: carbon and glass fibre materials are marked abrasive, a filament can say otherwise, and printers get **Hardened nozzle**. Cards show an **abrasive** tag, and putting an abrasive spool in a printer without a hardened nozzle shows a warning. Filaments get `is_abrasive` (null: as the material), spools the result, printers `hardened_nozzle`.
+- Material defaults: materials have default nozzle and bed temperatures as well as drying and density, and a new filament takes them where its product page or form leaves them empty. Admins change them under **Settings › Materials** (`PUT /api/materials/{id}`).
+- Metres left on cards and the spool page, from the density and diameter (`remaining_length_m`).
+- A migration for each database adds the columns, and backups include them.
+
 - Color chips on the dashboard narrow the list to a color family, and are kept in the address (`hue=`).
 - A **List** view on the dashboard: one dense row per spool, for long inventories. The browser remembers it.
 - What filament is worth: a spool with a purchase price shows the value of what's left on its card, list row and page, and the prints page shows what each logged filament and print cost. Print slots' `spool` gets `cost` and `currency` in the API.

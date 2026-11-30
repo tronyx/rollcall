@@ -153,3 +153,8 @@ export function valueLeft(s: {
 	if (s.purchase_price == null || s.initial_weight_g <= 0) return null;
 	return (s.purchase_price * Math.max(0, s.remaining_weight_g)) / s.initial_weight_g;
 }
+
+/** "214 m", or "1.2 km" past a thousand metres. */
+export function metres(m: number): string {
+	return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+}

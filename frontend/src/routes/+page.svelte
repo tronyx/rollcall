@@ -62,10 +62,18 @@
 	const hues = $derived([
 		...new Set(spools.map((s) => colorFamily(s.color_hex)).filter((h) => h !== null))
 	]);
+	// Only the spools due for drying, from the banner.
+	let dryOnly = $state(false);
+	const dueForDrying = $derived(spools.filter((s) => s.needs_drying).length);
 	const shown = $derived(
-		sortSpools(hue ? spools.filter((s) => colorFamily(s.color_hex) === hue) : spools, sort)
+		sortSpools(
+			spools.filter(
+				(s) => (!hue || colorFamily(s.color_hex) === hue) && (!dryOnly || s.needs_drying)
+			),
+			sort
+		)
 	);
-	const narrowed = $derived(filtering(filter) || !!hue);
+	const narrowed = $derived(filtering(filter) || !!hue || dryOnly);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let addOpen = $state(false);
@@ -198,6 +206,18 @@
 			🧾 {pendingPrints === 1 ? '1 print needs' : `${pendingPrints} prints need`} a spool picked. Pick
 			it →
 		</a>
+	{/if}
+	{#if dueForDrying || dryOnly}
+		<button
+			type="button"
+			aria-pressed={dryOnly}
+			onclick={() => (dryOnly = !dryOnly)}
+			class="block w-full rounded-lg bg-amber-50 px-3 py-2 text-left text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"
+		>
+			💧 {dryOnly
+				? 'Showing only spools due for drying. Show all →'
+				: `${dueForDrying === 1 ? '1 open spool is' : `${dueForDrying} open spools are`} due for drying. Show ${dueForDrying === 1 ? 'it' : 'them'} →`}
+		</button>
 	{/if}
 	<StatTiles
 		{stats}

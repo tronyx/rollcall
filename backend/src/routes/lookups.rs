@@ -1,8 +1,10 @@
 use crate::{
     AppState,
-    auth::CurrentUser,
+    auth::{Admin, CurrentUser},
     error::AppResult,
-    models::{Brand, Location, LocationShare, Material, NewLocation, ShareLocation},
+    models::{
+        Brand, Location, LocationShare, Material, MaterialDefaults, NewLocation, ShareLocation,
+    },
     repo::lookups,
 };
 use axum::{
@@ -17,6 +19,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/brands", get(brands))
         .route("/materials", get(materials))
+        .route("/materials/{id}", put(update_material))
         .route("/locations", get(locations).post(create_location))
         .route(
             "/locations/{id}",
@@ -32,6 +35,15 @@ async fn brands(State(s): State<AppState>) -> AppResult<Json<Vec<Brand>>> {
 
 async fn materials(State(s): State<AppState>) -> AppResult<Json<Vec<Material>>> {
     Ok(Json(lookups::list_materials(&s.pool).await?))
+}
+
+async fn update_material(
+    State(s): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MaterialDefaults>,
+) -> AppResult<Json<Material>> {
+    Ok(Json(lookups::update_material(&s.pool, id, &body).await?))
 }
 
 async fn locations(

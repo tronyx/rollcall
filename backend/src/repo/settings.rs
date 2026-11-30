@@ -5,7 +5,8 @@ use crate::{
 };
 use uuid::Uuid;
 
-const PRINTER_COLUMNS: &str = "id, name, model, nozzle_diameter_mm, is_default, notes";
+const PRINTER_COLUMNS: &str =
+    "id, name, model, nozzle_diameter_mm, is_default, notes, hardened_nozzle";
 
 pub async fn get_settings(pool: &Db, me: Uuid) -> AppResult<AppSettings> {
     Ok(pool
@@ -78,8 +79,8 @@ pub async fn save_printer(
                 q(r#"
                 INSERT INTO printers
                     (id, owner_id, name, model, nozzle_diameter_mm, is_default, notes,
-                     created_at, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+                     created_at, updated_at, hardened_nozzle)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
                 "#)
                 .bind(id)
                 .bind(me)
@@ -88,7 +89,8 @@ pub async fn save_printer(
                 .bind(input.nozzle_diameter_mm)
                 .bind(input.is_default)
                 .bind(&notes)
-                .bind(at),
+                .bind(at)
+                .bind(input.hardened_nozzle),
             )
             .await?;
             id
@@ -99,7 +101,7 @@ pub async fn save_printer(
                     q(r#"
             UPDATE printers
             SET name = $2, model = $3, nozzle_diameter_mm = $4, is_default = $5, notes = $6,
-                updated_at = $8
+                updated_at = $8, hardened_nozzle = $9
             WHERE id = $1 AND owner_id = $7
             "#)
                     .bind(id)
@@ -109,7 +111,8 @@ pub async fn save_printer(
                     .bind(input.is_default)
                     .bind(&notes)
                     .bind(me)
-                    .bind(at),
+                    .bind(at)
+                    .bind(input.hardened_nozzle),
                 )
                 .await?;
             if n == 0 {

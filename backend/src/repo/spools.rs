@@ -42,7 +42,10 @@ async fn query_spools(
             l.kind AS location_kind,
             {access} AS access,
             CASE WHEN s.owner_id = $11 THEN NULL ELSE u.username END AS owner_username,
-            s.owner_id
+            s.owner_id,
+            coalesce(f.is_abrasive, m.is_abrasive) AS is_abrasive,
+            m.dry_after_days,
+            coalesce(f.density_g_cm3, m.density_g_cm3) AS density_g_cm3
         FROM spools s
         JOIN users u          ON u.id = s.owner_id
         JOIN filaments f      ON f.id = s.filament_id
@@ -108,9 +111,41 @@ async fn query_spools(
                 .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
             s.spool_weight_g = per_spool(s.initial_weight_g, s.spool_count);
             s.spools_left = spools_left(s.remaining_weight_g, s.spool_weight_g, s.spool_count);
+            s.dry_by = dry_by(&s);
+            s.needs_drying = s.dry_by.is_some_and(|d| d <= now());
+            s.remaining_length_m = s
+                .density_g_cm3
+                .and_then(|d| length_m(s.remaining_weight_g, d, s.diameter_mm));
             s
         })
         .collect())
+}
+
+/// When an open spool is due for drying: its material's days after it was
+/// last dried, or opened if it hasn't been.
+fn dry_by(s: &SpoolView) -> Option<chrono::DateTime<chrono::Utc>> {
+    if !matches!(s.status, SpoolStatus::Active) {
+        return None;
+    }
+    let days = s.dry_after_days?;
+    let since = match (s.last_dried_at, s.opened_at) {
+        (Some(d), Some(o)) => d.max(o),
+        (d, o) => d.or(o)?,
+    };
+    Some(since + chrono::Duration::days(days.into()))
+}
+
+/// Metres of filament in `grams`, to 0.1 m: mass over density times the
+/// filament's cross-section.
+fn length_m(grams: Decimal, density_g_cm3: Decimal, diameter_mm: Decimal) -> Option<Decimal> {
+    if density_g_cm3 <= Decimal::ZERO || diameter_mm <= Decimal::ZERO {
+        return None;
+    }
+    // Cross-section in cm²: π r², with the radius in cm.
+    let r_cm = diameter_mm / Decimal::from(20);
+    let area = Decimal::new(314_159_265, 8) * r_cm * r_cm;
+    let cm = grams.max(Decimal::ZERO) / (density_g_cm3 * area);
+    Some((cm / Decimal::ONE_HUNDRED).round_dp(1))
 }
 
 pub async fn list_spools(pool: &Db, me: Uuid, filter: &SpoolFilter) -> AppResult<Vec<SpoolView>> {
@@ -902,6 +937,18 @@ fn next_status(current: SpoolStatus, new_weight: Decimal, delta: Decimal) -> Spo
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn metres_left() {
+        // A kilogram of 1.75 mm PLA is about 335 m.
+        assert_eq!(
+            length_m(dec!(1000), dec!(1.24), dec!(1.75)),
+            Some(dec!(335.3))
+        );
+        assert_eq!(length_m(dec!(0), dec!(1.24), dec!(1.75)), Some(dec!(0.0)));
+        assert_eq!(length_m(dec!(10), dec!(0), dec!(1.75)), None);
+    }
+
     use super::*;
     use rust_decimal_macros::dec;
 

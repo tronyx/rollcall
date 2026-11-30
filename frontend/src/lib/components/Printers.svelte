@@ -26,7 +26,8 @@
 		model: '',
 		nozzle_diameter_mm: 0.4,
 		is_default: false,
-		notes: ''
+		notes: '',
+		hardened_nozzle: false
 	});
 	let editingId = $state<string | null>(null);
 	let form = $state<NewPrinter>(empty());
@@ -57,7 +58,8 @@
 			model: form.model?.trim() || null,
 			nozzle_diameter_mm: Number(form.nozzle_diameter_mm) || 0.4,
 			is_default: form.is_default,
-			notes: form.notes?.trim() || null
+			notes: form.notes?.trim() || null,
+			hardened_nozzle: form.hardened_nozzle
 		};
 		try {
 			const added = editingId === 'new' ? await api.createPrinter(body) : null;
@@ -131,6 +133,10 @@
 		<label class="mt-6 flex items-center gap-2 text-sm">
 			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-orange-600" />
 			Default printer
+		</label>
+		<label class="col-span-2 flex items-center gap-2 text-sm">
+			<input type="checkbox" bind:checked={form.hardened_nozzle} class="size-4 accent-orange-600" />
+			Hardened nozzle (fit for abrasive filament like CF or GF)
 		</label>
 		<label class="col-span-2">
 			<span class={label}>Notes</span>
@@ -228,9 +234,9 @@
 							{/if}
 						</p>
 						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
-							{p.model ? `${p.model} · ` : ''}{p.nozzle_diameter_mm} mm nozzle · {itemCounts[
-								p.id
-							] ?? 0}
+							{p.model ? `${p.model} · ` : ''}{p.nozzle_diameter_mm} mm{p.hardened_nozzle
+								? ' hardened'
+								: ''} nozzle · {itemCounts[p.id] ?? 0}
 							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
 						</p>
 					</button>

@@ -29,15 +29,65 @@ pub async fn upsert_brand(tx: &mut Tx, name: &str) -> AppResult<Uuid> {
         .await?)
 }
 
+pub(crate) const MATERIAL_SELECT: &str = "SELECT id, code, display_name, family, \
+    density_g_cm3, default_drying_temp_c, default_drying_time_min, is_abrasive, \
+    default_nozzle_temp_min_c, default_nozzle_temp_max_c, default_bed_temp_min_c, \
+    default_bed_temp_max_c, dry_after_days FROM materials";
+
 pub async fn list_materials(pool: &Db) -> AppResult<Vec<Material>> {
     Ok(pool
-        .all(q(r#"
-        SELECT id, code, display_name, family, density_g_cm3,
-               default_drying_temp_c, default_drying_time_min, is_abrasive
-        FROM materials
-        ORDER BY family, code
-        "#))
+        .all(q(format!("{MATERIAL_SELECT} ORDER BY family, code")))
         .await?)
+}
+
+/// Changes a material's defaults (admins only, checked by the route).
+pub async fn update_material(
+    pool: &Db,
+    id: Uuid,
+    d: &crate::models::MaterialDefaults,
+) -> AppResult<Material> {
+    let name = d.display_name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("the name can't be empty".into()));
+    }
+    let range = |min: Option<i16>, max: Option<i16>| min.zip(max).is_none_or(|(a, b)| a <= b);
+    if !range(d.default_nozzle_temp_min_c, d.default_nozzle_temp_max_c)
+        || !range(d.default_bed_temp_min_c, d.default_bed_temp_max_c)
+    {
+        return Err(AppError::BadRequest(
+            "a minimum temperature is above its maximum".into(),
+        ));
+    }
+    let n = pool
+        .run(
+            q(r#"
+        UPDATE materials SET display_name = $2, density_g_cm3 = $3,
+            default_drying_temp_c = $4, default_drying_time_min = $5, is_abrasive = $6,
+            default_nozzle_temp_min_c = $7, default_nozzle_temp_max_c = $8,
+            default_bed_temp_min_c = $9, default_bed_temp_max_c = $10,
+            dry_after_days = $11, updated_at = $12
+        WHERE id = $1
+        "#)
+            .bind(id)
+            .bind(name)
+            .bind(d.density_g_cm3)
+            .bind(d.default_drying_temp_c)
+            .bind(d.default_drying_time_min)
+            .bind(d.is_abrasive)
+            .bind(d.default_nozzle_temp_min_c)
+            .bind(d.default_nozzle_temp_max_c)
+            .bind(d.default_bed_temp_min_c)
+            .bind(d.default_bed_temp_max_c)
+            .bind(d.dry_after_days)
+            .bind(now()),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("material"));
+    }
+    pool.opt(q(format!("{MATERIAL_SELECT} WHERE id = $1")).bind(id))
+        .await?
+        .ok_or(AppError::NotFound("material"))
 }
 
 pub async fn material_id_by_code(tx: &mut Tx, code: &str) -> AppResult<Uuid> {

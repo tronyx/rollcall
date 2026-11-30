@@ -2,7 +2,15 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool, WeightAdjustment, WeightEvent } from '#lib/api/types.ts';
-	import { grams, levelColor, money, netWeight, spoolsLeft, valueLeft } from '#lib/util/format.ts';
+	import {
+		grams,
+		levelColor,
+		metres,
+		money,
+		netWeight,
+		spoolsLeft,
+		valueLeft
+	} from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 	import { autofocus } from '#lib/actions/focus.ts';
 
@@ -90,7 +98,7 @@
 			label="{spool.color_name} swatch"
 		/>
 		<div class="min-w-0 flex-1">
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<h2 class="truncate font-semibold">
 					<a
 						href={resolve('/spools/[id]', { id: spool.id })}
@@ -107,6 +115,22 @@
 						class="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950 dark:text-red-200"
 					>
 						low
+					</span>
+				{/if}
+				{#if spool.needs_drying}
+					<span
+						class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+						title="Open long enough that its material may have taken on moisture"
+					>
+						needs drying
+					</span>
+				{/if}
+				{#if spool.is_abrasive}
+					<span
+						class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-400 dark:text-slate-200 dark:ring-slate-500"
+						title="Abrasive: needs a hardened nozzle"
+					>
+						abrasive
 					</span>
 				{/if}
 				{#if spool.is_refill}
@@ -156,6 +180,11 @@
 					: ''}"
 			>
 				{grams(spool.remaining_weight_g)}
+				{#if spool.remaining_length_m != null}<span
+						class="text-xs font-normal text-slate-500 dark:text-slate-400"
+					>
+						· {metres(spool.remaining_length_m)}
+					</span>{/if}
 			</span>
 			<span class="text-xs text-slate-500 tabular-nums dark:text-slate-400">
 				{#if spoolsLeft(spool)}{spoolsLeft(spool)} ·{/if}

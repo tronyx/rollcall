@@ -166,6 +166,97 @@ fn new_spool(color: &str, hex: &str, weight: f64) -> Value {
 }
 
 #[tokio::test]
+async fn filament_know_how() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+
+    // Materials come with defaults; an admin can change them.
+    let (_, materials) = call(&app, Method::GET, "/materials", None).await;
+    let pla = materials
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["code"] == "PLA")
+        .unwrap()
+        .clone();
+    assert_eq!(pla["dry_after_days"], 60);
+    assert_eq!(pla["default_nozzle_temp_min_c"], 190);
+    let cf = materials
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["code"] == "PLA-CF")
+        .unwrap()
+        .clone();
+    assert_eq!(cf["is_abrasive"], true);
+    let mut changed = pla.clone();
+    changed["default_bed_temp_min_c"] = json!(55);
+    changed["default_bed_temp_max_c"] = json!(60);
+    changed["dry_after_days"] = json!(45);
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        &format!("/materials/{}", pla["id"].as_str().unwrap()),
+        Some(changed),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["dry_after_days"], 45);
+    let mut bad = pla.clone();
+    bad["default_nozzle_temp_min_c"] = json!(260);
+    bad["default_nozzle_temp_max_c"] = json!(200);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/materials/{}", pla["id"].as_str().unwrap()),
+        Some(bad),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A new filament starts from its material's defaults where it says nothing.
+    let mut body = new_spool("White", "#ffffff", 1000.0);
+    body["filament"]["material_code"] = json!("pla");
+    body["status"] = json!("active");
+    let (status, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    let (_, filament) = call(
+        &app,
+        Method::GET,
+        &format!("/filaments/{}", spool["filament_id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    // The page's nozzle range stays; the bed range and drying come from PLA.
+    assert_eq!(filament["nozzle_temp_min_c"], 230);
+    assert_eq!(filament["bed_temp_min_c"], 55);
+    assert_eq!(filament["drying_temp_c"], 50);
+    assert_eq!(filament["density_g_cm3"], 1.24);
+    assert_eq!(spool["remaining_length_m"], 335.3);
+    assert_eq!(spool["is_abrasive"], false);
+    assert_eq!(spool["needs_drying"], false);
+    assert!(spool["dry_by"].is_string(), "{spool}");
+
+    // A sealed spool has no drying date; an abrasive filament says so.
+    let mut body = new_spool("Black", "#000000", 1000.0);
+    body["filament"]["material_code"] = json!("pla-cf");
+    let (_, sealed) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert!(sealed["dry_by"].is_null(), "{sealed}");
+    assert_eq!(sealed["is_abrasive"], true);
+
+    // Printers can say they have a hardened nozzle.
+    let (status, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C", "hardened_nozzle": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{printer}");
+    assert_eq!(printer["hardened_nozzle"], true);
+}
+
+#[tokio::test]
 async fn spool_lifecycle() {
     let pool = test_db().await;
     let app = app(pool).await;
