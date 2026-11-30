@@ -176,7 +176,7 @@
 	<summary class="cursor-pointer font-semibold">Log prints from your slicer automatically</summary>
 	<div class="mt-3 space-y-3 text-sm text-slate-700 dark:text-slate-300">
 		<p>
-			Have a Bambu Lab or Klipper printer? <a href={resolve('/equipment')} class={small}>
+			Have a Bambu Lab, Klipper or Prusa printer? <a href={resolve('/equipment')} class={small}>
 				Connect it
 			</a> on the Printers and equipment page instead, and Rollcall logs each print straight from the
 			printer.

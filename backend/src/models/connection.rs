@@ -9,6 +9,8 @@ pub enum ConnectionKind {
     Bambu,
     /// Klipper, over Moonraker's HTTP API.
     Moonraker,
+    /// Prusa, over PrusaLink's HTTP API.
+    PrusaLink,
 }
 
 impl ConnectionKind {
@@ -16,6 +18,7 @@ impl ConnectionKind {
         match self {
             Self::Bambu => "bambu",
             Self::Moonraker => "moonraker",
+            Self::PrusaLink => "prusalink",
         }
     }
 
@@ -23,6 +26,7 @@ impl ConnectionKind {
         match s {
             "bambu" => Some(Self::Bambu),
             "moonraker" => Some(Self::Moonraker),
+            "prusalink" => Some(Self::PrusaLink),
             _ => None,
         }
     }

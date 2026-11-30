@@ -4242,3 +4242,297 @@ async fn prints_from_a_klipper_printer() {
         save(json!({"kind": "moonraker", "host": "voron.local", "enabled": false})).await;
     assert_eq!(body["has_secret"], false);
 }
+
+/// A Prusa printer's PrusaLink, behind HTTP Digest sign-in.
+mod sim_prusalink {
+    use axum::{
+        Json, Router,
+        extract::State,
+        http::{HeaderMap, StatusCode, header},
+        response::{IntoResponse, Response},
+        routing::get,
+    };
+    use md5::{Digest, Md5};
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    pub struct Printer {
+        pub state: Arc<Mutex<String>>,
+        /// The job, with `progress`; `null` between jobs.
+        pub job: Arc<Mutex<Value>>,
+        pub file: Arc<Mutex<Vec<u8>>>,
+    }
+
+    fn md5(s: &str) -> String {
+        Md5::digest(s.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// Checks the Digest answer for `maker` / `pw`.
+    fn denied(h: &HeaderMap, method: &str) -> Option<Response> {
+        let auth = h
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        let field = |k: &str| {
+            auth.split(", ").find_map(|p| {
+                p.trim_start_matches("Digest ")
+                    .strip_prefix(&format!("{k}="))
+                    .map(|v| v.trim_matches('"').to_string())
+            })
+        };
+        let ok = (|| {
+            let (uri, nc, cnonce) = (field("uri")?, field("nc")?, field("cnonce")?);
+            let ha1 = md5("maker:Printer API:pw");
+            let ha2 = md5(&format!("{method}:{uri}"));
+            let want = md5(&format!("{ha1}:4f5e:{nc}:{cnonce}:auth:{ha2}"));
+            Some(field("username")? == "maker" && field("response")? == want)
+        })()
+        .unwrap_or(false);
+        (!ok).then(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                [(
+                    header::WWW_AUTHENTICATE,
+                    r#"Digest realm="Printer API", nonce="4f5e", qop="auth", algorithm=MD5"#,
+                )],
+            )
+                .into_response()
+        })
+    }
+
+    /// A binary G-code file with its metadata stored plainly.
+    pub fn bgcode(grams: &str) -> Vec<u8> {
+        let mut f = b"GCDE".to_vec();
+        f.extend(1u32.to_le_bytes());
+        f.extend(0u16.to_le_bytes());
+        for (kind, data) in [
+            (0u16, "Producer=PrusaSlicer 2.9.0\n".to_string()),
+            (4, format!("filament used [g]={grams}\n")),
+            (
+                2,
+                "filament_type=PETG\nfilament_settings_id=\"Prusament PETG\"\n".into(),
+            ),
+            (1, "G1 X1\n".into()),
+        ] {
+            f.extend(kind.to_le_bytes());
+            f.extend(0u16.to_le_bytes());
+            f.extend((data.len() as u32).to_le_bytes());
+            f.extend(0u16.to_le_bytes());
+            f.extend(data.as_bytes());
+        }
+        f
+    }
+
+    pub async fn start(p: Printer) -> u16 {
+        let app = Router::new()
+            .route(
+                "/api/v1/status",
+                get(|State(p): State<Printer>, h: HeaderMap| async move {
+                    denied(&h, "GET").unwrap_or_else(|| {
+                        let job = p.job.lock().unwrap().clone();
+                        let state = p.state.lock().unwrap().clone();
+                        let mut v = json!({"printer": {"state": state, "temp_nozzle": 215.0}});
+                        if !job.is_null() {
+                            v["job"] = json!({"id": job["id"], "progress": job["progress"]});
+                        }
+                        Json(v).into_response()
+                    })
+                }),
+            )
+            .route(
+                "/api/v1/job",
+                get(|State(p): State<Printer>, h: HeaderMap| async move {
+                    denied(&h, "GET").unwrap_or_else(|| {
+                        let job = p.job.lock().unwrap().clone();
+                        if job.is_null() {
+                            StatusCode::NO_CONTENT.into_response()
+                        } else {
+                            Json(job).into_response()
+                        }
+                    })
+                }),
+            )
+            .route(
+                "/api/v1/info",
+                get(|h: HeaderMap| async move {
+                    denied(&h, "GET").unwrap_or_else(|| Json(json!({"mmu": false})).into_response())
+                }),
+            )
+            .route(
+                "/usb/HOOK~1.BGC",
+                get(|State(p): State<Printer>, h: HeaderMap| async move {
+                    denied(&h, "GET")
+                        .unwrap_or_else(|| p.file.lock().unwrap().clone().into_response())
+                }),
+            )
+            .with_state(p);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        port
+    }
+}
+
+#[tokio::test]
+async fn prints_from_a_prusa_printer() {
+    use rollcall::connect::{http, prusalink};
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, orange) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Orange", "#ff8000", 1000.0)),
+    )
+    .await;
+    let orange_id = orange["id"].as_str().unwrap().to_string();
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "MK4S"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    // A password is needed.
+    let path = format!("/printers/{printer_id}/connection");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &path,
+        Some(json!({"kind": "prusalink", "host": "127.0.0.1", "username": "maker"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &path,
+        Some(
+            json!({"kind": "prusalink", "host": "127.0.0.1", "username": "maker",
+            "secret": "pw", "enabled": false}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["username"], "maker");
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/0"),
+        Some(json!({"spool_id": orange_id})),
+    )
+    .await;
+
+    let sim = sim_prusalink::Printer::default();
+    *sim.state.lock().unwrap() = "IDLE".into();
+    *sim.file.lock().unwrap() = sim_prusalink::bgcode("9.50");
+    let port = sim_prusalink::start(sim.clone()).await;
+    let target = |pass: &str| prusalink::Target {
+        base: http::base_url(&format!("127.0.0.1:{port}"), None),
+        username: Some("maker".into()),
+        secret: Some(pass.into()),
+        every: std::time::Duration::from_millis(50),
+    };
+    let wrong = prusalink::Client::new(target("nope")).status().await;
+    assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
+
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_prusalink(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        target("pw"),
+        live.clone(),
+    ));
+    let prints = || {
+        let app = app.clone();
+        async move { call(&app, Method::GET, "/prints", None).await.1 }
+    };
+    let wait_for = |n: usize| async move {
+        // Listed a moment before its slots come off the spools.
+        for _ in 0..100 {
+            let p = prints().await;
+            if p.as_array().unwrap().len() >= n && p[0]["slots"][0]["status"] == "logged" {
+                return p;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("no print logged");
+    };
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(250));
+    pause().await;
+    assert_eq!(
+        live.read().await.state,
+        rollcall::models::LinkState::Online,
+        "{:?}",
+        live.read().await.message
+    );
+
+    // A print whose metadata PrusaLink doesn't have: the grams come from
+    // the binary G-code file.
+    *sim.job.lock().unwrap() = json!({"id": 7, "state": "PRINTING", "progress": 10.0,
+        "time_printing": 60, "file": {"name": "HOOK~1.BGC", "display_name": "Hook.bgcode",
+        "path": "/usb", "m_timestamp": 1, "refs": {"download": "/usb/HOOK~1.BGC"}}});
+    *sim.state.lock().unwrap() = "PRINTING".into();
+    pause().await;
+    {
+        let l = live.read().await;
+        assert_eq!(l.job.as_deref(), Some("Hook"));
+        assert_eq!(l.progress, Some(10));
+        assert_eq!(l.trays.len(), 1);
+        assert_eq!(l.trays[0].label, "Extruder");
+    }
+    {
+        let mut job = sim.job.lock().unwrap();
+        job["state"] = json!("FINISHED");
+        job["progress"] = json!(100.0);
+    }
+    *sim.state.lock().unwrap() = "FINISHED".into();
+    let list = wait_for(1).await;
+    assert_eq!(list[0]["name"], "Hook");
+    assert_eq!(list[0]["slicer"], "PrusaSlicer 2.9.0");
+    assert_eq!(list[0]["printer_name"], "MK4S");
+    assert_eq!(list[0]["slots"][0]["spool_id"], orange_id.as_str());
+    assert_eq!(list[0]["slots"][0]["status"], "logged");
+
+    // One stopped halfway, with the grams in PrusaLink's metadata.
+    *sim.job.lock().unwrap() = json!({"id": 8, "state": "PRINTING", "progress": 20.0,
+        "time_printing": 60, "file": {"name": "CUBE~1.BGC", "display_name": "Cube.bgcode",
+        "path": "/usb", "m_timestamp": 2, "refs": {"download": "/usb/CUBE~1.BGC"},
+        "meta": {"filament used [g]": 3.0, "filament_type": "PETG"}}});
+    *sim.state.lock().unwrap() = "PRINTING".into();
+    pause().await;
+    {
+        let mut job = sim.job.lock().unwrap();
+        job["progress"] = json!(50.0);
+    }
+    pause().await;
+    {
+        let mut job = sim.job.lock().unwrap();
+        job["state"] = json!("STOPPED");
+    }
+    *sim.state.lock().unwrap() = "STOPPED".into();
+    let list = wait_for(2).await;
+    assert_eq!(list[0]["name"], "Cube (stopped at 50%)");
+    assert_eq!(list[0]["slots"][0]["grams"].as_f64(), Some(1.5));
+    // Staying stopped, or going idle, logs nothing more.
+    *sim.job.lock().unwrap() = Value::Null;
+    *sim.state.lock().unwrap() = "IDLE".into();
+    pause().await;
+    assert_eq!(prints().await.as_array().unwrap().len(), 2);
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{orange_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(989.0));
+    assert!(live.read().await.message.is_none());
+    task.abort();
+}

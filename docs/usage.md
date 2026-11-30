@@ -210,7 +210,7 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 
 Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
 
-- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer) or [Klipper](#-straight-from-a-klipper-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer.
+- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer.
 - **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
 
 Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
@@ -253,6 +253,24 @@ Things to know:
 - A print cancelled with no slicer total to compare against isn't logged, and the card says so.
 - The API key isn't in backups. Enter it again after restoring on a new server.
 - Use one way per printer, as with Bambu Lab: remove the script line from that printer's process preset.
+
+### 🔌 Straight from a Prusa printer
+
+Rollcall follows a Prusa printer through PrusaLink, the web page the printer serves on your network. It checks the printer every few seconds, and when a print ends it takes the grams of each filament from the print file: from what PrusaLink read out of it, or by reading the file itself, binary G-code (`.bgcode`) included. A print you stop takes its share: one stopped at 40% takes 40% of its filament.
+
+This works with the MK4, MK3.9, CORE One, XL and MINI with PrusaLink turned on, and an MK3 with PrusaLink on a Raspberry Pi.
+
+1. On the printer, open **Settings › Network › PrusaLink**, turn it on, and note the **IP address**, the **user name** (usually `maker`) and the **password**.
+2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
+3. Pick **Prusa (PrusaLink)**, enter the three and choose **Connect**. For an older PrusaLink that uses an API key, leave the user name empty and enter the key as the password.
+4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With an MMU or on an XL, slicer filament 1 is tool T0, filament 2 is T1, and so on.
+
+Things to know:
+
+- Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it, and a print that ended while Rollcall was away is logged when it's back, as long as the printer still shows it.
+- PrusaLink signs in with HTTP Digest over plain HTTP, as the printer's own web page does. Keep the printer on a network you trust.
+- The password isn't in backups. Enter it again after restoring on a new server.
+- Use one way per printer: remove the script line from that printer's process preset.
 
 ### Set up the slicer script once
 

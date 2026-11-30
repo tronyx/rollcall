@@ -4,11 +4,14 @@
 //!
 //! - Bambu Lab: MQTT for the printer's state, FTPS for the print's 3MF.
 //! - Klipper: Moonraker's HTTP API, polled for the state and print history.
+//! - Prusa: PrusaLink's HTTP API, polled for the state and the job.
 
 pub mod bambu;
 pub mod ftps;
+pub mod http;
 pub mod moonraker;
 pub mod mqtt;
+pub mod prusalink;
 pub mod threemf;
 pub mod tls;
 
@@ -113,6 +116,12 @@ impl Connections {
                 live.clone(),
             )),
             Some(ConnectionKind::Moonraker) => tokio::spawn(run_moonraker(
+                self.pool.clone(),
+                self.events.clone(),
+                row.clone(),
+                live.clone(),
+            )),
+            Some(ConnectionKind::PrusaLink) => tokio::spawn(run_prusalink(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
@@ -548,14 +557,39 @@ async fn log_moonraker_job(
             "\"{name}\" stopped early and Moonraker didn't say how far it got, so it wasn't logged."
         ));
     };
-    let used = part_of(&sliced, percent);
+    log_on_tools(
+        pool,
+        printer_id,
+        owner,
+        &job.job_id,
+        &name,
+        &sliced,
+        job.finished(),
+        percent,
+    )
+    .await
+}
+
+/// Logs a print from a printer whose slots are its tools: slicer filament
+/// N comes off the spool on tool T(N-1).
+#[allow(clippy::too_many_arguments)]
+async fn log_on_tools(
+    pool: &Db,
+    printer_id: Uuid,
+    owner: Uuid,
+    key: &str,
+    name: &str,
+    sliced: &SlicedPrint,
+    finished: bool,
+    percent: u8,
+) -> Result<bool, String> {
+    let used = part_of(sliced, if finished { 100 } else { percent });
     if used.slots.is_empty() {
         return Ok(false);
     }
     let slots = connections::slots(pool, printer_id)
         .await
         .map_err(|e| e.to_string())?;
-    // Slicer filament N is tool T(N-1).
     let spools: HashMap<i16, Uuid> = used
         .slots
         .iter()
@@ -564,15 +598,242 @@ async fn log_moonraker_job(
             Some((s.slot, spool))
         })
         .collect();
-    let title = if job.finished() {
+    let name = if name.is_empty() {
+        "Untitled print"
+    } else {
         name
+    };
+    let title = if finished {
+        name.to_string()
     } else {
         format!("{name} (stopped at {percent}%)")
     };
-    prints::create_from_printer(pool, owner, printer_id, &job.job_id, &title, &used, &spools)
+    prints::create_from_printer(pool, owner, printer_id, key, &title, &used, &spools)
         .await
         .map_err(|e| e.to_string())?;
     Ok(true)
+}
+
+async fn run_prusalink(pool: Db, events: Events, row: Stored, live: Arc<RwLock<Live>>) {
+    let target = prusalink::Target {
+        base: http::base_url(&row.host, None),
+        username: row.username.clone().filter(|u| !u.is_empty()),
+        secret: row.secret.clone().filter(|k| !k.is_empty()),
+        every: Duration::from_secs(5),
+    };
+    follow_prusalink(pool, events, row.printer_id, row.owner_id, target, live).await
+}
+
+/// A plain reason PrusaLink can't be followed.
+fn prusalink_reason(host: &str, e: &http::Error) -> String {
+    match e {
+        http::Error::Denied => "PrusaLink refused the password. Check the user name (usually \
+                                maker) and password on the printer, under Settings › Network \
+                                › PrusaLink."
+            .into(),
+        http::Error::Missing => "This printer's PrusaLink is too old for Rollcall. Update the \
+                                 printer's firmware or PrusaLink."
+            .into(),
+        http::Error::Unreachable(_) => format!(
+            "Can't reach the printer at {host}. Check that it's on, that PrusaLink is turned \
+             on, and that the address is right."
+        ),
+        http::Error::Other(e) => format!("Lost the connection to PrusaLink: {e}"),
+    }
+}
+
+/// Follows a Prusa printer through PrusaLink until the task is stopped.
+/// Public for tests, which point it at a simulated printer.
+#[doc(hidden)]
+pub async fn follow_prusalink(
+    pool: Db,
+    events: Events,
+    printer_id: Uuid,
+    owner: Uuid,
+    target: prusalink::Target,
+    live: Arc<RwLock<Live>>,
+) {
+    let client = Arc::new(prusalink::Client::new(target.clone()));
+    // The print file's grams, read when the job started.
+    let fetched: Arc<Mutex<Option<(String, SlicedPrint)>>> = Arc::default();
+    let mut wait = Duration::from_secs(5);
+    loop {
+        live.write().await.state = LinkState::Connecting;
+        let started = tokio::time::Instant::now();
+        let result = async {
+            let tools = client.tools().await?;
+            live.write().await.message = None;
+            // A job Rollcall saw start, still to log; it may have ended
+            // while Rollcall was away.
+            let mut current = match connections::job(&pool, printer_id).await {
+                Ok((Some(key), false)) => client.job().await?.filter(|j| j.key() == key),
+                _ => None,
+            };
+            let mut shown: Option<SlicedPrint> = None;
+            loop {
+                let status = client.status().await?;
+                let mut ended = None;
+                if status.busy() {
+                    if current.as_ref().map(|j| j.id) != status.job_id {
+                        // A new job, so the last one ended unseen.
+                        ended = current.take().map(|j| (j, None));
+                        if let Some(job) = client.job().await? {
+                            start_prusalink_job(&pool, &client, &fetched, printer_id, &job).await;
+                            current = Some(job);
+                        }
+                    }
+                    if let (Some(j), Some(p)) = (current.as_mut(), status.progress) {
+                        j.progress = p;
+                    }
+                } else if let Some(prev) = current.take() {
+                    let last = client.job().await?.filter(|j| j.id == prev.id);
+                    ended = Some((prev, last));
+                }
+                if let Some(j) = &current {
+                    shown = prusalink::sliced_from_meta(&j.meta).or(shown);
+                }
+                {
+                    let mut l = live.write().await;
+                    l.state = LinkState::Online;
+                    prusalink::live(
+                        &mut l,
+                        &status,
+                        current.as_ref(),
+                        http::tool_trays(tools, shown.as_ref()),
+                    );
+                    l.last_seen_at = Some(chrono::Utc::now());
+                }
+                if let Some((prev, last)) = ended {
+                    match end_prusalink_job(&pool, &client, &fetched, printer_id, owner, prev, last)
+                        .await
+                    {
+                        Ok(true) => announce(&pool, &events, owner).await,
+                        Ok(false) => {}
+                        Err(m) => {
+                            tracing::warn!("printer {printer_id}: {m}");
+                            live.write().await.message = Some(m);
+                        }
+                    }
+                }
+                tokio::time::sleep(target.every).await;
+            }
+            #[allow(unreachable_code)]
+            Ok::<(), http::Error>(())
+        }
+        .await;
+        let e = match result {
+            Ok(()) => http::Error::Other("the connection ended".into()),
+            Err(e) => e,
+        };
+        tracing::info!("printer {printer_id} ({}): {e}", target.base);
+        {
+            let mut l = live.write().await;
+            l.state = LinkState::Offline;
+            l.message = Some(prusalink_reason(&target.base, &e));
+        }
+        if started.elapsed() > Duration::from_secs(60) {
+            wait = Duration::from_secs(5);
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(Duration::from_secs(120));
+    }
+}
+
+/// Remembers a job that started, and reads its file's grams while the
+/// file is surely there.
+async fn start_prusalink_job(
+    pool: &Db,
+    client: &Arc<prusalink::Client>,
+    fetched: &Arc<Mutex<Option<(String, SlicedPrint)>>>,
+    printer_id: Uuid,
+    job: &prusalink::Job,
+) {
+    let key = job.key();
+    match connections::job(pool, printer_id).await {
+        // Seen before Rollcall restarted: keep whether it's logged.
+        Ok((Some(k), _)) if k == key => {}
+        _ => {
+            if let Err(e) = connections::set_job(pool, printer_id, &key, false).await {
+                tracing::warn!("printer {printer_id}: {e}");
+            }
+        }
+    }
+    if let Some(p) = prusalink::sliced_from_meta(&job.meta) {
+        *fetched.lock().await = Some((key, p));
+        return;
+    }
+    let Some(path) = job.download.clone() else {
+        return;
+    };
+    let (client, fetched, name) = (client.clone(), fetched.clone(), job.name.clone());
+    tokio::spawn(async move {
+        match client.download(&path).await {
+            Ok(Some(p)) => *fetched.lock().await = Some((key, p)),
+            Ok(None) => tracing::info!("printer {printer_id}: no grams in {name:?}"),
+            Err(e) => tracing::info!("printer {printer_id}: downloading {name:?}: {e}"),
+        }
+    });
+}
+
+/// Logs a job that ended. `last` is the job as PrusaLink reported it after
+/// the end, when it still did.
+async fn end_prusalink_job(
+    pool: &Db,
+    client: &prusalink::Client,
+    fetched: &Mutex<Option<(String, SlicedPrint)>>,
+    printer_id: Uuid,
+    owner: Uuid,
+    prev: prusalink::Job,
+    last: Option<prusalink::Job>,
+) -> Result<bool, String> {
+    let key = prev.key();
+    let (stored, logged) = connections::job(pool, printer_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    // Only a print Rollcall saw start, and only once.
+    if stored.as_deref() != Some(key.as_str()) || logged {
+        return Ok(false);
+    }
+    connections::set_job(pool, printer_id, &key, true)
+        .await
+        .map_err(|e| e.to_string())?;
+    let (finished, progress) = match &last {
+        Some(j) => (j.state == "FINISHED", j.progress.max(prev.progress)),
+        None => (prev.progress >= 99.5, prev.progress),
+    };
+    let name = prev.name.clone();
+    let mut sliced = fetched
+        .lock()
+        .await
+        .take()
+        .filter(|(k, _)| *k == key)
+        .map(|(_, p)| p)
+        .or_else(|| prusalink::sliced_from_meta(&prev.meta));
+    if sliced.is_none()
+        && let Some(path) = &prev.download
+    {
+        sliced = client
+            .download(path)
+            .await
+            .map_err(|e| format!("Couldn't download \"{name}\" to read its filament: {e}"))?;
+    }
+    let Some(sliced) = sliced else {
+        return Err(format!(
+            "Couldn't find the filament used by \"{name}\". Slice it with PrusaSlicer so the \
+             file says how much it needs."
+        ));
+    };
+    log_on_tools(
+        pool,
+        printer_id,
+        owner,
+        &key,
+        &name,
+        &sliced,
+        finished,
+        prusalink::percent(progress),
+    )
+    .await
 }
 
 #[cfg(test)]
