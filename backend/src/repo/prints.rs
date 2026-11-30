@@ -33,6 +33,7 @@ pub async fn create(
         None,
         &HashMap::new(),
         PrintOutcome::Success,
+        "Logged from the slicer",
     )
     .await
 }
@@ -68,6 +69,7 @@ pub async fn create_from_printer(
         Some(printer_id),
         spools,
         outcome,
+        "Logged from the printer",
     )
     .await
 }
@@ -82,6 +84,7 @@ async fn insert(
     printer_id: Option<Uuid>,
     spools: &HashMap<i16, Uuid>,
     outcome: PrintOutcome,
+    note: &str,
 ) -> AppResult<(Print, bool)> {
     if sliced.slots.is_empty() {
         return Err(AppError::BadRequest(
@@ -140,11 +143,6 @@ async fn insert(
     }
     tx.commit().await?;
 
-    let note = if printer_id.is_some() {
-        "Logged from the printer"
-    } else {
-        "Logged from the slicer"
-    };
     for s in &sliced.slots {
         let spool = match (spools.get(&s.slot), &s.profile) {
             (Some(id), _) => Some(*id),
@@ -161,6 +159,58 @@ async fn insert(
         }
     }
     Ok((get(pool, me, id).await?, true))
+}
+
+/// Logs a print again: the same filament from the same spools, for a part
+/// printed over and over. Filaments that were skipped stay out; one whose
+/// spool wasn't picked waits for one again. It keeps the project and
+/// printer, and counts as a success.
+pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
+    let old = get(pool, me, id).await?;
+    let slots: Vec<&PrintSlot> = old
+        .slots
+        .iter()
+        .filter(|s| s.status != PrintSlotStatus::Skipped)
+        .collect();
+    let sliced = SlicedPrint {
+        slicer: old.slicer.clone(),
+        printer: old.printer_preset.clone(),
+        slots: slots
+            .iter()
+            .map(|s| crate::gcode::SlotUsage {
+                slot: s.slot,
+                grams: s.grams,
+                profile: s.profile_name.clone(),
+                filament_type: s.filament_type.clone(),
+                color_hex: s.color_hex.clone(),
+            })
+            .collect(),
+    };
+    let spools: HashMap<i16, Uuid> = slots
+        .iter()
+        .filter_map(|s| Some((s.slot, s.spool_id?)))
+        .collect();
+    let (new, _) = insert(
+        pool,
+        me,
+        &old.name,
+        &sliced,
+        format!("again:{id}:{}", new_id()),
+        old.printer_id,
+        &spools,
+        PrintOutcome::Success,
+        "Printed again",
+    )
+    .await?;
+    if old.project_id.is_some() {
+        pool.run(
+            q("UPDATE prints SET project_id = $2 WHERE id = $1")
+                .bind(new.id)
+                .bind(old.project_id),
+        )
+        .await?;
+    }
+    get(pool, me, new.id).await
 }
 
 fn fingerprint(name: &str, p: &SlicedPrint) -> String {

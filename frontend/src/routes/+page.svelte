@@ -9,6 +9,7 @@
 		InventoryStats,
 		Location,
 		Material,
+		Reorder,
 		Spool,
 		SpoolFilter
 	} from '#lib/api/types.ts';
@@ -78,6 +79,7 @@
 	let error = $state<string | null>(null);
 	let addOpen = $state(false);
 	let pendingPrints = $state(0);
+	let reorders = $state<Reorder[]>([]);
 
 	const LIVE_TOPICS = [
 		'spools',
@@ -116,6 +118,13 @@
 		]);
 	}
 
+	function loadReorders() {
+		api
+			.reorders()
+			.then((r) => (reorders = r))
+			.catch(() => {});
+	}
+
 	function loadPendingPrints() {
 		api
 			.prints({ pending: true })
@@ -127,12 +136,14 @@
 		loadLookups().catch(() => {});
 		refreshStats();
 		loadPendingPrints();
+		loadReorders();
 		// Someone else changed something: show it.
 		return onLiveChange(LIVE_TOPICS, () => {
 			loadSpools($state.snapshot(filter) as SpoolFilter);
 			refreshStats();
 			loadLookups().catch(() => {});
 			loadPendingPrints();
+			loadReorders();
 		});
 	});
 
@@ -206,6 +217,38 @@
 			🧾 {pendingPrints === 1 ? '1 print needs' : `${pendingPrints} prints need`} a spool picked. Pick
 			it →
 		</a>
+	{/if}
+	{#if reorders.length}
+		<details
+			class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"
+		>
+			<summary class="cursor-pointer font-medium">
+				{reorders.length === 1
+					? 'Time to reorder 1 filament'
+					: `Time to reorder ${reorders.length} filaments`}: fewer spools left than you keep
+			</summary>
+			<ul class="mt-2 space-y-1">
+				{#each reorders as r (r.filament_id)}
+					<li class="flex items-center gap-2">
+						<span
+							class="size-3 shrink-0 rounded-full ring-1 ring-amber-300 dark:ring-amber-800"
+							style:background-color={r.color_hex ?? 'transparent'}
+							aria-hidden="true"
+						></span>
+						{#if r.spool_id}
+							<a href={resolve('/spools/[id]', { id: r.spool_id })} class="hover:underline">
+								{r.name}
+							</a>
+						{:else}
+							<span>{r.name}</span>
+						{/if}
+						<span class="text-amber-800/80 dark:text-amber-200/80">
+							{r.spools_left} of {r.reorder_below} left
+						</span>
+					</li>
+				{/each}
+			</ul>
+		</details>
 	{/if}
 	{#if dueForDrying || dryOnly}
 		<button

@@ -3,13 +3,13 @@ use crate::{
     auth::CurrentUser,
     error::AppResult,
     models::{Filament, NewFilament},
-    repo::filaments,
+    repo::{filaments, reorder},
     scraper::ParseResult,
 };
 use axum::{
     Json, Router,
     extract::{Path, State},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -19,6 +19,8 @@ pub fn routes() -> Router<AppState> {
         .route("/filaments", get(list))
         .route("/filaments/{id}", get(show).put(update))
         .route("/filaments/parse-url", post(parse_url))
+        .route("/filaments/{id}/reorder", put(set_reorder))
+        .route("/reorder", get(reorder_list))
 }
 
 async fn list(
@@ -59,4 +61,29 @@ async fn parse_url(
     Json(body): Json<ParseUrlRequest>,
 ) -> AppResult<Json<ParseResult>> {
     Ok(Json(s.scraper.parse(&body.url).await?))
+}
+
+#[derive(Deserialize)]
+struct ReorderBody {
+    /// Keep at least this many spools; null turns the alert off.
+    reorder_below: Option<i32>,
+}
+
+/// `PUT /api/filaments/{id}/reorder`: how many spools of it to keep.
+async fn set_reorder(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ReorderBody>,
+) -> AppResult<Json<Filament>> {
+    reorder::set(&s.pool, me.id, id, body.reorder_below).await?;
+    Ok(Json(filaments::get_filament(&s.pool, me.id, id).await?))
+}
+
+/// `GET /api/reorder`: your filaments with fewer spools left than you keep.
+async fn reorder_list(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Vec<reorder::Reorder>>> {
+    Ok(Json(reorder::list(&s.pool, me.id).await?))
 }

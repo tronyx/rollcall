@@ -210,6 +210,21 @@
 		});
 	}
 
+	/** Logs the same print once more, from the same spools. */
+	function printAgain(p: Print) {
+		notice = null;
+		act(p.id, async () => {
+			const again = await api.printAgain(p.id);
+			prints = [again, ...prints];
+			const taken = again.slots
+				.filter((s) => s.status === 'logged')
+				.reduce((g, s) => g + s.grams, 0);
+			notice = taken
+				? `Logged ${p.name} again and took ${grams(taken)}.`
+				: `Logged ${p.name} again. Pick the spools below.`;
+		});
+	}
+
 	async function removePrint(p: Print) {
 		await act(p.id, async () => {
 			await api.deletePrint(p.id);
@@ -751,6 +766,15 @@
 							onclick={() => setPrint(p, { failed: p.outcome !== 'failed' })}
 						>
 							{p.outcome === 'failed' ? '✕ Failed' : 'Mark failed'}
+						</button>
+						<button
+							type="button"
+							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							disabled={busy === p.id}
+							title="Log this print once more, taking the same filament from the same spools."
+							onclick={() => printAgain(p)}
+						>
+							Print again
 						</button>
 					{/if}
 				</div>

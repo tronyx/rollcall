@@ -53,6 +53,10 @@
 	let locations = $state<Location[]>([]);
 	let materials = $state<Material[]>([]);
 	let sharedCount = $state<number | null>(null);
+	// Spools of this filament still in stock, yours only, for the reorder alert.
+	let inStock = $state<number | null>(null);
+	let keep = $state<number | null>(null);
+	let keepSaved = $state(false);
 	let loadError = $state<string | null>(null);
 
 	const canEdit = $derived(spool?.access !== 'view');
@@ -96,6 +100,16 @@
 			locations = locs;
 			materials = mats;
 			sharedCount = all.filter((x) => x.filament_id === s.filament_id).length;
+			inStock = all
+				.filter(
+					(x) =>
+						x.filament_id === s.filament_id &&
+						x.access === 'owner' &&
+						x.status !== 'empty' &&
+						x.status !== 'archived'
+				)
+				.reduce((n, x) => n + x.spools_left, 0);
+			keep = f.reorder_below;
 			detailsLoaded = true;
 		} catch (e) {
 			loadError =
@@ -176,6 +190,24 @@
 	}
 
 	/** Saves a few fields of the spool straight away, without the edit form. */
+	async function saveKeep(e: SubmitEvent) {
+		e.preventDefault();
+		if (!filament) return;
+		busy = true;
+		actionError = null;
+		keepSaved = false;
+		try {
+			const n = keep === null || Number.isNaN(keep) || keep <= 0 ? null : Math.floor(keep);
+			filament = await api.setReorder(filament.id, n);
+			keep = filament.reorder_below;
+			keepSaved = true;
+		} catch (err) {
+			actionError = err instanceof ApiError ? err.message : 'Could not save the reorder alert.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function quickSave(changes: Parameters<typeof spoolUpdate>[1]) {
 		if (!spool) return false;
 		busy = true;
@@ -798,6 +830,50 @@
 									? ' (from the material)'
 									: ''}
 							</dd>
+							{#if isOwner}
+								<dt class="text-slate-500 dark:text-slate-400">Reorder</dt>
+								<dd>
+									<form onsubmit={saveKeep} class="flex flex-wrap items-center gap-2">
+										<label class="flex items-center gap-1.5">
+											<span>Keep at least</span>
+											<input
+												type="number"
+												inputmode="numeric"
+												min="1"
+												step="1"
+												placeholder="—"
+												bind:value={keep}
+												class="w-16 rounded-md border-0 bg-white px-2 py-1 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+											/>
+											<span>spools</span>
+										</label>
+										<button
+											type="submit"
+											disabled={busy || keep === filament.reorder_below}
+											class="text-sm font-semibold text-orange-700 disabled:opacity-40 dark:text-orange-400"
+										>
+											Save
+										</button>
+										{#if keepSaved}<span
+												class="text-xs text-emerald-700 dark:text-emerald-400"
+												role="status"
+											>
+												Saved.
+											</span>{/if}
+									</form>
+									{#if inStock !== null && filament.reorder_below !== null}
+										<p
+											class="mt-1 text-xs {inStock < filament.reorder_below
+												? 'font-medium text-amber-800 dark:text-amber-300'
+												: 'text-slate-500 dark:text-slate-400'}"
+										>
+											{inStock} in stock{inStock < filament.reorder_below
+												? ': time to reorder'
+												: ''}
+										</p>
+									{/if}
+								</dd>
+							{/if}
 							{#if filament.source_url}
 								<dt class="text-slate-500 dark:text-slate-400">Product page</dt>
 								<dd class="truncate">

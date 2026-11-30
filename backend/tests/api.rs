@@ -1719,6 +1719,112 @@ fn orca_gcode(slots: &[(&str, &str)]) -> String {
 }
 
 #[tokio::test]
+async fn reorder_alerts_and_print_again() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    // Two 1 kg spools of red in one entry.
+    let mut body = new_spool("Red", "#ff0000", 0.0);
+    body.as_object_mut().unwrap().remove("remaining_weight_g");
+    body["initial_weight_g"] = json!(2000);
+    body["spool_count"] = json!(2);
+    let (_, red) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let id = red["id"].as_str().unwrap().to_string();
+    let fid = red["filament_id"].as_str().unwrap().to_string();
+    let reorder = format!("/filaments/{fid}/reorder");
+
+    let (_, none) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(none, json!([]));
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &reorder,
+        Some(json!({"reorder_below": 0})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Keep 3: two left is time to reorder.
+    let (status, f) = call(
+        &app,
+        Method::PUT,
+        &reorder,
+        Some(json!({"reorder_below": 3})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    assert_eq!(f["reorder_below"], 3);
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["filament_id"], fid.as_str());
+    assert_eq!(list[0]["spools_left"], 2);
+    assert_eq!(list[0]["spool_id"], id.as_str());
+    // Keep 2: enough.
+    call(
+        &app,
+        Method::PUT,
+        &reorder,
+        Some(json!({"reorder_below": 2})),
+    )
+    .await;
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list, json!([]));
+    // Using up a whole spool drops it below.
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -1000 })),
+    )
+    .await;
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list[0]["spools_left"], 1, "{list}");
+    // Off again.
+    call(
+        &app,
+        Method::PUT,
+        &reorder,
+        Some(json!({"reorder_below": null})),
+    )
+    .await;
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list, json!([]));
+
+    // Print again takes the same filament from the same spool.
+    let (_, change) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "print", "delta_g": -25, "print_name": "Clip" })),
+    )
+    .await;
+    assert_eq!(change["spool"]["remaining_weight_g"], 975.0);
+    let (_, prints) = call(&app, Method::GET, "/prints", None).await;
+    let first = prints[0]["id"].as_str().unwrap().to_string();
+    let (status, again) = call(&app, Method::POST, &format!("/prints/{first}/again"), None).await;
+    assert_eq!(status, StatusCode::CREATED, "{again}");
+    assert_eq!(again["name"], "Clip");
+    assert_ne!(again["id"], first.as_str());
+    assert_eq!(again["outcome"], "success");
+    assert_eq!(again["slots"][0]["status"], "logged");
+    assert_eq!(again["slots"][0]["spool_id"], id.as_str());
+    assert_eq!(again["slots"][0]["grams"], 25.0);
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(s["remaining_weight_g"], 950.0);
+    // Again and again: each is its own print.
+    let (status, _) = call(&app, Method::POST, &format!("/prints/{first}/again"), None).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, prints) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(prints.as_array().unwrap().len(), 3);
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(history[0]["note"], "Printed again");
+}
+
+#[tokio::test]
 async fn prints_logged_by_hand() {
     let pool = test_db().await;
     let app = app(pool).await;

@@ -12,7 +12,7 @@ use crate::{
     models::{PrintFilter, SpoolFilter, SpoolView},
     repo::{
         notifications::{self, Channel, ServerRow},
-        prints, spools,
+        prints, reorder, spools,
     },
 };
 use serde_json::json;
@@ -42,6 +42,7 @@ const TOPICS: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Event {
     LowStock,
+    Reorder,
     PrintPending,
     DryingDue,
     Test,
@@ -51,6 +52,7 @@ impl Event {
     fn key(self) -> &'static str {
         match self {
             Self::LowStock => "low_stock",
+            Self::Reorder => "reorder",
             Self::PrintPending => "print_pending",
             Self::DryingDue => "drying_due",
             Self::Test => "test",
@@ -58,7 +60,8 @@ impl Event {
     }
     fn wanted(self, c: &Channel) -> bool {
         match self {
-            Self::LowStock => c.on_low_stock,
+            // Running low covers both a spool and a filament to reorder.
+            Self::LowStock | Self::Reorder => c.on_low_stock,
             Self::PrintPending => c.on_print_pending,
             Self::DryingDue => c.on_drying_due,
             Self::Test => true,
@@ -225,6 +228,22 @@ impl Notifier {
                 );
             }
         }
+        for r in reorder::list(&self.pool, owner).await? {
+            now.insert(
+                format!("reorder:{}", r.filament_id),
+                (
+                    Event::Reorder,
+                    Item {
+                        id: r.filament_id,
+                        name: r.name,
+                        detail: Some(format!(
+                            "{} of {} spools left",
+                            r.spools_left, r.reorder_below
+                        )),
+                    },
+                ),
+            );
+        }
         let waiting = prints::list(
             &self.pool,
             owner,
@@ -323,6 +342,7 @@ impl Notifier {
                         "Tags",
                         match msg.event {
                             Event::LowStock => "warning",
+                            Event::Reorder => "shopping_cart",
                             Event::PrintPending => "receipt",
                             Event::DryingDue => "droplet",
                             Event::Test => "wave",
@@ -500,6 +520,14 @@ fn message(event: Event, items: Vec<Item>) -> Message {
                 format!("{n} spools are running low")
             },
             "/?low_stock=1".to_string(),
+        ),
+        Event::Reorder => (
+            if n == 1 {
+                "Time to reorder a filament".to_string()
+            } else {
+                format!("Time to reorder {n} filaments")
+            },
+            "/".to_string(),
         ),
         Event::PrintPending => (
             if n == 1 {

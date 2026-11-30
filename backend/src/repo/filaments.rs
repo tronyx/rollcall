@@ -20,7 +20,7 @@ async fn query_filaments(pool: &Db, me: Uuid, id: Option<Uuid>) -> AppResult<Vec
                f.nozzle_temp_min_c, f.nozzle_temp_max_c, f.bed_temp_min_c, f.bed_temp_max_c,
                f.print_speed_min_mm_s, f.print_speed_max_mm_s, f.drying_temp_c, f.drying_time_min,
                f.density_g_cm3, f.td_value, f.source_url, f.image_url, f.is_abrasive,
-               f.spec_source, f.scraped_at, f.created_at, f.updated_at
+               f.reorder_below, f.spec_source, f.scraped_at, f.created_at, f.updated_at
         FROM filaments f
         JOIN brands b    ON b.id = f.brand_id
         JOIN materials m ON m.id = f.material_id

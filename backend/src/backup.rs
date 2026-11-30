@@ -192,6 +192,7 @@ pub const TABLES: &[Table] = &[
             ("density_g_cm3", Kind::Dec),
             ("td_value", Kind::Dec),
             ("is_abrasive", Kind::Bool),
+            ("reorder_below", Kind::I32),
             ("source_url", Kind::Text),
             ("image_url", Kind::Text),
             ("spec_source", Kind::Text),
