@@ -162,7 +162,7 @@
 {/snippet}
 
 <div class="mb-1 flex items-center justify-between">
-	<h2 class="font-semibold"><span aria-hidden="true">🖨️</span> Printers</h2>
+	<h2 class="font-semibold">Printers</h2>
 	{#if editingId !== 'new'}
 		<button type="button" class={link} onclick={startAdd}>+ Add printer</button>
 	{/if}

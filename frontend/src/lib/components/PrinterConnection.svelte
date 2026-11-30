@@ -144,7 +144,7 @@
 </script>
 
 <div class="mb-1 flex items-center justify-between gap-2">
-	<h2 class="font-semibold">🔌 Log prints from {printer.name}</h2>
+	<h2 class="font-semibold">Log prints from {printer.name}</h2>
 	{#if connection && !editing}
 		<button type="button" class={link} onclick={startEdit}>Edit</button>
 	{/if}

@@ -167,9 +167,7 @@
 </svelte:head>
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">
-		<span aria-hidden="true">🧰</span> Printers and equipment
-	</h1>
+	<h1 class="text-xl font-bold tracking-tight">Printers and equipment</h1>
 	<a
 		href={resolve('/wall')}
 		class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
