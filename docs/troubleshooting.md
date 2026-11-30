@@ -53,6 +53,15 @@ The printer card on **Printers and equipment** says why:
 - **Print history is off**: add a `[history]` section to `moonraker.conf` and restart Moonraker.
 - **Couldn't find the filament used**: the slicer didn't write the grams into the G-code. OrcaSlicer, PrusaSlicer and SuperSlicer write them by default; other slicers may not.
 
+## 🔌 A Prusa printer won't connect
+
+The printer card on **Printers and equipment** says why:
+
+- **Refused the password**: check the user name (usually `maker`) and password under **Settings › Network › PrusaLink** on the printer. For an older PrusaLink with an API key, leave the user name empty and enter the key as the password.
+- **Can't reach the printer**: check that PrusaLink is turned on, that the IP address is right, and that Rollcall's server is on the same network.
+- **PrusaLink is too old**: Rollcall uses PrusaLink's `/api/v1` API. Update the printer's firmware, or PrusaLink on a Raspberry Pi.
+- **Couldn't find the filament used**: the print file doesn't say how much filament it needs. Slice it with PrusaSlicer.
+
 ## 🔄 Pages don't update by themselves
 
 Live updates come over one long-lived request to `/api/events`. A reverse proxy that buffers responses or closes idle requests stops them. Rollcall sends `X-Accel-Buffering: no`, which nginx honors, and a keep-alive every 15 seconds. For other proxies, turn off response buffering for `/api/events` and allow requests to stay open for at least a minute. Pages still show changes when you reload them.

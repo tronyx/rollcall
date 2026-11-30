@@ -3,7 +3,7 @@
 //! has the slicer's grams per tool.
 
 use crate::{
-    gcode::{self, SlicedPrint, SlotUsage, hex_color, keep_line, split_values},
+    gcode::{SlicedPrint, SlotUsage, hex_color, split_values},
     models::{Live, Tray},
 };
 use rust_decimal::{Decimal, prelude::FromPrimitive};
@@ -25,58 +25,11 @@ pub struct Target {
     pub every: Duration,
 }
 
+pub use super::http::Error;
+
 /// `http://{host}:7125`, or the host's own port if it names one.
 pub fn base_url(host: &str) -> String {
-    let host = host.trim().trim_end_matches('/');
-    let has_port = match host.rsplit_once(':') {
-        // `[fe80::1]:80` has one, `fe80::1` doesn't.
-        Some((h, p)) => p.parse::<u16>().is_ok() && (!h.contains(':') || h.ends_with(']')),
-        None => false,
-    };
-    if has_port {
-        format!("http://{host}")
-    } else if host.contains(':') && !host.starts_with('[') {
-        format!("http://[{host}]:{PORT}")
-    } else {
-        format!("http://{host}:{PORT}")
-    }
-}
-
-/// Why a request failed, kept apart so the person gets a plain reason.
-#[derive(Debug)]
-pub enum Error {
-    /// Moonraker wants an API key, or refused the one given.
-    Denied,
-    /// Moonraker has no print history (`[history]` is off).
-    Missing,
-    Unreachable(String),
-    Other(String),
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Denied => write!(f, "Moonraker refused the request"),
-            Self::Missing => write!(f, "Moonraker has no print history"),
-            Self::Unreachable(e) | Self::Other(e) => write!(f, "{e}"),
-        }
-    }
-}
-
-impl From<reqwest::Error> for Error {
-    fn from(e: reqwest::Error) -> Self {
-        if e.status()
-            .is_some_and(|s| s.as_u16() == 401 || s.as_u16() == 403)
-        {
-            Self::Denied
-        } else if e.status().is_some_and(|s| s.as_u16() == 404) {
-            Self::Missing
-        } else if e.is_connect() || e.is_timeout() {
-            Self::Unreachable(e.to_string())
-        } else {
-            Self::Other(e.to_string())
-        }
-    }
+    super::http::base_url(host, Some(PORT))
 }
 
 /// What the printer is doing now.
@@ -195,30 +148,12 @@ pub fn sliced_from_metadata(m: &Value) -> Option<SlicedPrint> {
 
 /// The printer's tools, from the slicer's filaments in the last job.
 pub fn trays(tools: usize, m: &Value) -> Vec<Tray> {
-    let sliced = sliced_from_metadata(m);
-    let count = tools.max(
+    let tools = tools.max(
         m.get("filament_weights")
             .and_then(Value::as_array)
             .map_or(0, Vec::len),
     );
-    (0..count.max(1))
-        .map(|i| {
-            let s = sliced
-                .as_ref()
-                .and_then(|p| p.slots.iter().find(|s| s.slot == i as i16 + 1));
-            Tray {
-                slot: i as i16,
-                label: if count <= 1 {
-                    "Extruder".into()
-                } else {
-                    format!("Tool T{i}")
-                },
-                filament_type: s.and_then(|s| s.filament_type.clone()),
-                color_hex: s.and_then(|s| s.color_hex.clone()),
-                name: s.and_then(|s| s.profile.clone()),
-            }
-        })
-        .collect()
+    super::http::tool_trays(tools, sliced_from_metadata(m).as_ref())
 }
 
 /// Talks to one Moonraker.
@@ -229,14 +164,10 @@ pub struct Client {
 
 impl Client {
     pub fn new(target: Target) -> Self {
-        let http = reqwest::Client::builder()
-            // Printers are on the local network, never behind a proxy.
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("a plain HTTP client");
-        Self { http, target }
+        Self {
+            http: super::http::client(),
+            target,
+        }
     }
 
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<reqwest::Response, Error> {
@@ -315,36 +246,10 @@ impl Client {
             .collect::<Vec<_>>()
             .join("/")
             .replace('+', "%20");
-        let mut res = self
+        let res = self
             .get(&format!("/server/files/gcodes/{path}"), &[])
             .await?;
-        let (mut text, mut rest, mut in_block) = (String::new(), Vec::<u8>::new(), false);
-        let mut keep = |line: &[u8], text: &mut String| {
-            let line = String::from_utf8_lossy(line);
-            let line = line.trim_end_matches('\r');
-            // PrusaSlicer writes its settings between
-            // `; prusaslicer_config = begin` and `= end`.
-            if line.ends_with("_BLOCK_START") || line == "; prusaslicer_config = begin" {
-                in_block = true;
-            }
-            if keep_line(line, in_block) {
-                text.push_str(line);
-                text.push('\n');
-            }
-            if line.ends_with("_BLOCK_END") || line == "; prusaslicer_config = end" {
-                in_block = false;
-            }
-        };
-        while let Some(chunk) = res.chunk().await? {
-            rest.extend_from_slice(&chunk);
-            while let Some(i) = rest.iter().position(|b| *b == b'\n') {
-                let line: Vec<u8> = rest.drain(..=i).collect();
-                keep(&line[..line.len() - 1], &mut text);
-            }
-        }
-        keep(&rest, &mut text);
-        let p = gcode::parse(&text);
-        Ok((!p.slots.is_empty()).then_some(p))
+        super::http::read_print(res).await
     }
 }
 

@@ -29,12 +29,14 @@
 		kind: 'bambu' as ConnectionKind,
 		host: '',
 		serial: '',
+		username: '',
 		secret: '',
 		enabled: true
 	});
 	const KINDS: { kind: ConnectionKind; label: string }[] = [
 		{ kind: 'bambu', label: 'Bambu Lab' },
-		{ kind: 'moonraker', label: 'Klipper (Moonraker)' }
+		{ kind: 'moonraker', label: 'Klipper (Moonraker)' },
+		{ kind: 'prusalink', label: 'Prusa (PrusaLink)' }
 	];
 	/** A secret saved for the kind of printer picked now. */
 	const keepsSecret = $derived(!!connection?.has_secret && connection.kind === form.kind);
@@ -47,6 +49,7 @@
 			kind: connection?.kind ?? 'bambu',
 			host: connection?.host ?? '',
 			serial: connection?.serial ?? '',
+			username: connection?.username ?? 'maker',
 			secret: '',
 			enabled: connection?.enabled ?? true
 		};
@@ -63,6 +66,7 @@
 				kind: form.kind,
 				host: form.host.trim(),
 				serial: form.kind === 'bambu' ? form.serial.trim() || null : null,
+				username: form.kind === 'prusalink' ? form.username.trim() || null : null,
 				secret: form.secret.trim() || null,
 				enabled: form.enabled
 			});
@@ -110,7 +114,7 @@
 				out.push({
 					slot: s.slot,
 					label:
-						connection.kind === 'moonraker'
+						connection.kind !== 'bambu'
 							? `Tool T${s.slot}`
 							: s.slot < 128
 								? `AMS ${Math.floor(s.slot / 4) + 1} slot ${(s.slot % 4) + 1}`
@@ -229,6 +233,44 @@
 					required={!keepsSecret}
 				/>
 			</label>
+		{:else if form.kind === 'prusalink'}
+			<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
+				A Prusa printer with PrusaLink on: MK4, MK3.9, CORE One, XL or MINI, or an MK3 with a
+				Raspberry Pi. On the printer, find its <strong>IP address</strong> and the PrusaLink
+				<strong>user name and password</strong> under Settings › Network › PrusaLink. For an older PrusaLink
+				that uses an API key, leave the user name empty and enter the key as the password.
+			</p>
+			<label>
+				<span class={label}>IP address *</span>
+				<input
+					type="text"
+					bind:value={form.host}
+					placeholder="192.168.1.70"
+					class="{input} mt-1"
+					required
+				/>
+			</label>
+			<label>
+				<span class={label}>User name</span>
+				<input
+					type="text"
+					autocomplete="off"
+					bind:value={form.username}
+					placeholder="maker"
+					class="{input} mt-1"
+				/>
+			</label>
+			<label>
+				<span class={label}>Password {keepsSecret ? '' : '*'}</span>
+				<input
+					type="password"
+					autocomplete="off"
+					bind:value={form.secret}
+					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
+					class="{input} mt-1"
+					required={!keepsSecret}
+				/>
+			</label>
 		{:else}
 			<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
 				A Klipper printer running Moonraker, as with Mainsail or Fluidd. Use the address you open
@@ -307,8 +349,8 @@
 	</form>
 {:else if !connection}
 	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-		Connect a Bambu Lab or Klipper printer and Rollcall follows it over your network: each print it
-		finishes, or stops partway, comes off the right spool by itself, with no slicer script.
+		Connect a Bambu Lab, Klipper or Prusa printer and Rollcall follows it over your network: each
+		print it finishes, or stops partway, comes off the right spool by itself, with no slicer script.
 	</p>
 	<button type="button" class={link} onclick={startEdit}>+ Connect this printer</button>
 {:else}
@@ -331,7 +373,7 @@
 		<p class="text-sm text-slate-500">
 			{connection.live.state === 'online'
 				? "The printer hasn't reported any filament."
-				: connection.kind === 'moonraker'
+				: connection.kind !== 'bambu'
 					? 'The tools show once the printer is connected.'
 					: 'The slots show once the printer is connected.'}
 		</p>

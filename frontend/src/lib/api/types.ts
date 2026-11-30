@@ -305,7 +305,7 @@ export interface Printer {
 export type NewPrinter = Omit<Printer, 'id'>;
 
 /** How Rollcall reaches a printer. */
-export type ConnectionKind = 'bambu' | 'moonraker';
+export type ConnectionKind = 'bambu' | 'moonraker' | 'prusalink';
 
 export type LinkState = 'off' | 'connecting' | 'online' | 'offline';
 

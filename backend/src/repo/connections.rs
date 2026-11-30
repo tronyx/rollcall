@@ -114,6 +114,13 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
         }
         // The API key is optional: Moonraker trusts clients on its list.
         ConnectionKind::Moonraker => {}
+        ConnectionKind::PrusaLink => {
+            if secret.is_none() && !keeps_secret {
+                return Err(AppError::BadRequest(
+                    "a Prusa printer needs its PrusaLink password or API key".into(),
+                ));
+            }
+        }
     }
     if existing.is_some() {
         pool.run(
