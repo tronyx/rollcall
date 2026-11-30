@@ -42,3 +42,7 @@ backend/uploads/
 
 # Native downloads made by scripts/package-native.sh
 /dist/
+
+# Made by running the backend locally
+/backend/backups/
+/backend/catalog.json.gz
