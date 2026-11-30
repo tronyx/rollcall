@@ -250,6 +250,15 @@ Rollcall follows the printer the way Bambu Studio does on your network: over the
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
 3. Under **Spools in the printer**, pick the spool in each AMS slot and the external spool holder. Change it when you swap a spool.
 
+Bambu Lab spools have an RFID tag that the AMS reads, and Rollcall uses it so you pick each one only once. A slot with a tag shows **🏷️ RFID: pick once**. When you pick the spool for it, Rollcall links the tag to that spool (**🏷️ Matched by RFID**). From then on, loading that spool into any AMS slot, on any of your printers, puts it there by itself:
+
+- Load an untagged or new spool where a linked one was, and the slot empties and waits for you to pick.
+- Pick a different spool for a slot while the same tagged spool stays loaded, and the tag moves to the one you picked. Use this to correct a wrong match.
+- Empty a slot by hand, and it stays empty until the spool in it changes.
+- The spool page shows when a spool has a tag, with **Forget tag** to unlink it.
+
+Spools from other makers usually have no tag, or one the AMS can't read, so you pick those yourself as before.
+
 For each filament a print used, Rollcall takes the grams from the spool in the slot the printer fed it from. When it can't tell the slot, it falls back to the slicer preset, as the script does, or the print waits under **Needs a spool**.
 
 Things to know:
@@ -470,6 +479,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | --- | --- |
 | `GET /api/spools`, `POST /api/spools` | List or add spools |
 | `GET`, `POST /api/label-templates`; `PUT`, `DELETE /api/label-templates/{id}` | Your saved label designs: `{ "name", "design" }`, where `design` is the JSON the labels page writes |
+| `DELETE /api/spools/{id}/printer-tag` | Forget the Bambu Lab RFID tag linked to a spool. Spools have `printer_tag` with the tag, or null |
 | `GET /api/events` | Live updates as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events): a `change` event with `{"topic": "spools", "client": "..."}` after any change you can see, where `topic` is the first part of the changed path and `client` is the `X-Rollcall-Client` header the change was sent with. Topic `*` means some were missed |
 | `GET`, `POST /api/custom-fields`; `PUT`, `DELETE /api/custom-fields/{id}` | Your custom fields |
 | `PUT /api/spools/{id}/custom` | Set a spool's custom values: `{ "<field id>": "value" or null }`. Filter the spool list with `field.<field id>=value` |

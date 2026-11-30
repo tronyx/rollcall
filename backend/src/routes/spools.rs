@@ -16,7 +16,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, RawQuery, State},
     http::{StatusCode, header},
     response::IntoResponse,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/spools/{id}/weight-events", get(history))
         .route("/spools/{id}/duplicates", get(duplicates))
         .route("/spools/{id}/merge", post(merge))
+        .route("/spools/{id}/printer-tag", delete(unlink_printer_tag))
         .route("/spools/export.csv", get(export_csv))
         .route("/spools/scale", post(scale_reading))
         .route(
@@ -133,6 +134,17 @@ async fn remove(
     spools::delete_spool(&s.pool, me.id, id).await?;
     photos::remove_files(&s.uploads, &files).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /api/spools/{id}/printer-tag`: forgets the printer RFID tag
+/// linked to the spool.
+async fn unlink_printer_tag(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<SpoolView>> {
+    spools::unlink_printer_tag(&s.pool, me.id, id).await?;
+    Ok(Json(spools::get_spool(&s.pool, me.id, id).await?))
 }
 
 /// Your other entries of the same filament and spool size.

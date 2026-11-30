@@ -105,6 +105,20 @@ fn tray(slot: i16, t: &Value) -> Option<Tray> {
         filament_type,
         color_hex: t.get("tray_color").and_then(tray_color),
         name: t.get("tray_sub_brands").and_then(text),
+        tag: tray_tag(t),
+    })
+}
+
+/// A Bambu Lab spool's RFID: its tray UUID, which both tags on the spool
+/// share, or else the tag's own serial. All zeros means no tag.
+fn tray_tag(t: &Value) -> Option<String> {
+    ["tray_uuid", "tag_uid"].iter().find_map(|k| {
+        let s = t.get(*k).and_then(text)?.trim().to_ascii_uppercase();
+        (s.len() >= 8
+            && s.len() <= 64
+            && s.chars().all(|c| c.is_ascii_hexdigit())
+            && s.chars().any(|c| c != '0'))
+        .then_some(s)
     })
 }
 

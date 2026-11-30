@@ -54,6 +54,9 @@ pub struct Tray {
     pub color_hex: Option<String>,
     /// The printer's name for the filament, like "PLA Basic".
     pub name: Option<String>,
+    /// The RFID tag the printer read on the spool (a Bambu Lab spool's
+    /// tray UUID), when there is one.
+    pub tag: Option<String>,
 }
 
 /// What the printer is doing, as last heard.

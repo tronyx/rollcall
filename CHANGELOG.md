@@ -23,6 +23,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - Reorder alerts: set **Reorder** on a spool's page to the fewest spools of a filament you keep. With fewer left, the dashboard lists it under **Time to reorder** and the low stock notification tells you (`PUT /api/filaments/{id}/reorder`, `GET /api/reorder`, webhook event `reorder`).
 - **Print again** on the Prints page logs a print once more from the same spools (`POST /api/prints/{id}/again`).
 - A migration for each database adds the columns, and backups include them.
+- Bambu Lab RFID: a Bambu spool's RFID tag, read by the AMS, is linked to its Rollcall spool the first time you pick it for the slot. After that, loading it into any AMS slot puts it there by itself, and loading another spool in its place empties the slot for a pick. The spool page shows the link, with **Forget tag** (`DELETE /api/spools/{id}/printer-tag`); spools get `printer_tag`, and printer trays `tag`.
 - [Reverse proxy](docs/reverse-proxy.md) docs: tested setups for nginx, Nginx Proxy Manager, Apache, Caddy, Traefik and HAProxy, notes for Cloudflare Tunnel, and each under a sub-path.
 - A [sponsoring page](.github/SPONSORS.md), linked from the README: GitHub Sponsors, where the money goes, and other ways to help.
 

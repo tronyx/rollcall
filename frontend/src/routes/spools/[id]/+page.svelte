@@ -223,6 +223,19 @@
 		}
 	}
 
+	async function unlinkTag() {
+		if (!spool) return;
+		busy = true;
+		actionError = null;
+		try {
+			spool = await api.unlinkPrinterTag(spool.id);
+		} catch (e) {
+			actionError = e instanceof ApiError ? e.message : 'Could not forget the tag.';
+		} finally {
+			busy = false;
+		}
+	}
+
 	/** What a weigh-in or a new remaining weight would leave, before saving. */
 	const preview = $derived.by(() => {
 		if (!spool || amount === null || Number.isNaN(amount)) return null;
@@ -713,6 +726,22 @@
 						</dd>
 						<dt class="text-slate-500 dark:text-slate-400">Lot</dt>
 						<dd>{spool.lot_number ?? '—'}</dd>
+						{#if spool.printer_tag}
+							<dt class="text-slate-500 dark:text-slate-400">RFID tag</dt>
+							<dd class="flex flex-wrap items-center gap-x-3">
+								<span title={spool.printer_tag}>Linked: goes into its AMS slot by itself</span>
+								{#if canEdit}
+									<button
+										type="button"
+										class="text-sm font-semibold text-orange-700 disabled:opacity-50 dark:text-orange-400"
+										disabled={busy}
+										onclick={unlinkTag}
+									>
+										Forget tag
+									</button>
+								{/if}
+							</dd>
+						{/if}
 						<dt class="text-slate-500 dark:text-slate-400">Opened</dt>
 						<dd>{spool.opened_at ? dateTime(spool.opened_at) : '—'}</dd>
 						<dt class="text-slate-500 dark:text-slate-400">Last dried</dt>

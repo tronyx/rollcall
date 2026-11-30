@@ -246,6 +246,7 @@ pub const TABLES: &[Table] = &[
             ("opened_at", Kind::Time),
             ("last_dried_at", Kind::Time),
             ("nfc_uid", Kind::Text),
+            ("printer_tag", Kind::Text),
             ("emptied_at", Kind::Time),
             ("notes", Kind::Text),
             ("created_at", Kind::Time),
