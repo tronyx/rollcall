@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location } from '#lib/api/types.ts';
+	import AppearanceSettings from '#lib/components/AppearanceSettings.svelte';
 	import AccountSettings from '#lib/components/AccountSettings.svelte';
 	import AssistantsSettings from '#lib/components/AssistantsSettings.svelte';
 	import AiSettingsSection from '#lib/components/AiSettingsSection.svelte';
@@ -66,6 +67,7 @@
 	type Section = { id: string; label: string; icon: IconName };
 	const mine: Section[] = [
 		{ id: 'general', label: 'General', icon: 'toggle' },
+		{ id: 'appearance', label: 'Appearance', icon: 'palette' },
 		{ id: 'locations', label: 'Locations', icon: 'pin' },
 		{ id: 'account', label: 'Your account', icon: 'user' },
 		{ id: 'notifications', label: 'Notifications', icon: 'bell' },
@@ -226,6 +228,8 @@
 							{error}
 						</p>{/if}
 				</section>
+			{:else if active === 'appearance'}
+				<section class={card}><AppearanceSettings /></section>
 			{:else if active === 'locations'}
 				<section class={card}><LocationsSettings bind:locations /></section>
 			{:else if active === 'account'}

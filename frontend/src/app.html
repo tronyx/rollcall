@@ -9,6 +9,25 @@
 		<link rel="icon" href="%sveltekit.assets%/icon-64.png" type="image/png" sizes="64x64" />
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/icon-256.png" />
 		<title>Rollcall</title>
+		<script>
+			// The saved theme and light or dark mode, before the page paints
+			// (src/lib/theme.ts keeps it up to date after that).
+			(function () {
+				var theme = null,
+					mode = null;
+				try {
+					theme = localStorage.getItem('rollcall-theme');
+					mode = localStorage.getItem('rollcall-mode');
+				} catch (e) {}
+				var root = document.documentElement;
+				var dark =
+					mode === 'dark' ||
+					(mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+				if (theme && theme !== 'rollcall') root.dataset.theme = theme;
+				if (dark) root.classList.add('dark');
+				root.style.colorScheme = dark ? 'dark' : 'light';
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body
