@@ -132,7 +132,7 @@ async fn insert(
         if let Some(spool_id) = spool {
             // A spool that's gone or no longer yours leaves the slot waiting.
             match log_slot(pool, me, id, s.slot, spool_id, note).await {
-                Ok(()) => {}
+                Ok(_) => {}
                 Err(AppError::NotFound(_) | AppError::Forbidden(_)) => {}
                 Err(e) => return Err(e),
             }
@@ -230,7 +230,7 @@ async fn log_slot(
     slot: i16,
     spool_id: Uuid,
     note: &str,
-) -> AppResult<()> {
+) -> AppResult<spools::WeightChange> {
     let row = slot_row(pool, print_id, slot).await?;
     if row.status != PrintSlotStatus::Pending {
         return Err(AppError::Conflict(
@@ -249,6 +249,7 @@ async fn log_slot(
             gross_reading_g: None,
             print_name: Some(row.print_name),
             note: Some(note.into()),
+            undoes: None,
         },
     )
     .await?;
@@ -263,7 +264,7 @@ async fn log_slot(
         .bind(change.event.id),
     )
     .await?;
-    Ok(())
+    Ok(change)
 }
 
 /// Picks the spool for a pending slot, or skips it.
@@ -331,8 +332,14 @@ pub async fn undo(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<P
     get(pool, me, print_id).await
 }
 
-async fn undo_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<()> {
+async fn undo_slot(
+    pool: &Db,
+    me: Uuid,
+    print_id: Uuid,
+    slot: i16,
+) -> AppResult<Option<spools::WeightChange>> {
     let row = slot_row(pool, print_id, slot).await?;
+    let mut change = None;
     if row.status == PrintSlotStatus::Logged
         && let Some(event_id) = row.weight_event_id
     {
@@ -343,19 +350,22 @@ async fn undo_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<
             )
             .await?;
         if let Some((spool_id, delta)) = event {
-            spools::adjust_weight(
-                pool,
-                me,
-                spool_id,
-                WeightAdjustment {
-                    kind: WeightEventKind::Correction,
-                    delta_g: Some(-delta.0),
-                    gross_reading_g: None,
-                    print_name: None,
-                    note: Some(format!("Undo print: {}", row.print_name)),
-                },
-            )
-            .await?;
+            change = Some(
+                spools::adjust_weight(
+                    pool,
+                    me,
+                    spool_id,
+                    WeightAdjustment {
+                        kind: WeightEventKind::Correction,
+                        delta_g: Some(-delta.0),
+                        gross_reading_g: None,
+                        print_name: None,
+                        note: Some(format!("Undo print: {}", row.print_name)),
+                        undoes: Some(event_id),
+                    },
+                )
+                .await?,
+            );
         }
     }
     pool.run(
@@ -367,7 +377,105 @@ async fn undo_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<
         .bind(slot),
     )
     .await?;
-    Ok(())
+    Ok(change)
+}
+
+/// Prints logged by hand, from a spool's card or page, rather than from
+/// a slicer or printer. Undoing one removes it.
+const BY_HAND: &str = "by-hand:";
+
+/// Logs a print by hand: a print of one filament, taken from `spool_id`,
+/// so it shows on the prints page with the others.
+pub async fn log_by_hand(
+    pool: &Db,
+    me: Uuid,
+    spool_id: Uuid,
+    body: &WeightAdjustment,
+) -> AppResult<spools::WeightChange> {
+    let grams = match body.delta_g {
+        Some(d) if d < Decimal::ZERO => -d,
+        _ => {
+            return Err(AppError::BadRequest(
+                "a print needs a negative delta_g".into(),
+            ));
+        }
+    };
+    spools::require_edit(pool, me, spool_id).await?;
+    let spool = spools::get_spool(pool, me, spool_id).await?;
+    let name = body
+        .print_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or("Untitled print");
+    let id = new_id();
+    let mut tx = pool.begin().await?;
+    tx.run(
+        q(r#"
+        INSERT INTO prints (id, name, fingerprint, owner_id, created_at)
+        VALUES ($1, $2, $3, $4, $5)
+        "#)
+        .bind(id)
+        .bind(name)
+        .bind(format!("{BY_HAND}{id}"))
+        .bind(me)
+        .bind(now()),
+    )
+    .await?;
+    tx.run(
+        q(r#"
+        INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex)
+        VALUES ($1, 1, $2, $3, $4)
+        "#)
+        .bind(id)
+        .bind(grams)
+        .bind(&spool.material_code)
+        .bind(&spool.color_hex),
+    )
+    .await?;
+    tx.commit().await?;
+    let note = body.note.as_deref().unwrap_or("Logged by hand");
+    match log_slot(pool, me, id, 1, spool_id, note).await {
+        Ok(change) => Ok(change),
+        Err(e) => {
+            pool.run(q("DELETE FROM prints WHERE id = $1").bind(id))
+                .await?;
+            Err(e)
+        }
+    }
+}
+
+/// Undoes a weight event that a print logged: a print logged by hand is
+/// removed, and a slicer's or printer's goes back to waiting for a spool.
+/// `None` when no print of yours logged that event on that spool.
+pub async fn undo_event(
+    pool: &Db,
+    me: Uuid,
+    spool_id: Uuid,
+    event_id: i64,
+) -> AppResult<Option<spools::WeightChange>> {
+    let found: Option<(Uuid, i16, String)> = pool
+        .opt(
+            q(r#"
+            SELECT ps.print_id, ps.slot, p.fingerprint
+            FROM print_slots ps JOIN prints p ON p.id = ps.print_id
+            WHERE ps.weight_event_id = $1 AND ps.status = 'logged' AND p.owner_id = $2
+              AND ps.spool_id = $3
+            "#)
+            .bind(event_id)
+            .bind(me)
+            .bind(spool_id),
+        )
+        .await?;
+    let Some((print_id, slot, fingerprint)) = found else {
+        return Ok(None);
+    };
+    let change = undo_slot(pool, me, print_id, slot).await?;
+    if fingerprint.starts_with(BY_HAND) {
+        pool.run(q("DELETE FROM prints WHERE id = $1").bind(print_id))
+            .await?;
+    }
+    Ok(change)
 }
 
 /// Removes a print, giving back the filament it took.

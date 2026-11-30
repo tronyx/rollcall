@@ -64,6 +64,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
   - The cards' **Log print** has labeled fields on their own row, the cards and spool page mark low stock with a "low" tag as well as red, and Undo says when a sealed spool was marked opened.
   - The prints page leads with connecting a printer and folds the script guide; its spool picker fills the row, and suggests the spool with enough left, the brand the preset names, and the closest color, before preferring an open spool.
   - Printers show **connected**, **offline** or **not connected**, and a new printer is selected so you can connect it. Equipment kinds show as words (`BUILD_PLATE` as Build plate).
+  - Prints logged by hand with **Log print** on a card or spool page show on the **Prints** page, and Undo removes them there too. Undoing a slicer's or printer's print from a spool's history puts it back under **Needs a spool**. Weight corrections take an optional `undoes` with the id of the event they undo.
   - Deleting a humidity reading asks first, and delete confirmations put focus on the button.
   - Stronger contrast for orange buttons and grey text in dark mode, a visible focus outline, larger tap targets on touch screens, no zooming when a field is tapped on iPhone, and number keyboards for number fields.
 

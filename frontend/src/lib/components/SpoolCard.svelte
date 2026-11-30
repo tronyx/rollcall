@@ -66,7 +66,12 @@
 
 	function undo() {
 		if (!lastEvent || lastEvent.delta_g === 0) return;
-		adjust({ kind: 'correction', delta_g: -lastEvent.delta_g, note: `Undo event ${lastEvent.id}` });
+		adjust({
+			kind: 'correction',
+			delta_g: -lastEvent.delta_g,
+			note: `Undo event ${lastEvent.id}`,
+			undoes: lastEvent.id
+		});
 	}
 
 	const btn =
@@ -251,7 +256,8 @@
 			role="status"
 		>
 			<span>
-				{grams(Math.abs(lastEvent.delta_g))} deducted{lastEvent.print_name
+				{grams(Math.abs(lastEvent.delta_g))} deducted{lastEvent.print_name &&
+				lastEvent.print_name !== 'Untitled print'
 					? ` for ${lastEvent.print_name}`
 					: ''}{openedBy ? ', marked opened' : ''}
 			</span>

@@ -214,6 +214,8 @@ Rollcall can take the filament each print uses off the right spool by itself, in
 - **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer.
 - **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
 
+Prints you log by hand with **Log print** on a spool's card or page show on the **Prints** page too. Undo on the card or in the spool's history removes the print again, and deleting it on the Prints page puts the filament back.
+
 Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
 
 ![The prints page](images/prints.png)
@@ -275,7 +277,7 @@ Things to know:
 
 ### Set up the slicer script once
 
-1. On the **Prints** page, open **Log prints from your slicer automatically** and download `rollcall-print.py`. It needs Python 3 and nothing else.
+1. On the **Prints** page, open **Or log prints from your slicer with a script** and download `rollcall-print.py`. It needs Python 3 and nothing else.
 2. Create an [API token](#-accounts-and-signing-in) under **Settings › Your account**, and copy it.
 3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the script's path and your token. For example:
 
@@ -388,7 +390,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `PUT /api/spools/{id}/custom` | Set a spool's custom values: `{ "<field id>": "value" or null }`. Filter the spool list with `field.<field id>=value` |
 | `GET /api/spools/export.csv`, `POST /api/spools/import` | Your spools as CSV, or add spools from CSV sent as the request body |
 | `GET`, `PUT`, `DELETE /api/spools/{id}` | Read, change, or delete a spool |
-| `POST /api/spools/{id}/weight` | Adjust the weight, log a print, or record a weigh-in |
+| `POST /api/spools/{id}/weight` | Adjust the weight, log a print (listed under prints too), or record a weigh-in; a `correction` with `undoes` set to a print's event puts that print back |
 | `GET /api/spools/{id}/weight-events` | A spool's weight history |
 | `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
 | `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products |

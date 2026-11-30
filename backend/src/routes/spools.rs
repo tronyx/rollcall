@@ -3,10 +3,11 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        CreateSpool, PhotoOwner, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
+        CreateSpool, PhotoOwner, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment,
+        WeightEvent, WeightEventKind,
     },
     repo::{
-        photos, spool_csv,
+        photos, prints, spool_csv,
         spools::{self, WeightChange},
     },
 };
@@ -165,6 +166,19 @@ async fn adjust_weight(
     Path(id): Path<Uuid>,
     Json(body): Json<WeightAdjustment>,
 ) -> AppResult<Json<WeightChange>> {
+    // A print logged by hand shows on the prints page too, and undoing a
+    // print's event puts the print back.
+    match (body.kind, body.undoes) {
+        (WeightEventKind::Print, _) => {
+            return Ok(Json(prints::log_by_hand(&s.pool, me.id, id, &body).await?));
+        }
+        (WeightEventKind::Correction, Some(event)) => {
+            if let Some(change) = prints::undo_event(&s.pool, me.id, id, event).await? {
+                return Ok(Json(change));
+            }
+        }
+        _ => {}
+    }
     Ok(Json(spools::adjust_weight(&s.pool, me.id, id, body).await?))
 }
 

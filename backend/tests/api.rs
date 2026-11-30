@@ -1562,6 +1562,84 @@ fn orca_gcode(slots: &[(&str, &str)]) -> String {
 }
 
 #[tokio::test]
+async fn prints_logged_by_hand() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let id = spool["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{id}/weight");
+
+    // Log print on a spool's card shows on the prints page.
+    let (status, change) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "print", "delta_g": -42.5, "print_name": "Bracket" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{change}");
+    assert_eq!(change["spool"]["remaining_weight_g"], 757.5);
+    assert_eq!(change["event"]["kind"], "print");
+    assert_eq!(change["event"]["print_name"], "Bracket");
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["name"], "Bracket");
+    assert_eq!(list[0]["slots"][0]["status"], "logged");
+    assert_eq!(list[0]["slots"][0]["spool_id"], id.as_str());
+    assert_eq!(list[0]["slots"][0]["grams"], 42.5);
+
+    // Undoing its event gives the filament back and removes the print.
+    let event = change["event"]["id"].as_i64().unwrap();
+    let (status, undone) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "correction", "delta_g": 42.5, "undoes": event })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{undone}");
+    assert_eq!(undone["spool"]["remaining_weight_g"], 800.0);
+    assert_eq!(undone["event"]["kind"], "correction");
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 0);
+
+    // Without a name it is still listed; deleting it there gives the grams back.
+    let (_, change) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "print", "delta_g": -10 })),
+    )
+    .await;
+    assert_eq!(change["spool"]["remaining_weight_g"], 790.0);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list[0]["name"], "Untitled print");
+    let print = list[0]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{print}"), None).await;
+    assert!(status.is_success());
+    let (_, after) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(after["remaining_weight_g"], 800.0);
+
+    // A correction that undoes something else is a plain correction.
+    let (status, plain) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "correction", "delta_g": -5, "undoes": 999_999 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{plain}");
+    assert_eq!(plain["spool"]["remaining_weight_g"], 795.0);
+}
+
+#[tokio::test]
 async fn prints_from_the_slicer() {
     let pool = test_db().await;
     let app = app(pool).await;

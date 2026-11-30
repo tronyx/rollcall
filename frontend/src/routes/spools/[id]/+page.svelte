@@ -198,7 +198,12 @@
 	});
 
 	function undo(ev: WeightEvent) {
-		adjust({ kind: 'correction', delta_g: -ev.delta_g, note: `Undo event ${ev.id}` });
+		adjust({
+			kind: 'correction',
+			delta_g: -ev.delta_g,
+			note: `Undo event ${ev.id}`,
+			undoes: ev.id
+		});
 	}
 
 	async function remove() {
