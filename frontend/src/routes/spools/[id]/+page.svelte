@@ -205,6 +205,7 @@
 	{#if spool}
 		<span class="flex flex-wrap justify-end gap-2">
 			<NfcWriteButton
+				url={window.location.origin + resolve('/spools/[id]', { id: spool.id })}
 				tag={openSpoolTag({
 					...spool,
 					nozzle_temp_min_c: filament?.nozzle_temp_min_c ?? null,
