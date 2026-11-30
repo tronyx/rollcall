@@ -429,6 +429,68 @@ async fn several_spools_in_one_entry() {
     assert_eq!(history[0]["kind"], "correction");
     assert_eq!(history[0]["delta_g"], 1000.0);
 
+    // Back down to one spool takes two full ones off.
+    let mut one = edit.clone();
+    one["initial_weight_g"] = json!(1000);
+    one["spool_count"] = json!(1);
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{id}"),
+        Some(one.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    assert_eq!(e["spool_count"], 1);
+    assert_eq!(e["remaining_weight_g"], 600.0);
+
+    // A second spool added by mistake, then taken off again.
+    let mut full = new_spool("Blue", "00c", 0.0);
+    full.as_object_mut().unwrap().remove("remaining_weight_g");
+    full["initial_weight_g"] = json!(1000);
+    let (_, f) = call(&app, Method::POST, "/spools", Some(full)).await;
+    let fid = f["id"].as_str().unwrap().to_string();
+    let mut two = json!({
+        "filament_id": f["filament_id"], "status": "sealed", "initial_weight_g": 2000,
+        "tare_weight_g": 250, "currency": "USD", "spool_count": 2
+    });
+    let (_, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{fid}"),
+        Some(two.clone()),
+    )
+    .await;
+    assert_eq!(e["remaining_weight_g"], 2000.0, "{e}");
+    two["initial_weight_g"] = json!(1000);
+    two["spool_count"] = json!(1);
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{fid}"),
+        Some(two.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    assert_eq!(e["spool_count"], 1);
+    assert_eq!(e["remaining_weight_g"], 1000.0);
+    assert_eq!(e["status"], "sealed");
+
+    // A smaller net weight cuts what's left down to it.
+    two["initial_weight_g"] = json!(750);
+    let (status, e) = call(&app, Method::PUT, &format!("/spools/{fid}"), Some(two)).await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    assert_eq!(e["remaining_weight_g"], 750.0);
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{fid}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(history[0]["note"], "Cut down to the new net weight");
+    assert_eq!(history[1]["note"], "Spools: 2 → 1");
+
     for n in [0, 1000] {
         body["spool_count"] = json!(n);
         let (status, _) = call(&app, Method::POST, "/spools", Some(body.clone())).await;
