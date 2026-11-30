@@ -305,14 +305,14 @@ export interface Printer {
 export type NewPrinter = Omit<Printer, 'id'>;
 
 /** How Rollcall reaches a printer. */
-export type ConnectionKind = 'bambu';
+export type ConnectionKind = 'bambu' | 'moonraker';
 
 export type LinkState = 'off' | 'connecting' | 'online' | 'offline';
 
 /** One of the printer's filament slots, as the printer reports it. */
 export interface Tray {
 	slot: number;
-	/** "AMS 1 slot 2", "AMS HT 1" or "External spool". */
+	/** "AMS 1 slot 2", "AMS HT 1", "External spool" or "Tool T1". */
 	label: string;
 	filament_type: string | null;
 	color_hex: string | null;

@@ -210,7 +210,7 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 
 Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
 
-- **[Straight from a Bambu Lab printer](#-straight-from-a-bambu-lab-printer)**: Rollcall connects to the printer over your network and logs each print when it ends. Nothing runs in the slicer.
+- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer) or [Klipper](#-straight-from-a-klipper-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer.
 - **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
 
 Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
@@ -222,7 +222,7 @@ Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
 Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall downloads the print's file from the printer and reads how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
 
 1. On the printer's screen, find its **IP address** and **access code** in the network (WLAN) settings, and its **serial number** in the device settings.
-2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect a Bambu Lab printer**. Enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
+2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
 3. Under **Spools in the printer**, pick the spool in each AMS slot and the external spool holder. Change it when you swap a spool.
 
 For each filament a print used, Rollcall takes the grams from the spool in the slot the printer fed it from. When it can't tell the slot, it falls back to the slicer preset, as the script does, or the print waits under **Needs a spool**.
@@ -235,6 +235,24 @@ Things to know:
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
 - The access code isn't in backups. Enter it again after restoring on a new server.
 - Use one way per printer: a print sent from Bambu Studio with the script set up and the printer connected is logged twice. Remove the script line from that printer's process preset.
+
+### 🔌 Straight from a Klipper printer
+
+Rollcall follows a Klipper printer through Moonraker, the same API Mainsail and Fluidd use. It checks the printer every few seconds, and when a print ends it reads the grams of each filament from what Moonraker found in the G-code. A print you cancel takes its share, from how much filament the printer pushed against the slicer's total.
+
+1. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
+2. Pick **Klipper (Moonraker)** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
+3. If Moonraker asks for an API key, copy it from the Mainsail or Fluidd settings (or open `http://<printer>:7125/access/api_key` from a trusted computer). Leave it empty if Rollcall's address is in `trusted_clients` under `[authorization]` in `moonraker.conf`. Choose **Connect**.
+4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With a toolchanger or a filament changer, slicer filament 1 is tool T0, filament 2 is T1, and so on, as the `T` commands number them.
+
+Things to know:
+
+- Moonraker's print history must be on: `moonraker.conf` needs a `[history]` section, which Mainsail and Fluidd installs (KIAUH, MainsailOS) add.
+- OrcaSlicer, PrusaSlicer and SuperSlicer write the grams Moonraker reads. When Moonraker has none, Rollcall downloads the G-code and reads it the way the slicer script does.
+- Rollcall logs prints from the printer's history, so a print that ends while Rollcall is down is logged when it's back. The first time it connects, it starts after the printer's latest print; older ones aren't logged.
+- A print cancelled with no slicer total to compare against isn't logged, and the card says so.
+- The API key isn't in backups. Enter it again after restoring on a new server.
+- Use one way per printer, as with Bambu Lab: remove the script line from that printer's process preset.
 
 ### Set up the slicer script once
 

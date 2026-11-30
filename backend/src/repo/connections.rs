@@ -94,7 +94,11 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
     let username = trim_opt(input.username);
     let secret = trim_opt(input.secret);
     let existing = get(pool, printer_id).await?;
-    let keeps_secret = existing.as_ref().is_some_and(Stored::has_secret);
+    // A secret saved for another kind of printer doesn't carry over.
+    let same_kind = existing
+        .as_ref()
+        .is_some_and(|e| e.kind() == Some(input.kind));
+    let keeps_secret = same_kind && existing.as_ref().is_some_and(Stored::has_secret);
     match input.kind {
         ConnectionKind::Bambu => {
             if serial.is_none() {
@@ -108,13 +112,16 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
                 ));
             }
         }
+        // The API key is optional: Moonraker trusts clients on its list.
+        ConnectionKind::Moonraker => {}
     }
     if existing.is_some() {
         pool.run(
             q(r#"
             UPDATE printer_connections
             SET kind = $2, host = $3, serial = $4, username = $5,
-                secret = COALESCE($6, secret), enabled = $7, updated_at = $8
+                secret = CASE WHEN $9 THEN COALESCE($6, secret) ELSE $6 END,
+                enabled = $7, updated_at = $8
             WHERE printer_id = $1
             "#)
             .bind(printer_id)
@@ -124,7 +131,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(&username)
             .bind(&secret)
             .bind(input.enabled)
-            .bind(now()),
+            .bind(now())
+            .bind(same_kind),
         )
         .await?;
     } else {

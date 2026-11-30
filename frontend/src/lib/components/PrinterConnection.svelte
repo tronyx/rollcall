@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { PrintSlot, Printer, PrinterConnection, Spool, Tray } from '#lib/api/types.ts';
+	import type {
+		ConnectionKind,
+		PrintSlot,
+		Printer,
+		PrinterConnection,
+		Spool,
+		Tray
+	} from '#lib/api/types.ts';
 	import { spoolChoices, spoolLabel } from '#lib/util/prints.ts';
 	import { contrastText } from '#lib/util/format.ts';
 
@@ -18,13 +25,26 @@
 	} = $props();
 
 	let editing = $state(false);
-	let form = $state({ host: '', serial: '', secret: '', enabled: true });
+	let form = $state({
+		kind: 'bambu' as ConnectionKind,
+		host: '',
+		serial: '',
+		secret: '',
+		enabled: true
+	});
+	const KINDS: { kind: ConnectionKind; label: string }[] = [
+		{ kind: 'bambu', label: 'Bambu Lab' },
+		{ kind: 'moonraker', label: 'Klipper (Moonraker)' }
+	];
+	/** A secret saved for the kind of printer picked now. */
+	const keepsSecret = $derived(!!connection?.has_secret && connection.kind === form.kind);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let confirmRemove = $state(false);
 
 	function startEdit() {
 		form = {
+			kind: connection?.kind ?? 'bambu',
 			host: connection?.host ?? '',
 			serial: connection?.serial ?? '',
 			secret: '',
@@ -40,9 +60,9 @@
 		error = null;
 		try {
 			const c = await api.saveConnection(printer.id, {
-				kind: 'bambu',
+				kind: form.kind,
 				host: form.host.trim(),
-				serial: form.serial.trim() || null,
+				serial: form.kind === 'bambu' ? form.serial.trim() || null : null,
 				secret: form.secret.trim() || null,
 				enabled: form.enabled
 			});
@@ -90,11 +110,13 @@
 				out.push({
 					slot: s.slot,
 					label:
-						s.slot < 128
-							? `AMS ${Math.floor(s.slot / 4) + 1} slot ${(s.slot % 4) + 1}`
-							: s.slot < 254
-								? `AMS HT ${s.slot - 127}`
-								: 'External spool',
+						connection.kind === 'moonraker'
+							? `Tool T${s.slot}`
+							: s.slot < 128
+								? `AMS ${Math.floor(s.slot / 4) + 1} slot ${(s.slot % 4) + 1}`
+								: s.slot < 254
+									? `AMS HT ${s.slot - 127}`
+									: 'External spool',
 					filament_type: null,
 					color_hex: null,
 					name: null
@@ -121,10 +143,12 @@
 		if (!connection.enabled) return { dot: 'bg-slate-400', text: 'Turned off' };
 		switch (l.state) {
 			case 'online': {
-				const s = l.print_state;
+				// Bambu says RUNNING and PAUSE, Klipper printing and paused.
+				const s = l.print_state?.toUpperCase();
+				const paused = s === 'PAUSE' || s === 'PAUSED';
 				const doing =
-					s && ['PREPARE', 'RUNNING', 'PAUSE'].includes(s) && l.job
-						? `${s === 'PAUSE' ? 'Paused on' : 'Printing'} ${l.job}${l.progress != null ? `, ${l.progress}%` : ''}`
+					s && (paused || ['PREPARE', 'RUNNING', 'PRINTING'].includes(s)) && l.job
+						? `${paused ? 'Paused on' : 'Printing'} ${l.job}${l.progress != null ? `, ${l.progress}%` : ''}`
 						: 'Idle';
 				return { dot: 'bg-emerald-500', text: `Connected · ${doing}` };
 			}
@@ -152,45 +176,88 @@
 
 {#if editing}
 	<form onsubmit={save} class="grid gap-3 py-2 sm:grid-cols-3">
-		<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
-			A Bambu Lab printer on your network. On the printer's screen, find its <strong>
-				IP address
-			</strong>
-			and <strong>access code</strong> under the network (WLAN) settings, and its
-			<strong>serial number</strong> under the device settings. The printer must be on the same network
-			as Rollcall.
-		</p>
-		<label>
-			<span class={label}>IP address *</span>
-			<input
-				type="text"
-				bind:value={form.host}
-				placeholder="192.168.1.50"
-				class="{input} mt-1"
-				required
-			/>
-		</label>
-		<label>
-			<span class={label}>Serial number *</span>
-			<input
-				type="text"
-				bind:value={form.serial}
-				placeholder="01P00A123456789"
-				class="{input} mt-1"
-				required
-			/>
-		</label>
-		<label>
-			<span class={label}>Access code {connection?.has_secret ? '' : '*'}</span>
-			<input
-				type="password"
-				autocomplete="off"
-				bind:value={form.secret}
-				placeholder={connection?.has_secret ? 'Saved; leave empty to keep it' : '12345678'}
-				class="{input} mt-1"
-				required={!connection?.has_secret}
-			/>
-		</label>
+		<div class="flex flex-wrap gap-2 sm:col-span-3" role="radiogroup" aria-label="Kind of printer">
+			{#each KINDS as k (k.kind)}
+				<label
+					class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 {form.kind ===
+					k.kind
+						? 'bg-orange-600 text-white ring-orange-600'
+						: 'ring-slate-300 dark:ring-slate-700'}"
+				>
+					<input type="radio" class="sr-only" bind:group={form.kind} value={k.kind} />
+					{k.label}
+				</label>
+			{/each}
+		</div>
+		{#if form.kind === 'bambu'}
+			<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
+				A Bambu Lab printer on your network. On the printer's screen, find its <strong>
+					IP address
+				</strong>
+				and <strong>access code</strong> under the network (WLAN) settings, and its
+				<strong>serial number</strong> under the device settings. The printer must be on the same network
+				as Rollcall.
+			</p>
+			<label>
+				<span class={label}>IP address *</span>
+				<input
+					type="text"
+					bind:value={form.host}
+					placeholder="192.168.1.50"
+					class="{input} mt-1"
+					required
+				/>
+			</label>
+			<label>
+				<span class={label}>Serial number *</span>
+				<input
+					type="text"
+					bind:value={form.serial}
+					placeholder="01P00A123456789"
+					class="{input} mt-1"
+					required
+				/>
+			</label>
+			<label>
+				<span class={label}>Access code {keepsSecret ? '' : '*'}</span>
+				<input
+					type="password"
+					autocomplete="off"
+					bind:value={form.secret}
+					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : '12345678'}
+					class="{input} mt-1"
+					required={!keepsSecret}
+				/>
+			</label>
+		{:else}
+			<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
+				A Klipper printer running Moonraker, as with Mainsail or Fluidd. Use the address you open
+				Mainsail or Fluidd at. Moonraker's own port, 7125, is used unless you add another, like
+				<code>voron.local:80</code>. If Moonraker asks for an <strong>API key</strong>, copy it from
+				the Mainsail or Fluidd settings; leave it empty if Rollcall's address is in
+				<code>trusted_clients</code>.
+			</p>
+			<label class="sm:col-span-2">
+				<span class={label}>Address *</span>
+				<input
+					type="text"
+					bind:value={form.host}
+					placeholder="192.168.1.60 or voron.local"
+					class="{input} mt-1"
+					required
+				/>
+			</label>
+			<label>
+				<span class={label}>API key</span>
+				<input
+					type="password"
+					autocomplete="off"
+					bind:value={form.secret}
+					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : 'Optional'}
+					class="{input} mt-1"
+				/>
+			</label>
+		{/if}
 		<label class="flex items-center gap-2 text-sm sm:col-span-3">
 			<input type="checkbox" bind:checked={form.enabled} class="size-4 accent-orange-600" />
 			Connected: log each print by itself
@@ -240,10 +307,10 @@
 	</form>
 {:else if !connection}
 	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-		Connect a Bambu Lab printer and Rollcall follows it over your network: each print it finishes,
-		or stops partway, comes off the right spool by itself, with no slicer script.
+		Connect a Bambu Lab or Klipper printer and Rollcall follows it over your network: each print it
+		finishes, or stops partway, comes off the right spool by itself, with no slicer script.
 	</p>
-	<button type="button" class={link} onclick={startEdit}>+ Connect a Bambu Lab printer</button>
+	<button type="button" class={link} onclick={startEdit}>+ Connect this printer</button>
 {:else}
 	{#if status}
 		<p class="flex items-center gap-2 text-sm">
@@ -264,7 +331,9 @@
 		<p class="text-sm text-slate-500">
 			{connection.live.state === 'online'
 				? "The printer hasn't reported any filament."
-				: 'The slots show once the printer is connected.'}
+				: connection.kind === 'moonraker'
+					? 'The tools show once the printer is connected.'
+					: 'The slots show once the printer is connected.'}
 		</p>
 	{:else}
 		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
