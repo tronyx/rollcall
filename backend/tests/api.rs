@@ -3975,3 +3975,270 @@ async fn prints_from_a_bambu_printer() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
+
+/// A Moonraker that serves a print history the test changes as it goes.
+mod sim_moonraker {
+    use axum::{
+        Json, Router,
+        extract::{Path, State},
+        http::{HeaderMap, StatusCode},
+        response::{IntoResponse, Response},
+        routing::get,
+    };
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    pub struct Printer {
+        /// Newest first, as Moonraker sends them.
+        pub jobs: Arc<Mutex<Vec<Value>>>,
+        pub state: Arc<Mutex<String>>,
+        pub gcode: Arc<Mutex<String>>,
+    }
+
+    fn denied(h: &HeaderMap) -> Option<Response> {
+        (h.get("x-api-key").and_then(|v| v.to_str().ok()) != Some("secret-key"))
+            .then(|| StatusCode::UNAUTHORIZED.into_response())
+    }
+
+    pub async fn start(p: Printer) -> u16 {
+        let app = Router::new()
+            .route(
+                "/printer/objects/list",
+                get(|h: HeaderMap| async move {
+                    denied(&h).unwrap_or_else(|| {
+                        Json(json!({"result": {"objects":
+                            ["webhooks", "extruder", "extruder1", "extruder_stepper x", "print_stats"]}}))
+                        .into_response()
+                    })
+                }),
+            )
+            .route(
+                "/printer/objects/query",
+                get(|State(p): State<Printer>, h: HeaderMap| async move {
+                    denied(&h).unwrap_or_else(|| {
+                        let state = p.state.lock().unwrap().clone();
+                        Json(json!({"result": {"eventtime": 1.0, "status": {
+                            "print_stats": {"state": state, "filename": "Gear.gcode"},
+                            "virtual_sdcard": {"progress": 0.5}}}}))
+                        .into_response()
+                    })
+                }),
+            )
+            .route(
+                "/server/history/list",
+                get(|State(p): State<Printer>, h: HeaderMap| async move {
+                    denied(&h).unwrap_or_else(|| {
+                        let jobs = p.jobs.lock().unwrap().clone();
+                        Json(json!({"result": {"count": jobs.len(), "jobs": jobs}}))
+                            .into_response()
+                    })
+                }),
+            )
+            .route(
+                "/server/files/gcodes/{*path}",
+                get(
+                    |State(p): State<Printer>, Path(path): Path<String>, h: HeaderMap| async move {
+                        denied(&h).unwrap_or_else(|| {
+                            if path == "parts/Clip 2.gcode" {
+                                p.gcode.lock().unwrap().clone().into_response()
+                            } else {
+                                StatusCode::NOT_FOUND.into_response()
+                            }
+                        })
+                    },
+                ),
+            )
+            .with_state(p);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        port
+    }
+}
+
+#[tokio::test]
+async fn prints_from_a_klipper_printer() {
+    use rollcall::connect::moonraker;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut ids = Vec::new();
+    for (name, hex) in [("Red", "#ff0000"), ("Blue", "#0000ff")] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(name, hex, 900.0)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "Voron"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    // No serial or key needed; saved off, the test runs it itself.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(json!({"kind": "moonraker", "host": "127.0.0.1", "enabled": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["kind"], "moonraker");
+    for (tool, id) in ids.iter().enumerate() {
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            &format!("/printers/{printer_id}/slots/{tool}"),
+            Some(json!({"spool_id": id})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    let sim = sim_moonraker::Printer::default();
+    *sim.state.lock().unwrap() = "standby".into();
+    // A print from before Rollcall was connected isn't logged.
+    sim.jobs.lock().unwrap().push(json!({
+        "job_id": "000001", "filename": "Old.gcode", "exists": true, "status": "completed",
+        "filament_used": 100.0, "metadata": {"filament_weights": [50.0]}}));
+    *sim.gcode.lock().unwrap() = "; generated by PrusaSlicer 2.8.1 on 2026-11-30\n\
+        G1 X1\n; filament used [g] = 8.00\n; prusaslicer_config = begin\n\
+        ; filament_type = PETG\n; prusaslicer_config = end\n"
+        .into();
+    let port = sim_moonraker::start(sim.clone()).await;
+    let target = |key: &str| moonraker::Target {
+        base: moonraker::base_url(&format!("127.0.0.1:{port}")),
+        api_key: Some(key.into()),
+        every: std::time::Duration::from_millis(50),
+    };
+
+    // A wrong key is turned away, in words the person can act on.
+    let wrong = moonraker::Client::new(target("nope")).status().await;
+    assert!(matches!(wrong, Err(moonraker::Error::Denied)));
+
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_moonraker(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        target("secret-key"),
+        live.clone(),
+    ));
+    let prints = || {
+        let app = app.clone();
+        async move { call(&app, Method::GET, "/prints", None).await.1 }
+    };
+    for _ in 0..100 {
+        if live.read().await.state == rollcall::models::LinkState::Online {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    {
+        let l = live.read().await;
+        assert_eq!(
+            l.state,
+            rollcall::models::LinkState::Online,
+            "{:?}",
+            l.message
+        );
+        assert_eq!(l.trays.len(), 2);
+        assert_eq!(l.trays[1].label, "Tool T1");
+    }
+    assert_eq!(prints().await, json!([]));
+
+    // A two-color print runs and finishes.
+    *sim.state.lock().unwrap() = "printing".into();
+    let gear = json!({
+        "job_id": "000002", "filename": "Gear.gcode", "exists": true, "status": "in_progress",
+        "filament_used": 0.0, "metadata": {"slicer": "OrcaSlicer", "slicer_version": "2.3.1",
+            "filament_weights": [10.0, 2.5], "filament_type": "PLA;PETG",
+            "filament_colors": ["#FF0000", "#0000FF"], "filament_total": 5000.0}});
+    sim.jobs.lock().unwrap().insert(0, gear.clone());
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(live.read().await.progress, Some(50));
+    assert_eq!(prints().await, json!([]));
+    {
+        let mut jobs = sim.jobs.lock().unwrap();
+        jobs[0]["status"] = json!("completed");
+        jobs[0]["filament_used"] = json!(5000.0);
+    }
+    *sim.state.lock().unwrap() = "complete".into();
+    // A print cancelled a quarter of the way, with no weights in the
+    // metadata: the G-code itself says 8 g.
+    sim.jobs.lock().unwrap().insert(
+        0,
+        json!({"job_id": "000003", "filename": "parts/Clip 2.gcode", "exists": true,
+            "status": "cancelled", "filament_used": 250.0,
+            "metadata": {"filament_total": 1000.0}}),
+    );
+    let mut list = json!([]);
+    for _ in 0..100 {
+        list = prints().await;
+        if list.as_array().unwrap().len() >= 2 && list[0]["slots"][0]["status"] == "logged" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 2, "{list}");
+    let clip = &list[0];
+    assert_eq!(clip["name"], "Clip 2 (stopped at 25%)");
+    assert_eq!(clip["slicer"], "PrusaSlicer 2.8.1");
+    assert_eq!(clip["slots"][0]["grams"].as_f64(), Some(2.0));
+    assert_eq!(clip["slots"][0]["spool_id"], ids[0].as_str());
+    let gear = &list[1];
+    assert_eq!(gear["name"], "Gear");
+    assert_eq!(gear["printer_name"], "Voron");
+    assert_eq!(gear["slicer"], "OrcaSlicer 2.3.1");
+    assert_eq!(gear["slots"][1]["spool_id"], ids[1].as_str());
+    assert_eq!(gear["slots"][1]["status"], "logged");
+    let (_, blue) = call(&app, Method::GET, &format!("/spools/{}", ids[1]), None).await;
+    assert_eq!(blue["remaining_weight_g"].as_f64(), Some(897.5));
+    let (_, red) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(red["remaining_weight_g"].as_f64(), Some(888.0));
+    assert!(live.read().await.message.is_none());
+    task.abort();
+
+    // An API key is kept when it's left out, but never carried over to
+    // another kind of printer.
+    let save = |body: Value| {
+        let (app, path) = (app.clone(), format!("/printers/{printer_id}/connection"));
+        async move { call(&app, Method::PUT, &path, Some(body)).await }
+    };
+    let (_, body) = save(
+        json!({"kind": "moonraker", "host": "voron.local", "secret": "k",
+        "enabled": false}),
+    )
+    .await;
+    assert_eq!(body["has_secret"], true);
+    let (_, body) =
+        save(json!({"kind": "moonraker", "host": "voron.local", "enabled": false})).await;
+    assert_eq!(body["has_secret"], true);
+    let (status, _) = save(json!({"kind": "bambu", "host": "10.0.0.2", "serial": "01S",
+        "enabled": false}))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, body) = save(json!({"kind": "bambu", "host": "10.0.0.2", "serial": "01S",
+        "secret": "12345678", "enabled": false}))
+    .await;
+    assert_eq!(body["kind"], "bambu");
+    let (_, body) =
+        save(json!({"kind": "moonraker", "host": "voron.local", "enabled": false})).await;
+    assert_eq!(body["has_secret"], false);
+}

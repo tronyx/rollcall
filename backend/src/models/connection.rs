@@ -7,18 +7,22 @@ use uuid::Uuid;
 pub enum ConnectionKind {
     /// Bambu Lab, over the printer's local MQTT broker and FTPS.
     Bambu,
+    /// Klipper, over Moonraker's HTTP API.
+    Moonraker,
 }
 
 impl ConnectionKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Bambu => "bambu",
+            Self::Moonraker => "moonraker",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "bambu" => Some(Self::Bambu),
+            "moonraker" => Some(Self::Moonraker),
             _ => None,
         }
     }
@@ -39,7 +43,7 @@ pub enum LinkState {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Tray {
     pub slot: i16,
-    /// "AMS 1 slot 2", "AMS HT 1" or "External spool".
+    /// "AMS 1 slot 2", "AMS HT 1", "External spool" or "Tool T1".
     pub label: String,
     pub filament_type: Option<String>,
     /// `#RRGGBB`.
