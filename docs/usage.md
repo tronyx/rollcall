@@ -75,6 +75,22 @@ Each spool card has these buttons:
 
 Every change is written to the spool's history.
 
+### ⚖️ A scale that reads NFC tags
+
+A scale you build (an ESP32 with a load cell and an NFC reader, say) can send its reading straight to Rollcall. Put the spool on it, and it sends what the spool's [NFC tag](#-nfc-tags) holds with the weight:
+
+```sh
+curl -X POST https://rollcall.example.com/api/spools/scale \
+  -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" \
+  -d '{"spool": "<what the tag holds>", "tag_uid": "04:A2:3B:4C:5D:6E:70", "weight_g": 1043.5}'
+```
+
+- `weight_g` is the reading with the spool on it. Rollcall takes off the empty spool's weight, as for **Weigh**, and logs a weigh-in "From the scale". The spool needs its empty weight set.
+- `spool` is what the tag holds: an OpenSpool tag's JSON (or just its `rollcall_id`), a link tag's address, or the spool's label code.
+- `tag_uid` is the tag's serial number. Send it with `spool` once, and Rollcall remembers it, so after that a reader that only sees serial numbers can send `tag_uid` alone.
+- The same reading again, within a gram, logs nothing, so the scale can send every few seconds. The answer has the spool and `changed`.
+- Make an API token under **Settings › Your account** for the scale.
+
 ## 🛒 How you got a spool
 
 Every spool records how you got it. You fill this in when you add the spool, or later on its page:
@@ -313,6 +329,27 @@ Under each print, pick a project for it, or **+ New project…** to start one. P
 
 The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. Cost comes from each spool's purchase price, so spools without one add grams but no cost. A print waiting for a spool counts once you pick it.
 
+## 🔔 Notifications
+
+Under **Settings › Notifications**, add where Rollcall should tell you about a spool running low, a print that needs a spool picked, or an open spool due for drying. Each is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true.
+
+| Send with | What to give it |
+| --- | --- |
+| [ntfy](https://ntfy.sh/) | The topic's address, like `https://ntfy.sh/my-rollcall`, and an access token for a protected topic. Subscribe to the topic in the ntfy app |
+| Home Assistant | Its address, a long-lived access token (your profile, **Security**), and a notify service such as `mobile_app_your_phone` |
+| Email | Your address. An admin sets the mail server under **Settings › Email and Home Assistant** |
+| Webhook | An address to `POST` to, and an optional bearer token. It gets `{"event", "title", "message", "items": [{"id", "name", "detail"}], "url"}`, where `event` is `low_stock`, `print_pending`, `drying_due` or `test` |
+
+Set `PUBLIC_URL` (see [configuration](configuration.md)) and each notification links to its spool or page.
+
+## 🏠 Home Assistant sensors
+
+An admin can have Rollcall publish sensors to an MQTT broker, under **Settings › Email and Home Assistant**: the broker's host, port (1883 by default), username and password, and the discovery prefix (`homeassistant`). With Home Assistant's Mosquitto add-on, that's Home Assistant's own address and a Home Assistant user. The status next to the switch says whether it's connected.
+
+Each account becomes a device, **Rollcall** and the account's name, with sensors for its spools, kilograms left, low spools, prints needing a spool, and spools due for drying. Each open spool gets a sensor with its grams left, and its brand, material, color, location and drying state as attributes. A spool's sensor goes away when it's no longer open. They update a few seconds after a change, and every five minutes.
+
+The values are also on plain MQTT topics: `rollcall/<account id>/state` and `rollcall/<account id>/spool/<spool id>`, as JSON.
+
 ## 📍 Locations and status
 
 A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`.
@@ -345,10 +382,12 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 - **General**: the weight under which a spool counts as low stock (200 g by default), and the currency for new spools that don't name one.
 - **Locations**: add, rename, reorder, and delete the places where your spools live. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
+- **Notifications**: where to hear about low stock, prints needing a spool, and drying. See [notifications](#-notifications).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
 - **Accounts** (admins only): turn registration on or off, and manage accounts.
 - **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
+- **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors).
 - **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. See [Docker](docker.md#-backups).
 
 ## 🧩 Custom fields
@@ -444,6 +483,9 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`) or skip it (`skip: true`); undo one. `PUT` sets `{ "project_id", "outcome" }`, where `outcome` is `success` or `failed` |
 | `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is |
 | `GET /api/stats` | Dashboard numbers |
+| `POST /api/spools/scale` | A scale's reading: `{ "spool", "tag_uid", "weight_g" }`. See [a scale](#%EF%B8%8F-a-scale-that-reads-nfc-tags) |
+| `GET`, `POST /api/notifications/channels`; `PUT`, `DELETE /api/notifications/channels/{id}`; `POST .../{id}/test` | Where your notifications go. The token is never sent back; `token_set` says there is one |
+| `GET`, `PUT /api/admin/integrations` | The mail server and MQTT broker (admins) |
 | `GET /api/stats/usage?months=12` | What your prints used over the last 1 to 120 months: totals, by month, material, brand, printer and project |
 | `GET`, `POST /api/projects`; `GET`, `PUT`, `DELETE /api/projects/{id}` | Your projects: `{ "name", "notes", "archived" }`, with their print count, grams and costs. `GET /api/prints?project_id=` lists a project's prints |
 | `GET /api/health` | Health check |

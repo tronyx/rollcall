@@ -1,0 +1,387 @@
+<script lang="ts">
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { ChannelKind, NotificationChannel, SaveChannel } from '#lib/api/types.ts';
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import { dateTime } from '#lib/util/format.ts';
+	import { onMount } from 'svelte';
+
+	let channels = $state<NotificationChannel[]>([]);
+	let loading = $state(true);
+	let error = $state<string | null>(null);
+	let notice = $state<string | null>(null);
+	let busy = $state<string | null>(null);
+	let confirmDelete = $state<string | null>(null);
+
+	// The form: a new channel (editing null) or one being changed.
+	let open = $state(false);
+	let editing = $state<NotificationChannel | null>(null);
+	let form = $state<SaveChannel>(blank());
+	let token = $state('');
+	let removeToken = $state(false);
+
+	function blank(kind: ChannelKind = 'ntfy'): SaveChannel {
+		return {
+			kind,
+			name: '',
+			url: '',
+			target: '',
+			on_low_stock: true,
+			on_print_pending: true,
+			on_drying_due: true,
+			enabled: true
+		};
+	}
+
+	const KINDS: {
+		value: ChannelKind;
+		title: string;
+		url?: { label: string; placeholder: string };
+		target?: { label: string; placeholder: string };
+		token?: string;
+		help: string;
+	}[] = [
+		{
+			value: 'ntfy',
+			title: 'ntfy',
+			url: { label: 'Topic address', placeholder: 'https://ntfy.sh/my-rollcall' },
+			token: 'Access token (if the topic is protected)',
+			help: 'Push to your phone with the free ntfy app: subscribe to the same topic there.'
+		},
+		{
+			value: 'home_assistant',
+			title: 'Home Assistant',
+			url: { label: 'Home Assistant address', placeholder: 'http://homeassistant.local:8123' },
+			target: { label: 'Notify service', placeholder: 'mobile_app_your_phone' },
+			token: 'Long-lived access token (from your Home Assistant profile)',
+			help: 'Sent through a notify service, like your phone’s companion app. The service is the name after “notify.” under Developer tools › Actions.'
+		},
+		{
+			value: 'email',
+			title: 'Email',
+			target: { label: 'Email address', placeholder: 'you@example.com' },
+			help: 'Sent through the mail server an admin sets under Email and Home Assistant.'
+		},
+		{
+			value: 'webhook',
+			title: 'Webhook',
+			url: { label: 'Address to POST to', placeholder: 'https://example.com/hooks/rollcall' },
+			token: 'Bearer token (optional)',
+			help: 'Gets JSON with event, title, message, items and url, for Node-RED, n8n or your own script.'
+		}
+	];
+	const kind = $derived(KINDS.find((k) => k.value === form.kind)!);
+	const kindTitle = (k: ChannelKind) => KINDS.find((x) => x.value === k)?.title ?? k;
+
+	const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+	onMount(async () => {
+		try {
+			channels = await api.notificationChannels();
+		} catch (e) {
+			error = message(e, 'Could not load notifications.');
+		} finally {
+			loading = false;
+		}
+	});
+
+	function startNew() {
+		editing = null;
+		form = blank();
+		token = '';
+		removeToken = false;
+		open = true;
+		notice = null;
+	}
+
+	function startEdit(c: NotificationChannel) {
+		editing = c;
+		form = {
+			kind: c.kind,
+			name: c.name,
+			url: c.url ?? '',
+			target: c.target ?? '',
+			on_low_stock: c.on_low_stock,
+			on_print_pending: c.on_print_pending,
+			on_drying_due: c.on_drying_due,
+			enabled: c.enabled
+		};
+		token = '';
+		removeToken = false;
+		open = true;
+		notice = null;
+	}
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		busy = 'form';
+		error = null;
+		const body: SaveChannel = {
+			...form,
+			name: form.name.trim() || kind.title,
+			url: kind.url ? form.url : null,
+			target: kind.target ? form.target : null,
+			...(removeToken ? { token: '' } : token.trim() ? { token: token.trim() } : {})
+		};
+		try {
+			if (editing) {
+				const updated = await api.updateChannel(editing.id, body);
+				channels = channels.map((c) => (c.id === updated.id ? updated : c));
+				notice = `Saved ${updated.name}.`;
+			} else {
+				const created = await api.createChannel(body);
+				channels = [...channels, created];
+				notice = `Added ${created.name}. Send a test to check it arrives.`;
+			}
+			open = false;
+		} catch (err) {
+			error = message(err, 'Could not save.');
+		} finally {
+			busy = null;
+		}
+	}
+
+	async function test(c: NotificationChannel) {
+		busy = c.id;
+		error = null;
+		notice = null;
+		try {
+			const updated = await api.testChannel(c.id);
+			channels = channels.map((x) => (x.id === updated.id ? updated : x));
+			notice = `Sent a test to ${c.name}.`;
+		} catch (err) {
+			error = message(err, 'The test failed.');
+			channels = await api.notificationChannels().catch(() => channels);
+		} finally {
+			busy = null;
+		}
+	}
+
+	async function remove(c: NotificationChannel) {
+		busy = c.id;
+		try {
+			await api.deleteChannel(c.id);
+			channels = channels.filter((x) => x.id !== c.id);
+		} catch (err) {
+			error = message(err, 'Could not delete.');
+		} finally {
+			busy = null;
+			confirmDelete = null;
+		}
+	}
+
+	function events(c: NotificationChannel): string {
+		const on = [
+			c.on_low_stock && 'low stock',
+			c.on_print_pending && 'prints needing a spool',
+			c.on_drying_due && 'drying due'
+		].filter(Boolean);
+		return on.length ? on.join(', ') : 'nothing';
+	}
+
+	const input =
+		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
+	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
+	const small =
+		'rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50 dark:text-slate-400 dark:hover:text-white';
+</script>
+
+<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+	<h2 class="font-semibold">Notifications</h2>
+	{#if !open}
+		<button
+			type="button"
+			onclick={startNew}
+			class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-orange-800"
+		>
+			+ Add
+		</button>
+	{/if}
+</div>
+<p class="mb-3 text-sm text-slate-600 dark:text-slate-300">
+	Hear about it when a spool runs low, a print needs a spool picked, or an open spool is due for
+	drying. Each is sent once, and again only after it clears and comes back.
+</p>
+
+{#if error}
+	<p
+		class="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
+		role="alert"
+	>
+		{error}
+	</p>
+{/if}
+{#if notice}
+	<p
+		class="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
+		role="status"
+	>
+		{notice}
+	</p>
+{/if}
+
+{#if open}
+	<form
+		onsubmit={save}
+		class="mb-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
+	>
+		<fieldset>
+			<legend class={label}>Send with</legend>
+			<div class="mt-1 flex flex-wrap gap-1">
+				{#each KINDS as k (k.value)}
+					<button
+						type="button"
+						aria-pressed={form.kind === k.value}
+						onclick={() => (form.kind = k.value)}
+						class="rounded-full px-3 py-1.5 text-sm font-medium {form.kind === k.value
+							? 'bg-orange-700 text-white'
+							: 'bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700'}"
+					>
+						{k.title}
+					</button>
+				{/each}
+			</div>
+			<p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{kind.help}</p>
+		</fieldset>
+		<div class="grid gap-3 sm:grid-cols-2">
+			<label>
+				<span class={label}>Name</span>
+				<input class={input} bind:value={form.name} placeholder={kind.title} maxlength="200" />
+			</label>
+			{#if kind.url}
+				<label>
+					<span class={label}>{kind.url.label}</span>
+					<input
+						class={input}
+						type="url"
+						required
+						bind:value={form.url}
+						placeholder={kind.url.placeholder}
+					/>
+				</label>
+			{/if}
+			{#if kind.target}
+				<label>
+					<span class={label}>{kind.target.label}</span>
+					<input
+						class={input}
+						type={form.kind === 'email' ? 'email' : 'text'}
+						required
+						bind:value={form.target}
+						placeholder={kind.target.placeholder}
+					/>
+				</label>
+			{/if}
+			{#if kind.token}
+				<label>
+					<span class={label}>{kind.token}</span>
+					<input
+						class={input}
+						type="password"
+						autocomplete="off"
+						bind:value={token}
+						disabled={removeToken}
+						placeholder={editing?.token_set ? 'Saved; type to replace' : ''}
+					/>
+					{#if editing?.token_set}
+						<span class="mt-1 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+							<input type="checkbox" class="size-4 accent-orange-600" bind:checked={removeToken} />
+							Remove the saved token
+						</span>
+					{/if}
+				</label>
+			{/if}
+		</div>
+		<fieldset class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+			<legend class="{label} mb-1">Tell me about</legend>
+			<label class="flex items-center gap-2">
+				<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.on_low_stock} />
+				Low stock
+			</label>
+			<label class="flex items-center gap-2">
+				<input
+					type="checkbox"
+					class="size-4 accent-orange-600"
+					bind:checked={form.on_print_pending}
+				/>
+				Prints needing a spool
+			</label>
+			<label class="flex items-center gap-2">
+				<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.on_drying_due} />
+				Drying due
+			</label>
+			<label class="flex items-center gap-2">
+				<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.enabled} />
+				On
+			</label>
+		</fieldset>
+		<div class="flex gap-2">
+			<button
+				type="submit"
+				disabled={busy === 'form'}
+				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
+			>
+				{editing ? 'Save' : 'Add'}
+			</button>
+			<button
+				type="button"
+				onclick={() => (open = false)}
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+			>
+				Cancel
+			</button>
+		</div>
+	</form>
+{/if}
+
+{#if loading}
+	<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
+{:else if !channels.length && !open}
+	<p class="text-sm text-slate-500 dark:text-slate-400">
+		None yet. Add ntfy, Home Assistant, email or a webhook.
+	</p>
+{:else}
+	<ul class="divide-y divide-slate-200 dark:divide-slate-800">
+		{#each channels as c (c.id)}
+			<li class="flex flex-wrap items-start justify-between gap-2 py-2.5">
+				<div class="min-w-0">
+					<p class="font-medium">
+						{c.name}
+						<span class="text-xs font-normal text-slate-500 dark:text-slate-400">
+							· {kindTitle(c.kind)}{c.enabled ? '' : ' · off'}
+						</span>
+					</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">About {events(c)}</p>
+					{#if c.last_error}
+						<p class="text-xs text-red-700 dark:text-red-400">Last try failed: {c.last_error}</p>
+					{:else if c.last_sent_at}
+						<p class="text-xs text-slate-500 dark:text-slate-400">
+							Last sent {dateTime(c.last_sent_at)}
+						</p>
+					{/if}
+				</div>
+				{#if confirmDelete === c.id}
+					<ConfirmInline
+						message="Delete {c.name}?"
+						busy={busy === c.id}
+						onconfirm={() => remove(c)}
+						oncancel={() => (confirmDelete = null)}
+					/>
+				{:else}
+					<div class="flex flex-wrap gap-1">
+						<button type="button" class={small} disabled={busy === c.id} onclick={() => test(c)}>
+							{busy === c.id ? 'Sending…' : 'Send test'}
+						</button>
+						<button type="button" class={small} onclick={() => startEdit(c)}>Edit</button>
+						<button
+							type="button"
+							class="{small} hover:text-red-600 dark:hover:text-red-400"
+							onclick={() => (confirmDelete = c.id)}
+						>
+							Delete…
+						</button>
+					</div>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+{/if}

@@ -37,6 +37,10 @@ import type {
 	SaveConnection,
 	Photo,
 	Print,
+	NotificationChannel,
+	SaveChannel,
+	Integrations,
+	SaveIntegrations,
 	PrintOutcome,
 	Project,
 	NewProject,
@@ -265,6 +269,17 @@ export const api = {
 	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
 	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),
 	deleteProject: (id: string) => request<void>('DELETE', `/projects/${id}`),
+	notificationChannels: () => request<NotificationChannel[]>('GET', '/notifications/channels'),
+	createChannel: (body: SaveChannel) =>
+		request<NotificationChannel>('POST', '/notifications/channels', body),
+	updateChannel: (id: string, body: SaveChannel) =>
+		request<NotificationChannel>('PUT', `/notifications/channels/${id}`, body),
+	deleteChannel: (id: string) => request<void>('DELETE', `/notifications/channels/${id}`),
+	testChannel: (id: string) =>
+		request<NotificationChannel>('POST', `/notifications/channels/${id}/test`),
+	integrations: () => request<Integrations>('GET', '/admin/integrations'),
+	saveIntegrations: (body: SaveIntegrations) =>
+		request<Integrations>('PUT', '/admin/integrations', body),
 	usage: (months = 12) => request<UsageStats>('GET', `/stats/usage${toQuery({ months })}`),
 	/** G-code, or just its comment lines (see `gcodeSummary`). */
 	logPrint: (name: string, gcode: string) =>

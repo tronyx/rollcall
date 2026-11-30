@@ -436,7 +436,7 @@ fn message(event: Event, items: Vec<Item>) -> Message {
             } else {
                 format!("{n} spools are running low")
             },
-            "/?low_stock=true".to_string(),
+            "/?low_stock=1".to_string(),
         ),
         Event::PrintPending => (
             if n == 1 {
