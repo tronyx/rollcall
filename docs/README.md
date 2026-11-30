@@ -14,4 +14,4 @@ The [README](../README.md) tells you what Rollcall does and how to start. These 
 | [🧪 How it is tested](testing.md) | The tests, and the checks that GitHub runs on each change |
 | [🩺 Troubleshooting](troubleshooting.md) | Common problems, and what to do |
 
-To contribute, read the [contributing guide](../.github/CONTRIBUTING.md). The [changelog](../CHANGELOG.md) lists the changes in each release.
+To contribute, read the [contributing guide](../.github/CONTRIBUTING.md). To support the project, see [Sponsoring Rollcall](../.github/SPONSORS.md). The [changelog](../CHANGELOG.md) lists the changes in each release.
