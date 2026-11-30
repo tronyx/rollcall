@@ -1844,11 +1844,13 @@ async fn prints_logged_by_hand() {
         &app,
         Method::POST,
         &weight,
-        Some(json!({ "kind": "print", "delta_g": -42.5, "print_name": "Bracket" })),
+        Some(json!({ "kind": "print", "delta_g": -42.57, "print_name": "Bracket" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{change}");
-    assert_eq!(change["spool"]["remaining_weight_g"], 757.5);
+    // Two decimals, as slicers show them.
+    assert_eq!(change["spool"]["remaining_weight_g"], 757.43);
+    assert_eq!(change["event"]["delta_g"], -42.57);
     assert_eq!(change["event"]["kind"], "print");
     assert_eq!(change["event"]["print_name"], "Bracket");
     let (_, list) = call(&app, Method::GET, "/prints", None).await;
@@ -1857,7 +1859,7 @@ async fn prints_logged_by_hand() {
     assert_eq!(list[0]["name"], "Bracket");
     assert_eq!(list[0]["slots"][0]["status"], "logged");
     assert_eq!(list[0]["slots"][0]["spool_id"], id.as_str());
-    assert_eq!(list[0]["slots"][0]["grams"], 42.5);
+    assert_eq!(list[0]["slots"][0]["grams"], 42.57);
 
     // Undoing its event gives the filament back and removes the print.
     let event = change["event"]["id"].as_i64().unwrap();
@@ -1865,7 +1867,7 @@ async fn prints_logged_by_hand() {
         &app,
         Method::POST,
         &weight,
-        Some(json!({ "kind": "correction", "delta_g": 42.5, "undoes": event })),
+        Some(json!({ "kind": "correction", "delta_g": 42.57, "undoes": event })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{undone}");
@@ -1964,14 +1966,14 @@ async fn prints_from_the_slicer() {
     assert_eq!(slots[1]["status"], "pending");
     assert_eq!(slots[1]["color_hex"], "#0000FF");
     let red_now = spool(red_id.clone()).await;
-    assert_eq!(weight(&red_now), 887.7);
+    assert_eq!(weight(&red_now), 887.66);
     assert_eq!(red_now["status"], "active");
 
     // The same upload again (a slicer can run its scripts twice) isn't logged twice.
     let (status, again) = post_gcode(&app, "Benchy_PETG.gcode", &gcode).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(again["id"], id.as_str());
-    assert_eq!(weight(&spool(red_id.clone()).await), 887.7);
+    assert_eq!(weight(&spool(red_id.clone()).await), 887.66);
 
     let (_, pending) = call(&app, Method::GET, "/prints?pending=true", None).await;
     assert_eq!(pending.as_array().unwrap().len(), 1);
@@ -1986,7 +1988,7 @@ async fn prints_from_the_slicer() {
     .await;
     assert_eq!(status, StatusCode::OK, "{p}");
     assert_eq!(p["slots"][1]["status"], "logged");
-    assert_eq!(weight(&spool(blue_id.clone()).await), 498.7);
+    assert_eq!(weight(&spool(blue_id.clone()).await), 498.74);
     let (_, pending) = call(&app, Method::GET, "/prints?pending=true", None).await;
     assert_eq!(pending.as_array().unwrap().len(), 0);
     let (status, _) = call(
@@ -2044,7 +2046,7 @@ async fn prints_from_the_slicer() {
     )
     .await;
     assert_eq!(p2["slots"][0]["status"], "logged");
-    assert_eq!(weight(&spool(blue_id.clone()).await), 493.7);
+    assert_eq!(weight(&spool(blue_id.clone()).await), 493.74);
 
     // Two open spools of the same filament: Rollcall can't tell, so it waits.
     let (_, _) = call(

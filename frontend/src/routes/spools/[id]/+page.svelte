@@ -505,8 +505,8 @@
 								<input
 									type="number"
 									inputmode="decimal"
-									step="0.1"
-									min={mode === 'print' ? 0.1 : 0}
+									step={mode === 'print' ? '0.01' : '0.1'}
+									min={mode === 'print' ? 0.01 : 0}
 									bind:value={amount}
 									class="{input} mt-1"
 									required
