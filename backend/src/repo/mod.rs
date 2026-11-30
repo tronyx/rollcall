@@ -13,6 +13,7 @@ pub mod labels;
 pub mod lookups;
 pub mod photos;
 pub mod prints;
+pub mod projects;
 pub mod settings;
 pub mod spool_csv;
 pub mod spools;

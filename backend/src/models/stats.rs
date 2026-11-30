@@ -1,5 +1,7 @@
 use rust_decimal::Decimal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct InventoryStats {
@@ -13,4 +15,56 @@ pub struct InventoryStats {
     pub low_stock_count: i64,
     #[sqlx(try_from = "crate::db::Dec")]
     pub low_stock_threshold_g: Decimal,
+}
+
+/// `GET /api/stats/usage`: what your prints took from your spools.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct UsageStats {
+    pub totals: UsageTotals,
+    /// One per month from the first in range to now, oldest first.
+    pub months: Vec<UsageMonth>,
+    /// Most grams first.
+    pub by_material: Vec<UsageGroup>,
+    pub by_brand: Vec<UsageGroup>,
+    pub by_printer: Vec<UsageGroup>,
+    pub top_projects: Vec<UsageGroup>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct UsageTotals {
+    pub prints: i64,
+    pub failed_prints: i64,
+    pub grams: Decimal,
+    /// Grams that went into failed prints.
+    pub failed_grams: Decimal,
+    pub costs: BTreeMap<String, Decimal>,
+    pub failed_costs: BTreeMap<String, Decimal>,
+    /// Prints with a slot that still needs a spool picked: their grams
+    /// aren't counted until one is.
+    pub pending_prints: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UsageMonth {
+    /// "2026-11".
+    pub month: String,
+    pub prints: i64,
+    pub grams: Decimal,
+    pub failed_grams: Decimal,
+    pub costs: BTreeMap<String, Decimal>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UsageGroup {
+    pub id: Option<Uuid>,
+    pub name: String,
+    pub prints: i64,
+    pub grams: Decimal,
+    pub costs: BTreeMap<String, Decimal>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct UsageQuery {
+    /// How many months back, this one included. Default 12, at most 120.
+    pub months: Option<u32>,
 }

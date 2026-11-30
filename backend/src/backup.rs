@@ -343,6 +343,18 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "projects",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("notes", Kind::Text),
+            ("archived", Kind::Bool),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "prints",
         columns: &[
             ("id", Kind::Uuid),
@@ -353,6 +365,8 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("owner_id", Kind::Uuid),
             ("printer_id", Kind::Uuid),
+            ("project_id", Kind::Uuid),
+            ("outcome", Kind::Text),
         ],
     },
     Table {

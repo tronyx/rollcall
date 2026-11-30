@@ -29,6 +29,7 @@ mod labels;
 mod lookups;
 mod photos;
 mod prints;
+mod projects;
 mod settings;
 mod spools;
 mod stats;
@@ -53,6 +54,7 @@ pub fn api(state: AppState) -> Router {
         .merge(equipment::routes())
         .merge(photos::routes())
         .merge(prints::routes())
+        .merge(projects::routes())
         .merge(labels::routes())
         .merge(catalog::routes())
         .route("/events", get(crate::events::stream))

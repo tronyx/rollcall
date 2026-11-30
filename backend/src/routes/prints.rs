@@ -3,8 +3,8 @@ use crate::{
     auth::CurrentUser,
     error::AppResult,
     gcode,
-    models::{AssignSlot, Print, PrintFilter, SlicerProfile},
-    repo::prints,
+    models::{AssignSlot, Print, PrintFilter, SlicerProfile, UpdatePrint},
+    repo::{prints, projects},
 };
 use axum::{
     Json, Router,
@@ -28,7 +28,7 @@ pub fn routes() -> Router<AppState> {
                 .post(create)
                 .layer(DefaultBodyLimit::max(MAX_GCODE_BYTES)),
         )
-        .route("/prints/{id}", get(show).delete(remove))
+        .route("/prints/{id}", get(show).put(update).delete(remove))
         .route("/prints/{id}/slots/{slot}", put(assign))
         .route("/prints/{id}/slots/{slot}/undo", post(undo))
         .route("/slicer-profiles", get(profiles).put(save_profile))
@@ -100,6 +100,17 @@ async fn show(
     CurrentUser(me): CurrentUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Print>> {
+    Ok(Json(prints::get(&s.pool, me.id, id).await?))
+}
+
+/// Sets the print's project and whether it failed.
+async fn update(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UpdatePrint>,
+) -> AppResult<Json<Print>> {
+    projects::set_print(&s.pool, me.id, id, body.project_id, body.outcome).await?;
     Ok(Json(prints::get(&s.pool, me.id, id).await?))
 }
 

@@ -392,9 +392,11 @@ async fn finish(
     } else {
         format!("{name} (stopped at {percent}%)")
     };
-    prints::create_from_printer(pool, owner, printer_id, key, &title, &used, &spools)
-        .await
-        .map_err(|e| e.to_string())?;
+    prints::create_from_printer(
+        pool, owner, printer_id, key, &title, &used, &spools, finished,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -608,9 +610,11 @@ async fn log_on_tools(
     } else {
         format!("{name} (stopped at {percent}%)")
     };
-    prints::create_from_printer(pool, owner, printer_id, key, &title, &used, &spools)
-        .await
-        .map_err(|e| e.to_string())?;
+    prints::create_from_printer(
+        pool, owner, printer_id, key, &title, &used, &spools, finished,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(true)
 }
 
