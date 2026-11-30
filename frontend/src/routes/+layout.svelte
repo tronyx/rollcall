@@ -7,6 +7,7 @@
 	import { session } from '#lib/state/session.svelte.ts';
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
+	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
 	import { onMount } from 'svelte';
 
 	let { children } = $props();
@@ -51,6 +52,7 @@
 		</p>
 	{:else if checked && (session.user || onLogin)}
 		{#if !onLogin && !wall}<AppNav />{/if}
+		{#if !onLogin && !wall && session.user?.is_admin}<UpdateNotice />{/if}
 		{#if !onLogin}<ShortcutHelp />{/if}
 		{@render children()}
 	{/if}

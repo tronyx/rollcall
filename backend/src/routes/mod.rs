@@ -36,6 +36,7 @@ mod settings;
 mod spools;
 mod stats;
 mod tuned;
+mod update;
 
 /// API routes only; used by `router` and by integration tests. Everything
 /// but health and signing in needs a session cookie or an API token.
@@ -54,6 +55,7 @@ pub fn api(state: AppState) -> Router {
         .merge(settings::routes())
         .merge(connections::routes())
         .merge(tuned::routes())
+        .merge(update::routes())
         .merge(humidity::routes())
         .merge(equipment::routes())
         .merge(photos::routes())

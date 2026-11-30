@@ -4,6 +4,7 @@ import type {
 	AdminSettings,
 	AiSettings,
 	SaveAiSettings,
+	UpdateStatus,
 	BackupFile,
 	BackupOverview,
 	BackupSettings,
@@ -143,6 +144,7 @@ export function toQuery(params: object): string {
 
 export const api = {
 	authStatus: () => request<AuthStatus>('GET', '/auth/status'),
+	updateStatus: () => request<UpdateStatus>('GET', '/update'),
 	login: (body: Credentials) => request<User>('POST', '/auth/login', body),
 	register: (body: Credentials) => request<User>('POST', '/auth/register', body),
 	logout: () => request<void>('POST', '/auth/logout'),

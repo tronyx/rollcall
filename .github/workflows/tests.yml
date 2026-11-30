@@ -214,6 +214,10 @@ jobs:
           pull: true
           no-cache: true
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          # For the update notice: which build this is.
+          build-args: |
+            ROLLCALL_COMMIT=${{ github.sha }}
+            ROLLCALL_BRANCH=${{ github.ref_name }}
           outputs: |
             type=docker,name=${{ env.IMAGE }}
             type=image,"name=${{ env.DOCKERHUB == 'true' && 'tronyx/rollcall,' || '' }}ghcr.io/tronyx/rollcall",push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
@@ -390,6 +394,9 @@ jobs:
           restore-keys: cargo-native-${{ matrix.arch }}-
       - name: Build the server
         working-directory: backend
+        env:
+          ROLLCALL_COMMIT: ${{ github.sha }}
+          ROLLCALL_BRANCH: ${{ github.ref_name }}
         run: |
           cargo build --release --locked --target "$TARGET"
           file "target/$TARGET/release/rollcall" | tee /dev/stderr | grep -q 'static'
@@ -457,9 +464,12 @@ jobs:
           ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
       - name: Build, test and install on FreeBSD
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        env:
+          ROLLCALL_COMMIT: ${{ github.sha }}
+          ROLLCALL_BRANCH: ${{ github.ref_name }}
         with:
           release: "14.3"
-          envs: NAME
+          envs: NAME ROLLCALL_COMMIT ROLLCALL_BRANCH
           usesh: true
           prepare: pkg install -y rust curl
           # The build happens outside the synced folder, so only dist/ is

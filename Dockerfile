@@ -14,6 +14,10 @@ RUN npm run build
 # ---- Backend ----
 FROM rust:1-trixie AS backend
 WORKDIR /src/backend
+# The commit and branch CI builds from, so Rollcall can tell admins when a
+# newer build is out. Left empty, the check is off.
+ARG ROLLCALL_COMMIT=
+ARG ROLLCALL_BRANCH=
 COPY backend/ ./
 RUN cargo build --release --locked && cp target/release/rollcall /usr/local/bin/rollcall
 

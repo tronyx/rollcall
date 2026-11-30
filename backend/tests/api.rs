@@ -750,6 +750,7 @@ async fn serves_frontend_with_spa_fallback() {
             cors_origin: None,
             base_path: base.to_string(),
             public_url: None,
+            update_check: false,
             scraper: ScraperConfig::default(),
             llm: None,
             upload_dir: test_upload_dir(),
@@ -2434,6 +2435,20 @@ async fn as_user_in(state: AppState, username: &str) -> (Router, String) {
         },
     ));
     (app, id)
+}
+
+#[tokio::test]
+async fn update_status_for_admins() {
+    let pool = test_db().await;
+    let (admin, _) = as_user(&pool, "alice").await;
+    let (other, _) = as_user(&pool, "bob").await;
+    let (status, update) = call(&admin, Method::GET, "/update", None).await;
+    assert_eq!(status, StatusCode::OK, "{update}");
+    // A test build doesn't know its commit, so it doesn't check.
+    assert_eq!(update["checking"], false);
+    assert!(update["newer"].is_null());
+    let (status, _) = call(&other, Method::GET, "/update", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

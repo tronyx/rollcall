@@ -22,6 +22,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 - An MCP server at `/api/mcp`, so AI assistants such as Claude can search spools and read prints, usage and printers with an API token. Logging prints, setting what's left and picking a print's spool need **Allow changes** under **Settings › AI assistants**, which is off by default.
 - Reorder alerts: set **Reorder** on a spool's page to the fewest spools of a filament you keep. With fewer left, the dashboard lists it under **Time to reorder** and the low stock notification tells you (`PUT /api/filaments/{id}/reorder`, `GET /api/reorder`, webhook event `reorder`).
 - **Print again** on the Prints page logs a print once more from the same spools (`POST /api/prints/{id}/again`).
+- An update notice: admins see when a newer build of the image or download they run is out, with the number of changes and a link to them. The server asks GitHub once a day (`UPDATE_CHECK=false` turns it off, `GET /api/update`), and `rollcall --version` names the branch and commit.
 - Nested locations with capacity: put a location inside another (a dry box on a shelf) and say how many spools it holds. Pickers show the path and the free spots, and filtering by a location includes what's inside it (`parent_id`, `capacity`, `spools_here`).
 - An **Activity** page: who added, changed, moved, weighed, printed with or deleted what, in your inventory and the locations shared with you (`GET /api/activity`, `g a`).
 - A migration for each database adds the columns, and backups include them.
