@@ -50,7 +50,7 @@ rollcall/
 │   │   └── dockerhub-description.yml
 │   ├── scripts/                 # docs_to_wiki.py, test-native-install.sh
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
-│   └── CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
+│   └── CONTRIBUTING.md, SECURITY.md, SPONSORS.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
 ├── backend/
 │   ├── Cargo.toml
 │   ├── migrations/

@@ -101,6 +101,10 @@ cd frontend && npm install && npm run dev   # web interface on :5173, in a secon
 
 You can send bug reports, ideas, and pull requests. The [contributing guide](.github/CONTRIBUTING.md) tells you how. Branch from `develop` and open your pull request into `develop`. Do not open an issue to report a security vulnerability, because issues are public. Use the procedure in the [security policy](.github/SECURITY.md) instead. The [changelog](CHANGELOG.md) lists the changes in each release.
 
+## 💖 Sponsoring
+
+Rollcall is free, and everything in it is available to everyone. If it's useful to you and you'd like to support it, you can [sponsor @tronyx on GitHub](https://github.com/sponsors/tronyx). [Sponsoring Rollcall](.github/SPONSORS.md) says where the money goes and the other ways to help.
+
 ## 🤖 A note on how this was built
 
 Rollcall was largely written with [Claude](https://claude.ai), Anthropic's AI coding assistant. I described what I needed, directed the design, and asked for changes across many iterations rather than writing most of the code by hand. The backend has API tests against real PostgreSQL 18, SQLite, MariaDB and MySQL databases and parser tests on saved product pages, and every change runs them, plus a build and test of the Docker image, before it lands.
