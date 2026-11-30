@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/spools/{id}/duplicates", get(duplicates))
         .route("/spools/{id}/merge", post(merge))
         .route("/spools/export.csv", get(export_csv))
+        .route("/spools/scale", post(scale_reading))
         .route(
             "/spools/import",
             post(import_csv).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
@@ -180,6 +181,15 @@ async fn adjust_weight(
         _ => {}
     }
     Ok(Json(spools::adjust_weight(&s.pool, me.id, id, body).await?))
+}
+
+/// `POST /api/spools/scale`: a scale's reading for the spool whose tag it read.
+async fn scale_reading(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<crate::repo::scale::ScaleReading>,
+) -> AppResult<Json<crate::repo::scale::ScaleResult>> {
+    Ok(Json(crate::repo::scale::weigh(&s.pool, me.id, body).await?))
 }
 
 #[derive(Deserialize)]

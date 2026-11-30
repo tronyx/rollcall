@@ -139,11 +139,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         let mut body = Vec::new();
         put_str(&mut body, b"MQTT");
         body.push(4); // 3.1.1
-        body.push(0x80 | 0x40 | 0x02); // username, password, clean session
+        // Username and password when given (a broker may take neither), clean session.
+        let mut flags = 0x02;
+        if !username.is_empty() {
+            flags |= 0x80;
+            if !password.is_empty() {
+                flags |= 0x40;
+            }
+        }
+        body.push(flags);
         body.extend_from_slice(&keep_alive_secs.to_be_bytes());
         put_str(&mut body, client_id.as_bytes());
-        put_str(&mut body, username.as_bytes());
-        put_str(&mut body, password.as_bytes());
+        if !username.is_empty() {
+            put_str(&mut body, username.as_bytes());
+            if !password.is_empty() {
+                put_str(&mut body, password.as_bytes());
+            }
+        }
         c.send(&packet(0x10, &body)).await?;
         match c.next().await? {
             Packet::ConnAck { code: 0 } => Ok(c),
@@ -177,6 +189,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         put_str(&mut body, topic.as_bytes());
         body.extend_from_slice(payload);
         self.send(&packet(0x30, &body)).await
+    }
+
+    /// Publishes at QoS 0 with the retain flag, so the broker keeps the
+    /// last one for whoever subscribes later. An empty payload clears it.
+    pub async fn publish_retained(&mut self, topic: &str, payload: &[u8]) -> io::Result<()> {
+        let mut body = Vec::with_capacity(topic.len() + payload.len() + 2);
+        put_str(&mut body, topic.as_bytes());
+        body.extend_from_slice(payload);
+        self.send(&packet(0x31, &body)).await
     }
 
     pub async fn ping(&mut self) -> io::Result<()> {

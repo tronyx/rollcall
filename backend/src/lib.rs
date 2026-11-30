@@ -10,6 +10,7 @@ pub mod error;
 pub mod events;
 pub mod gcode;
 pub mod models;
+pub mod notify;
 pub mod repo;
 pub mod routes;
 pub mod scraper;
@@ -33,4 +34,6 @@ pub struct AppState {
     pub events: events::Events,
     /// The printers Rollcall follows.
     pub printers: std::sync::Arc<connect::Connections>,
+    /// Notifications and the Home Assistant sensors.
+    pub notify: Arc<notify::Notifier>,
 }

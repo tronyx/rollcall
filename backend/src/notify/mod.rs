@@ -1,0 +1,527 @@
+//! Notifications: tells you, through ntfy, a webhook, email or Home
+//! Assistant, when a spool runs low, a print needs a spool picked, or an open
+//! spool is due for drying. Each is told once; when it clears it can be
+//! told again. Also runs the Home Assistant MQTT sensors (`homeassistant`).
+
+pub mod homeassistant;
+
+use crate::{
+    db::Db,
+    error::AppResult,
+    events::Events,
+    models::{PrintFilter, SpoolFilter, SpoolView},
+    repo::{
+        notifications::{self, Channel, ServerRow},
+        prints, spools,
+    },
+};
+use serde_json::json;
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{sync::broadcast::error::RecvError, time::Instant};
+use uuid::Uuid;
+
+/// How often everything is checked, for drying that comes due with time.
+const SWEEP: Duration = Duration::from_secs(15 * 60);
+/// How long after a change to check, so a burst of changes is one check.
+const SETTLE: Duration = Duration::from_secs(5);
+/// Changes under these API paths can start or clear an event.
+const TOPICS: &[&str] = &[
+    "spools",
+    "prints",
+    "settings",
+    "materials",
+    "filaments",
+    "locations",
+    "notifications",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Event {
+    LowStock,
+    PrintPending,
+    DryingDue,
+    Test,
+}
+
+impl Event {
+    fn key(self) -> &'static str {
+        match self {
+            Self::LowStock => "low_stock",
+            Self::PrintPending => "print_pending",
+            Self::DryingDue => "drying_due",
+            Self::Test => "test",
+        }
+    }
+    fn wanted(self, c: &Channel) -> bool {
+        match self {
+            Self::LowStock => c.on_low_stock,
+            Self::PrintPending => c.on_print_pending,
+            Self::DryingDue => c.on_drying_due,
+            Self::Test => true,
+        }
+    }
+}
+
+/// One thing to tell: a spool or a print.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Item {
+    pub id: Uuid,
+    pub name: String,
+    /// "120 g left".
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Message {
+    pub event: Event,
+    pub title: String,
+    pub items: Vec<Item>,
+    /// The page to open, under the app, like `/prints?pending`.
+    pub path: String,
+}
+
+impl Message {
+    fn body(&self) -> String {
+        if self.items.is_empty() {
+            return "Notifications from Rollcall reach you here.".into();
+        }
+        self.items
+            .iter()
+            .map(|i| match &i.detail {
+                Some(d) => format!("{}: {d}", i.name),
+                None => i.name.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+pub struct Notifier {
+    pool: Db,
+    http: reqwest::Client,
+    /// The address Rollcall is reached at, for links (`PUBLIC_URL`).
+    public_url: Option<String>,
+    mqtt_status: Mutex<String>,
+    mqtt_reload: tokio::sync::Notify,
+}
+
+fn spool_name(s: &SpoolView) -> String {
+    let product = s.product_name.as_deref().unwrap_or(&s.material_code);
+    let mut name = format!("{} {product} · {}", s.brand_name, s.color_name);
+    if let Some(code) = &s.label_code {
+        name.push_str(&format!(" ({code})"));
+    }
+    name
+}
+
+fn grams(g: rust_decimal::Decimal) -> String {
+    format!("{} g left", g.round_dp(0))
+}
+
+impl Notifier {
+    pub fn new(pool: Db, public_url: Option<String>) -> Arc<Self> {
+        Arc::new(Self {
+            pool,
+            http: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(30))
+                .build()
+                .expect("an HTTP client"),
+            public_url: public_url.map(|u| u.trim_end_matches('/').to_string()),
+            mqtt_status: Mutex::new("off".into()),
+            mqtt_reload: tokio::sync::Notify::new(),
+        })
+    }
+
+    /// Starts checking for events, and the Home Assistant sensors.
+    pub fn start(self: &Arc<Self>, events: &Events) {
+        let me = self.clone();
+        let mut rx = events.subscribe();
+        tokio::spawn(async move {
+            let mut dirty: HashSet<Uuid> = HashSet::new();
+            let mut flush: Option<Instant> = None;
+            let mut sweep = tokio::time::interval(SWEEP);
+            loop {
+                tokio::select! {
+                    _ = sweep.tick() => me.scan_all().await,
+                    change = rx.recv() => match change {
+                        Ok(c) if TOPICS.contains(&c.topic.as_str()) => {
+                            dirty.extend(c.users.iter().copied());
+                            flush.get_or_insert(Instant::now() + SETTLE);
+                        }
+                        Ok(_) => {}
+                        Err(RecvError::Lagged(_)) => me.scan_all().await,
+                        Err(RecvError::Closed) => break,
+                    },
+                    _ = tokio::time::sleep_until(flush.unwrap_or_else(Instant::now)), if flush.is_some() => {
+                        flush = None;
+                        for user in dirty.drain() {
+                            if let Err(e) = me.scan(user).await {
+                                tracing::warn!("notifications: {e}");
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        homeassistant::spawn(self.clone(), events.subscribe());
+    }
+
+    async fn scan_all(&self) {
+        let owners: Vec<Uuid> = match notifications::enabled(&self.pool, None).await {
+            Ok(c) => c.into_iter().map(|c| c.owner_id).collect(),
+            Err(e) => {
+                tracing::warn!("notifications: {e}");
+                return;
+            }
+        };
+        let owners: HashSet<Uuid> = owners.into_iter().collect();
+        for owner in owners {
+            if let Err(e) = self.scan(owner).await {
+                tracing::warn!("notifications: {e}");
+            }
+        }
+    }
+
+    /// What's true now for an account, by event key.
+    async fn current(&self, owner: Uuid) -> AppResult<BTreeMap<String, (Event, Item)>> {
+        let mut now = BTreeMap::new();
+        let mine: Vec<SpoolView> = spools::list_spools(&self.pool, owner, &SpoolFilter::default())
+            .await?
+            .into_iter()
+            .filter(|s| s.owner_id == owner)
+            .collect();
+        for s in &mine {
+            if s.is_low_stock {
+                now.insert(
+                    format!("low:{}", s.id),
+                    (
+                        Event::LowStock,
+                        Item {
+                            id: s.id,
+                            name: spool_name(s),
+                            detail: Some(grams(s.remaining_weight_g)),
+                        },
+                    ),
+                );
+            }
+            if s.needs_drying
+                && let Some(by) = s.dry_by
+            {
+                now.insert(
+                    format!("dry:{}:{}", s.id, by.format("%Y-%m-%d")),
+                    (
+                        Event::DryingDue,
+                        Item {
+                            id: s.id,
+                            name: spool_name(s),
+                            detail: None,
+                        },
+                    ),
+                );
+            }
+        }
+        let waiting = prints::list(
+            &self.pool,
+            owner,
+            &PrintFilter {
+                pending: true,
+                project_id: None,
+                limit: Some(100),
+            },
+        )
+        .await?;
+        for p in waiting {
+            now.insert(
+                format!("print:{}", p.id),
+                (
+                    Event::PrintPending,
+                    Item {
+                        id: p.id,
+                        name: p.name,
+                        detail: None,
+                    },
+                ),
+            );
+        }
+        Ok(now)
+    }
+
+    /// Tells an account's channels what's new since the last check.
+    pub async fn scan(&self, owner: Uuid) -> AppResult<()> {
+        let channels = notifications::enabled(&self.pool, Some(owner)).await?;
+        if channels.is_empty() {
+            return Ok(());
+        }
+        let now = self.current(owner).await?;
+        let told: HashSet<String> = notifications::told(&self.pool, owner)
+            .await?
+            .into_iter()
+            .collect();
+        let gone: Vec<String> = told
+            .iter()
+            .filter(|k| !now.contains_key(*k))
+            .cloned()
+            .collect();
+        notifications::forget(&self.pool, owner, &gone).await?;
+        let new: Vec<(&String, &(Event, Item))> =
+            now.iter().filter(|(k, _)| !told.contains(*k)).collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let keys: Vec<String> = new.iter().map(|(k, _)| (*k).clone()).collect();
+        notifications::remember(&self.pool, owner, &keys).await?;
+
+        let mut by_event: BTreeMap<Event, Vec<Item>> = BTreeMap::new();
+        for (_, (event, item)) in new {
+            by_event.entry(*event).or_default().push(item.clone());
+        }
+        for (event, items) in by_event {
+            let msg = message(event, items);
+            for c in channels.iter().filter(|c| event.wanted(c)) {
+                let result = self.send(c, &msg).await;
+                notifications::sent(&self.pool, c.id, result.as_ref().err().map(String::as_str))
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends a test message; the error is the reason, in plain words.
+    pub async fn test(&self, c: &Channel) -> Result<(), String> {
+        let msg = Message {
+            event: Event::Test,
+            title: "Rollcall test".into(),
+            items: Vec::new(),
+            path: "/settings#notifications".into(),
+        };
+        let result = self.send(c, &msg).await;
+        notifications::sent(&self.pool, c.id, result.as_ref().err().map(String::as_str))
+            .await
+            .map_err(|e| e.to_string())?;
+        result
+    }
+
+    fn link(&self, path: &str) -> Option<String> {
+        self.public_url.as_ref().map(|u| format!("{u}{path}"))
+    }
+
+    async fn send(&self, c: &Channel, msg: &Message) -> Result<(), String> {
+        let body = msg.body();
+        let link = self.link(&msg.path);
+        let req = match c.kind.as_str() {
+            "ntfy" => {
+                let mut r = self
+                    .http
+                    .post(c.url.as_deref().unwrap_or_default())
+                    .header("Title", msg.title.as_str())
+                    .header(
+                        "Tags",
+                        match msg.event {
+                            Event::LowStock => "warning",
+                            Event::PrintPending => "receipt",
+                            Event::DryingDue => "droplet",
+                            Event::Test => "wave",
+                        },
+                    )
+                    .body(body);
+                if let Some(l) = &link {
+                    r = r.header("Click", l.as_str());
+                }
+                r
+            }
+            "webhook" => self
+                .http
+                .post(c.url.as_deref().unwrap_or_default())
+                .json(&json!({
+                    "event": msg.event.key(),
+                    "title": msg.title,
+                    "message": body,
+                    "items": msg.items,
+                    "url": link,
+                })),
+            "home_assistant" => {
+                let base = c.url.as_deref().unwrap_or_default().trim_end_matches('/');
+                let service = c.target.as_deref().unwrap_or("notify");
+                let mut data = json!({ "title": msg.title, "message": body });
+                if let Some(l) = &link {
+                    // The Home Assistant app opens it when you tap the notification.
+                    data["data"] = json!({ "url": l, "clickAction": l });
+                }
+                self.http
+                    .post(format!("{base}/api/services/notify/{service}"))
+                    .json(&data)
+            }
+            "email" => {
+                let server = notifications::server(&self.pool)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let mut text = body;
+                if let Some(l) = &link {
+                    text.push_str(&format!("\n\n{l}"));
+                }
+                return send_email(
+                    &server,
+                    c.target.as_deref().unwrap_or_default(),
+                    &msg.title,
+                    text,
+                )
+                .await;
+            }
+            other => return Err(format!("unknown kind {other}")),
+        };
+        let req = match c.token.as_deref().filter(|t| !t.is_empty()) {
+            Some(t) => req.bearer_auth(t),
+            None => req,
+        };
+        let res = req.send().await.map_err(|e| {
+            if e.is_timeout() {
+                "it didn't answer in time".to_string()
+            } else if e.is_connect() {
+                "couldn't connect to it".to_string()
+            } else {
+                e.to_string()
+            }
+        })?;
+        let status = res.status();
+        if status.is_success() {
+            Ok(())
+        } else if matches!(status.as_u16(), 401 | 403) {
+            Err(format!("it refused the token ({status})"))
+        } else {
+            let text: String = res
+                .text()
+                .await
+                .unwrap_or_default()
+                .chars()
+                .take(200)
+                .collect();
+            Err(format!("it answered {status} {text}").trim().to_string())
+        }
+    }
+
+    pub fn mqtt_status(&self) -> String {
+        self.mqtt_status
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
+    }
+
+    fn set_mqtt_status(&self, s: impl Into<String>) {
+        if let Ok(mut st) = self.mqtt_status.lock() {
+            *st = s.into();
+        }
+    }
+
+    /// The MQTT settings changed: reconnect with them.
+    pub fn reload_mqtt(&self) {
+        self.mqtt_reload.notify_one();
+    }
+
+    pub fn pool(&self) -> &Db {
+        &self.pool
+    }
+}
+
+fn message(event: Event, items: Vec<Item>) -> Message {
+    let n = items.len();
+    let (title, path) = match event {
+        Event::LowStock => (
+            if n == 1 {
+                "A spool is running low".to_string()
+            } else {
+                format!("{n} spools are running low")
+            },
+            "/?low_stock=true".to_string(),
+        ),
+        Event::PrintPending => (
+            if n == 1 {
+                "A print needs a spool picked".to_string()
+            } else {
+                format!("{n} prints need a spool picked")
+            },
+            "/prints?pending".to_string(),
+        ),
+        Event::DryingDue => (
+            if n == 1 {
+                "A spool is due for drying".to_string()
+            } else {
+                format!("{n} spools are due for drying")
+            },
+            "/".to_string(),
+        ),
+        Event::Test => ("Rollcall test".to_string(), "/".to_string()),
+    };
+    // One spool or print: open it.
+    let path = match (event, items.as_slice()) {
+        (Event::LowStock | Event::DryingDue, [one]) => format!("/spools/{}", one.id),
+        _ => path,
+    };
+    Message {
+        event,
+        title,
+        items,
+        path,
+    }
+}
+
+async fn send_email(
+    server: &ServerRow,
+    to: &str,
+    subject: &str,
+    text: String,
+) -> Result<(), String> {
+    use lettre::{
+        AsyncSmtpTransport, AsyncTransport, Message as Mail, Tokio1Executor,
+        transport::smtp::authentication::Credentials,
+    };
+    let Some(host) = server.smtp_host.as_deref() else {
+        return Err(
+            "no mail server yet: an admin sets one under Settings › Email and Home Assistant"
+                .into(),
+        );
+    };
+    let from = server
+        .smtp_from
+        .as_deref()
+        .unwrap_or_default()
+        .parse()
+        .map_err(|_| "the sender address in Settings isn't valid".to_string())?;
+    let to = to
+        .parse()
+        .map_err(|_| "that email address isn't valid".to_string())?;
+    let mail = Mail::builder()
+        .from(from)
+        .to(to)
+        .subject(subject)
+        .body(text)
+        .map_err(|e| e.to_string())?;
+    let mut builder = match server.smtp_security.as_str() {
+        "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(host),
+        "none" => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
+            host,
+        )),
+        _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host),
+    }
+    .map_err(|e| e.to_string())?
+    .timeout(Some(Duration::from_secs(30)));
+    if let Some(port) = server.smtp_port {
+        builder = builder.port(port as u16);
+    }
+    if let Some(user) = server.smtp_username.as_deref().filter(|u| !u.is_empty()) {
+        builder = builder.credentials(Credentials::new(
+            user.to_string(),
+            server.smtp_password.clone().unwrap_or_default(),
+        ));
+    }
+    builder
+        .build()
+        .send(mail)
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("the mail server said: {e}"))
+}

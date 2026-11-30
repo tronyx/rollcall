@@ -74,7 +74,10 @@ async fn main() -> anyhow::Result<()> {
 
     let events = rollcall::events::Events::default();
     let printers = rollcall::connect::Connections::new(pool.clone(), events.clone());
+    let notify = rollcall::notify::Notifier::new(pool.clone(), config.public_url.clone());
+    notify.start(&events);
     let state = AppState {
+        notify,
         pool,
         scraper: Arc::new(ScraperService::new(&config.scraper, config.llm.clone())?),
         uploads: Arc::new(config.upload_dir.clone()),
