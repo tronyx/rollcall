@@ -219,6 +219,8 @@ export interface WeightAdjustment {
 	gross_reading_g?: number;
 	print_name?: string;
 	note?: string;
+	/** For a correction that undoes an event: its id. Undoing a print's event puts the print back too. */
+	undoes?: number;
 }
 
 export interface WeightEvent {

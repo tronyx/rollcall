@@ -163,7 +163,14 @@
 	</label>
 	<label>
 		<span class={label}>Quantity</span>
-		<input type="number" min="0" step="1" bind:value={form.quantity} class={input} />
+		<input
+			type="number"
+			inputmode="numeric"
+			min="0"
+			step="1"
+			bind:value={form.quantity}
+			class={input}
+		/>
 	</label>
 	<AcquisitionFields
 		bind:acquisition={form.acquisition}
@@ -189,13 +196,19 @@
 			Retired (worn out, sold or given away). Hidden unless you show retired items.
 		</label>
 	{/if}
-	{#if error}<p class="col-span-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+	{#if error}<p class="col-span-2 text-sm text-red-600 dark:text-red-400" role="alert">
+			{error}
+		</p>{/if}
 	<div class="col-span-2 flex flex-wrap items-center justify-between gap-2">
 		<div>
 			{#if item}
 				{#if confirmDelete}
 					<span class="text-sm">Delete for good?</span>
-					<button type="button" class="ml-2 text-sm font-semibold text-red-600" onclick={remove}>
+					<button
+						type="button"
+						class="ml-2 text-sm font-semibold text-red-600 dark:text-red-400"
+						onclick={remove}
+					>
 						Delete
 					</button>
 					<button
@@ -208,7 +221,7 @@
 				{:else}
 					<button
 						type="button"
-						class="text-sm font-medium text-slate-500 hover:text-red-600"
+						class="text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-red-600"
 						onclick={() => (confirmDelete = true)}
 					>
 						Delete…
@@ -227,7 +240,7 @@
 			<button
 				type="submit"
 				disabled={saving}
-				class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 			>
 				{saving ? 'Saving…' : 'Save'}
 			</button>

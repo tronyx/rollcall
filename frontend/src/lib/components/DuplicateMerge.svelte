@@ -85,13 +85,13 @@
 				: 'this one'}
 		becomes one line in the history.
 	</p>
-	{#if error}<p class="text-sm text-red-600" role="alert">{error}</p>{/if}
+	{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 	<div class="flex flex-wrap gap-2">
 		<button
 			type="button"
 			disabled={busy}
 			onclick={merge}
-			class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
 		>
 			{busy ? 'Merging…' : fresh ? 'Add to the existing entry' : 'Merge into this one'}
 		</button>

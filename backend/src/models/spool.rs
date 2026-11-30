@@ -190,6 +190,10 @@ pub struct WeightAdjustment {
     pub gross_reading_g: Option<Decimal>,
     pub print_name: Option<String>,
     pub note: Option<String>,
+    /// For a `correction` that undoes an event: that event's id. Undoing a
+    /// print's event puts the print back too.
+    #[serde(default)]
+    pub undoes: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]

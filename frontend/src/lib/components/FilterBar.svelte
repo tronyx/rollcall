@@ -2,15 +2,21 @@
 	import { locationLabel } from '#lib/util/locations.ts';
 	import type { Brand, CustomField, Location, Material, SpoolFilter } from '#lib/api/types.ts';
 	import CustomFieldInput from './CustomFieldInput.svelte';
+	import { filtering, SORTS, type SpoolSort } from '#lib/util/spoolList.ts';
 
 	let {
 		filter = $bindable(),
+		sort = $bindable('default'),
+		count = null,
 		brands,
 		materials,
 		locations,
 		fields = []
 	}: {
 		filter: SpoolFilter;
+		sort?: SpoolSort;
+		/** How many entries the filters left, once loaded. */
+		count?: number | null;
 		brands: Brand[];
 		materials: Material[];
 		locations: Location[];
@@ -29,30 +35,46 @@
 	});
 
 	const families = $derived([...new Set(materials.map((m) => m.family))]);
-	const active = $derived(
-		!!(
-			filter.q ||
-			filter.material_family ||
-			filter.brand_id ||
-			filter.location_id ||
-			filter.color ||
-			filter.status ||
+	const active = $derived(filtering(filter));
+	// How many of the drop-downs are set, for the phone's Filters button.
+	const set = $derived(
+		[
+			filter.material_family,
+			filter.brand_id,
+			filter.location_id,
+			filter.color,
 			filter.fields
-		)
+		].filter(Boolean).length
 	);
+	// On a phone the drop-downs fold away so the spools show first.
+	let open = $state(false);
 	const field =
 		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-orange-500 dark:bg-slate-900 dark:ring-slate-700';
 </script>
 
 <div class="space-y-2">
-	<input
-		type="search"
-		placeholder="Search brand, color, label, notes…"
-		bind:value={filter.q}
-		class={field}
-		aria-label="Search spools"
-	/>
-	<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+	<div class="flex gap-2">
+		<input
+			type="search"
+			placeholder="Search brand, color, label, notes…"
+			bind:value={filter.q}
+			class={field}
+			aria-label="Search spools"
+		/>
+		<button
+			type="button"
+			class="shrink-0 rounded-lg px-3 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 sm:hidden dark:text-slate-200 dark:ring-slate-700"
+			aria-expanded={open}
+			aria-controls="spool-filters"
+			onclick={() => (open = !open)}
+		>
+			Filters{set ? ` (${set})` : ''}
+		</button>
+	</div>
+	<div
+		id="spool-filters"
+		class="grid-cols-2 gap-2 sm:grid sm:grid-cols-5 {open ? 'grid' : 'hidden'}"
+	>
 		<select bind:value={filter.material_family} class={field} aria-label="Material">
 			<option value={undefined}>All materials</option>
 			{#each families as f (f)}<option value={f}>{f}</option>{/each}
@@ -72,9 +94,12 @@
 			class={field}
 			aria-label="Color"
 		/>
+		<select bind:value={sort} class={field} aria-label="Sort by">
+			{#each SORTS as o (o.value)}<option value={o.value}>Sort: {o.label}</option>{/each}
+		</select>
 	</div>
 	{#if fields.length}
-		<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+		<div class="grid-cols-2 gap-2 sm:grid sm:grid-cols-4 {open ? 'grid' : 'hidden'}">
 			<select
 				bind:value={fieldId}
 				onchange={() => (fieldValue = '')}
@@ -96,8 +121,13 @@
 			{/if}
 		</div>
 	{/if}
-	<div class="flex items-center justify-between text-sm">
-		<label class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+		{#if count != null}
+			<span class="text-slate-600 dark:text-slate-300" role="status">
+				{count === 1 ? '1 entry' : `${count} entries`}
+			</span>
+		{/if}
+		<label class="mr-auto inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
 			<input
 				type="checkbox"
 				bind:checked={filter.include_empty}

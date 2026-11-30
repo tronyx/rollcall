@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { autofocus } from '#lib/actions/focus.ts';
 	import { locationLabel, placeable } from '#lib/util/locations.ts';
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
 	import SpoolKindField from '#lib/components/SpoolKindField.svelte';
@@ -98,7 +99,7 @@
 <form onsubmit={save} class="grid grid-cols-2 gap-3">
 	<label class="col-span-2 sm:col-span-1">
 		<span class={label}>Status</span>
-		<select bind:value={form.status} class={input}>
+		<select bind:value={form.status} class={input} use:autofocus>
 			{#each statuses as s (s)}<option value={s}>{s}</option>{/each}
 		</select>
 	</label>
@@ -113,11 +114,26 @@
 	</label>
 	<label>
 		<span class={label}>Spools</span>
-		<input type="number" min="1" max="999" step="1" bind:value={form.spool_count} class={input} />
+		<input
+			type="number"
+			inputmode="numeric"
+			min="1"
+			max="999"
+			step="1"
+			bind:value={form.spool_count}
+			class={input}
+		/>
 	</label>
 	<label>
 		<span class={label}>{countNow > 1 ? 'Net weight per spool (g) *' : 'Net weight (g) *'}</span>
-		<input type="number" min="1" step="0.1" bind:value={form.spool_weight_g} class={input} />
+		<input
+			type="number"
+			inputmode="decimal"
+			min="1"
+			step="0.1"
+			bind:value={form.spool_weight_g}
+			class={input}
+		/>
 	</label>
 	{#if countChange !== 0}
 		<p class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
@@ -131,7 +147,14 @@
 		<span class={label}>
 			{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
 		</span>
-		<input type="number" min="0" step="0.1" bind:value={form.tare_weight_g} class={input} />
+		<input
+			type="number"
+			inputmode="decimal"
+			min="0"
+			step="0.1"
+			bind:value={form.tare_weight_g}
+			class={input}
+		/>
 	</label>
 	<AcquisitionFields
 		bind:acquisition={form.acquisition}
@@ -166,7 +189,9 @@
 	<p class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
 		The remaining weight changes only through the weight buttons, so every change is in the history.
 	</p>
-	{#if error}<p class="col-span-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+	{#if error}<p class="col-span-2 text-sm text-red-600 dark:text-red-400" role="alert">
+			{error}
+		</p>{/if}
 	<div class="col-span-2 flex justify-end gap-2">
 		<button
 			type="button"
@@ -178,7 +203,7 @@
 		<button
 			type="submit"
 			disabled={saving}
-			class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 		>
 			{saving ? 'Saving…' : 'Save'}
 		</button>

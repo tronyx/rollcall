@@ -90,13 +90,15 @@
 					<button
 						type="submit"
 						disabled={saving}
-						class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+						class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 					>
 						{saving ? 'Saving…' : 'Save'}
 					</button>
 					<button type="button" class={btn} onclick={() => (editing = false)}>Cancel</button>
 				</div>
-				{#if error}<p class="text-sm text-red-600 sm:col-span-2" role="alert">{error}</p>{/if}
+				{#if error}<p class="text-sm text-red-600 dark:text-red-400 sm:col-span-2" role="alert">
+						{error}
+					</p>{/if}
 			</form>
 		{:else if filled.length}
 			<dl class="mt-2 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">

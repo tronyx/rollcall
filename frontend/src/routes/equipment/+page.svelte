@@ -1,5 +1,4 @@
 <script lang="ts">
-	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { page } from '$app/state';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
 	import type {
@@ -16,7 +15,7 @@
 	import EquipmentForm from '#lib/components/EquipmentForm.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import Printers from '#lib/components/Printers.svelte';
-	import { filterEquipment, makerLine, usedIds } from '#lib/util/equipment.ts';
+	import { filterEquipment, kindLabel, makerLine, usedIds } from '#lib/util/equipment.ts';
 	import { acquiredLine } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
 
@@ -166,12 +165,10 @@
 	<title>Equipment · Rollcall</title>
 </svelte:head>
 
-<nav class="mb-4">
-	<DashboardButton />
-</nav>
-
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">🧰 Printers and equipment</h1>
+	<h1 class="text-xl font-bold tracking-tight">
+		<span aria-hidden="true">🧰</span> Printers and equipment
+	</h1>
 </header>
 
 {#if !loading && !error}
@@ -217,7 +214,7 @@
 		<button
 			type="button"
 			onclick={() => (editing = 'new')}
-			class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-700"
+			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800"
 		>
 			{selectedPrinter ? `+ Add for ${selectedPrinter.name}` : '+ Add item'}
 		</button>
@@ -244,16 +241,15 @@
 {/if}
 
 <div class="mb-4 space-y-3">
-	<div class="flex gap-1 overflow-x-auto" role="tablist" aria-label="Category">
+	<div class="flex gap-1 overflow-x-auto" role="group" aria-label="Category">
 		{#each tabs as t (t.id)}
 			<button
 				type="button"
-				role="tab"
-				aria-selected={filter.category === t.id}
+				aria-pressed={filter.category === t.id}
 				onclick={() => (filter.category = t.id)}
 				class="rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap {filter.category ===
 				t.id
-					? 'bg-orange-600 text-white'
+					? 'bg-orange-700 text-white'
 					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 			>
 				{t.label} <span class="tabular-nums opacity-75">{counts[t.count]}</span>
@@ -266,7 +262,7 @@
 			bind:value={filter.q}
 			placeholder="Search name, kind, model, notes…"
 			aria-label="Search equipment"
-			class="{select} min-w-0 flex-1 sm:max-w-xs"
+			class="{select} min-w-0 basis-full sm:max-w-xs sm:flex-1 sm:basis-auto"
 		/>
 		<select bind:value={filter.brand_id} aria-label="Brand" class={select}>
 			<option value="">All brands</option>
@@ -296,17 +292,19 @@
 		{error}
 	</p>
 {:else if loading}
-	<p class="py-12 text-center text-slate-500">Loading…</p>
+	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else if !shown.length}
 	<div
 		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
 	>
 		{#if items.length && (filtered || filter.category)}
 			<p class="font-medium">Nothing matches.</p>
-			<p class="mt-1 text-sm text-slate-500">Try another brand, printer, or tab.</p>
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+				Try another brand, printer, or tab.
+			</p>
 		{:else}
 			<p class="font-medium">No equipment yet.</p>
-			<p class="mt-1 text-sm text-slate-500">
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
 				Add nozzles, AMS units, dryers, build plates, tools and spares to keep track of them.
 			</p>
 		{/if}
@@ -343,12 +341,14 @@
 							/>
 						{/if}
 						<div class="min-w-0 flex-1">
-							<p class="text-xs font-medium tracking-wide text-slate-500 uppercase">
-								{e.kind ?? (e.category === 'equipment' ? 'Equipment' : 'Accessory')}
+							<p class="text-xs font-medium text-slate-500 dark:text-slate-400">
+								{kindLabel(e.kind) ?? (e.category === 'equipment' ? 'Equipment' : 'Accessory')}
 								{#if e.retired}· retired{/if}
 							</p>
 							<h2 class="font-semibold">
-								{e.name}{#if e.quantity !== 1}<span class="ml-1 text-slate-500 tabular-nums">
+								{e.name}{#if e.quantity !== 1}<span
+										class="ml-1 text-slate-500 dark:text-slate-400 tabular-nums"
+									>
 										×{e.quantity}
 									</span>{/if}
 							</h2>
@@ -358,7 +358,8 @@
 						</div>
 						<button
 							type="button"
-							class="shrink-0 text-sm font-semibold text-orange-700 dark:text-orange-400"
+							class="-m-2 shrink-0 rounded p-2 text-sm font-semibold text-orange-700 dark:text-orange-400"
+							aria-label="Edit {e.name}"
 							onclick={() => (editing = e.id)}
 							disabled={editing !== null}
 						>

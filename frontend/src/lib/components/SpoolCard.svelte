@@ -4,12 +4,14 @@
 	import type { Spool, WeightAdjustment, WeightEvent } from '#lib/api/types.ts';
 	import { grams, levelColor, netWeight, spoolsLeft } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
+	import { autofocus } from '#lib/actions/focus.ts';
 
 	let { spool, onChanged }: { spool: Spool; onChanged: (s: Spool) => void } = $props();
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let lastEvent = $state<WeightEvent | null>(null);
+	let openedBy = $state(false);
 	let logOpen = $state(false);
 	let printGrams = $state<number | null>(null);
 	let printName = $state('');
@@ -29,7 +31,9 @@
 		busy = true;
 		error = null;
 		try {
+			const wasSealed = spool.status === 'sealed';
 			const res = await api.adjustWeight(spool.id, body);
+			openedBy = wasSealed && res.spool.status !== 'sealed' && body.kind !== 'correction';
 			onChanged(res.spool);
 			lastEvent = body.kind === 'correction' ? null : res.event;
 			clearTimeout(undoTimer);
@@ -62,7 +66,12 @@
 
 	function undo() {
 		if (!lastEvent || lastEvent.delta_g === 0) return;
-		adjust({ kind: 'correction', delta_g: -lastEvent.delta_g, note: `Undo event ${lastEvent.id}` });
+		adjust({
+			kind: 'correction',
+			delta_g: -lastEvent.delta_g,
+			note: `Undo event ${lastEvent.id}`,
+			undoes: lastEvent.id
+		});
 	}
 
 	const btn =
@@ -81,17 +90,24 @@
 		/>
 		<div class="min-w-0 flex-1">
 			<div class="flex items-center gap-2">
-				<h3 class="truncate font-semibold">
+				<h2 class="truncate font-semibold">
 					<a
 						href={resolve('/spools/[id]', { id: spool.id })}
 						class="hover:underline after:absolute after:inset-0"
 					>
 						{spool.color_name}
 					</a>
-				</h3>
+				</h2>
 				<span class="rounded-full px-2 py-0.5 text-xs font-medium {statusStyles[spool.status]}">
 					{spool.status}
 				</span>
+				{#if spool.is_low_stock && spool.remaining_weight_g > 0}
+					<span
+						class="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950 dark:text-red-200"
+					>
+						low
+					</span>
+				{/if}
 				{#if spool.is_refill}
 					<span
 						class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
@@ -130,7 +146,11 @@
 
 	<div>
 		<div class="flex items-baseline justify-between text-sm">
-			<span class="text-lg font-semibold tabular-nums" class:text-red-600={spool.is_low_stock}>
+			<span
+				class="text-lg font-semibold tabular-nums {spool.is_low_stock
+					? 'text-red-600 dark:text-red-400'
+					: ''}"
+			>
 				{grams(spool.remaining_weight_g)}
 			</span>
 			<span class="text-xs text-slate-500 tabular-nums dark:text-slate-400">
@@ -145,6 +165,7 @@
 			aria-valuemin={0}
 			aria-valuemax={100}
 			aria-label="Filament remaining"
+			aria-valuetext="{grams(spool.remaining_weight_g)} left, {pct}%"
 		>
 			<div
 				class="h-full rounded-full transition-all {levelColor(pct, spool.is_low_stock)}"
@@ -154,35 +175,48 @@
 	</div>
 
 	{#if logOpen}
-		<form onsubmit={logPrint} class="flex flex-wrap items-center gap-2">
-			<input
-				type="number"
-				inputmode="decimal"
-				min="0.1"
-				step="0.1"
-				placeholder="Grams used"
-				bind:value={printGrams}
-				class="w-28 rounded-lg border-0 px-3 py-2 text-sm ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-slate-700"
-				aria-label="Grams used"
-				required
-			/>
-			<input
-				type="text"
-				placeholder="Print name (optional)"
-				bind:value={printName}
-				class="min-w-0 flex-1 rounded-lg border-0 px-3 py-2 text-sm ring-1 ring-slate-300 dark:bg-slate-800 dark:ring-slate-700"
-				aria-label="Print name"
-			/>
-			<button type="submit" disabled={busy} class="{btn} bg-orange-600 text-white ring-orange-600">
-				Log
-			</button>
-			<button
-				type="button"
-				class="{btn} ring-slate-300 dark:ring-slate-700"
-				onclick={() => (logOpen = false)}
-			>
-				Cancel
-			</button>
+		<form onsubmit={logPrint} class="flex flex-col gap-2">
+			<div class="flex gap-2">
+				<label class="flex w-28 shrink-0 flex-col gap-1 text-xs text-slate-600 dark:text-slate-400">
+					Grams used
+					<input
+						type="number"
+						inputmode="decimal"
+						min="0.1"
+						step="0.1"
+						bind:value={printGrams}
+						use:autofocus
+						class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"
+						required
+					/>
+				</label>
+				<label
+					class="flex min-w-0 flex-1 flex-col gap-1 text-xs text-slate-600 dark:text-slate-400"
+				>
+					Print name (optional)
+					<input
+						type="text"
+						bind:value={printName}
+						class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"
+					/>
+				</label>
+			</div>
+			<div class="flex gap-2">
+				<button
+					type="submit"
+					disabled={busy}
+					class="{btn} flex-1 bg-orange-700 text-white ring-orange-700"
+				>
+					Log print
+				</button>
+				<button
+					type="button"
+					class="{btn} flex-1 ring-slate-300 dark:ring-slate-700"
+					onclick={() => (logOpen = false)}
+				>
+					Cancel
+				</button>
+			</div>
 		</form>
 	{:else if spool.access !== 'view'}
 		<div class="flex gap-2">
@@ -190,6 +224,7 @@
 				type="button"
 				disabled={!canDeduct}
 				onclick={() => deduct(10)}
+				aria-label="Take 10 g from {spool.color_name}"
 				class="{btn} flex-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
 			>
 				−10g
@@ -198,6 +233,7 @@
 				type="button"
 				disabled={!canDeduct}
 				onclick={() => deduct(50)}
+				aria-label="Take 50 g from {spool.color_name}"
 				class="{btn} flex-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
 			>
 				−50g
@@ -206,6 +242,7 @@
 				type="button"
 				disabled={!canDeduct}
 				onclick={() => (logOpen = true)}
+				aria-label="Log a print from {spool.color_name}"
 				class="{btn} flex-[1.4] bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
 			>
 				Log print
@@ -219,13 +256,14 @@
 			role="status"
 		>
 			<span>
-				{grams(Math.abs(lastEvent.delta_g))} deducted{lastEvent.print_name
+				{grams(Math.abs(lastEvent.delta_g))} deducted{lastEvent.print_name &&
+				lastEvent.print_name !== 'Untitled print'
 					? ` for ${lastEvent.print_name}`
-					: ''}
+					: ''}{openedBy ? ', marked opened' : ''}
 			</span>
 			<button
 				type="button"
-				class="font-semibold text-orange-700 dark:text-orange-400"
+				class="-my-1 rounded px-2 py-1 font-semibold text-orange-700 dark:text-orange-400"
 				onclick={undo}
 				disabled={busy}
 			>
@@ -234,6 +272,6 @@
 		</div>
 	{/if}
 	{#if error}
-		<p class="text-sm text-red-600" role="alert">{error}</p>
+		<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>
 	{/if}
 </article>

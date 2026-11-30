@@ -56,6 +56,18 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Changed
 
+- A round of fixes from a review of the app as a new user, on a phone, for accessibility, and for someone with a lot of spools:
+  - **Weigh** comes first on the spool page and always works: without an empty-spool weight it asks for one and saves it. The weight forms are labeled, focus their field, show what will be left, and close with Escape.
+  - Status and location save straight from the spool page, without opening the edit form. Delete offers **Archive instead**.
+  - A bar on every page links to Spools, Printers, Prints, Labels and Settings, with words under the icons, in place of the dashboard button.
+  - The dashboard can sort (least left first, recently changed, color), shows how many entries match, keeps filters and sort in the address, folds the filters on a phone, and explains the first steps when you have no spools.
+  - The cards' **Log print** has labeled fields on their own row, the cards and spool page mark low stock with a "low" tag as well as red, and Undo says when a sealed spool was marked opened.
+  - The prints page leads with connecting a printer and folds the script guide; its spool picker fills the row, and suggests the spool with enough left, the brand the preset names, and the closest color, before preferring an open spool.
+  - Printers show **connected**, **offline** or **not connected**, and a new printer is selected so you can connect it. Equipment kinds show as words (`BUILD_PLATE` as Build plate).
+  - Prints logged by hand with **Log print** on a card or spool page show on the **Prints** page, and Undo removes them there too. Undoing a slicer's or printer's print from a spool's history puts it back under **Needs a spool**. Weight corrections take an optional `undoes` with the id of the event they undo.
+  - Deleting a humidity reading asks first, and delete confirmations put focus on the button.
+  - Stronger contrast for orange buttons and grey text in dark mode, a visible focus outline, larger tap targets on touch screens, no zooming when a field is tapped on iPhone, and number keyboards for number fields.
+
 - Printers moved from **Settings** to the equipment page, now **Printers and equipment**. Add, edit and delete printers there, see how many items each has, and select one to see and add its items; **All printers** or **× Show all** shows everything again. See [Usage](docs/usage.md#-printers-and-equipment).
 - New logo and icon: the app header, sign-in page, browser tab and README use them, and PNG icons (32, 64, 256 and 512 px, plus `logo.png`) are in `frontend/static`. Phones that save Rollcall to the home screen get the 256 px icon.
 - The link back to the dashboard on the spool, settings, labels and equipment pages is now a **← Dashboard** button instead of "← All spools".

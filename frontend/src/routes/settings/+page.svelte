@@ -1,5 +1,4 @@
 <script lang="ts">
-	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location } from '#lib/api/types.ts';
 	import AccountSettings from '#lib/components/AccountSettings.svelte';
@@ -60,9 +59,6 @@
 
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
 
-<nav class="mb-4">
-	<DashboardButton />
-</nav>
 <h1 class="mb-4 text-xl font-bold tracking-tight">Settings</h1>
 
 {#if loadError}
@@ -73,7 +69,7 @@
 		{loadError}
 	</p>
 {:else if !settings}
-	<p class="py-12 text-center text-slate-500">Loading settings…</p>
+	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading settings…</p>
 {:else}
 	<div class="grid gap-4 lg:grid-cols-2">
 		<section class="{card} lg:col-span-2">
@@ -83,6 +79,7 @@
 					<span class={label}>Low-stock alert below (g)</span>
 					<input
 						type="number"
+						inputmode="numeric"
 						min="0"
 						step="1"
 						bind:value={settings.low_stock_threshold_g}
@@ -101,7 +98,7 @@
 				<button
 					type="submit"
 					disabled={saving}
-					class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 				>
 					{saving ? 'Saving…' : 'Save'}
 				</button>
@@ -112,7 +109,9 @@
 			<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
 				The currency is used for new spools that don't name one.
 			</p>
-			{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+			{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
+					{error}
+				</p>{/if}
 		</section>
 
 		<section class="{card} lg:col-span-2">

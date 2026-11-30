@@ -321,7 +321,7 @@
 </script>
 
 {#snippet hintBadge(h: 'missing' | 'check' | null)}
-	{#if h === 'missing'}<span class="ml-1 text-red-600">not found</span>{/if}
+	{#if h === 'missing'}<span class="ml-1 text-red-600 dark:text-red-400">not found</span>{/if}
 	{#if h === 'check'}<span class="ml-1 text-amber-600">check</span>{/if}
 {/snippet}
 
@@ -370,7 +370,7 @@
 		<button
 			type="button"
 			onclick={close}
-			class="rounded-lg px-2 text-2xl leading-none text-slate-500"
+			class="-my-1 flex size-11 items-center justify-center rounded-lg text-2xl leading-none text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
 			aria-label="Close"
 		>
 			×
@@ -381,7 +381,7 @@
 		<div class="space-y-4 p-4">
 			<CatalogSearch onpick={applyCatalog} bind:off={catalogOff} />
 			{#if !catalogOff}
-				<div class="flex items-center gap-3 text-xs text-slate-500 uppercase">
+				<div class="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 uppercase">
 					<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>or
 					<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>
 				</div>
@@ -402,12 +402,12 @@
 			<p class="text-xs text-slate-500 dark:text-slate-400">
 				Rollcall reads the page and fills in what it can. You review everything before saving.
 			</p>
-			{#if error}<p class="text-sm text-red-600" role="alert">{error}</p>{/if}
+			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 			<div class="flex flex-col gap-2 sm:flex-row-reverse">
 				<button
 					type="submit"
 					disabled={parsing}
-					class="rounded-lg bg-orange-600 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+					class="rounded-lg bg-orange-700 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
 				>
 					{parsing ? 'Reading page…' : 'Fetch details'}
 				</button>
@@ -529,7 +529,7 @@
 							class="h-11 w-16 cursor-pointer rounded-lg bg-transparent"
 							aria-label="Pick swatch color"
 						/>
-						<span class="font-mono text-xs text-slate-500">
+						<span class="font-mono text-xs text-slate-500 dark:text-slate-400">
 							{hexTouched ? form.color_hex.toUpperCase() : 'none'}
 						</span>
 					</div>
@@ -632,6 +632,11 @@
 						bind:value={form.tare_weight_g}
 						class={input}
 					/>
+					{#if form.tare_weight_g == null}
+						<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+							Needed to use Weigh. Most plastic spools weigh 150–250 g.
+						</span>
+					{/if}
 				</label>
 				<AcquisitionFields
 					bind:acquisition={form.acquisition}
@@ -670,7 +675,7 @@
 				</label>
 			</section>
 
-			{#if error}<p class="text-sm text-red-600" role="alert">{error}</p>{/if}
+			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 			<div
 				class="sticky bottom-0 -mx-4 flex gap-2 border-t border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
 			>
@@ -684,7 +689,7 @@
 				<button
 					type="submit"
 					disabled={saving}
-					class="flex-1 rounded-lg bg-orange-600 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+					class="flex-1 rounded-lg bg-orange-700 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
 				>
 					{saving ? 'Saving…' : 'Save spool'}
 				</button>

@@ -212,6 +212,7 @@
 				<span class={label}>{f.label}{f.unit ? ` (${f.unit})` : ''}</span>
 				<input
 					type="number"
+					inputmode="decimal"
 					step={f.step}
 					min={f.min}
 					max={f.max}
@@ -233,7 +234,9 @@
 			<input type="checkbox" bind:checked={form.verified} class="size-4 accent-orange-600" />
 			I've printed with these settings and they work
 		</label>
-		{#if formError}<p class="col-span-2 text-sm text-red-600" role="alert">{formError}</p>{/if}
+		{#if formError}<p class="col-span-2 text-sm text-red-600 dark:text-red-400" role="alert">
+				{formError}
+			</p>{/if}
 		<div class="col-span-2 flex justify-end gap-2">
 			<button
 				type="button"
@@ -245,7 +248,7 @@
 			<button
 				type="submit"
 				disabled={saving}
-				class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 			>
 				{saving ? 'Saving…' : 'Save'}
 			</button>
@@ -265,7 +268,7 @@
 					aria-checked={slicer === s.id}
 					onclick={() => pickSlicer(s.id, row)}
 					class="rounded-full px-3 py-1 text-sm font-medium {slicer === s.id
-						? 'bg-orange-600 text-white'
+						? 'bg-orange-700 text-white'
 						: 'ring-1 ring-slate-300 dark:ring-slate-700'}"
 				>
 					{s.name}
@@ -297,10 +300,12 @@
 		{#if values.length}
 			<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-xs">
 				{#each values as v (v.label)}
-					<dt class="text-slate-500">{v.label}</dt>
+					<dt class="text-slate-500 dark:text-slate-400">{v.label}</dt>
 					<dd>
 						<span class="tabular-nums">{v.value}</span>
-						{#if v.from === 'maker'}<span class="text-slate-500">(maker)</span>{/if}
+						{#if v.from === 'maker'}<span class="text-slate-500 dark:text-slate-400">
+								(maker)
+							</span>{/if}
 					</dd>
 				{/each}
 			</dl>
@@ -321,7 +326,7 @@
 			<button
 				type="button"
 				onclick={() => exportRow(row)}
-				class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white"
+				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white"
 			>
 				Download .json
 			</button>
@@ -338,9 +343,9 @@
 	</div>
 
 	{#if loadError}
-		<p class="text-sm text-red-600" role="alert">{loadError}</p>
+		<p class="text-sm text-red-600 dark:text-red-400" role="alert">{loadError}</p>
 	{:else if !loaded}
-		<p class="text-sm text-slate-500">Loading…</p>
+		<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 	{:else}
 		{#if rows.length === 0 && editingId === null}
 			<p class="text-sm text-slate-600 dark:text-slate-400">
@@ -390,7 +395,7 @@
 							{#if setFields(row).length}
 								<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
 									{#each setFields(row) as f (f.key)}
-										<dt class="text-slate-500">{f.label}</dt>
+										<dt class="text-slate-500 dark:text-slate-400">{f.label}</dt>
 										<dd>
 											<span class="font-medium tabular-nums">{formatValue(f, row[f.key]!)}</span>
 											{#if f.fallback?.(filament)}
@@ -402,7 +407,7 @@
 									{/each}
 								</dl>
 							{:else}
-								<p class="mt-1 text-sm text-slate-500">No values yet.</p>
+								<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">No values yet.</p>
 							{/if}
 							{#if row.notes}
 								<p class="mt-2 text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">
@@ -417,7 +422,7 @@
 									<span class="text-sm">Delete these settings?</span>
 									<button
 										type="button"
-										class="ml-2 text-sm font-semibold text-red-600"
+										class="ml-2 text-sm font-semibold text-red-600 dark:text-red-400"
 										onclick={() => remove(row)}
 									>
 										Delete
@@ -432,7 +437,7 @@
 								{:else}
 									<button
 										type="button"
-										class="text-xs font-medium text-slate-500 hover:text-red-600"
+										class="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-600"
 										onclick={() => (confirmDelete = row.id)}
 									>
 										Delete…

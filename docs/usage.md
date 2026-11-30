@@ -92,9 +92,10 @@ Select a spool's color name to open its page. It has:
 ![A spool's page](images/spool-page.png)
 
 - The same weight buttons, plus **Weigh** and **Set remaining**:
-  - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight, so set that first. For an entry with several spools, weigh the one in use; the others count as full.
+  - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight and shows what's left before you save. If the spool has no empty-spool weight yet, Weigh asks for it once and keeps it. For an entry with several spools, weigh the one in use; the others count as full.
   - **Set remaining**: type the remaining weight directly. Rollcall logs the difference as a correction.
-- The full weight history, with **Undo** on the latest change.
+- **Status** and **Location**, which save as soon as you pick one.
+- The weight history, latest first, with **Undo** on the latest change and **Show all** for older ones.
 - **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
 - **Filament**: edit the brand, material, color, swatch, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
 - **Humidity**: hygrometer readings for this spool. See below.
@@ -213,6 +214,8 @@ Rollcall can take the filament each print uses off the right spool by itself, in
 - **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer.
 - **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
 
+Prints you log by hand with **Log print** on a spool's card or page show on the **Prints** page too. Undo on the card or in the spool's history removes the print again, and deleting it on the Prints page puts the filament back.
+
 Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
 
 ![The prints page](images/prints.png)
@@ -274,7 +277,7 @@ Things to know:
 
 ### Set up the slicer script once
 
-1. On the **Prints** page, open **Log prints from your slicer automatically** and download `rollcall-print.py`. It needs Python 3 and nothing else.
+1. On the **Prints** page, open **Or log prints from your slicer with a script** and download `rollcall-print.py`. It needs Python 3 and nothing else.
 2. Create an [API token](#-accounts-and-signing-in) under **Settings › Your account**, and copy it.
 3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the script's path and your token. For example:
 
@@ -360,7 +363,9 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 ## 📊 Dashboard
 
-The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search and filter by material, brand, color, location and [custom fields](#-custom-fields), and tick **Show empty spools** to include used-up ones.
+The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search and filter by material, brand, color, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
+
+The bar at the top of every page links to your spools, printers and equipment, prints, labels and settings.
 
 ![The dashboard](images/dashboard.png)
 
@@ -385,7 +390,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `PUT /api/spools/{id}/custom` | Set a spool's custom values: `{ "<field id>": "value" or null }`. Filter the spool list with `field.<field id>=value` |
 | `GET /api/spools/export.csv`, `POST /api/spools/import` | Your spools as CSV, or add spools from CSV sent as the request body |
 | `GET`, `PUT`, `DELETE /api/spools/{id}` | Read, change, or delete a spool |
-| `POST /api/spools/{id}/weight` | Adjust the weight, log a print, or record a weigh-in |
+| `POST /api/spools/{id}/weight` | Adjust the weight, log a print (listed under prints too), or record a weigh-in; a `correction` with `undoes` set to a print's event puts that print back |
 | `GET /api/spools/{id}/weight-events` | A spool's weight history |
 | `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
 | `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products |

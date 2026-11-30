@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Equipment } from '../api/types';
-import { filterEquipment, KIND_SUGGESTIONS, makerLine, usedIds } from './equipment';
+import { filterEquipment, KIND_SUGGESTIONS, kindLabel, makerLine, usedIds } from './equipment';
 
 describe('equipment', () => {
 	it('suggests kinds for each category', () => {
@@ -54,5 +54,15 @@ describe('equipment', () => {
 		expect(names({ printer: 'p1', include_retired: true })).toEqual(['Nozzle', 'Old nozzle']);
 		expect(names({ printer: 'none' })).toEqual(['Cutters']);
 		expect(names({ q: 'hakko' })).toEqual(['Cutters']);
+	});
+});
+
+describe('kindLabel', () => {
+	it('reads codes as words and keeps what people typed', () => {
+		expect(kindLabel('BUILD_PLATE')).toBe('Build plate');
+		expect(kindLabel('AMS unit')).toBe('AMS unit');
+		expect(kindLabel('nozzle')).toBe('Nozzle');
+		expect(kindLabel('  ')).toBeNull();
+		expect(kindLabel(null)).toBeNull();
 	});
 });

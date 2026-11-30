@@ -27,7 +27,7 @@
 	const button =
 		'inline-block rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
 	const primary =
-		'rounded-lg bg-orange-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
+		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 <h2 class="font-semibold">Spreadsheet</h2>
@@ -70,4 +70,6 @@
 {#if notice}<p class="mt-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">
 		{notice}
 	</p>{/if}
-{#if error}<p class="mt-2 text-sm break-words text-red-600" role="alert">{error}</p>{/if}
+{#if error}<p class="mt-2 text-sm break-words text-red-600 dark:text-red-400" role="alert">
+		{error}
+	</p>{/if}

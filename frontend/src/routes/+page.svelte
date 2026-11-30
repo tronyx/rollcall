@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { asset, resolve } from '$app/paths';
+	import { resolve } from '$app/paths';
+	import { replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Brand,
@@ -16,7 +18,14 @@
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
 	import StatTiles from '#lib/components/StatTiles.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import {
+		filtering,
+		fromParams,
+		sortSpools,
+		toParams,
+		type SpoolSort
+	} from '#lib/util/spoolList.ts';
 
 	let spools = $state<Spool[]>([]);
 	let stats = $state<InventoryStats | null>(null);
@@ -24,7 +33,12 @@
 	let materials = $state<Material[]>([]);
 	let locations = $state<Location[]>([]);
 	let customFields = $state<CustomField[]>([]);
-	let filter = $state<SpoolFilter>({});
+	// Filters and sort live in the address, so coming Back from a spool keeps them.
+	const initial = fromParams(page.url.searchParams);
+	let filter = $state<SpoolFilter>(initial.filter);
+	let sort = $state<SpoolSort>(initial.sort);
+	const shown = $derived(sortSpools(spools, sort));
+	const narrowed = $derived(filtering(filter));
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let addOpen = $state(false);
@@ -90,7 +104,13 @@
 	// Reload when filters change, debounced so typing in search doesn't spam the API.
 	$effect(() => {
 		const snapshot = $state.snapshot(filter) as SpoolFilter;
-		const t = setTimeout(() => loadSpools(snapshot), 200);
+		const query = toParams(snapshot, sort);
+		const t = setTimeout(() => {
+			loadSpools(snapshot);
+			untrack(() => {
+				if (query !== page.url.search) replaceState(resolve('/') + query, page.state);
+			});
+		}, 200);
 		return () => clearTimeout(t);
 	});
 
@@ -116,49 +136,21 @@
 	<title>Rollcall</title>
 </svelte:head>
 
-<header class="mb-4 flex items-center justify-between gap-2">
-	<h1 class="flex items-center gap-2 text-xl font-bold tracking-tight">
-		<img src={asset('logo-mark.svg')} alt="" class="h-8 w-auto" /> Rollcall
-	</h1>
-	<nav class="flex items-center gap-2 sm:gap-3" aria-label="Pages">
+<div class="mb-4 flex items-center justify-between gap-2">
+	<h1 class="text-xl font-bold tracking-tight">Your spools</h1>
+	<div class="flex items-center gap-2">
 		<NfcScanButton
 			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		/>
-		<a
-			href={resolve('/equipment')}
-			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-		>
-			<span aria-hidden="true">🧰</span><span class="sr-only md:not-sr-only md:ml-1">
-				Equipment
-			</span>
-		</a>
-		<a
-			href={resolve('/prints')}
-			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-		>
-			<span aria-hidden="true">🧾</span><span class="sr-only md:not-sr-only md:ml-1">Prints</span>
-		</a>
-		<a
-			href={resolve('/labels')}
-			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-		>
-			<span aria-hidden="true">🏷️</span><span class="sr-only md:not-sr-only md:ml-1">Labels</span>
-		</a>
-		<a
-			href={resolve('/settings')}
-			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-		>
-			<span aria-hidden="true">⚙️</span><span class="sr-only md:not-sr-only md:ml-1">Settings</span>
-		</a>
 		<button
 			type="button"
 			onclick={() => (addOpen = true)}
-			class="hidden rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-orange-700 sm:block"
+			class="hidden rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-orange-800 sm:block"
 		>
 			+ Add spool
 		</button>
-	</nav>
-</header>
+	</div>
+</div>
 
 <div class="space-y-4">
 	{#if pendingPrints}
@@ -175,7 +167,17 @@
 		lowStockActive={!!filter.low_stock}
 		onLowStock={() => (filter.low_stock = !filter.low_stock)}
 	/>
-	<FilterBar bind:filter {brands} {materials} {locations} fields={customFields} />
+	{#if loading || spools.length || narrowed || filter.include_empty || (stats?.spools_in_stock ?? 0) + (stats?.spools_empty ?? 0) > 0}
+		<FilterBar
+			bind:filter
+			bind:sort
+			count={loading ? null : spools.length}
+			{brands}
+			{materials}
+			{locations}
+			fields={customFields}
+		/>
+	{/if}
 
 	{#if error}
 		<p
@@ -187,28 +189,46 @@
 	{/if}
 
 	{#if loading}
-		<p class="py-12 text-center text-slate-500">Loading spools…</p>
+		<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading spools…</p>
 	{:else if spools.length === 0}
 		<div
-			class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
+			class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-slate-700"
 		>
-			<p class="font-medium">No spools match.</p>
-			<p class="mt-1 text-sm text-slate-500">Add one from a product link, or clear the filters.</p>
+			{#if narrowed}
+				<p class="font-medium">No spools match.</p>
+				<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+					Try fewer filters, or Clear filters above.
+				</p>
+			{:else}
+				<p class="font-medium">No spools yet</p>
+				<p class="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
+					Add your first one: search the community catalog by brand and color, paste a product link,
+					or type it in.
+				</p>
+				<button
+					type="button"
+					onclick={() => (addOpen = true)}
+					class="mt-4 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800"
+				>
+					+ Add spool
+				</button>
+			{/if}
 		</div>
 	{:else}
 		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-			{#each spools as spool (spool.id)}
+			{#each shown as spool (spool.id)}
 				<SpoolCard {spool} {onChanged} />
 			{/each}
 		</div>
 	{/if}
 </div>
 
-<!-- Thumb-reachable add button on phones. -->
+<!-- Thumb-reachable add button on phones, with room below the last card. -->
+<div class="h-20 sm:hidden" aria-hidden="true"></div>
 <button
 	type="button"
 	onclick={() => (addOpen = true)}
-	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] rounded-full bg-orange-600 px-5 py-3.5 font-semibold text-white shadow-lg sm:hidden"
+	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] rounded-full bg-orange-700 px-5 py-3.5 font-semibold text-white shadow-lg sm:hidden"
 	aria-label="Add spool"
 >
 	+ Add spool

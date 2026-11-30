@@ -24,7 +24,7 @@
 
 <!-- A spool seen from the side: colored ring around a hub. -->
 <span
-	class="relative inline-flex shrink-0 items-center justify-center rounded-full shadow-inner ring-1 ring-black/10 dark:ring-white/15 {sizes[
+	class="relative inline-flex shrink-0 items-center justify-center rounded-full shadow-inner ring-1 ring-black/10 dark:ring-white/40 {sizes[
 		size
 	]}"
 	style:background={fill}
