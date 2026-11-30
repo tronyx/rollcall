@@ -124,7 +124,7 @@
 	const button =
 		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
 	const primary =
-		'rounded-lg bg-orange-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
+		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 	const danger =
 		'rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50';
 	const warning = 'text-xs text-red-700 dark:text-red-300';
@@ -153,6 +153,7 @@
 			<span class={label}>Every (hours)</span>
 			<input
 				type="number"
+				inputmode="numeric"
 				min="1"
 				max="720"
 				step="1"
@@ -166,6 +167,7 @@
 			<span class={label}>Keep the last</span>
 			<input
 				type="number"
+				inputmode="numeric"
 				min="1"
 				max="365"
 				step="1"
@@ -185,7 +187,7 @@
 {#if notice}<p class="mt-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">
 		{notice}
 	</p>{/if}
-{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 
 {#if settings}
 	{#if backups.length}

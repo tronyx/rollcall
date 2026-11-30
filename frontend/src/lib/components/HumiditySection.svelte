@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
+	import { autofocus } from '#lib/actions/focus.ts';
 	import type { HumidityReading } from '#lib/api/types.ts';
 	import {
 		dateTime,
@@ -65,7 +66,10 @@
 		}
 	}
 
+	let confirmId = $state<string | null>(null);
+
 	async function remove(r: HumidityReading) {
+		confirmId = null;
 		try {
 			await api.deleteHumidity(r.id);
 			readings = readings.filter((x) => x.id !== r.id);
@@ -122,7 +126,7 @@
 		{/if}
 	</div>
 
-	{#if error}<p class="mb-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+	{#if error}<p class="mb-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 
 	{#if adding}
 		<form
@@ -178,7 +182,7 @@
 				<button
 					type="submit"
 					disabled={saving}
-					class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 				>
 					{saving ? 'Saving…' : 'Save'}
 				</button>
@@ -187,7 +191,7 @@
 	{/if}
 
 	{#if !loaded && !error}
-		<p class="text-sm text-slate-500">Loading…</p>
+		<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 	{:else if loaded && !readings.length}
 		<p class="text-sm text-slate-600 dark:text-slate-400">
 			Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying.
@@ -220,24 +224,44 @@
 				</svg>
 			{/if}
 		</div>
-		<p class="text-xs text-slate-500">{dateTime(latest.measured_at)}</p>
+		<p class="text-xs text-slate-500 dark:text-slate-400">{dateTime(latest.measured_at)}</p>
 		<ul class="mt-3 divide-y divide-slate-100 text-sm dark:divide-slate-800">
 			{#each shown as r (r.id)}
 				<li class="flex items-center justify-between gap-2 py-1.5">
 					<span class="min-w-0">
 						<span class="font-medium tabular-nums">{r.humidity_pct}%</span>
 						{#if r.temperature_c != null}
-							<span class="text-slate-500 tabular-nums"> · {r.temperature_c}°C</span>
+							<span class="text-slate-500 dark:text-slate-400 tabular-nums">
+								· {r.temperature_c}°C
+							</span>
 						{/if}
-						<span class="block truncate text-xs text-slate-500">
+						<span class="block truncate text-xs text-slate-500 dark:text-slate-400">
 							{dateTime(r.measured_at)}{r.note ? ` · ${r.note}` : ''}
 						</span>
 					</span>
-					{#if !readonly}
+					{#if !readonly && confirmId === r.id}
+						<span class="flex shrink-0 items-center gap-1">
+							<button
+								type="button"
+								class="rounded-lg bg-red-700 px-2 py-1 text-xs font-semibold text-white"
+								onclick={() => remove(r)}
+								use:autofocus
+							>
+								Delete
+							</button>
+							<button
+								type="button"
+								class="rounded-lg px-2 py-1 text-xs ring-1 ring-slate-300 dark:ring-slate-700"
+								onclick={() => (confirmId = null)}
+							>
+								Keep
+							</button>
+						</span>
+					{:else if !readonly}
 						<button
 							type="button"
-							class="shrink-0 text-xs font-medium text-slate-500 hover:text-red-600"
-							onclick={() => remove(r)}
+							class="shrink-0 rounded px-2 py-1 text-xs font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+							onclick={() => (confirmId = r.id)}
 							aria-label="Delete the {r.humidity_pct}% reading"
 						>
 							Delete

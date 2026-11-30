@@ -1,5 +1,4 @@
 <script lang="ts">
-	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -20,6 +19,9 @@
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
 	import NfcWriteButton from '#lib/components/NfcWriteButton.svelte';
 	import { openSpoolTag } from '#lib/util/openspool.ts';
+	import { spoolUpdate } from '#lib/util/spoolUpdate.ts';
+	import { autofocus } from '#lib/actions/focus.ts';
+	import { locationLabel } from '#lib/util/locations.ts';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import TunedSettingsSection from '#lib/components/TunedSettingsSection.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -55,6 +57,11 @@
 	let actionError = $state<string | null>(null);
 	let mode = $state<'print' | 'weigh' | 'set' | null>(null);
 	let amount = $state<number | null>(null);
+	/** The empty spool weight, asked for with the first weigh-in. */
+	let tare = $state<number | null>(null);
+	// Long histories fold, so the spool's details stay close on a phone.
+	let allHistory = $state(false);
+	const HISTORY_SHOWN = 8;
 	let printName = $state('');
 	let confirmDelete = $state(false);
 	let duplicates = $state<Spool[]>([]);
@@ -130,6 +137,7 @@
 	function openMode(m: typeof mode) {
 		mode = mode === m ? null : m;
 		amount = m === 'set' && spool ? spool.remaining_weight_g : null;
+		tare = null;
 		printName = '';
 		actionError = null;
 	}
@@ -146,6 +154,10 @@
 				print_name: printName.trim() || undefined
 			});
 		} else if (mode === 'weigh') {
+			if (spool.tare_weight_g == null) {
+				if (tare === null || Number.isNaN(tare) || tare < 0) return;
+				if (!(await quickSave({ tare_weight_g: tare }))) return;
+			}
 			ok = await adjust({ kind: 'weigh_in', gross_reading_g: amount });
 		} else if (mode === 'set') {
 			const delta = Math.round((amount - spool.remaining_weight_g) * 10) / 10;
@@ -157,6 +169,33 @@
 		}
 		if (ok) mode = null;
 	}
+
+	/** Saves a few fields of the spool straight away, without the edit form. */
+	async function quickSave(changes: Parameters<typeof spoolUpdate>[1]) {
+		if (!spool) return false;
+		busy = true;
+		actionError = null;
+		try {
+			spool = await api.updateSpool(spool.id, spoolUpdate(spool, changes));
+			return true;
+		} catch (e) {
+			actionError = e instanceof ApiError ? e.message : 'Could not save the change.';
+			return false;
+		} finally {
+			busy = false;
+		}
+	}
+
+	/** What a weigh-in or a new remaining weight would leave, before saving. */
+	const preview = $derived.by(() => {
+		if (!spool || amount === null || Number.isNaN(amount)) return null;
+		if (mode === 'weigh') {
+			const t = spool.tare_weight_g ?? tare;
+			return t === null || Number.isNaN(t) ? null : Math.max(0, amount - t);
+		}
+		if (mode === 'print') return Math.max(0, spool.remaining_weight_g - amount);
+		return null;
+	});
 
 	function undo(ev: WeightEvent) {
 		adjust({ kind: 'correction', delta_g: -ev.delta_g, note: `Undo event ${ev.id}` });
@@ -200,8 +239,10 @@
 	<title>{spool ? `${spool.color_name} · ${spool.brand_name}` : 'Spool'} · Rollcall</title>
 </svelte:head>
 
-<nav class="mb-4 flex items-center justify-between gap-3">
-	<DashboardButton />
+<!-- Escape closes the weigh, print or set form. -->
+<svelte:window onkeydown={(e) => e.key === 'Escape' && mode && (mode = null)} />
+
+<div class="mb-4 flex items-center justify-end gap-3">
 	{#if spool}
 		<span class="flex flex-wrap justify-end gap-2">
 			<NfcWriteButton
@@ -216,7 +257,7 @@
 			<a href="{resolve('/labels')}?ids={spool.id}" class={navButton}>🏷️ Print label</a>
 		</span>
 	{/if}
-</nav>
+</div>
 
 {#if loadError}
 	<p
@@ -226,7 +267,7 @@
 		{loadError}
 	</p>
 {:else if !spool}
-	<p class="py-12 text-center text-slate-500">Loading spool…</p>
+	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading spool…</p>
 {:else}
 	<div class="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 		<div class="space-y-4">
@@ -246,6 +287,13 @@
 							>
 								{spool.status}
 							</span>
+							{#if spool.is_low_stock && spool.remaining_weight_g > 0}
+								<span
+									class="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-900/60 dark:text-red-200"
+								>
+									low
+								</span>
+							{/if}
 						</div>
 						<p class="text-sm text-slate-600 dark:text-slate-400">
 							{spool.brand_name} · {spool.material_code}{spool.product_name
@@ -253,7 +301,7 @@
 								: ''} · {spool.diameter_mm} mm
 						</p>
 						<p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
-							{#if spool.location_name}<span>📍 {spool.location_name}</span>{/if}
+							{#if spool.location_name && !canEdit}<span>📍 {spool.location_name}</span>{/if}
 							{#if spool.owner_username}<span>
 									{spool.owner_username}'s spool{spool.access === 'view'
 										? ', shared with you to view'
@@ -266,7 +314,11 @@
 
 				<div class="mt-4">
 					<div class="flex items-baseline justify-between">
-						<span class="text-3xl font-bold tabular-nums" class:text-red-600={spool.is_low_stock}>
+						<span
+							class="text-3xl font-bold tabular-nums {spool.is_low_stock
+								? 'text-red-600 dark:text-red-400'
+								: ''}"
+						>
 							{grams(spool.remaining_weight_g)}
 						</span>
 						<span class="text-sm text-slate-500 tabular-nums dark:text-slate-400">
@@ -281,6 +333,7 @@
 						aria-valuemin={0}
 						aria-valuemax={100}
 						aria-label="Filament remaining"
+						aria-valuetext="{pct}%{spool.is_low_stock ? ', low stock' : ''}"
 					>
 						<div
 							class="h-full rounded-full transition-all {levelColor(pct, spool.is_low_stock)}"
@@ -290,6 +343,24 @@
 				</div>
 
 				<div class="mt-4 flex flex-wrap gap-2" class:hidden={!canEdit}>
+					<button
+						type="button"
+						class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-800 disabled:opacity-40 active:scale-95"
+						disabled={busy}
+						aria-expanded={mode === 'weigh'}
+						onclick={() => openMode('weigh')}
+					>
+						⚖️ Weigh
+					</button>
+					<button
+						type="button"
+						class={btn}
+						disabled={busy}
+						aria-expanded={mode === 'print'}
+						onclick={() => openMode('print')}
+					>
+						Log print
+					</button>
 					<button
 						type="button"
 						class={btn}
@@ -306,73 +377,136 @@
 					>
 						−50g
 					</button>
-					<button type="button" class={btn} disabled={busy} onclick={() => openMode('print')}>
-						Log print
-					</button>
 					<button
 						type="button"
 						class={btn}
-						disabled={busy || spool.tare_weight_g == null}
-						title={spool.tare_weight_g == null
-							? 'Set the empty spool weight first'
-							: 'Enter what the scale shows'}
-						onclick={() => openMode('weigh')}
+						disabled={busy}
+						aria-expanded={mode === 'set'}
+						onclick={() => openMode('set')}
 					>
-						Weigh
-					</button>
-					<button type="button" class={btn} disabled={busy} onclick={() => openMode('set')}>
 						Set remaining
 					</button>
 				</div>
 
 				{#if mode}
-					<form onsubmit={submitAmount} class="mt-3 flex flex-wrap items-center gap-2">
-						<input
-							type="number"
-							inputmode="decimal"
-							step="0.1"
-							min={mode === 'print' ? 0.1 : 0}
-							bind:value={amount}
-							class="{input} w-40"
-							aria-label={mode === 'print'
-								? 'Grams used'
-								: mode === 'weigh'
-									? 'Scale reading in grams'
-									: 'Remaining grams'}
-							placeholder={mode === 'print'
-								? 'Grams used'
-								: mode === 'weigh'
-									? 'Scale reading (g)'
-									: 'Remaining (g)'}
-							required
-						/>
+					<form onsubmit={submitAmount} class="mt-3 flex flex-wrap items-end gap-2">
+						{#if mode === 'weigh' && spool.tare_weight_g == null}
+							<label class="w-36">
+								<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+									Empty spool (g)
+								</span>
+								<input
+									type="number"
+									inputmode="decimal"
+									step="1"
+									min="0"
+									bind:value={tare}
+									class="{input} mt-1"
+									placeholder="e.g. 250"
+									required
+									use:autofocus
+								/>
+							</label>
+						{/if}
+						<label class="w-40">
+							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+								{mode === 'print'
+									? 'Grams used'
+									: mode === 'weigh'
+										? 'Scale reading (g)'
+										: 'Grams left'}
+							</span>
+							{#key mode}
+								<input
+									type="number"
+									inputmode="decimal"
+									step="0.1"
+									min={mode === 'print' ? 0.1 : 0}
+									bind:value={amount}
+									class="{input} mt-1"
+									required
+									use:autofocus={!(mode === 'weigh' && spool.tare_weight_g == null)}
+								/>
+							{/key}
+						</label>
 						{#if mode === 'print'}
-							<input
-								type="text"
-								bind:value={printName}
-								placeholder="Print name (optional)"
-								aria-label="Print name"
-								class="{input} min-w-0 flex-1"
-							/>
+							<label class="min-w-40 flex-1">
+								<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+									Print name (optional)
+								</span>
+								<input type="text" bind:value={printName} class="{input} mt-1" />
+							</label>
 						{/if}
-						<button
-							type="submit"
-							disabled={busy}
-							class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-						>
-							Save
-						</button>
-						<button type="button" class={btn} onclick={() => (mode = null)}>Cancel</button>
-						{#if mode === 'weigh'}
-							<p class="w-full text-xs text-slate-500 dark:text-slate-400">
-								Weigh the whole spool. Rollcall subtracts the empty spool's {grams(
-									spool.tare_weight_g ?? 0
-								)}.
-							</p>
-						{/if}
+						<div class="flex gap-2">
+							<button
+								type="submit"
+								disabled={busy}
+								class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
+							>
+								Save
+							</button>
+							<button type="button" class={btn} onclick={() => (mode = null)}>Cancel</button>
+						</div>
+						<p class="w-full text-xs text-slate-600 dark:text-slate-300" aria-live="polite">
+							{#if mode === 'weigh'}
+								{spool.tare_weight_g == null
+									? 'Weigh the whole spool. Enter the empty spool weight once (often on the box, or 150 to 250 g for plastic spools); Rollcall keeps it for next time.'
+									: `Weigh the whole spool. Rollcall subtracts the empty spool's ${grams(spool.tare_weight_g)}.`}
+							{:else if mode === 'set'}
+								Grams of filament left, without the spool. It's logged as a correction.
+							{/if}
+							{#if preview !== null}
+								<strong class="ml-1 font-semibold">→ {grams(preview)} left</strong>
+							{/if}
+						</p>
 					</form>
 				{/if}
-				{#if actionError}<p class="mt-2 text-sm text-red-600" role="alert">{actionError}</p>{/if}
+				{#if actionError}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
+						{actionError}
+					</p>{/if}
+				{#if canEdit}
+					<div
+						class="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800"
+					>
+						<label>
+							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+								Status
+							</span>
+							<select
+								class="{input} mt-1"
+								value={spool.status}
+								disabled={busy}
+								onchange={(e) =>
+									quickSave({
+										status: (e.currentTarget as HTMLSelectElement).value as Spool['status']
+									})}
+							>
+								{#each ['sealed', 'active', 'drying', 'empty', 'archived'] as st (st)}
+									<option value={st}>{st[0].toUpperCase() + st.slice(1)}</option>
+								{/each}
+							</select>
+						</label>
+						<label>
+							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+								📍 Location
+							</span>
+							<select
+								class="{input} mt-1"
+								value={spool.location_id ?? ''}
+								disabled={busy}
+								onchange={(e) =>
+									quickSave({
+										location_id: (e.currentTarget as HTMLSelectElement).value || null
+									})}
+							>
+								<option value="">None</option>
+								{#each locations as l (l.id)}
+									<option value={l.id}>{locationLabel(l)}</option>
+								{/each}
+							</select>
+						</label>
+					</div>
+				{/if}
 			</section>
 
 			{#if duplicates.length > 0}
@@ -387,12 +521,12 @@
 			<section class={card}>
 				<h2 class="mb-2 font-semibold">Weight history</h2>
 				{#if !detailsLoaded && events.length === 0}
-					<p class="text-sm text-slate-500">Loading…</p>
+					<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 				{:else if events.length === 0}
-					<p class="text-sm text-slate-500">No changes yet.</p>
+					<p class="text-sm text-slate-500 dark:text-slate-400">No changes yet.</p>
 				{:else}
 					<ul class="divide-y divide-slate-100 text-sm dark:divide-slate-800">
-						{#each events as ev, i (ev.id)}
+						{#each allHistory ? events : events.slice(0, HISTORY_SHOWN) as ev, i (ev.id)}
 							<li class="flex items-center gap-3 py-2">
 								<div class="min-w-0 flex-1">
 									<p class="font-medium">
@@ -406,18 +540,22 @@
 								</div>
 								<div class="text-right tabular-nums">
 									<p
-										class:text-red-600={ev.delta_g < 0}
-										class:text-emerald-600={ev.delta_g > 0}
-										class="font-semibold"
+										class="font-semibold {ev.delta_g < 0
+											? 'text-red-600 dark:text-red-400'
+											: ev.delta_g > 0
+												? 'text-emerald-600 dark:text-emerald-400'
+												: ''}"
 									>
 										{signedGrams(ev.delta_g)}
 									</p>
-									<p class="text-xs text-slate-500">→ {grams(ev.weight_after_g)}</p>
+									<p class="text-xs text-slate-500 dark:text-slate-400">
+										→ {grams(ev.weight_after_g)}
+									</p>
 								</div>
 								{#if canEdit && i === 0 && ev.kind !== 'initial' && ev.delta_g !== 0 && !changesSpoolCount(ev)}
 									<button
 										type="button"
-										class="text-xs font-semibold text-orange-700 dark:text-orange-400"
+										class="-my-1 rounded px-2 py-1 text-sm font-semibold text-orange-700 dark:text-orange-400"
 										disabled={busy}
 										onclick={() => undo(ev)}
 									>
@@ -427,8 +565,19 @@
 							</li>
 						{/each}
 					</ul>
-					{#if events.length === HISTORY_LIMIT}
-						<p class="mt-2 text-xs text-slate-500">Showing the latest {HISTORY_LIMIT} changes.</p>
+					{#if !allHistory && events.length > HISTORY_SHOWN}
+						<button
+							type="button"
+							class="mt-2 text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
+							onclick={() => (allHistory = true)}
+						>
+							Show all {events.length} changes
+						</button>
+					{/if}
+					{#if allHistory && events.length === HISTORY_LIMIT}
+						<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+							Showing the latest {HISTORY_LIMIT} changes.
+						</p>
 					{/if}
 				{/if}
 			</section>
@@ -442,7 +591,8 @@
 					{#if editing !== 'spool' && canEdit}
 						<button
 							type="button"
-							class="text-sm font-semibold text-orange-700 dark:text-orange-400"
+							class="-my-1 rounded px-2 py-1 text-sm font-semibold text-orange-700 dark:text-orange-400"
+							aria-label="Edit this spool"
 							onclick={() => (editing = 'spool')}
 						>
 							Edit
@@ -461,15 +611,17 @@
 					/>
 				{:else}
 					<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-						<dt class="text-slate-500">Net weight</dt>
+						<dt class="text-slate-500 dark:text-slate-400">Net weight</dt>
 						<dd>{netWeight(spool)}</dd>
-						<dt class="text-slate-500">Comes as</dt>
+						<dt class="text-slate-500 dark:text-slate-400">Comes as</dt>
 						<dd>{spool.is_refill ? 'Refill' : 'Spool'}</dd>
-						<dt class="text-slate-500">{spool.is_refill ? 'Reusable spool' : 'Empty spool'}</dt>
+						<dt class="text-slate-500 dark:text-slate-400">
+							{spool.is_refill ? 'Reusable spool' : 'Empty spool'}
+						</dt>
 						<dd>{spool.tare_weight_g != null ? grams(spool.tare_weight_g) : '—'}</dd>
-						<dt class="text-slate-500">Acquired</dt>
+						<dt class="text-slate-500 dark:text-slate-400">Acquired</dt>
 						<dd>{acquiredLine(spool) ?? '—'}</dd>
-						<dt class="text-slate-500">Price</dt>
+						<dt class="text-slate-500 dark:text-slate-400">Price</dt>
 						<dd>
 							{spool.purchase_price != null
 								? `${spool.purchase_price.toFixed(2)} ${spool.currency}`
@@ -482,17 +634,17 @@
 								</span>
 							{/if}
 						</dd>
-						<dt class="text-slate-500">Lot</dt>
+						<dt class="text-slate-500 dark:text-slate-400">Lot</dt>
 						<dd>{spool.lot_number ?? '—'}</dd>
-						<dt class="text-slate-500">Opened</dt>
+						<dt class="text-slate-500 dark:text-slate-400">Opened</dt>
 						<dd>{spool.opened_at ? dateTime(spool.opened_at) : '—'}</dd>
-						<dt class="text-slate-500">Last dried</dt>
+						<dt class="text-slate-500 dark:text-slate-400">Last dried</dt>
 						<dd>{spool.last_dried_at ? dateTime(spool.last_dried_at) : '—'}</dd>
 						{#if spool.emptied_at}
-							<dt class="text-slate-500">Emptied</dt>
+							<dt class="text-slate-500 dark:text-slate-400">Emptied</dt>
 							<dd>{dateTime(spool.emptied_at)}</dd>
 						{/if}
-						<dt class="text-slate-500">Added</dt>
+						<dt class="text-slate-500 dark:text-slate-400">Added</dt>
 						<dd>{dateTime(spool.created_at)}</dd>
 					</dl>
 					{#if spool.notes}
@@ -511,7 +663,8 @@
 						{#if editing !== 'filament' && isOwner}
 							<button
 								type="button"
-								class="text-sm font-semibold text-orange-700 dark:text-orange-400"
+								class="-my-1 rounded px-2 py-1 text-sm font-semibold text-orange-700 dark:text-orange-400"
+								aria-label="Edit the filament"
 								onclick={() => (editing = 'filament')}
 							>
 								Edit
@@ -528,25 +681,25 @@
 						/>
 					{:else}
 						<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-							<dt class="text-slate-500">Nozzle</dt>
+							<dt class="text-slate-500 dark:text-slate-400">Nozzle</dt>
 							<dd>{range(filament.nozzle_temp_min_c, filament.nozzle_temp_max_c, '°C') ?? '—'}</dd>
-							<dt class="text-slate-500">Bed</dt>
+							<dt class="text-slate-500 dark:text-slate-400">Bed</dt>
 							<dd>{range(filament.bed_temp_min_c, filament.bed_temp_max_c, '°C') ?? '—'}</dd>
-							<dt class="text-slate-500">Speed</dt>
+							<dt class="text-slate-500 dark:text-slate-400">Speed</dt>
 							<dd>
 								{range(filament.print_speed_min_mm_s, filament.print_speed_max_mm_s, ' mm/s') ??
 									'—'}
 							</dd>
-							<dt class="text-slate-500">Drying</dt>
+							<dt class="text-slate-500 dark:text-slate-400">Drying</dt>
 							<dd>
 								{filament.drying_temp_c != null
 									? `${filament.drying_temp_c}°C${filament.drying_time_min ? ` for ${filament.drying_time_min} min` : ''}`
 									: '—'}
 							</dd>
-							<dt class="text-slate-500">TD value</dt>
+							<dt class="text-slate-500 dark:text-slate-400">TD value</dt>
 							<dd>{filament.td_value ?? '—'}</dd>
 							{#if filament.source_url}
-								<dt class="text-slate-500">Product page</dt>
+								<dt class="text-slate-500 dark:text-slate-400">Product page</dt>
 								<dd class="truncate">
 									<a
 										href={filament.source_url}
@@ -560,7 +713,7 @@
 							{/if}
 						</dl>
 						{#if sharedCount !== null && sharedCount > 1}
-							<p class="mt-3 text-xs text-slate-500">
+							<p class="mt-3 text-xs text-slate-500 dark:text-slate-400">
 								{sharedCount} spools share this filament's details.
 							</p>
 						{/if}
@@ -599,17 +752,28 @@
 			<section class={card} class:hidden={!isOwner}>
 				{#if confirmDelete}
 					<p class="text-sm">
-						Delete this spool and its weight history? This can't be undone. To keep the history, set
-						the status to <em>archived</em> instead.
+						Delete this {spool.spool_count > 1 ? `entry (${spool.spool_count} spools)` : 'spool'} and
+						its weight history? This can't be undone. To keep the history, archive it instead.
 					</p>
-					<div class="mt-3 flex gap-2">
+					<div class="mt-3 flex flex-wrap gap-2">
 						<button
 							type="button"
 							disabled={busy}
 							onclick={remove}
-							class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+							class="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+							use:autofocus
 						>
-							Delete spool
+							Delete
+						</button>
+						<button
+							type="button"
+							class={btn}
+							disabled={busy}
+							onclick={async () => {
+								if (await quickSave({ status: 'archived' })) confirmDelete = false;
+							}}
+						>
+							Archive instead
 						</button>
 						<button type="button" class={btn} onclick={() => (confirmDelete = false)}>
 							Cancel
@@ -618,10 +782,10 @@
 				{:else}
 					<button
 						type="button"
-						class="text-sm font-semibold text-red-600"
+						class="text-sm font-semibold text-red-600 dark:text-red-400"
 						onclick={() => (confirmDelete = true)}
 					>
-						Delete spool…
+						Delete {spool.spool_count > 1 ? 'entry' : 'spool'}…
 					</button>
 				{/if}
 			</section>

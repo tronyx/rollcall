@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPrinter, Printer } from '#lib/api/types.ts';
+	import { autofocus } from '#lib/actions/focus.ts';
 
 	let {
 		printers = $bindable(),
@@ -59,10 +60,12 @@
 			notes: form.notes?.trim() || null
 		};
 		try {
-			if (editingId === 'new') await api.createPrinter(body);
-			else if (editingId) await api.updatePrinter(editingId, body);
+			const added = editingId === 'new' ? await api.createPrinter(body) : null;
+			if (editingId && editingId !== 'new') await api.updatePrinter(editingId, body);
 			// Reload: a new default clears the flag on the others.
 			printers = await api.printers();
+			// Show the new printer, so it can be connected right away.
+			if (added) selected = added.id;
 			if (editingId !== 'new') onchange?.();
 			editingId = null;
 		} catch (err) {
@@ -118,6 +121,7 @@
 			<span class={label}>Nozzle (mm)</span>
 			<input
 				type="number"
+				inputmode="decimal"
 				step="0.05"
 				min="0.1"
 				bind:value={form.nozzle_diameter_mm}
@@ -143,7 +147,7 @@
 			<button
 				type="submit"
 				disabled={busy}
-				class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 			>
 				{editingId === 'new' ? 'Add' : 'Save'}
 			</button>
@@ -152,21 +156,19 @@
 {/snippet}
 
 <div class="mb-1 flex items-center justify-between">
-	<h2 class="font-semibold">🖨️ Printers</h2>
+	<h2 class="font-semibold"><span aria-hidden="true">🖨️</span> Printers</h2>
 	{#if editingId !== 'new'}
 		<button type="button" class={link} onclick={startAdd}>+ Add printer</button>
 	{/if}
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-	Add your printers here, then add the equipment and accessories for each one. Tuned settings are
-	kept per printer too. Select a printer to see its items and connect it, and select it again or
-	pick All printers to see everything.
+	Select a printer to see its equipment and to connect it, so Rollcall logs its prints.
 </p>
 
 {#if editingId === 'new'}{@render editor()}{/if}
 
 {#if printers.length === 0 && editingId !== 'new'}
-	<p class="py-2 text-sm text-slate-500">No printers yet.</p>
+	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No printers yet.</p>
 {/if}
 <ul class="divide-y divide-slate-100 dark:divide-slate-800">
 	{#if printers.length > 0}
@@ -202,16 +204,21 @@
 					>
 						<p class="font-medium">
 							{p.name}
-							{#if linked[p.id]}
-								<span
-									class="ml-1 inline-block size-2 rounded-full {linked[p.id] === 'online'
-										? 'bg-emerald-500'
-										: linked[p.id] === 'offline'
-											? 'bg-red-500'
-											: 'bg-amber-400'}"
-									title={linked[p.id] === 'online' ? 'Connected' : 'Not connected'}
-								></span>
-							{/if}
+							<span
+								class="ml-1 rounded-full px-2 py-0.5 text-xs font-medium {linked[p.id] === 'online'
+									? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+									: linked[p.id]
+										? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+										: 'text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600'}"
+							>
+								{linked[p.id] === 'online'
+									? 'connected'
+									: linked[p.id] === 'offline'
+										? 'offline'
+										: linked[p.id]
+											? 'connecting'
+											: 'not connected'}
+							</span>
 							{#if p.is_default}
 								<span
 									class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
@@ -229,22 +236,36 @@
 					</button>
 					{#if confirmId === p.id}
 						<span class="text-xs text-slate-500 dark:text-slate-400">
-							Its items stay, for any printer. Its tuned settings go.
+							Delete {p.name}? Its items stay, for any printer. Its tuned settings go.
 						</span>
 						<button
 							type="button"
-							class="text-sm font-semibold text-red-600"
+							class="rounded-lg bg-red-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
 							disabled={busy}
 							onclick={() => remove(p.id)}
+							use:autofocus
 						>
 							Delete
 						</button>
-						<button type="button" class="text-sm" onclick={() => (confirmId = null)}>Cancel</button>
-					{:else}
-						<button type="button" class={link} onclick={() => startEdit(p)}>Edit</button>
 						<button
 							type="button"
-							class="text-sm text-slate-500 hover:text-red-600"
+							class="rounded-lg px-3 py-1.5 text-sm ring-1 ring-slate-300 dark:ring-slate-700"
+							onclick={() => (confirmId = null)}
+						>
+							Cancel
+						</button>
+					{:else}
+						<button
+							type="button"
+							class="{link} rounded px-2 py-2"
+							aria-label="Edit {p.name}"
+							onclick={() => startEdit(p)}
+						>
+							Edit
+						</button>
+						<button
+							type="button"
+							class="rounded px-2 py-2 text-sm text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
 							aria-label="Delete {p.name}"
 							onclick={() => (confirmId = p.id)}
 						>
@@ -256,4 +277,4 @@
 		</li>
 	{/each}
 </ul>
-{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}

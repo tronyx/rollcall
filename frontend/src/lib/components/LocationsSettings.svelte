@@ -190,7 +190,13 @@
 		</label>
 		<label>
 			<span class={label}>Order</span>
-			<input type="number" step="1" bind:value={form.sort_order} class="{input} mt-1" />
+			<input
+				type="number"
+				inputmode="numeric"
+				step="1"
+				bind:value={form.sort_order}
+				class="{input} mt-1"
+			/>
 		</label>
 		<label class="col-span-2 sm:col-span-3">
 			<span class={label}>Description</span>
@@ -207,7 +213,7 @@
 			<button
 				type="submit"
 				disabled={busy}
-				class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 			>
 				{editingId === 'new' ? 'Add' : 'Save'}
 			</button>
@@ -228,7 +234,7 @@
 {#if editingId === 'new'}{@render editor()}{/if}
 
 {#if own.length === 0 && editingId !== 'new'}
-	<p class="py-2 text-sm text-slate-500">No locations yet.</p>
+	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No locations yet.</p>
 {/if}
 <ul class="divide-y divide-slate-100 dark:divide-slate-800">
 	{#each own as l (l.id)}
@@ -249,7 +255,7 @@
 						</span>
 						<button
 							type="button"
-							class="text-sm font-semibold text-red-600"
+							class="text-sm font-semibold text-red-600 dark:text-red-400"
 							disabled={busy}
 							onclick={() => remove(l.id)}
 						>
@@ -268,7 +274,7 @@
 						<button type="button" class={link} onclick={() => startEdit(l)}>Edit</button>
 						<button
 							type="button"
-							class="text-sm text-slate-500 hover:text-red-600"
+							class="text-sm text-slate-500 dark:text-slate-400 hover:text-red-600"
 							aria-label="Delete {l.name}"
 							onclick={() => (confirmId = l.id)}
 						>
@@ -298,7 +304,7 @@
 								</select>
 								<button
 									type="button"
-									class="text-sm text-slate-500 hover:text-red-600"
+									class="text-sm text-slate-500 dark:text-slate-400 hover:text-red-600"
 									disabled={busy}
 									onclick={() => removeShare(l.id, sh.user_id)}
 								>
@@ -324,7 +330,7 @@
 							<button
 								type="submit"
 								disabled={busy || !shareName.trim()}
-								class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+								class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 							>
 								Share
 							</button>
@@ -348,7 +354,7 @@
 				</div>
 				<button
 					type="button"
-					class="text-sm text-slate-500 hover:text-red-600"
+					class="text-sm text-slate-500 dark:text-slate-400 hover:text-red-600"
 					disabled={busy}
 					onclick={() => session.user && removeShare(l.id, session.user.id)}
 				>
@@ -358,4 +364,4 @@
 		{/each}
 	</ul>
 {/if}
-{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}

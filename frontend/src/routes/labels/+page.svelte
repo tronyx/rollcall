@@ -1,5 +1,4 @@
 <script lang="ts">
-	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -216,17 +215,13 @@
 </svelte:head>
 
 <div class="space-y-4 print:hidden">
-	<nav>
-		<DashboardButton />
-	</nav>
-
 	<header class="flex flex-wrap items-center justify-between gap-3">
-		<h1 class="text-xl font-bold tracking-tight">🏷️ Labels</h1>
+		<h1 class="text-xl font-bold tracking-tight"><span aria-hidden="true">🏷️</span> Labels</h1>
 		<button
 			type="button"
 			onclick={() => window.print()}
 			disabled={!chosen.length || !baseOk}
-			class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-700 disabled:opacity-50"
+			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50"
 		>
 			🖨️ Print {chosen.length}
 			{chosen.length === 1 ? 'label' : 'labels'}
@@ -317,7 +312,7 @@
 						type="button"
 						disabled={designBusy || !draftName.trim()}
 						onclick={() => saveDesign(false)}
-						class="rounded-lg bg-orange-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+						class="rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
 					>
 						{template ? 'Save' : 'Save template'}
 					</button>
@@ -358,7 +353,9 @@
 					</button>
 				</div>
 			</div>
-			{#if designError}<p class="text-sm text-red-600" role="alert">{designError}</p>{/if}
+			{#if designError}<p class="text-sm text-red-600 dark:text-red-400" role="alert">
+					{designError}
+				</p>{/if}
 			<div class="grid gap-4 lg:grid-cols-[1fr_auto]">
 				<LabelDesigner bind:design={draft} {customFields} />
 				{#if previewed[0] && baseOk}
@@ -427,9 +424,9 @@
 				</button>
 			</div>
 			{#if loading}
-				<p class="py-6 text-center text-sm text-slate-500">Loading spools…</p>
+				<p class="py-6 text-center text-sm text-slate-500 dark:text-slate-400">Loading spools…</p>
 			{:else if !shown.length}
-				<p class="py-6 text-center text-sm text-slate-500">No spools match.</p>
+				<p class="py-6 text-center text-sm text-slate-500 dark:text-slate-400">No spools match.</p>
 			{:else}
 				<ul class="mt-3 grid max-h-96 gap-1 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
 					{#each shown as s (s.id)}

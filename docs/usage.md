@@ -92,9 +92,10 @@ Select a spool's color name to open its page. It has:
 ![A spool's page](images/spool-page.png)
 
 - The same weight buttons, plus **Weigh** and **Set remaining**:
-  - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight, so set that first. For an entry with several spools, weigh the one in use; the others count as full.
+  - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight and shows what's left before you save. If the spool has no empty-spool weight yet, Weigh asks for it once and keeps it. For an entry with several spools, weigh the one in use; the others count as full.
   - **Set remaining**: type the remaining weight directly. Rollcall logs the difference as a correction.
-- The full weight history, with **Undo** on the latest change.
+- **Status** and **Location**, which save as soon as you pick one.
+- The weight history, latest first, with **Undo** on the latest change and **Show all** for older ones.
 - **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
 - **Filament**: edit the brand, material, color, swatch, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
 - **Humidity**: hygrometer readings for this spool. See below.
@@ -360,7 +361,9 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 ## 📊 Dashboard
 
-The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search and filter by material, brand, color, location and [custom fields](#-custom-fields), and tick **Show empty spools** to include used-up ones.
+The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search and filter by material, brand, color, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
+
+The bar at the top of every page links to your spools, printers and equipment, prints, labels and settings.
 
 ![The dashboard](images/dashboard.png)
 

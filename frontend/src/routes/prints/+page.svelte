@@ -1,5 +1,4 @@
 <script lang="ts">
-	import DashboardButton from '#lib/components/DashboardButton.svelte';
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -147,17 +146,13 @@
 	<title>Prints · Rollcall</title>
 </svelte:head>
 
-<nav class="mb-4">
-	<DashboardButton />
-</nav>
-
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">🧾 Prints</h1>
+	<h1 class="text-xl font-bold tracking-tight"><span aria-hidden="true">🧾</span> Prints</h1>
 	<button
 		type="button"
 		onclick={() => fileInput?.click()}
 		disabled={uploading}
-		class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-700 disabled:opacity-50"
+		class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50"
 	>
 		{uploading ? 'Reading…' : '+ Add from G-code'}
 	</button>
@@ -172,15 +167,17 @@
 	/>
 </header>
 
-<details class="{card} mb-4" open={!loading && prints.length === 0}>
-	<summary class="cursor-pointer font-semibold">Log prints from your slicer automatically</summary>
+<p class="{card} mb-4 text-sm text-slate-700 dark:text-slate-300">
+	<strong>Have a Bambu Lab, Klipper or Prusa printer?</strong>
+	<a href={resolve('/equipment')} class={small}>Connect it on the Printers page</a> and Rollcall logs
+	each print straight from the printer.
+</p>
+
+<details class="{card} mb-4">
+	<summary class="cursor-pointer font-semibold">
+		Or log prints from your slicer with a script
+	</summary>
 	<div class="mt-3 space-y-3 text-sm text-slate-700 dark:text-slate-300">
-		<p>
-			Have a Bambu Lab, Klipper or Prusa printer? <a href={resolve('/equipment')} class={small}>
-				Connect it
-			</a> on the Printers and equipment page instead, and Rollcall logs each print straight from the
-			printer.
-		</p>
 		<p>
 			OrcaSlicer and Bambu Studio can run a script each time they export G-code. Rollcall's script
 			sends the grams of each filament here and deducts them from the right spool. It needs Python
@@ -227,15 +224,14 @@
 	</div>
 </details>
 
-<div class="mb-4 flex gap-1" role="tablist" aria-label="Show">
+<div class="mb-4 flex gap-1" role="group" aria-label="Show">
 	{#each [{ id: false, label: 'All' }, { id: true, label: 'Needs a spool' }] as t (t.label)}
 		<button
 			type="button"
-			role="tab"
-			aria-selected={onlyPending === t.id}
+			aria-pressed={onlyPending === t.id}
 			onclick={() => (onlyPending = t.id)}
 			class="rounded-full px-3 py-1.5 text-sm font-medium {onlyPending === t.id
-				? 'bg-orange-600 text-white'
+				? 'bg-orange-700 text-white'
 				: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 		>
 			{t.label}
@@ -262,14 +258,14 @@
 {/if}
 
 {#if loading}
-	<p class="py-12 text-center text-slate-500">Loading…</p>
+	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else if !shown.length}
 	<div
 		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
 	>
 		<p class="font-medium">{onlyPending ? 'Every print has its spool.' : 'No prints yet.'}</p>
 		{#if !onlyPending}
-			<p class="mt-1 text-sm text-slate-500">
+			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
 				Set up the slicer script above, or add a G-code file you printed.
 			</p>
 		{/if}
@@ -293,7 +289,7 @@
 							Delete and put the filament back?
 							<button
 								type="button"
-								class="ml-2 font-semibold text-red-600"
+								class="ml-2 font-semibold text-red-600 dark:text-red-400"
 								disabled={busy === p.id}
 								onclick={() => removePrint(p)}
 							>
@@ -310,7 +306,7 @@
 					{:else}
 						<button
 							type="button"
-							class="text-xs font-medium text-slate-500 hover:text-red-600"
+							class="-my-1 rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
 							onclick={() => (confirmDelete = p.id)}
 						>
 							Didn't print it…
@@ -349,7 +345,7 @@
 									{/if}
 									<button
 										type="button"
-										class="text-xs font-medium text-slate-500 hover:text-red-600"
+										class="-my-1 rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
 										disabled={busy === k}
 										onclick={() => act(k, () => api.undoPrintSlot(p.id, s.slot))}
 									>
@@ -358,10 +354,10 @@
 								</div>
 							{:else if s.status === 'skipped'}
 								<div class="mt-1 flex items-center justify-between gap-2 pl-9 text-sm">
-									<span class="text-slate-500">Skipped</span>
+									<span class="text-slate-500 dark:text-slate-400">Skipped</span>
 									<button
 										type="button"
-										class="text-xs font-medium text-slate-500"
+										class="-my-1 rounded px-2 py-1 text-sm font-medium text-slate-600 dark:text-slate-400"
 										disabled={busy === k}
 										onclick={() => act(k, () => api.undoPrintSlot(p.id, s.slot))}
 									>
@@ -374,7 +370,7 @@
 									{#if choices.length}
 										<div class="flex flex-wrap gap-2">
 											<select
-												class={select}
+												class="{select} w-full basis-full"
 												aria-label="Spool for slot {s.slot}"
 												value={picked[k] ?? choices[0].id}
 												onchange={(e) => (picked[k] = e.currentTarget.value)}
@@ -387,7 +383,7 @@
 											</select>
 											<button
 												type="button"
-												class="rounded-lg bg-orange-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+												class="rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
 												disabled={busy === k}
 												onclick={() => log(p, s)}
 											>
@@ -417,7 +413,7 @@
 											</label>
 										{/if}
 									{:else}
-										<p class="text-sm text-slate-500">
+										<p class="text-sm text-slate-500 dark:text-slate-400">
 											No open or sealed spools to take it from.
 											<button
 												type="button"

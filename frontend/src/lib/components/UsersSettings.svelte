@@ -96,7 +96,7 @@
 	const button =
 		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
 	const primary =
-		'rounded-lg bg-orange-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
+		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -162,7 +162,7 @@
 							>
 								Admin
 							</span>{/if}
-						{#if me}<span class="text-xs text-slate-500"> (you)</span>{/if}
+						{#if me}<span class="text-xs text-slate-500 dark:text-slate-400"> (you)</span>{/if}
 						<div class="text-xs text-slate-500 dark:text-slate-400">
 							Joined {dayOf(u.created_at)}
 						</div>
@@ -231,4 +231,4 @@
 {#if notice}<p class="mt-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">
 		{notice}
 	</p>{/if}
-{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}

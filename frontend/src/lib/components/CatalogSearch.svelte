@@ -86,11 +86,13 @@
 			/>
 		</label>
 		{#if error}
-			<p class="text-sm text-red-600" role="alert">{error}</p>
+			<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>
 		{:else if searching && !results.length}
-			<p class="text-sm text-slate-500">Searching…</p>
+			<p class="text-sm text-slate-500 dark:text-slate-400">Searching…</p>
 		{:else if searched && !results.length}
-			<p class="text-sm text-slate-500">Nothing in the catalog matches. Try fewer words.</p>
+			<p class="text-sm text-slate-500 dark:text-slate-400">
+				Nothing in the catalog matches. Try fewer words.
+			</p>
 		{/if}
 		{#if results.length}
 			<ul

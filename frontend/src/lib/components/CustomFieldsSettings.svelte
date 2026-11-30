@@ -106,7 +106,7 @@
 	const button =
 		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
 	const primary =
-		'rounded-lg bg-orange-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
+		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 {#snippet editor()}
@@ -126,7 +126,13 @@
 		</label>
 		<label>
 			<span class={label}>Order</span>
-			<input type="number" step="1" bind:value={form.sort_order} class={input} />
+			<input
+				type="number"
+				inputmode="numeric"
+				step="1"
+				bind:value={form.sort_order}
+				class={input}
+			/>
 		</label>
 		{#if form.kind === 'choice'}
 			<label class="sm:col-span-3">
@@ -211,4 +217,4 @@
 		<p class="mt-3 text-sm text-slate-500 dark:text-slate-400">No custom fields yet.</p>
 	{/if}
 {/if}
-{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}

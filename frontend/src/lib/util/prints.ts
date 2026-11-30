@@ -40,17 +40,35 @@ export function colorDistance(a: string | null, b: string | null): number {
 
 const IN_USE = new Set(['active', 'drying', 'sealed']);
 
+function words(s: string | null | undefined): string[] {
+	return (s ?? '')
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.filter((w) => w.length > 1);
+}
+
+/** How many of the spool's brand and product words the preset's name has. */
+function nameMatch(profile: string | null, s: Spool): number {
+	const have = new Set(words(profile));
+	if (!have.size) return 0;
+	return [...words(s.brand_name), ...words(s.product_name)].filter((w) => have.has(w)).length;
+}
+
 /**
  * The spools to offer for a slot, likeliest first: the preset's known
- * filament, then the same material, then the closest color. Empty and
- * archived spools, and spools shared with you to view only, are left out.
+ * filament, then the same material, then spools with enough left, then
+ * the brand and product the preset names, then open before sealed, then
+ * the closest color. Empty and archived spools, and spools shared with
+ * you to view only, are left out.
  */
 export function spoolChoices(slot: PrintSlot, spools: Spool[]): Spool[] {
 	const type = slot.filament_type?.toUpperCase() ?? null;
 	const score = (s: Spool) =>
 		(s.filament_id === slot.profile_filament_id ? 0 : 10_000) +
 		(type && s.material_code.toUpperCase().startsWith(type) ? 0 : 1_000) +
-		(s.status === 'sealed' ? 100 : 0) +
+		(s.remaining_weight_g < slot.grams ? 500 : 0) +
+		(nameMatch(slot.profile_name, s) ? -60 : 0) +
+		(s.status === 'sealed' ? 5 : 0) +
 		colorDistance(slot.color_hex, s.color_hex) / 10;
 	return spools
 		.filter((s) => IN_USE.has(s.status) && s.access !== 'view')

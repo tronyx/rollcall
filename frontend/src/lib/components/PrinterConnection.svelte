@@ -185,7 +185,7 @@
 				<label
 					class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 {form.kind ===
 					k.kind
-						? 'bg-orange-600 text-white ring-orange-600'
+						? 'bg-orange-700 text-white ring-orange-700'
 						: 'ring-slate-300 dark:ring-slate-700'}"
 				>
 					<input type="radio" class="sr-only" bind:group={form.kind} value={k.kind} />
@@ -312,7 +312,7 @@
 					</span>
 					<button
 						type="button"
-						class="text-sm font-semibold text-red-600"
+						class="text-sm font-semibold text-red-600 dark:text-red-400"
 						disabled={busy}
 						onclick={remove}
 					>
@@ -324,7 +324,7 @@
 				{:else}
 					<button
 						type="button"
-						class="mr-auto text-sm text-slate-500 hover:text-red-600"
+						class="mr-auto text-sm text-slate-500 dark:text-slate-400 hover:text-red-600"
 						onclick={() => (confirmRemove = true)}
 					>
 						Remove…
@@ -341,7 +341,7 @@
 			<button
 				type="submit"
 				disabled={busy}
-				class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 			>
 				{connection ? 'Save' : 'Connect'}
 			</button>
@@ -355,7 +355,7 @@
 	<button type="button" class={link} onclick={startEdit}>+ Connect this printer</button>
 {:else}
 	{#if status}
-		<p class="flex items-center gap-2 text-sm">
+		<p class="flex items-center gap-2 text-sm" role="status">
 			<span class="size-2.5 shrink-0 rounded-full {status.dot}" aria-hidden="true"></span>
 			{status.text}
 			<span class="text-xs text-slate-500 dark:text-slate-400">· {connection.host}</span>
@@ -370,7 +370,7 @@
 		back to the slicer preset, or waits under Needs a spool on the prints page.
 	</p>
 	{#if trays.length === 0}
-		<p class="text-sm text-slate-500">
+		<p class="text-sm text-slate-500 dark:text-slate-400">
 			{connection.live.state === 'online'
 				? "The printer hasn't reported any filament."
 				: connection.kind !== 'bambu'
@@ -411,4 +411,4 @@
 		</ul>
 	{/if}
 {/if}
-{#if error}<p class="mt-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}

@@ -137,11 +137,11 @@
 					/>
 				</label>
 			{/if}
-			{#if error}<p class="text-sm text-red-600" role="alert">{error}</p>{/if}
+			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 			<button
 				type="submit"
 				disabled={busy}
-				class="w-full rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+				class="w-full rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 			>
 				{busy ? 'One moment…' : registering ? 'Create account' : 'Sign in'}
 			</button>
@@ -173,6 +173,6 @@
 			</p>
 		{/if}
 	{:else if error}
-		<p class="text-sm text-red-600" role="alert">{error}</p>
+		<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>
 	{/if}
 </div>

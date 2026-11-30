@@ -69,13 +69,31 @@ describe('spoolChoices', () => {
 		spool('petg-red-sealed', { material_code: 'PETG', color_hex: '#FF0000', status: 'sealed' }),
 		spool('empty', { material_code: 'PETG', color_hex: '#FF0000', status: 'empty' })
 	];
-	it('ranks material, then open over sealed, then color', () => {
+	it('ranks material, then color, with open just ahead of sealed', () => {
 		expect(spoolChoices(slot({}), spools).map((s) => s.id)).toEqual([
 			'petg-red',
-			'petg-black',
 			'petg-red-sealed',
+			'petg-black',
 			'pla-red'
 		]);
+	});
+	it('passes over spools without enough left', () => {
+		const few = [
+			spool('petg-red-low', { material_code: 'PETG', color_hex: '#FF0000', remaining_weight_g: 5 }),
+			spool('petg-black', { material_code: 'PETG' })
+		];
+		expect(spoolChoices(slot({ grams: 40 }), few)[0].id).toBe('petg-black');
+	});
+	it('prefers the brand the preset names', () => {
+		const two = [
+			spool('generic', { material_code: 'PETG', color_hex: '#FF0000' }),
+			spool('prusament', {
+				material_code: 'PETG',
+				color_hex: '#000000',
+				brand_name: 'Prusament'
+			})
+		];
+		expect(spoolChoices(slot({ profile_name: 'Prusament PETG' }), two)[0].id).toBe('prusament');
 	});
 	it('puts the known filament first', () => {
 		expect(spoolChoices(slot({ profile_filament_id: 'f-pla-red' }), spools)[0].id).toBe('pla-red');

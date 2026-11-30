@@ -162,10 +162,10 @@
 		{/if}
 	</div>
 
-	{#if error}<p class="mb-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+	{#if error}<p class="mb-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 
 	{#if !loaded && !error}
-		<p class="text-sm text-slate-500">Loading…</p>
+		<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 	{:else if loaded && photos.length === 0}
 		<p class="text-sm text-slate-600 dark:text-slate-400">
 			No photos yet. JPEG, PNG, WebP, GIF or AVIF, up to 20 MB each.
@@ -245,7 +245,7 @@
 					type="button"
 					onclick={saveCaption}
 					disabled={busy || caption.trim() === (current.caption ?? '')}
-					class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 				>
 					Save
 				</button>
@@ -261,7 +261,7 @@
 						<span>Delete this photo?</span>
 						<button
 							type="button"
-							class="font-semibold text-red-600"
+							class="font-semibold text-red-600 dark:text-red-400"
 							disabled={busy}
 							onclick={remove}
 						>
@@ -277,7 +277,7 @@
 						{#if !readonly}
 							<button
 								type="button"
-								class="font-medium text-slate-500 hover:text-red-600"
+								class="font-medium text-slate-500 dark:text-slate-400 hover:text-red-600"
 								onclick={() => (confirmDelete = true)}
 							>
 								Delete…

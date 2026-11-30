@@ -81,9 +81,21 @@
 	<fieldset class="col-span-2 sm:col-span-1">
 		<legend class={label}>{title} ({unit})</legend>
 		<div class="flex items-center gap-2">
-			<input type="number" placeholder="min" bind:value={form[minKey]} class={input} />
+			<input
+				type="number"
+				inputmode="decimal"
+				placeholder="min"
+				bind:value={form[minKey]}
+				class={input}
+			/>
 			<span class="mt-1 text-slate-400">–</span>
-			<input type="number" placeholder="max" bind:value={form[maxKey]} class={input} />
+			<input
+				type="number"
+				inputmode="decimal"
+				placeholder="max"
+				bind:value={form[maxKey]}
+				class={input}
+			/>
 		</div>
 	</fieldset>
 {/snippet}
@@ -146,23 +158,52 @@
 	<fieldset class="col-span-2 sm:col-span-1">
 		<legend class={label}>Drying (°C, minutes)</legend>
 		<div class="flex items-center gap-2">
-			<input type="number" placeholder="°C" bind:value={form.drying_temp_c} class={input} />
-			<input type="number" placeholder="min" bind:value={form.drying_time_min} class={input} />
+			<input
+				type="number"
+				inputmode="decimal"
+				placeholder="°C"
+				bind:value={form.drying_temp_c}
+				class={input}
+			/>
+			<input
+				type="number"
+				inputmode="decimal"
+				placeholder="min"
+				bind:value={form.drying_time_min}
+				class={input}
+			/>
 		</div>
 	</fieldset>
 	<label>
 		<span class={label}>TD value (HueForge)</span>
-		<input type="number" step="0.1" min="0.1" max="100" bind:value={form.td_value} class={input} />
+		<input
+			type="number"
+			inputmode="decimal"
+			step="0.1"
+			min="0.1"
+			max="100"
+			bind:value={form.td_value}
+			class={input}
+		/>
 	</label>
 	<label>
 		<span class={label}>Density (g/cm³)</span>
-		<input type="number" step="0.01" min="0.01" bind:value={form.density_g_cm3} class={input} />
+		<input
+			type="number"
+			inputmode="decimal"
+			step="0.01"
+			min="0.01"
+			bind:value={form.density_g_cm3}
+			class={input}
+		/>
 	</label>
 	<label class="col-span-2">
 		<span class={label}>Product page</span>
 		<input type="url" bind:value={form.source_url} class={input} />
 	</label>
-	{#if error}<p class="col-span-2 text-sm text-red-600" role="alert">{error}</p>{/if}
+	{#if error}<p class="col-span-2 text-sm text-red-600 dark:text-red-400" role="alert">
+			{error}
+		</p>{/if}
 	<div class="col-span-2 flex justify-end gap-2">
 		<button
 			type="button"
@@ -174,7 +215,7 @@
 		<button
 			type="submit"
 			disabled={saving}
-			class="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 		>
 			{saving ? 'Saving…' : 'Save'}
 		</button>

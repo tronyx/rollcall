@@ -45,3 +45,13 @@ export function filterEquipment(items: Equipment[], f: EquipmentFilter): Equipme
 				))
 	);
 }
+
+/** "BUILD_PLATE" or "build plate" as "Build plate"; null for no kind. */
+export function kindLabel(kind: string | null | undefined): string | null {
+	if (!kind?.trim()) return null;
+	// A code like BUILD_PLATE reads as words; AMS unit stays as written.
+	const code = /_/.test(kind) && kind === kind.toUpperCase();
+	const k = kind.replace(/_+/g, ' ').trim();
+	const lower = code ? k.toLowerCase() : k;
+	return lower.charAt(0).toUpperCase() + lower.slice(1);
+}

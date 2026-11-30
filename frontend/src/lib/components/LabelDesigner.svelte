@@ -78,6 +78,7 @@
 			<input
 				id="design-w"
 				type="number"
+				inputmode="decimal"
 				min={WIDTH_MM.min}
 				max={WIDTH_MM.max}
 				step="0.5"
@@ -90,6 +91,7 @@
 			<input
 				id="design-h"
 				type="number"
+				inputmode="decimal"
 				min={HEIGHT_MM.min}
 				max={HEIGHT_MM.max}
 				step="0.5"
