@@ -65,7 +65,7 @@
 	// (#notifications), so links and the back button land on it.
 	type Section = { id: string; label: string; icon: IconName };
 	const mine: Section[] = [
-		{ id: 'general', label: 'General', icon: 'sliders' },
+		{ id: 'general', label: 'General', icon: 'toggle' },
 		{ id: 'locations', label: 'Locations', icon: 'pin' },
 		{ id: 'account', label: 'Your account', icon: 'user' },
 		{ id: 'notifications', label: 'Notifications', icon: 'bell' },

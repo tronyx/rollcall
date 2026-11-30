@@ -15,7 +15,13 @@
 		archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
 		sparkle:
 			'M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z',
-		mail: 'M3 6h18v12H3zM3 7l9 6 9-6'
+		mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
+		spool: 'M4 4h16M4 20h16M7 4v16M17 4v16M7 8h10M7 12h10M7 16h10',
+		printer: 'M5 3h14v18H5zM5 8h14M8 11h8v5H8zM8 18.5h8',
+		list: 'M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6M9 16h4',
+		chart: 'M4 20h16M7 16v-5M12 16V6M17 16v-8',
+		tag: 'M3 12V4h8l10 10-8 8zM7.5 8.5h0',
+		toggle: 'M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7zM8 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'
 	} as const;
 	export type IconName = keyof typeof PATHS;
 </script>
