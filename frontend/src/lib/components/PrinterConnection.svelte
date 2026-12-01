@@ -10,7 +10,7 @@
 		Spool,
 		Tray
 	} from '#lib/api/types.ts';
-	import { spoolChoices } from '#lib/util/prints.ts';
+	import { sortByName, spoolChoices } from '#lib/util/prints.ts';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
 	import { contrastText } from '#lib/util/format.ts';
 
@@ -118,7 +118,7 @@
 		} as unknown as PrintSlot;
 		const list = spoolChoices(slot, spools);
 		const cur = current ? spools.find((s) => s.id === current) : undefined;
-		return cur && !list.includes(cur) ? [cur, ...list] : list;
+		return sortByName(cur && !list.includes(cur) ? [cur, ...list] : list);
 	}
 
 	const status = $derived.by(() => {

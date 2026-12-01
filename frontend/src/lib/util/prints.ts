@@ -75,6 +75,14 @@ export function spoolChoices(slot: PrintSlot, spools: Spool[]): Spool[] {
 		.sort((a, b) => score(a) - score(b));
 }
 
+/** Spools in name order: brand, product or material, color, then label (A2 before A10). */
+export function sortByName<T extends Parameters<typeof spoolLabel>[0]>(spools: T[]): T[] {
+	const names = new Map(spools.map((s) => [s, spoolLabel(s)]));
+	return [...spools].sort((a, b) =>
+		names.get(a)!.localeCompare(names.get(b)!, undefined, { numeric: true, sensitivity: 'base' })
+	);
+}
+
 /** "Bambu Lab PLA Basic · Jade White · #R-0001". */
 export function spoolLabel(s: {
 	brand_name: string;
