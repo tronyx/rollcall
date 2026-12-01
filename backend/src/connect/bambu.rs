@@ -342,24 +342,41 @@ fn plain(s: &str) -> String {
         .collect()
 }
 
+/// Words, lower case, for comparing file and job names.
+fn words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
 /// The file in `files` most like the job's name: one whose name starts the
 /// job's (MakerWorld and Bambu Handy add the plate's name to the job) or
-/// the other way round. None when nothing is close.
+/// the other way round (the slicer may add the filament and time). A short
+/// name like "Max" must match whole words: "Max_PLA_1h2m.3mf", not
+/// "Maximus.3mf". None when nothing is close.
 pub fn closest_file<'a>(name: &str, files: &'a [String]) -> Option<&'a String> {
     let job = plain(name);
-    if job.len() < 4 {
+    let job_words = words(name);
+    if job.is_empty() {
         return None;
     }
     files
         .iter()
         .filter_map(|f| {
-            let stem = f.to_ascii_lowercase();
-            let stem = stem
+            let lower = f.to_ascii_lowercase();
+            let raw = lower
                 .strip_suffix(".gcode.3mf")
-                .or_else(|| stem.strip_suffix(".3mf"))?;
-            let stem = plain(stem);
-            (stem.len() >= 4 && (job.starts_with(&stem) || stem.starts_with(&job)))
-                .then_some((stem.len(), f))
+                .or_else(|| lower.strip_suffix(".3mf"))?;
+            let stem = plain(raw);
+            let stem_words = words(raw);
+            let close = stem == job
+                || (job.len() >= 4
+                    && stem.len() >= 4
+                    && (job.starts_with(&stem) || stem.starts_with(&job)))
+                || stem_words.starts_with(&job_words)
+                || (!stem_words.is_empty() && job_words.starts_with(&stem_words));
+            close.then_some((stem.len(), f))
         })
         .max_by_key(|(len, _)| *len)
         .map(|(_, f)| f)
@@ -375,7 +392,8 @@ pub struct Target {
     pub ftps_port: u16,
 }
 
-/// Downloads and reads the print's 3MF.
+/// Downloads and reads the print's 3MF, saying in the log which file it read
+/// and why it couldn't use it.
 pub async fn fetch_print(
     config: Arc<rustls::ClientConfig>,
     t: &Target,
@@ -387,14 +405,15 @@ pub async fn fetch_print(
     let mut found = None;
     for path in file_candidates(name, gcode_file) {
         if let Some(bytes) = ftp.get(&path).await? {
-            found = Some(bytes);
+            found = Some((path, bytes));
             break;
         }
     }
     // Not under the job's name: the closest name in `cache/` or the root,
-    // else the newest print file in `cache/`, where prints are sent.
+    // else the newest print file there.
     if found.is_none() {
         let mut newest: Option<(String, String)> = None;
+        let mut seen = Vec::new();
         for dir in ["/cache/", "/"] {
             let files: Vec<String> = ftp
                 .list(dir)
@@ -403,30 +422,60 @@ pub async fn fetch_print(
                 .filter(|f| f.to_ascii_lowercase().ends_with(".3mf"))
                 .collect();
             if let Some(f) = closest_file(name, &files) {
-                found = ftp.get(&format!("{dir}{f}")).await?;
-                if found.is_some() {
+                let path = format!("{dir}{f}");
+                if let Some(bytes) = ftp.get(&path).await? {
+                    found = Some((path, bytes));
                     break;
                 }
             }
-            if dir == "/cache/" {
-                for f in files.iter().take(200) {
-                    let path = format!("{dir}{f}");
-                    if let Some(at) = ftp.modified(&path).await?
-                        && newest.as_ref().is_none_or(|(t, _)| at > *t)
-                    {
-                        newest = Some((at, path));
-                    }
+            for f in files.iter().take(200) {
+                let path = format!("{dir}{f}");
+                if let Some(at) = ftp.modified(&path).await?
+                    && newest.as_ref().is_none_or(|(t, _)| at > *t)
+                {
+                    newest = Some((at, path));
                 }
             }
+            seen.extend(files.iter().take(10).map(|f| format!("{dir}{f}")));
         }
         if found.is_none()
             && let Some((_, path)) = newest
         {
-            found = ftp.get(&path).await?;
+            tracing::info!(
+                "printer {}: no file named like {name:?} (reported file {gcode_file:?}); \
+                 trying the newest, {path}",
+                t.host
+            );
+            found = ftp.get(&path).await?.map(|b| (path, b));
+        }
+        if found.is_none() {
+            tracing::info!(
+                "printer {}: no print file for {name:?} (reported file {gcode_file:?}); \
+                 3MF files seen: {seen:?}",
+                t.host
+            );
         }
     }
     ftp.quit().await;
-    Ok(found.and_then(|b| threemf::parse(&b, plate)))
+    let Some((path, bytes)) = found else {
+        return Ok(None);
+    };
+    let sliced = threemf::parse(&bytes, plate);
+    match &sliced {
+        Some(p) => tracing::info!(
+            "printer {}: read {name:?} from {path}: {} filament(s)",
+            t.host,
+            p.slots.len()
+        ),
+        None => tracing::info!(
+            "printer {}: {path} ({} bytes) has no filament amounts for {name:?} \
+             (plate {plate:?}, reported file {gcode_file:?}); {}",
+            t.host,
+            bytes.len(),
+            threemf::describe(&bytes)
+        ),
+    }
+    Ok(sliced)
 }
 
 /// A connection to the printer's MQTT broker.
@@ -632,6 +681,16 @@ mod tests {
             Some(&files[1])
         );
         assert_eq!(closest_file("Calibration cube", &files), None);
+
+        // Short names match whole words only.
+        let files = vec![
+            "Maximus.3mf".to_string(),
+            "Max_PLA_1h2m.gcode.3mf".to_string(),
+        ];
+        assert_eq!(closest_file("Max", &files), Some(&files[1]));
+        assert_eq!(closest_file("Ma", &files), None);
+        let files = vec!["max.3mf".to_string()];
+        assert_eq!(closest_file("Max", &files), Some(&files[0]));
     }
 
     #[test]

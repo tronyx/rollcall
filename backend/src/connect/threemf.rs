@@ -60,6 +60,18 @@ pub fn parse(bytes: &[u8], plate: Option<u32>) -> Option<SlicedPrint> {
     (!sliced.slots.is_empty()).then_some(sliced)
 }
 
+/// What a 3MF holds, for the log when no filament amounts are found in it.
+pub fn describe(bytes: &[u8]) -> String {
+    let Ok(zip) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+        return "not a readable 3MF".into();
+    };
+    let names: Vec<&str> = zip
+        .file_names()
+        .filter(|n| n.starts_with("Metadata/"))
+        .collect();
+    format!("its Metadata files: {names:?}")
+}
+
 fn attr(tag: &str, key: &str) -> Option<String> {
     let pat = format!("{key}=\"");
     let start = tag.find(&pat)? + pat.len();
