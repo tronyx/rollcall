@@ -10,7 +10,8 @@
 		Spool,
 		Tray
 	} from '#lib/api/types.ts';
-	import { spoolChoices, spoolLabel } from '#lib/util/prints.ts';
+	import { sortByName, spoolChoices } from '#lib/util/prints.ts';
+	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
 	import { contrastText } from '#lib/util/format.ts';
 
 	let {
@@ -117,7 +118,7 @@
 		} as unknown as PrintSlot;
 		const list = spoolChoices(slot, spools);
 		const cur = current ? spools.find((s) => s.id === current) : undefined;
-		return cur && !list.includes(cur) ? [cur, ...list] : list;
+		return sortByName(cur && !list.includes(cur) ? [cur, ...list] : list);
 	}
 
 	const status = $derived.by(() => {
@@ -370,17 +371,14 @@
 							</span>
 						{/if}
 					</span>
-					<select
-						class="{input} min-w-0 flex-1"
-						aria-label="Spool in {t.label}"
-						value={current ?? ''}
-						onchange={(e) => setSlot(t.slot, (e.currentTarget as HTMLSelectElement).value)}
-					>
-						<option value="">No spool picked</option>
-						{#each choices(t, current) as s (s.id)}
-							<option value={s.id}>{spoolLabel(s)}{s.is_abrasive ? ' (abrasive)' : ''}</option>
-						{/each}
-					</select>
+					<SpoolPicker
+						class="min-w-0 flex-1"
+						label="Spool in {t.label}"
+						spools={choices(t, current)}
+						value={current}
+						none="No spool picked"
+						onpick={(id) => setSlot(t.slot, id ?? '')}
+					/>
 					{#if current && !printer.hardened_nozzle && spools.find((s) => s.id === current)?.is_abrasive}
 						<p
 							class="basis-full rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrintSlot, Spool } from '../api/types';
-import { colorDistance, gcodeSummary, spoolChoices, spoolLabel } from './prints';
+import { colorDistance, gcodeSummary, sortByName, spoolChoices, spoolLabel } from './prints';
 
 describe('gcodeSummary', () => {
 	it('keeps the header, the config and the totals', () => {
@@ -113,5 +113,27 @@ describe('labels', () => {
 		).toBe('Bambu Lab PLA Basic · Jade White · #R-0001');
 		expect(colorDistance('#000000', '#000000')).toBe(0);
 		expect(colorDistance(null, '#000000')).toBe(500);
+	});
+});
+
+describe('sortByName', () => {
+	const s = (brand_name: string, color_name: string, label_code: string | null = null) => ({
+		brand_name,
+		material_code: 'PLA',
+		product_name: null,
+		color_name,
+		label_code
+	});
+
+	it('sorts by brand, color and label, ignoring case and numbering naturally', () => {
+		const list = [
+			s('eSun', 'Red'),
+			s('Bambu Lab', 'White', 'A10'),
+			s('bambu lab', 'White', 'A2'),
+			s('Bambu Lab', 'Black')
+		];
+		expect(
+			sortByName(list).map((x) => `${x.brand_name} ${x.color_name} ${x.label_code ?? ''}`.trim())
+		).toEqual(['Bambu Lab Black', 'bambu lab White A2', 'Bambu Lab White A10', 'eSun Red']);
 	});
 });
