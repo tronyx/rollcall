@@ -178,7 +178,7 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
     let slots: Vec<&PrintSlot> = old
         .slots
         .iter()
-        .filter(|s| s.status != PrintSlotStatus::Skipped)
+        .filter(|s| s.status != PrintSlotStatus::Skipped && s.grams.is_some())
         .collect();
     let sliced = SlicedPrint {
         slicer: old.slicer.clone(),
@@ -187,7 +187,7 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
             .iter()
             .map(|s| crate::gcode::SlotUsage {
                 slot: s.slot,
-                grams: s.grams,
+                grams: s.grams.unwrap_or_default(),
                 profile: s.profile_name.clone(),
                 filament_type: s.filament_type.clone(),
                 color_hex: s.color_hex.clone(),
@@ -281,8 +281,8 @@ pub async fn match_spool(pool: &Db, me: Uuid, profile: &str) -> AppResult<Option
 
 #[derive(sqlx::FromRow)]
 struct SlotRow {
-    #[sqlx(try_from = "Dec")]
-    grams: Decimal,
+    #[sqlx(try_from = "OptDec")]
+    grams: Option<Decimal>,
     status: PrintSlotStatus,
     print_name: String,
     weight_event_id: Option<i64>,
@@ -317,8 +317,13 @@ async fn log_slot(
             "this filament is already logged or skipped; undo it first".into(),
         ));
     }
+    let Some(grams) = row.grams else {
+        return Err(AppError::BadRequest(
+            "enter the grams this print used first".into(),
+        ));
+    };
     // Weights are kept to 0.01 g; never round a real use down to nothing.
-    let grams = row.grams.round_dp(2).max(Decimal::new(1, 2));
+    let grams = grams.round_dp(2).max(Decimal::new(1, 2));
     let change = spools::adjust_weight(
         pool,
         me,
@@ -356,6 +361,12 @@ pub async fn assign(
     body: AssignSlot,
 ) -> AppResult<Print> {
     get(pool, me, print_id).await?;
+    if let Some(grams) = body.grams {
+        set_grams(pool, print_id, slot, grams).await?;
+        if body.spool_id.is_none() && !body.skip {
+            return get(pool, me, print_id).await;
+        }
+    }
     match (body.spool_id, body.skip) {
         (Some(spool_id), false) => {
             log_slot(pool, me, print_id, slot, spool_id, "Logged from the slicer").await?;
@@ -402,6 +413,133 @@ pub async fn assign(
         }
     }
     get(pool, me, print_id).await
+}
+
+/// Sets the grams of a slot not logged yet, such as one a printer reported
+/// without them.
+async fn set_grams(pool: &Db, print_id: Uuid, slot: i16, grams: Decimal) -> AppResult<()> {
+    if grams <= Decimal::ZERO || grams > Decimal::from(100_000) {
+        return Err(AppError::BadRequest(
+            "grams must be more than 0 and at most 100000".into(),
+        ));
+    }
+    let row = slot_row(pool, print_id, slot).await?;
+    if row.status != PrintSlotStatus::Pending {
+        return Err(AppError::Conflict(
+            "this filament is already logged or skipped; undo it first".into(),
+        ));
+    }
+    pool.run(
+        q("UPDATE print_slots SET grams = $3 WHERE print_id = $1 AND slot = $2")
+            .bind(print_id)
+            .bind(slot)
+            .bind(grams.round_dp(2)),
+    )
+    .await?;
+    Ok(())
+}
+
+/// One filament slot of a printer a print fed from, when its grams can't be
+/// read: the spool in it, else the tray's material and color.
+#[derive(Debug, Clone, Default)]
+pub struct UsedTray {
+    pub spool_id: Option<Uuid>,
+    pub filament_type: Option<String>,
+    pub color_hex: Option<String>,
+}
+
+/// Logs a print a connected printer finished whose file couldn't be read:
+/// each slot it fed from waits for its grams on the Prints page, with the
+/// spool that was in it picked. Returns None when the slicer script already
+/// logged a print of that name in the last day, so it isn't counted twice.
+pub async fn create_needing_grams(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+    name: &str,
+    trays: &[UsedTray],
+    finished: bool,
+) -> AppResult<Option<Print>> {
+    let plain = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let job_name = plain(name);
+    let recent: Vec<String> = pool
+        .column(
+            q(
+                "SELECT name FROM prints WHERE owner_id = $1 AND printer_id IS NULL \
+               AND fingerprint NOT LIKE 'by-hand:%' AND created_at > $2",
+            )
+            .bind(me)
+            .bind(now() - chrono::Duration::hours(24)),
+        )
+        .await?;
+    if !job_name.is_empty()
+        && recent.iter().any(|n| {
+            let n = plain(n);
+            n.len() >= 3 && (job_name.starts_with(&n) || n.starts_with(&job_name))
+        })
+    {
+        return Ok(None);
+    }
+    let fingerprint = format!("printer:{printer_id}:{job}");
+    let existing: Option<Uuid> = pool
+        .scalar_opt(
+            q("SELECT id FROM prints WHERE owner_id = $1 AND fingerprint = $2")
+                .bind(me)
+                .bind(&fingerprint),
+        )
+        .await?;
+    if existing.is_some() {
+        return Ok(None);
+    }
+    let trays: Vec<UsedTray> = if trays.is_empty() {
+        vec![UsedTray::default()]
+    } else {
+        trays.to_vec()
+    };
+    let mut tx = pool.begin().await?;
+    let id = new_id();
+    tx.run(
+        q(r#"
+        INSERT INTO prints (id, name, fingerprint, owner_id, created_at, printer_id, outcome)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "#)
+        .bind(id)
+        .bind(name)
+        .bind(&fingerprint)
+        .bind(me)
+        .bind(now())
+        .bind(printer_id)
+        .bind(if finished {
+            PrintOutcome::Success
+        } else {
+            PrintOutcome::Failed
+        }),
+    )
+    .await?;
+    for (i, t) in trays.iter().enumerate() {
+        tx.run(
+            q(r#"
+            INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, spool_id)
+            VALUES ($1, $2, NULL, $3, $4, $5)
+            "#)
+            .bind(id)
+            .bind(i as i16 + 1)
+            .bind(&t.filament_type)
+            .bind(&t.color_hex)
+            .bind(t.spool_id),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    let print = get(pool, me, id).await?;
+    super::activity::print(pool, me, None, &print, "from the printer; needs its grams").await;
+    Ok(Some(print))
 }
 
 /// Puts a slot back to pending, adding its grams back to the spool if they
@@ -613,8 +751,8 @@ struct PrintRow {
 struct SlotJoin {
     print_id: Uuid,
     slot: i16,
-    #[sqlx(try_from = "Dec")]
-    grams: Decimal,
+    #[sqlx(try_from = "OptDec")]
+    grams: Option<Decimal>,
     profile_name: Option<String>,
     filament_type: Option<String>,
     color_hex: Option<String>,
@@ -723,7 +861,9 @@ async fn load(
                         color_name,
                         color_hex: r.spool_color_hex,
                         remaining_weight_g: remaining,
-                        cost: cost(r.grams, r.purchase_price, r.initial_weight_g),
+                        cost: r
+                            .grams
+                            .and_then(|g| cost(g, r.purchase_price, r.initial_weight_g)),
                         currency: r.currency.unwrap_or_else(|| "USD".into()),
                     })
                 }

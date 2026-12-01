@@ -4777,6 +4777,91 @@ async fn prints_from_a_bambu_printer() {
     assert_eq!(cube["name"], "Cube (stopped at 40%)");
     assert_eq!(cube["slots"][0]["grams"].as_f64(), Some(4.0));
     assert_eq!(cube["slots"][0]["status"], "pending");
+
+    task.abort();
+
+    // A printer that shares no files, like one with internal storage only:
+    // its print waits for its grams, with the spool in the tray it fed from.
+    let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01S00A".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+            public_only: false,
+        },
+        live.clone(),
+    ));
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "ams": {"ams": [{"id": "0", "tray": [
+            {"id": "0", "tray_type": "PLA", "tray_color": "FFFFFFFF"},
+            {"id": "2", "tray_type": "PETG", "tray_color": "FF0000FF"}]}], "tray_now": "255"}}}),
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Max_plate_2", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_2.gcode", "gcode_start_time": "1764507200"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 30, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let list = wait_for(3, "pending").await;
+    let max = &list[0];
+    assert_eq!(max["name"], "Max_plate_2", "{list}");
+    assert_eq!(max["slots"].as_array().unwrap().len(), 1);
+    assert!(max["slots"][0]["grams"].is_null());
+    assert_eq!(max["slots"][0]["spool_id"], red_id.as_str());
+    assert_eq!(max["slots"][0]["filament_type"], "PETG");
+    let max_id = max["id"].as_str().unwrap().to_string();
+    // It can't be taken from the spool until the grams are in.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{max_id}/slots/1"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, done) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{max_id}/slots/1"),
+        Some(json!({"spool_id": red_id, "grams": 20.25})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["slots"][0]["status"], "logged");
+    assert_eq!(done["slots"][0]["grams"].as_f64(), Some(20.25));
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(867.25));
+    assert!(
+        live.read()
+            .await
+            .message
+            .as_deref()
+            .unwrap_or("")
+            .contains("waiting")
+    );
+
+    // One the slicer script already logged isn't logged again.
+    let (status, _) = post_gcode(&app, "Ornament", &orca_gcode(&[("Bambu PETG HF", "5")])).await;
+    assert_eq!(status, StatusCode::CREATED);
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Ornament_plate_1", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764510800"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
+    assert_eq!(list[0]["name"], "Ornament");
     task.abort();
 
     // The connection list shows it without its secret.

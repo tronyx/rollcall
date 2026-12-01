@@ -167,7 +167,8 @@ async fn assign(
             .slots
             .iter()
             .find(|x| x.slot == slot)
-            .map(|x| x.grams.round_dp(0).normalize().to_string())
+            .and_then(|x| x.grams)
+            .map(|g| g.round_dp(0).normalize().to_string())
             .unwrap_or_default();
         let detail = format!("−{grams} g printed for {}", print.name);
         activity::spool(

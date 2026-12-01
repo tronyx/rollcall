@@ -272,7 +272,7 @@ pub async fn print(pool: &Db, owner: Uuid, actor: Option<Uuid>, p: &Print, how: 
         .slots
         .iter()
         .filter(|s| s.status == PrintSlotStatus::Logged)
-        .map(|s| s.grams)
+        .filter_map(|s| s.grams)
         .sum();
     let waiting = p
         .slots

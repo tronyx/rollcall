@@ -685,7 +685,8 @@ export interface UsageGroup {
 export interface PrintSlot {
 	/** 1-based, as the slicer numbers its filaments. */
 	slot: number;
-	grams: number;
+	/** Null for a print a printer reported whose file it doesn't share, until entered. */
+	grams: number | null;
 	/** The slicer's filament preset. */
 	profile_name: string | null;
 	filament_type: string | null;
@@ -714,6 +715,8 @@ export interface AssignSlot {
 	skip?: boolean;
 	/** Remember the preset as this spool's filament. Defaults to true. */
 	remember?: boolean;
+	/** The grams it used, for a slot without them. Alone, it only sets them. */
+	grams?: number;
 }
 
 export interface SlicerProfile {
