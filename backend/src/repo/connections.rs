@@ -202,14 +202,38 @@ pub async fn slots(pool: &Db, printer_id: Uuid) -> AppResult<Vec<PrinterSlot>> {
         .await?)
 }
 
-/// Puts a spool in one of the printer's slots, or empties it. A spool is
-/// in one slot at a time, so it leaves any other.
+/// Puts a spool in one of the printer's slots, or empties it, by hand. An
+/// entry of several spools can sit in as many slots as it has spools, on any
+/// of your printers. A single spool moves: it leaves the slot it was in.
 pub async fn set_slot(
     pool: &Db,
     me: Uuid,
     printer_id: Uuid,
     slot: i16,
     spool_id: Option<Uuid>,
+) -> AppResult<Vec<PrinterSlot>> {
+    place(pool, me, printer_id, slot, spool_id, false).await
+}
+
+/// Puts a spool in a slot because its RFID tag was read there. The tag is on
+/// one spool, so it leaves any other slot.
+async fn place_tagged(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    slot: i16,
+    spool_id: Option<Uuid>,
+) -> AppResult<Vec<PrinterSlot>> {
+    place(pool, me, printer_id, slot, spool_id, true).await
+}
+
+async fn place(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    slot: i16,
+    spool_id: Option<Uuid>,
+    moved: bool,
 ) -> AppResult<Vec<PrinterSlot>> {
     own_printer(pool, me, printer_id).await?;
     if !(0..=255).contains(&slot) {
@@ -236,15 +260,39 @@ pub async fn set_slot(
         if !ok {
             return Err(AppError::NotFound("spool"));
         }
-        tx.run(
-            q(
-                "DELETE FROM printer_slots WHERE spool_id = $1 AND printer_id IN \
-               (SELECT id FROM printers WHERE owner_id = $2)",
+        let count: i32 = tx
+            .scalar(q("SELECT spool_count FROM spools WHERE id = $1").bind(spool_id))
+            .await?;
+        // The other slots of your printers it's in.
+        let elsewhere: Vec<String> = tx
+            .column(
+                q(
+                    "SELECT p.name FROM printer_slots ps JOIN printers p ON p.id = ps.printer_id \
+                   WHERE ps.spool_id = $1 AND p.owner_id = $2 ORDER BY p.name",
+                )
+                .bind(spool_id)
+                .bind(me),
             )
-            .bind(spool_id)
-            .bind(me),
-        )
-        .await?;
+            .await?;
+        if moved || count <= 1 {
+            tx.run(
+                q(
+                    "DELETE FROM printer_slots WHERE spool_id = $1 AND printer_id IN \
+                   (SELECT id FROM printers WHERE owner_id = $2)",
+                )
+                .bind(spool_id)
+                .bind(me),
+            )
+            .await?;
+        } else if elsewhere.len() >= count as usize {
+            let mut names = elsewhere;
+            names.dedup();
+            return Err(AppError::Conflict(format!(
+                "All {count} spools of this are already in a slot ({}). Take one out first, \
+                 or raise the spool count.",
+                names.join(", ")
+            )));
+        }
         let sql = upsert(
             pool.backend(),
             "INSERT INTO printer_slots (printer_id, slot, spool_id) VALUES ($1, $2, $3)",
@@ -309,7 +357,7 @@ pub async fn match_tags(
         };
         match (linked, picked) {
             (Some(spool), p) if p != Some(spool) => {
-                current = set_slot(pool, owner, printer_id, *slot, Some(spool)).await?;
+                current = place_tagged(pool, owner, printer_id, *slot, Some(spool)).await?;
                 changed = true;
             }
             (None, Some(spool)) => {

@@ -6016,3 +6016,66 @@ async fn ai_assistants_over_mcp() {
     let (_, missing) = call(&app, Method::POST, "/mcp", Some(rpc("nope", json!({})))).await;
     assert_eq!(missing["error"]["code"], -32601);
 }
+
+#[tokio::test]
+async fn several_spools_fill_several_slots() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut two = new_spool("Red", "c00", 0.0);
+    two.as_object_mut().unwrap().remove("remaining_weight_g");
+    two["initial_weight_g"] = json!(2000);
+    two["spool_count"] = json!(2);
+    let (_, two) = call(&app, Method::POST, "/spools", Some(two)).await;
+    let two = two["id"].as_str().unwrap().to_string();
+    let (_, one) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "00c", 900.0)),
+    )
+    .await;
+    let one = one["id"].as_str().unwrap().to_string();
+    let mut printers = Vec::new();
+    for name in ["X1C", "P1S"] {
+        let (status, p) = call(
+            &app,
+            Method::POST,
+            "/printers",
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{p}");
+        printers.push(p["id"].as_str().unwrap().to_string());
+    }
+    let put = |printer: &str, slot: i32, spool: &str| {
+        let app = app.clone();
+        let uri = format!("/printers/{printer}/slots/{slot}");
+        let body = json!({ "spool_id": spool });
+        async move { call(&app, Method::PUT, &uri, Some(body)).await }
+    };
+    // Two spools: one in each printer, and both stay.
+    let (status, a) = put(&printers[0], 0, &two).await;
+    assert_eq!(status, StatusCode::OK, "{a}");
+    let (status, b) = put(&printers[1], 2, &two).await;
+    assert_eq!(status, StatusCode::OK, "{b}");
+    assert_eq!(b, json!([{"slot": 2, "spool_id": two}]));
+    let (_, a) = put(&printers[0], 1, &one).await;
+    assert_eq!(
+        a,
+        json!([{"slot": 0, "spool_id": two}, {"slot": 1, "spool_id": one}])
+    );
+
+    // A third slot is one more than it has.
+    let (status, err) = put(&printers[0], 3, &two).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{err}");
+    assert!(err.to_string().contains("P1S, X1C"), "{err}");
+
+    // A single spool moves.
+    let (_, b) = put(&printers[1], 0, &one).await;
+    assert_eq!(
+        b,
+        json!([{"slot": 0, "spool_id": one}, {"slot": 2, "spool_id": two}])
+    );
+    let (_, a) = put(&printers[0], 0, &two).await;
+    assert_eq!(a, json!([{"slot": 0, "spool_id": two}]));
+}
