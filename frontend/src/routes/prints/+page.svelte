@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -637,18 +638,15 @@
 								<div class="mt-2 space-y-2 pl-9">
 									{#if choices.length}
 										<div class="flex flex-wrap gap-2">
-											<select
-												class="{select} w-full basis-full"
-												aria-label="Spool for slot {s.slot}"
+											<SpoolPicker
+												class="w-full basis-full"
+												label="Spool for slot {s.slot}"
+												spools={choices}
 												value={picked[k] ?? choices[0].id}
-												onchange={(e) => (picked[k] = e.currentTarget.value)}
-											>
-												{#each choices as c (c.id)}
-													<option value={c.id}>
-														{spoolLabel(c)} ({grams(c.remaining_weight_g)} left)
-													</option>
-												{/each}
-											</select>
+												onpick={(id) => {
+													if (id) picked[k] = id;
+												}}
+											/>
 											<button
 												type="button"
 												class="rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
