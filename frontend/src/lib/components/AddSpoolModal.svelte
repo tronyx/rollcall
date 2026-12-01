@@ -16,6 +16,7 @@
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from './AcquisitionFields.svelte';
 	import SpoolKindField from './SpoolKindField.svelte';
+	import ReusableSpoolField from './ReusableSpoolField.svelte';
 	import DuplicateMerge from './DuplicateMerge.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
 	import { storeName } from '#lib/util/format.ts';
@@ -597,6 +598,9 @@
 			<section class="grid grid-cols-2 gap-3">
 				<h3 class="col-span-2 text-sm font-semibold">This spool</h3>
 				<SpoolKindField bind:refill={form.is_refill} onchange={kindChanged} {label} />
+				{#if form.is_refill}
+					<ReusableSpoolField bind:weight={form.tare_weight_g} {label} {input} />
+				{/if}
 				<label>
 					<span class={label}>How many spools</span>
 					<input

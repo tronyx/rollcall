@@ -1,7 +1,10 @@
 use crate::{
     db::{Db, Tx, insert_ignore, new_id, now, q, upsert},
     error::{AppError, AppResult},
-    models::{Brand, Location, LocationShare, Material, NewLocation, ShareLocation},
+    models::{
+        Brand, Location, LocationShare, Material, NewLocation, NewReusableSpool, ReusableSpool,
+        ShareLocation,
+    },
 };
 use uuid::Uuid;
 
@@ -404,6 +407,111 @@ pub async fn unshare(pool: &Db, me: Uuid, id: Uuid, user: Uuid) -> AppResult<()>
         .await?;
     if n == 0 {
         return Err(AppError::NotFound("share"));
+    }
+    Ok(())
+}
+
+// -----------------------------------------------------------------------------
+// Reusable spools
+// -----------------------------------------------------------------------------
+
+pub async fn list_reusable_spools(pool: &Db) -> AppResult<Vec<ReusableSpool>> {
+    Ok(pool
+        .all(q(
+            "SELECT id, name, weight_g FROM reusable_spools ORDER BY lower(name)",
+        ))
+        .await?)
+}
+
+fn check_reusable(r: &NewReusableSpool) -> AppResult<(String, rust_decimal::Decimal)> {
+    let name = r.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("the name can't be empty".into()));
+    }
+    if name.chars().count() > 200 {
+        return Err(AppError::BadRequest("the name is too long".into()));
+    }
+    if r.weight_g.is_sign_negative() || r.weight_g > rust_decimal::Decimal::from(10_000) {
+        return Err(AppError::BadRequest(
+            "the weight must be between 0 and 10,000 g".into(),
+        ));
+    }
+    Ok((name.to_string(), r.weight_g.round_dp(1)))
+}
+
+async fn name_taken(pool: &Db, name: &str, other_than: Option<Uuid>) -> AppResult<()> {
+    let taken: bool = pool
+        .scalar(
+            q(
+                "SELECT EXISTS (SELECT 1 FROM reusable_spools WHERE lower(name) = lower($1) \
+               AND ($2 IS NULL OR id <> $2))",
+            )
+            .bind(name)
+            .bind(other_than),
+        )
+        .await?;
+    if taken {
+        return Err(AppError::Conflict(format!(
+            "There's already a reusable spool called {name}."
+        )));
+    }
+    Ok(())
+}
+
+pub async fn create_reusable_spool(pool: &Db, r: &NewReusableSpool) -> AppResult<ReusableSpool> {
+    let (name, weight) = check_reusable(r)?;
+    name_taken(pool, &name, None).await?;
+    let id = new_id();
+    pool.run(
+        q(
+            "INSERT INTO reusable_spools (id, name, weight_g, created_at, updated_at) \
+           VALUES ($1, $2, $3, $4, $4)",
+        )
+        .bind(id)
+        .bind(&name)
+        .bind(weight)
+        .bind(now()),
+    )
+    .await?;
+    Ok(ReusableSpool {
+        id,
+        name,
+        weight_g: weight,
+    })
+}
+
+pub async fn update_reusable_spool(
+    pool: &Db,
+    id: Uuid,
+    r: &NewReusableSpool,
+) -> AppResult<ReusableSpool> {
+    let (name, weight) = check_reusable(r)?;
+    name_taken(pool, &name, Some(id)).await?;
+    let n = pool
+        .run(
+            q("UPDATE reusable_spools SET name = $2, weight_g = $3, updated_at = $4 WHERE id = $1")
+                .bind(id)
+                .bind(&name)
+                .bind(weight)
+                .bind(now()),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("reusable spool"));
+    }
+    Ok(ReusableSpool {
+        id,
+        name,
+        weight_g: weight,
+    })
+}
+
+pub async fn delete_reusable_spool(pool: &Db, id: Uuid) -> AppResult<()> {
+    let n = pool
+        .run(q("DELETE FROM reusable_spools WHERE id = $1").bind(id))
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("reusable spool"));
     }
     Ok(())
 }

@@ -33,6 +33,8 @@ import type {
 	ShareAccess,
 	Material,
 	MaterialDefaults,
+	NewReusableSpool,
+	ReusableSpool,
 	NewHumidityReading,
 	NewLocation,
 	NewPrinter,
@@ -227,6 +229,12 @@ export const api = {
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }),
 	brands: () => request<Brand[]>('GET', '/brands'),
 	materials: () => request<Material[]>('GET', '/materials'),
+	reusableSpools: () => request<ReusableSpool[]>('GET', '/reusable-spools'),
+	createReusableSpool: (body: NewReusableSpool) =>
+		request<ReusableSpool>('POST', '/reusable-spools', body),
+	updateReusableSpool: (id: string, body: NewReusableSpool) =>
+		request<ReusableSpool>('PUT', `/reusable-spools/${id}`, body),
+	deleteReusableSpool: (id: string) => request<void>('DELETE', `/reusable-spools/${id}`),
 	updateMaterial: (id: string, body: MaterialDefaults) =>
 		request<Material>('PUT', `/materials/${id}`, body),
 	locations: () => request<Location[]>('GET', '/locations'),

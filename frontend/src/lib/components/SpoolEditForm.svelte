@@ -3,6 +3,7 @@
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
 	import SpoolKindField from '#lib/components/SpoolKindField.svelte';
+	import ReusableSpoolField from '#lib/components/ReusableSpoolField.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Location, Spool, SpoolStatus } from '#lib/api/types.ts';
 	import { fromLocalInput, toLocalInput } from '#lib/util/format.ts';
@@ -145,6 +146,9 @@
 		</p>
 	{/if}
 	<SpoolKindField bind:refill={form.is_refill} {label} />
+	{#if form.is_refill}
+		<ReusableSpoolField bind:weight={form.tare_weight_g} {label} {input} />
+	{/if}
 	<label>
 		<span class={label}>
 			{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}

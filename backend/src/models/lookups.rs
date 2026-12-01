@@ -45,6 +45,22 @@ pub struct MaterialDefaults {
     pub dry_after_days: Option<i32>,
 }
 
+/// A reusable spool a refill goes on, and what it weighs empty.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ReusableSpool {
+    pub id: Uuid,
+    pub name: String,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub weight_g: Decimal,
+}
+
+/// `POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins).
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewReusableSpool {
+    pub name: String,
+    pub weight_g: Decimal,
+}
+
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Location {
     pub id: Uuid,

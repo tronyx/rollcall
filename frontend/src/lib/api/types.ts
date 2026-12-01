@@ -274,6 +274,15 @@ export interface Brand {
 	website: string | null;
 }
 
+/** A reusable spool a refill goes on, and what it weighs empty. */
+export interface ReusableSpool {
+	id: string;
+	name: string;
+	weight_g: number;
+}
+
+export type NewReusableSpool = Omit<ReusableSpool, 'id'>;
+
 export interface Material {
 	id: string;
 	code: string;

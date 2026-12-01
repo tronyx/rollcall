@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Reusable spools: admins keep a list of the reusable spools refills go on and what each weighs empty, under **Settings › Reusable spools** (`/api/reusable-spools`). Adding or editing a refill offers **Reusable spool it goes on**, which fills in the spool weight.
 - A log file in the data volume: with `LOG_DIR` set (the image uses `/app/data/logs`), Rollcall writes its log to one file a day and keeps the last 14, so it survives updating the container.
 - Searchable spool pickers: the spool for a printer's slot, and for a print that needs a spool, is picked from a field you can type in. Each word narrows the list by brand, material, color, label or location, and the arrow keys and Enter pick one. A slot lists the spools in name order.
 - An entry of several spools can be in as many printer slots as it has spools, on any of your printers, rather than leaving one slot when you pick it for another. A single spool still moves.

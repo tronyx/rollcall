@@ -12,6 +12,7 @@
 	import NotificationsSettings from '#lib/components/NotificationsSettings.svelte';
 	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
 	import MaterialsSettings from '#lib/components/MaterialsSettings.svelte';
+	import ReusableSpoolsSettings from '#lib/components/ReusableSpoolsSettings.svelte';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
@@ -78,6 +79,7 @@
 	const server: Section[] = [
 		{ id: 'accounts', label: 'Accounts', icon: 'users' },
 		{ id: 'materials', label: 'Materials', icon: 'flask' },
+		{ id: 'reusable-spools', label: 'Reusable spools', icon: 'spool' },
 		{ id: 'backups', label: 'Backups', icon: 'archive' },
 		{ id: 'ai', label: 'AI', icon: 'sparkle' },
 		{ id: 'integrations', label: 'Email and Home Assistant', icon: 'mail' }
@@ -246,6 +248,8 @@
 				<section class={card}><UsersSettings /></section>
 			{:else if active === 'materials'}
 				<section class={card}><MaterialsSettings /></section>
+			{:else if active === 'reusable-spools'}
+				<section class={card}><ReusableSpoolsSettings /></section>
 			{:else if active === 'backups'}
 				<section class={card}><BackupsSettings /></section>
 			{:else if active === 'ai'}

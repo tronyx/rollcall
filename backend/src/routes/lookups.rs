@@ -3,7 +3,8 @@ use crate::{
     auth::{Admin, CurrentUser},
     error::AppResult,
     models::{
-        Brand, Location, LocationShare, Material, MaterialDefaults, NewLocation, ShareLocation,
+        Brand, Location, LocationShare, Material, MaterialDefaults, NewLocation, NewReusableSpool,
+        ReusableSpool, ShareLocation,
     },
     repo::lookups,
 };
@@ -20,6 +21,14 @@ pub fn routes() -> Router<AppState> {
         .route("/brands", get(brands))
         .route("/materials", get(materials))
         .route("/materials/{id}", put(update_material))
+        .route(
+            "/reusable-spools",
+            get(reusable_spools).post(create_reusable_spool),
+        )
+        .route(
+            "/reusable-spools/{id}",
+            put(update_reusable_spool).delete(delete_reusable_spool),
+        )
         .route("/locations", get(locations).post(create_location))
         .route(
             "/locations/{id}",
@@ -44,6 +53,44 @@ async fn update_material(
     Json(body): Json<MaterialDefaults>,
 ) -> AppResult<Json<Material>> {
     Ok(Json(lookups::update_material(&s.pool, id, &body).await?))
+}
+
+async fn reusable_spools(
+    State(s): State<AppState>,
+    CurrentUser(_): CurrentUser,
+) -> AppResult<Json<Vec<ReusableSpool>>> {
+    Ok(Json(lookups::list_reusable_spools(&s.pool).await?))
+}
+
+async fn create_reusable_spool(
+    State(s): State<AppState>,
+    _: Admin,
+    Json(body): Json<NewReusableSpool>,
+) -> AppResult<(StatusCode, Json<ReusableSpool>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(lookups::create_reusable_spool(&s.pool, &body).await?),
+    ))
+}
+
+async fn update_reusable_spool(
+    State(s): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewReusableSpool>,
+) -> AppResult<Json<ReusableSpool>> {
+    Ok(Json(
+        lookups::update_reusable_spool(&s.pool, id, &body).await?,
+    ))
+}
+
+async fn delete_reusable_spool(
+    State(s): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    lookups::delete_reusable_spool(&s.pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn locations(
