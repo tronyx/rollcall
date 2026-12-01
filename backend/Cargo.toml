@@ -75,7 +75,7 @@ tracing-appender = "0.2"
 [dev-dependencies]
 rust_decimal_macros = "1"
 # A simulated Bambu Lab printer's TLS certificate in tests.
-rcgen = { version = "0.13", default-features = false, features = ["ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 
 [profile.release]
 lto = "thin"
