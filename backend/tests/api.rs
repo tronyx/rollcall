@@ -6167,3 +6167,76 @@ async fn finds_a_bambu_print_file_under_another_name() {
     .unwrap();
     assert_eq!(grams(reported), Some(vec!["3".to_string()]));
 }
+
+#[tokio::test]
+async fn reusable_spools() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (status, bambu) = call(
+        &app,
+        Method::POST,
+        "/reusable-spools",
+        Some(json!({"name": " Bambu Lab reusable spool ", "weight_g": 250.04})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{bambu}");
+    assert_eq!(bambu["name"], "Bambu Lab reusable spool");
+    assert_eq!(bambu["weight_g"], 250.0);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/reusable-spools",
+        Some(json!({"name": "Marswork", "weight_g": 180})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, err) = call(
+        &app,
+        Method::POST,
+        "/reusable-spools",
+        Some(json!({"name": "bambu lab REUSABLE spool", "weight_g": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{err}");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/reusable-spools",
+        Some(json!({"name": "Bad", "weight_g": -1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (_, list) = call(&app, Method::GET, "/reusable-spools", None).await;
+    let names: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].clone())
+        .collect();
+    assert_eq!(
+        names,
+        vec![json!("Bambu Lab reusable spool"), json!("Marswork")]
+    );
+
+    let id = bambu["id"].as_str().unwrap();
+    let (status, changed) = call(
+        &app,
+        Method::PUT,
+        &format!("/reusable-spools/{id}"),
+        Some(json!({"name": "Bambu Lab", "weight_g": 248.5})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["weight_g"], 248.5);
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/reusable-spools/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = call(&app, Method::GET, "/reusable-spools", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+}

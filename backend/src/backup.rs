@@ -95,6 +95,16 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "reusable_spools",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("weight_g", Kind::Dec),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "app_settings",
         columns: &[
             ("low_stock_threshold_g", Kind::Dec),
