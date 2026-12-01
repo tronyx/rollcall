@@ -116,6 +116,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Fixed
 
+- Bambu Lab prints with a short name, like "Max", weren't matched to their file by name, so Rollcall fell back to the newest file and could miss the filament. A short name now matches a file that starts with the same word ("Max_PLA_1h2m.gcode.3mf"). The newest-file fallback looks in the SD card's root as well as `cache/`, and the log says which file was read and, when it has no filament amounts, what's in it.
 - Bambu Lab prints sent from MakerWorld or Bambu Handy weren't logged: their job name isn't the file's name, so Rollcall couldn't find the file to read the filament. It now tries the path the printer reports, then the file with the closest name, then the newest print file in `cache/`. A print that ends without being logged now says why on the printer card or in the log.
 - The pointer turns into a hand over everything you can click (buttons, menus, checkboxes, pickers), and back to an arrow over a control that's turned off.
 - Lowering an entry's spool count, such as after adding a second spool by mistake, failed with `invalid value (spools_remaining_le_initial_ck)`. It now takes the extra spools off what's left and keeps a sealed entry sealed, and a smaller net weight cuts what's left down to it.
