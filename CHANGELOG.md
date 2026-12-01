@@ -8,7 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
-- Reusable spools: admins keep a list of the reusable spools refills go on and what each weighs empty, under **Settings › Reusable spools** (`/api/reusable-spools`). Adding or editing a refill offers **Reusable spool it goes on**, which fills in the spool weight. The list starts with Sunlu's reusable spool (180 g).
+- Reusable spools: admins keep a list of the reusable spools refills go on and what each weighs empty, under **Settings › Reusable spools** (`/api/reusable-spools`). Adding or editing a refill offers **Reusable spool it goes on**, which fills in the spool weight. The list starts with Bambu Lab's (255 g, with its cardboard core) and Sunlu's (180 g) reusable spools, with a note that makers can change their spools, so it's worth weighing one.
 - Empty spool weights for regular spools: adding or editing a spool that isn't a refill suggests the empty weights measured for that brand's spools, and a tap fills one in. The weights come built in from [spoolz](https://github.com/jtrmal/spoolz) (public domain), served at `/api/spool-weights`; `scripts/spoolz.py` rebuilds the list from a spoolz checkout.
 - A log file in the data volume: with `LOG_DIR` set (the image uses `/app/data/logs`), Rollcall writes its log to one file a day and keeps the last 14, so it survives updating the container.
 - Searchable spool pickers: the spool for a printer's slot, and for a print that needs a spool, is picked from a field you can type in. Each word narrows the list by brand, material, color, label or location, and the arrow keys and Enter pick one. A slot lists the spools in name order.

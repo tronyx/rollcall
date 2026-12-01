@@ -64,7 +64,8 @@
 		{/each}
 	</select>
 	<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-		Fills in the spool weight below.
+		Fills in the spool weight below. Weights are typical and can change when a maker changes its
+		spools.
 		{#if session.user?.is_admin}
 			<a
 				href="{resolve('/settings')}#reusable-spools"

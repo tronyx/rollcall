@@ -56,7 +56,7 @@ You can also select **Enter manually** and fill in the form by hand. A second sp
 
 Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. A refill is filament sold without a spool of its own, to put on a reusable spool. For a refill, the empty spool weight is that reusable spool's, for weighing it on one, and the catalog's spool weight isn't filled in. Refills have a **refill** tag on their card.
 
-For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Sunlu's reusable spool at 180 g.
+For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Bambu Lab's reusable spool at 255 g (with its cardboard core) and Sunlu's at 180 g. These are typical weights; a maker can change its spools, so weigh one of yours and correct the entry if it differs.
 
 For a regular spool, Rollcall suggests the empty weights other people measured for that brand's spools, under **Empty spool weight (g)**. Tap one to fill it in. The weights come from [spoolz](https://github.com/jtrmal/spoolz), a public domain list built into Rollcall; weighing one of your own empty spools is still the surest.
 

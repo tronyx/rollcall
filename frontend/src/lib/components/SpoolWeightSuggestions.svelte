@@ -64,7 +64,7 @@
 				class="underline"
 			>
 				spoolz
-			</a>. Weigh one of yours to be sure.
+			</a>. Makers change their spools now and then, so weigh one of yours to be sure.
 		</p>
 	</div>
 {/if}

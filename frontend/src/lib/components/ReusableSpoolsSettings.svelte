@@ -83,7 +83,9 @@
 <h2 class="mb-1 font-semibold">Reusable spools</h2>
 <p class="mb-3 text-sm text-slate-500 dark:text-slate-400">
 	The spools you put refills on, and what each weighs empty. When you add a refill, picking its
-	spool fills in the weight, so weigh-ins come out right.
+	spool fills in the weight, so weigh-ins come out right. The weights that come with Rollcall are
+	typical ones; a maker can change its spools, so weigh one of yours and correct it here if it
+	differs.
 </p>
 
 {#if loaded && !spools.length}

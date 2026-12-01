@@ -6172,16 +6172,16 @@ async fn finds_a_bambu_print_file_under_another_name() {
 async fn reusable_spools() {
     let pool = test_db().await;
     let app = app(pool).await;
-    let (status, bambu) = call(
+    let (status, elegoo) = call(
         &app,
         Method::POST,
         "/reusable-spools",
-        Some(json!({"name": " Bambu Lab reusable spool ", "weight_g": 250.04})),
+        Some(json!({"name": " Elegoo reusable spool ", "weight_g": 250.04})),
     )
     .await;
-    assert_eq!(status, StatusCode::CREATED, "{bambu}");
-    assert_eq!(bambu["name"], "Bambu Lab reusable spool");
-    assert_eq!(bambu["weight_g"], 250.0);
+    assert_eq!(status, StatusCode::CREATED, "{elegoo}");
+    assert_eq!(elegoo["name"], "Elegoo reusable spool");
+    assert_eq!(elegoo["weight_g"], 250.0);
     let (status, _) = call(
         &app,
         Method::POST,
@@ -6190,14 +6190,16 @@ async fn reusable_spools() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
-    let (status, err) = call(
-        &app,
-        Method::POST,
-        "/reusable-spools",
-        Some(json!({"name": "bambu lab REUSABLE spool", "weight_g": 1})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{err}");
+    for taken in ["ELEGOO reusable SPOOL", "bambu lab REUSABLE spool"] {
+        let (status, err) = call(
+            &app,
+            Method::POST,
+            "/reusable-spools",
+            Some(json!({"name": taken, "weight_g": 1})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{err}");
+    }
     let (status, _) = call(
         &app,
         Method::POST,
@@ -6214,24 +6216,25 @@ async fn reusable_spools() {
         .iter()
         .map(|r| r["name"].clone())
         .collect();
-    // Sunlu's reusable spool comes with the list.
+    // Bambu Lab's and Sunlu's reusable spools come with the list.
     assert_eq!(
         names,
         vec![
             json!("Bambu Lab reusable spool"),
+            json!("Elegoo reusable spool"),
             json!("Marswork"),
             json!("Sunlu reusable spool")
         ]
     );
-    let sunlu = &list.as_array().unwrap()[2];
-    assert_eq!(sunlu["weight_g"], 180.0);
+    assert_eq!(list[0]["weight_g"], 255.0);
+    assert_eq!(list[3]["weight_g"], 180.0);
 
-    let id = bambu["id"].as_str().unwrap();
+    let id = elegoo["id"].as_str().unwrap();
     let (status, changed) = call(
         &app,
         Method::PUT,
         &format!("/reusable-spools/{id}"),
-        Some(json!({"name": "Bambu Lab", "weight_g": 248.5})),
+        Some(json!({"name": "Elegoo", "weight_g": 248.5})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
@@ -6245,7 +6248,7 @@ async fn reusable_spools() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, list) = call(&app, Method::GET, "/reusable-spools", None).await;
-    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert_eq!(list.as_array().unwrap().len(), 3);
 
     // The built-in empty weights of regular spools, from spoolz.
     let (status, known) = call(&app, Method::GET, "/spool-weights", None).await;
