@@ -1,7 +1,58 @@
 use anyhow::Context;
 use rollcall::{AppState, config::Config, db, routes, scraper::ScraperService};
 use std::sync::Arc;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
+
+/// How many days of log files LOG_DIR keeps.
+const LOG_DAYS: usize = 14;
+
+/// Logs to stderr, and to a new file each day in LOG_DIR when it's set (the
+/// image sets /app/data/logs), so the log outlives the container. The
+/// returned guard writes out what's left when Rollcall stops.
+fn logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    let filter = || {
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| "rollcall=info,tower_http=info".into())
+    };
+    let stderr = tracing_subscriber::fmt::layer()
+        .with_writer(std::io::stderr)
+        .with_filter(filter());
+    let dir = std::env::var("LOG_DIR")
+        .ok()
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty());
+    let mut problem = None;
+    let (file, guard) = match dir.map(|d| {
+        tracing_appender::rolling::Builder::new()
+            .rotation(tracing_appender::rolling::Rotation::DAILY)
+            .filename_prefix("rollcall")
+            .filename_suffix("log")
+            .max_log_files(LOG_DAYS)
+            .build(&d)
+            .map_err(|e| format!("can't write logs to {d}: {e}"))
+    }) {
+        Some(Ok(appender)) => {
+            let (writer, guard) = tracing_appender::non_blocking(appender);
+            let layer = tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(writer)
+                .with_filter(filter());
+            (Some(layer), Some(guard))
+        }
+        Some(Err(e)) => {
+            problem = Some(e);
+            (None, None)
+        }
+        None => (None, None),
+    };
+    tracing_subscriber::registry()
+        .with(stderr)
+        .with(file)
+        .init();
+    if let Some(e) = problem {
+        tracing::warn!("{e}");
+    }
+    guard
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -21,13 +72,7 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     dotenvy::dotenv().ok();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "rollcall=info,tower_http=info".into()),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    let _log_file = logging();
 
     let config = Config::from_env()?;
     let pool = db::connect(&config.database_url).await?;
