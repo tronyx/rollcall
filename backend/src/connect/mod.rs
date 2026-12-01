@@ -381,6 +381,14 @@ async fn finish(
         .map_err(|e| e.to_string())?;
     // Only a print Rollcall saw start, and only once.
     if job.as_deref() != Some(key) || logged {
+        tracing::info!(
+            "printer {printer_id}: {name:?} ended; not logged ({})",
+            if logged {
+                "already logged"
+            } else {
+                "Rollcall didn't see it start"
+            }
+        );
         return Ok(false);
     }
     let mut sliced = fetched
@@ -418,6 +426,11 @@ async fn finish(
     };
     let used = part_of(&sliced, percent);
     if used.slots.is_empty() {
+        if percent > 0 {
+            return Err(format!(
+                "\"{name}\" ended, but its file says no filament was used, so nothing was logged."
+            ));
+        }
         return Ok(false);
     }
     let slots = connections::slots(pool, printer_id)

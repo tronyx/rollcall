@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- A log file in the data volume: with `LOG_DIR` set (the image uses `/app/data/logs`), Rollcall writes its log to one file a day and keeps the last 14, so it survives updating the container.
 - Searchable spool pickers: the spool for a printer's slot, and for a print that needs a spool, is picked from a field you can type in. Each word narrows the list by brand, material, color, label or location, and the arrow keys and Enter pick one. A slot lists the spools in name order.
 - An entry of several spools can be in as many printer slots as it has spools, on any of your printers, rather than leaving one slot when you pick it for another. A single spool still moves.
 - Themes: **Settings › Appearance** picks a color theme (Rollcall's orange, or the colors of Bambu Lab, Prusa, Snapmaker, Elegoo, Creality or Anycubic) and Light, Dark or Match device. It's saved in the browser and applied before the page shows.
@@ -114,6 +115,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Fixed
 
+- Bambu Lab prints sent from MakerWorld or Bambu Handy weren't logged: their job name isn't the file's name, so Rollcall couldn't find the file to read the filament. It now tries the path the printer reports, then the file with the closest name, then the newest print file in `cache/`. A print that ends without being logged now says why on the printer card or in the log.
 - The pointer turns into a hand over everything you can click (buttons, menus, checkboxes, pickers), and back to an arrow over a control that's turned off.
 - Lowering an entry's spool count, such as after adding a second spool by mistake, failed with `invalid value (spools_remaining_le_initial_ck)`. It now takes the extra spools off what's left and keeps a sealed entry sealed, and a smaller net weight cuts what's left down to it.
 - The browser tab says Rollcall again on the dashboard, instead of keeping the name of the last page you opened, like Equipment.

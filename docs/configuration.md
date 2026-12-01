@@ -11,6 +11,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `DATABASE_URL` | required | Which database to use and how to reach it. See [the database](#%EF%B8%8F-the-database) |
 | `BIND_ADDR` | `0.0.0.0:8080` | Listen address |
 | `STATIC_DIR` | unset (`/app/static` in the image) | Serve the built frontend from this folder |
+| `LOG_DIR` | unset (`/app/data/logs` in the image) | Where Rollcall also writes its log, one file a day (`rollcall.YYYY-MM-DD.log`), keeping the last 14. Unset, it logs only to the console |
 | `BACKUP_DIR` | `backups` (`/app/data/backups` in the image) | Where backups are saved. See [Docker](docker.md#-backups) |
 | `UPLOAD_DIR` | `uploads` (`/app/uploads` in the image) | Where uploaded photos are saved. Created if it's missing |
 | `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site |

@@ -43,6 +43,7 @@ The printer card on **Printers and equipment** says why:
 - **Refused the access code**: the code changes when you turn LAN mode off and on. Copy it again from the printer's network settings.
 - **Can't reach the printer** or **refused the connection**: check the IP address, that Rollcall's server is on the same network, and that nothing blocks ports 8883 and 990. On newer firmware, turn on **LAN Only** mode and **Developer Mode** on the printer.
 - **Couldn't download the print**: Rollcall reads each print's file from the printer's storage. Check that the printer has its SD card (or internal storage) in, and that Developer Mode is on.
+- **A print isn't on the Prints page**: look in the log for lines about that printer, such as `grep printer data/logs/rollcall.*.log`. Rollcall logs a print it saw start; one that started while Rollcall was stopped is left out.
 
 ## 🔌 A Klipper printer won't connect
 
@@ -68,4 +69,4 @@ Live updates come over one long-lived request to `/api/events`. A reverse proxy 
 
 ## 🪲 Still stuck?
 
-[Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log (`docker compose logs rollcall`).
+[Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log: the files in `logs/` in the data volume, or `docker compose logs rollcall`.

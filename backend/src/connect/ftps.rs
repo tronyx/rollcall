@@ -112,6 +112,37 @@ impl Ftps {
 
     /// The file at `path`, or None if the printer doesn't have it.
     pub async fn get(&mut self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        self.transfer(&format!("RETR {path}")).await
+    }
+
+    /// The names in a folder, without the folder; empty if there's no such folder.
+    pub async fn list(&mut self, dir: &str) -> io::Result<Vec<String>> {
+        let Some(bytes) = self.transfer(&format!("NLST {dir}")).await? else {
+            return Ok(Vec::new());
+        };
+        Ok(String::from_utf8_lossy(&bytes)
+            .lines()
+            .map(|l| l.trim().rsplit('/').next().unwrap_or("").to_string())
+            .filter(|n| !n.is_empty() && n != "." && n != "..")
+            .collect())
+    }
+
+    /// When a file was last changed, as `YYYYMMDDHHMMSS`; None if unknown.
+    pub async fn modified(&mut self, path: &str) -> io::Result<Option<String>> {
+        let w = self.control.get_mut();
+        step(async {
+            w.write_all(format!("MDTM {path}\r\n").as_bytes()).await?;
+            w.flush().await
+        })
+        .await?;
+        let (code, text) = self.reply().await?;
+        Ok((code == 213)
+            .then(|| text.get(4..).unwrap_or("").trim().to_string())
+            .filter(|t| t.len() >= 14))
+    }
+
+    /// Runs a command that sends data back on a passive connection.
+    async fn transfer(&mut self, cmd: &str) -> io::Result<Option<Vec<u8>>> {
         let w = self.control.get_mut();
         step(async {
             w.write_all(b"PASV\r\n").await?;
@@ -122,11 +153,20 @@ impl Ftps {
         let port = passive_port(&text).ok_or_else(|| err("bad PASV reply"))?;
         // The printer's own address, whatever PASV says: it may be behind NAT.
         let tcp = step(TcpStream::connect((self.host.as_str(), port))).await?;
-        let code = self
-            .command(&format!("RETR {path}"), &[125, 150, 450, 550])
-            .await?;
+        let w = self.control.get_mut();
+        step(async {
+            w.write_all(cmd.as_bytes()).await?;
+            w.write_all(b"\r\n").await?;
+            w.flush().await
+        })
+        .await?;
+        // No such file, or a command the printer doesn't know: nothing.
+        let (code, text) = self.reply().await?;
         if code >= 400 {
             return Ok(None);
+        }
+        if code != 125 && code != 150 {
+            return Err(err(format!("unexpected FTP reply: {}", text.trim())));
         }
         let mut data = step(tls::wrap(&self.config, &self.host, tcp)).await?;
         let mut out = Vec::new();
