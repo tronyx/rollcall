@@ -3,7 +3,8 @@
 use crate::{
     db::{Db, now, q, upsert},
     error::{AppError, AppResult},
-    models::{ConnectionKind, PrinterSlot, SaveConnection, trim_opt},
+    models::{ConnectionKind, PrinterSlot, SaveConnection, SpoolStatus, trim_opt},
+    repo::spools,
 };
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -240,13 +241,20 @@ async fn place(
         return Err(AppError::BadRequest("no such slot".into()));
     }
     let mut tx = pool.begin().await?;
+    let was: Option<Uuid> = tx
+        .scalar_opt(
+            q("SELECT spool_id FROM printer_slots WHERE printer_id = $1 AND slot = $2")
+                .bind(printer_id)
+                .bind(slot),
+        )
+        .await?;
     tx.run(
         q("DELETE FROM printer_slots WHERE printer_id = $1 AND slot = $2")
             .bind(printer_id)
             .bind(slot),
     )
     .await?;
-    if let Some(spool_id) = spool_id {
+    if let Some(mut spool_id) = spool_id {
         let ok: bool = tx
             .scalar(
                 q(format!(
@@ -260,9 +268,31 @@ async fn place(
         if !ok {
             return Err(AppError::NotFound("spool"));
         }
-        let count: i32 = tx
+        let mut count: i32 = tx
             .scalar(q("SELECT spool_count FROM spools WHERE id = $1").bind(spool_id))
             .await?;
+        // Picking an entry of several spools for a slot takes one of them
+        // out into its own entry, in use: the one in use when it isn't in a
+        // printer yet, else a sealed one.
+        if !moved && count > 1 && was != Some(spool_id) {
+            let in_a_slot: bool = tx
+                .scalar(
+                    q("SELECT EXISTS (SELECT 1 FROM printer_slots WHERE spool_id = $1)")
+                        .bind(spool_id),
+                )
+                .await?;
+            let take = if in_a_slot {
+                spools::Take::Unopened
+            } else {
+                spools::Take::InUse
+            };
+            if let Some(new) =
+                spools::split_off(&mut tx, spool_id, take, Some(SpoolStatus::Active)).await?
+            {
+                spool_id = new;
+                count = 1;
+            }
+        }
         // The other slots of your printers it's in.
         let elsewhere: Vec<String> = tx
             .column(

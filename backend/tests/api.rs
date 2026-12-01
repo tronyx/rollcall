@@ -508,8 +508,7 @@ async fn finds_and_merges_duplicates() {
     one["purchase_price"] = json!(20);
     let (_, a) = call(&app, Method::POST, "/spools", Some(one)).await;
     let a_id = a["id"].as_str().unwrap().to_string();
-    let mut two = new_spool("Red", "c00", 600.0);
-    two["status"] = json!("active");
+    let mut two = new_spool("Red", "c00", 1000.0);
     two["purchase_price"] = json!(18);
     two["notes"] = json!("from the sale");
     let (_, b) = call(&app, Method::POST, "/spools", Some(two)).await;
@@ -526,6 +525,10 @@ async fn finds_and_merges_duplicates() {
     let mut big = new_spool("Red", "c00", 3000.0);
     big["initial_weight_g"] = json!(3000);
     call(&app, Method::POST, "/spools", Some(big)).await;
+    // Nor is an open one: it's tracked by itself.
+    let mut open = new_spool("Red", "c00", 600.0);
+    open["status"] = json!("active");
+    call(&app, Method::POST, "/spools", Some(open)).await;
 
     let (status, dups) = call(
         &app,
@@ -574,10 +577,10 @@ async fn finds_and_merges_duplicates() {
     assert_eq!(status, StatusCode::OK, "{m}");
     assert_eq!(m["spool_count"], 2);
     assert_eq!(m["initial_weight_g"], 2000.0);
-    assert_eq!(m["remaining_weight_g"], 1600.0);
+    assert_eq!(m["remaining_weight_g"], 2000.0);
     assert_eq!(m["spools_left"], 2);
     assert_eq!(m["purchase_price"], 38.0);
-    assert_eq!(m["status"], "active");
+    assert_eq!(m["status"], "sealed");
     assert_eq!(m["label_code"], "R-1");
     assert_eq!(m["notes"], "from the sale");
     let (status, _) = call(&app, Method::GET, &format!("/spools/{b_id}"), None).await;
@@ -592,7 +595,7 @@ async fn finds_and_merges_duplicates() {
     )
     .await;
     assert_eq!(history[0]["kind"], "correction");
-    assert_eq!(history[0]["delta_g"], 600.0);
+    assert_eq!(history[0]["delta_g"], 1000.0);
     assert_eq!(history[0]["note"], "Merged in 1 spool");
     assert!(m["custom"].to_string().contains("Sunlu"), "{m}");
 
@@ -6319,12 +6322,13 @@ async fn ai_assistants_over_mcp() {
 async fn several_spools_fill_several_slots() {
     let pool = test_db().await;
     let app = app(pool).await;
-    let mut two = new_spool("Red", "c00", 0.0);
-    two.as_object_mut().unwrap().remove("remaining_weight_g");
-    two["initial_weight_g"] = json!(2000);
-    two["spool_count"] = json!(2);
-    let (_, two) = call(&app, Method::POST, "/spools", Some(two)).await;
-    let two = two["id"].as_str().unwrap().to_string();
+    let mut three = new_spool("Red", "c00", 0.0);
+    three.as_object_mut().unwrap().remove("remaining_weight_g");
+    three["initial_weight_g"] = json!(3000);
+    three["spool_count"] = json!(3);
+    three["purchase_price"] = json!(60);
+    let (_, three) = call(&app, Method::POST, "/spools", Some(three)).await;
+    let three = three["id"].as_str().unwrap().to_string();
     let (_, one) = call(
         &app,
         Method::POST,
@@ -6351,31 +6355,121 @@ async fn several_spools_fill_several_slots() {
         let body = json!({ "spool_id": spool });
         async move { call(&app, Method::PUT, &uri, Some(body)).await }
     };
-    // Two spools: one in each printer, and both stay.
-    let (status, a) = put(&printers[0], 0, &two).await;
+    let get = |id: &str| {
+        let app = app.clone();
+        let uri = format!("/spools/{id}");
+        async move { call(&app, Method::GET, &uri, None).await.1 }
+    };
+
+    // Picking an entry of three for a slot takes one spool out, opened, into
+    // its own entry; the other two stay sealed.
+    let (status, a) = put(&printers[0], 0, &three).await;
     assert_eq!(status, StatusCode::OK, "{a}");
-    let (status, b) = put(&printers[1], 2, &two).await;
-    assert_eq!(status, StatusCode::OK, "{b}");
-    assert_eq!(b, json!([{"slot": 2, "spool_id": two}]));
-    let (_, a) = put(&printers[0], 1, &one).await;
+    let first = a[0]["spool_id"].as_str().unwrap().to_string();
+    assert_ne!(first, three);
+    let f = get(&first).await;
+    assert_eq!(f["spool_count"], 1, "{f}");
+    assert_eq!(f["status"], "active");
+    assert_eq!(f["remaining_weight_g"], 1000.0);
+    assert_eq!(f["purchase_price"], 20.0);
+    let rest = get(&three).await;
+    assert_eq!(rest["spool_count"], 2, "{rest}");
+    assert_eq!(rest["initial_weight_g"], 2000.0);
+    assert_eq!(rest["remaining_weight_g"], 2000.0);
+    assert_eq!(rest["status"], "sealed");
+    assert_eq!(rest["purchase_price"], 40.0);
+
+    // Picking the same spool for its slot again changes nothing.
+    let (_, again) = put(&printers[0], 0, &first).await;
+    assert_eq!(again, json!([{"slot": 0, "spool_id": first}]));
+
+    // Another printer takes another; then the last one is a single spool.
+    let (_, b) = put(&printers[1], 2, &three).await;
+    let second = b[0]["spool_id"].as_str().unwrap().to_string();
+    assert!(second != three && second != first);
+    assert_eq!(get(&three).await["spool_count"], 1);
+    let (_, a) = put(&printers[0], 1, &three).await;
     assert_eq!(
         a,
-        json!([{"slot": 0, "spool_id": two}, {"slot": 1, "spool_id": one}])
+        json!([{"slot": 0, "spool_id": first}, {"slot": 1, "spool_id": three}])
     );
-
-    // A third slot is one more than it has.
-    let (status, err) = put(&printers[0], 3, &two).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{err}");
-    assert!(err.to_string().contains("P1S, X1C"), "{err}");
 
     // A single spool moves.
     let (_, b) = put(&printers[1], 0, &one).await;
     assert_eq!(
         b,
-        json!([{"slot": 0, "spool_id": one}, {"slot": 2, "spool_id": two}])
+        json!([{"slot": 0, "spool_id": one}, {"slot": 2, "spool_id": second}])
     );
-    let (_, a) = put(&printers[0], 0, &two).await;
-    assert_eq!(a, json!([{"slot": 0, "spool_id": two}]));
+    let (_, a) = put(&printers[0], 0, &one).await;
+    assert_eq!(
+        a,
+        json!([{"slot": 0, "spool_id": one}, {"slot": 1, "spool_id": three}])
+    );
+}
+
+#[tokio::test]
+async fn taking_one_spool_out() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut four = new_spool("Pine green", "2e5", 0.0);
+    four.as_object_mut().unwrap().remove("remaining_weight_g");
+    four["initial_weight_g"] = json!(4000);
+    four["spool_count"] = json!(4);
+    let (_, four) = call(&app, Method::POST, "/spools", Some(four)).await;
+    let id = four["id"].as_str().unwrap().to_string();
+
+    // Opening one of a sealed entry takes it out, with the changes made.
+    let open = json!({
+        "filament_id": four["filament_id"], "status": "drying", "initial_weight_g": 4000,
+        "tare_weight_g": 255, "is_refill": true, "currency": "USD", "spool_count": 4
+    });
+    let (status, opened) = call(&app, Method::PUT, &format!("/spools/{id}"), Some(open)).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let opened_id = opened["id"].as_str().unwrap().to_string();
+    assert_ne!(opened_id, id);
+    assert_eq!(opened["spool_count"], 1);
+    assert_eq!(opened["status"], "drying");
+    assert_eq!(opened["is_refill"], true);
+    assert_eq!(opened["tare_weight_g"], 255.0);
+    assert_eq!(opened["initial_weight_g"], 1000.0);
+    assert_eq!(opened["remaining_weight_g"], 1000.0);
+    let (_, rest) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(rest["spool_count"], 3, "{rest}");
+    assert_eq!(rest["status"], "sealed");
+    assert_eq!(rest["is_refill"], false);
+    assert_eq!(rest["remaining_weight_g"], 3000.0);
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(history[0]["delta_g"], -1000.0, "{history}");
+    assert_eq!(history[0]["note"], "Took one spool out into its own entry");
+
+    // Take one out by hand: of an entry with one in use, that one goes, with
+    // what's left of it, and the rest are sealed.
+    let mut two = new_spool("Black", "000", 1600.0);
+    two["initial_weight_g"] = json!(2000);
+    two["spool_count"] = json!(2);
+    two["status"] = json!("active");
+    let (_, two) = call(&app, Method::POST, "/spools", Some(two)).await;
+    let two_id = two["id"].as_str().unwrap().to_string();
+    let (status, taken) = call(&app, Method::POST, &format!("/spools/{two_id}/split"), None).await;
+    assert_eq!(status, StatusCode::CREATED, "{taken}");
+    assert_eq!(taken["remaining_weight_g"], 600.0);
+    assert_eq!(taken["status"], "active");
+    let (_, left) = call(&app, Method::GET, &format!("/spools/{two_id}"), None).await;
+    assert_eq!(left["spool_count"], 1);
+    assert_eq!(left["remaining_weight_g"], 1000.0);
+    assert_eq!(left["status"], "sealed");
+
+    // One spool can't be split.
+    let (status, _) = call(&app, Method::POST, &format!("/spools/{two_id}/split"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, feed) = call(&app, Method::GET, "/activity", None).await;
+    assert!(feed.to_string().contains("\"split\""), "{feed}");
 }
 
 #[tokio::test]

@@ -69,6 +69,7 @@
 		weight: 'updated the weight of',
 		deleted: 'deleted',
 		merged: 'merged',
+		split: 'took out a spool of',
 		printed: 'logged the print',
 		unprinted: 'deleted the print'
 	};
@@ -79,6 +80,7 @@
 		weight: 'bg-amber-500',
 		deleted: 'bg-red-500',
 		merged: 'bg-sky-500',
+		split: 'bg-sky-500',
 		printed: 'bg-orange-500',
 		unprinted: 'bg-red-500'
 	};

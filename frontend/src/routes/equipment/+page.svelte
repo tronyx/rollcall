@@ -95,10 +95,18 @@
 		connections.find((c) => c.printer_id === filter.printer) ?? null
 	);
 
-	function connectionChanged(id: string, c: Connection | null) {
+	async function connectionChanged(id: string, c: Connection | null) {
 		connections = c
 			? [...connections.filter((x) => x.printer_id !== id), c]
 			: connections.filter((x) => x.printer_id !== id);
+		// Picking one spool of an entry of several gives it an entry of its own.
+		if (c?.slots.some((sl) => !spools.some((s) => s.id === sl.spool_id))) {
+			try {
+				spools = await api.spools();
+			} catch {
+				// The slot still shows once the list loads again.
+			}
+		}
 	}
 
 	const shown = $derived(filterEquipment(items, filter));

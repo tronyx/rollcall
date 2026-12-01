@@ -187,6 +187,7 @@ export const api = {
 	/** Your other entries of the same filament and spool size. */
 	spoolDuplicates: (id: string) => request<Spool[]>('GET', `/spools/${id}/duplicates`),
 	/** Folds `from` into spool `id` and deletes them; returns the merged spool. */
+	splitSpool: (id: string) => request<Spool>('POST', `/spools/${id}/split`),
 	mergeSpools: (id: string, from: string[]) =>
 		request<Spool>('POST', `/spools/${id}/merge`, { spool_ids: from }),
 	/** Forgets the printer RFID tag linked to the spool. */

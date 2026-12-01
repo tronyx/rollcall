@@ -74,6 +74,10 @@
 	let printName = $state('');
 	let confirmDelete = $state(false);
 	let duplicates = $state<Spool[]>([]);
+	// Your other entries of this filament, such as the sealed spools one was
+	// taken out of.
+	let siblings = $state<Spool[]>([]);
+	const justSplit = $derived(page.url.searchParams.has('split'));
 
 	const HISTORY_LIMIT = 500;
 	const navButton =
@@ -99,7 +103,17 @@
 			events = ev;
 			locations = locs;
 			materials = mats;
-			sharedCount = all.filter((x) => x.filament_id === s.filament_id).length;
+			sharedCount = all
+				.filter((x) => x.filament_id === s.filament_id)
+				.reduce((n, x) => n + x.spool_count, 0);
+			siblings = all.filter(
+				(x) =>
+					x.filament_id === s.filament_id &&
+					x.id !== s.id &&
+					x.access === 'owner' &&
+					x.status !== 'empty' &&
+					x.status !== 'archived'
+			);
 			inStock = all
 				.filter(
 					(x) =>
@@ -213,11 +227,38 @@
 		busy = true;
 		actionError = null;
 		try {
-			spool = await api.updateSpool(spool.id, spoolUpdate(spool, changes));
+			await landed(await api.updateSpool(spool.id, spoolUpdate(spool, changes)));
 			return true;
 		} catch (e) {
 			actionError = e instanceof ApiError ? e.message : 'Could not save the change.';
 			return false;
+		} finally {
+			busy = false;
+		}
+	}
+
+	/**
+	 * Shows a saved spool. Opening one spool of a sealed entry of several
+	 * takes it out into its own entry, so the page moves to that one.
+	 */
+	async function landed(s: Spool) {
+		if (spool && s.id !== spool.id) {
+			editing = null;
+			await goto(resolve('/spools/[id]', { id: s.id }) + '?split=1');
+		} else {
+			spool = s;
+		}
+	}
+
+	/** "Take one out": one spool of this entry gets an entry of its own. */
+	async function takeOneOut() {
+		if (!spool) return;
+		busy = true;
+		actionError = null;
+		try {
+			await landed(await api.splitSpool(spool.id));
+		} catch (e) {
+			actionError = e instanceof ApiError ? e.message : 'Could not take the spool out.';
 		} finally {
 			busy = false;
 		}
@@ -690,9 +731,9 @@
 					<SpoolEditForm
 						{spool}
 						{locations}
-						onSaved={(s) => {
-							spool = s;
+						onSaved={async (s) => {
 							editing = null;
+							await landed(s);
 						}}
 						onCancel={() => (editing = null)}
 					/>
@@ -779,8 +820,48 @@
 							{spool.notes}
 						</p>
 					{/if}
+					{#if canEdit && spool.spool_count > 1 && spool.spools_left > 1}
+						<div class="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+							<button type="button" class={btn} disabled={busy} onclick={takeOneOut}>
+								Take one out
+							</button>
+							<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+								Gives one of these {spool.spool_count} spools an entry of its own{spool.status ===
+									'active' || spool.status === 'drying'
+									? ', the one in use'
+									: ''}, to open, dry, move or weigh by itself. Opening one or putting it in a
+								printer does this too.
+							</p>
+						</div>
+					{/if}
 				{/if}
 			</section>
+
+			{#if siblings.length > 0}
+				<section class={card}>
+					<h2 class="mb-2 font-semibold">
+						{justSplit ? 'Taken out of' : 'More of this filament'}
+					</h2>
+					<ul class="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+						{#each siblings as o (o.id)}
+							<li>
+								<a
+									href={resolve('/spools/[id]', { id: o.id })}
+									class="flex items-center justify-between gap-3 py-2 hover:text-orange-700 dark:hover:text-orange-400"
+								>
+									<span>
+										{o.spool_count > 1 ? `${o.spool_count} spools` : '1 spool'},
+										{o.status}{o.location_name ? ` · ${o.location_name}` : ''}
+									</span>
+									<span class="shrink-0 text-slate-500 tabular-nums dark:text-slate-400">
+										{grams(o.remaining_weight_g)}
+									</span>
+								</a>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 
 			<!-- Filament -->
 			{#if filament}

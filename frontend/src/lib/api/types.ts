@@ -349,7 +349,16 @@ export interface NewLocation {
 /** One entry in the activity feed. */
 export interface Activity {
 	id: string;
-	action: 'added' | 'changed' | 'moved' | 'weight' | 'deleted' | 'merged' | 'printed' | 'unprinted';
+	action:
+		| 'added'
+		| 'changed'
+		| 'moved'
+		| 'weight'
+		| 'deleted'
+		| 'merged'
+		| 'split'
+		| 'printed'
+		| 'unprinted';
 	/** What it happened to, as it was named then. */
 	subject: string;
 	detail: string | null;
