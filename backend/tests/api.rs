@@ -4364,7 +4364,29 @@ mod sim_bambu {
         pub reports: mpsc::UnboundedSender<Value>,
     }
 
-    fn acceptor() -> TlsAcceptor {
+    /// Like the printers, FTPS data connections must resume a session from
+    /// a control connection: sessions made on data connections are handed
+    /// out but never kept, so they can't be resumed.
+    #[derive(Debug)]
+    struct ControlSessionsOnly(Arc<dyn rustls::server::StoresServerSessions>);
+
+    impl rustls::server::StoresServerSessions for ControlSessionsOnly {
+        fn put(&self, _: Vec<u8>, _: Vec<u8>) -> bool {
+            true
+        }
+        fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
+            self.0.get(key)
+        }
+        fn take(&self, key: &[u8]) -> Option<Vec<u8>> {
+            self.0.take(key)
+        }
+        fn can_cache(&self) -> bool {
+            true
+        }
+    }
+
+    /// For control connections (and MQTT), and for FTPS data connections.
+    fn acceptor() -> (TlsAcceptor, TlsAcceptor) {
         let cert = rcgen::generate_simple_self_signed(vec!["bambu-printer".into()]).unwrap();
         let der = CertificateDer::from(cert.cert.der().to_vec());
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
@@ -4376,7 +4398,17 @@ mod sim_bambu {
         .with_no_client_auth()
         .with_single_cert(vec![der], key)
         .unwrap();
-        TlsAcceptor::from(Arc::new(config))
+        let mut data = config.clone();
+        data.session_storage = Arc::new(ControlSessionsOnly(config.session_storage.clone()));
+        (
+            TlsAcceptor::from(Arc::new(config)),
+            TlsAcceptor::from(Arc::new(data)),
+        )
+    }
+
+    /// Whether a data connection resumed a control connection's session.
+    fn resumed(d: &tokio_rustls::server::TlsStream<tokio::net::TcpStream>) -> bool {
+        d.get_ref().1.handshake_kind() == Some(rustls::HandshakeKind::Resumed)
     }
 
     async fn read_packet<R: AsyncReadExt + Unpin>(r: &mut R) -> Option<(u8, Vec<u8>)> {
@@ -4417,7 +4449,7 @@ mod sim_bambu {
     }
 
     pub async fn start(serial: &str, code: &str, files: HashMap<String, Vec<u8>>) -> Printer {
-        let tls = acceptor();
+        let (tls, data_tls) = acceptor();
         let (tx, rx) = mpsc::unbounded_channel::<Value>();
         let rx = Arc::new(Mutex::new(rx));
 
@@ -4470,14 +4502,14 @@ mod sim_bambu {
 
         let ftps = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let ftps_port = ftps.local_addr().unwrap().port();
-        let (acc, code_f, files) = (tls, code.to_string(), Arc::new(files));
+        let (control_acc, code_f, files) = (tls, code.to_string(), Arc::new(files));
         tokio::spawn(async move {
             loop {
                 let (tcp, _) = ftps.accept().await.unwrap();
-                let Ok(s) = acc.accept(tcp).await else {
+                let Ok(s) = control_acc.accept(tcp).await else {
                     continue;
                 };
-                let (acc, code, files) = (acc.clone(), code_f.clone(), files.clone());
+                let (acc, code, files) = (data_tls.clone(), code_f.clone(), files.clone());
                 tokio::spawn(async move {
                     let mut s = BufReader::new(s);
                     s.get_mut().write_all(b"220 Bambu\r\n").await.unwrap();
@@ -4509,9 +4541,14 @@ mod sim_bambu {
                                     s.get_mut().write_all(b"150 sending\r\n").await.unwrap();
                                     let (tcp, _) = l.accept().await.unwrap();
                                     let mut d = acc.accept(tcp).await.unwrap();
-                                    d.write_all(bytes).await.unwrap();
-                                    d.shutdown().await.unwrap();
-                                    "226 done\r\n".into()
+                                    if !resumed(&d) {
+                                        "522 SSL connection failed: session reuse required\r\n"
+                                            .into()
+                                    } else {
+                                        d.write_all(bytes).await.unwrap();
+                                        d.shutdown().await.unwrap();
+                                        "226 done\r\n".into()
+                                    }
                                 }
                                 _ => "550 no such file\r\n".into(),
                             },
@@ -4519,18 +4556,26 @@ mod sim_bambu {
                             "NLST" => match data.take() {
                                 Some(l) => {
                                     let dir = format!("{}/", arg.trim_end_matches('/'));
+                                    // Files, and the folders that hold the rest.
                                     let names: String = files
                                         .keys()
                                         .filter_map(|k| k.strip_prefix(&dir))
-                                        .filter(|n| !n.contains('/'))
+                                        .filter_map(|n| n.split('/').next())
+                                        .collect::<std::collections::BTreeSet<_>>()
+                                        .into_iter()
                                         .map(|n| format!("{n}\r\n"))
                                         .collect();
                                     s.get_mut().write_all(b"150 listing\r\n").await.unwrap();
                                     let (tcp, _) = l.accept().await.unwrap();
                                     let mut d = acc.accept(tcp).await.unwrap();
-                                    d.write_all(names.as_bytes()).await.unwrap();
-                                    d.shutdown().await.unwrap();
-                                    "226 done\r\n".into()
+                                    if !resumed(&d) {
+                                        "522 SSL connection failed: session reuse required\r\n"
+                                            .into()
+                                    } else {
+                                        d.write_all(names.as_bytes()).await.unwrap();
+                                        d.shutdown().await.unwrap();
+                                        "226 done\r\n".into()
+                                    }
                                 }
                                 None => "425 no data connection\r\n".into(),
                             },
@@ -6393,6 +6438,44 @@ async fn finds_a_bambu_print_file_under_another_name() {
     .await
     .unwrap();
     assert_eq!(grams(reported), Some(vec!["3".to_string()]));
+}
+
+#[tokio::test]
+async fn finds_a_bambu_print_file_in_internal_storage() {
+    use rollcall::connect::bambu::{Target, fetch_print};
+    // A printer with internal storage, printing again from its screen: the
+    // file is in a folder of its own, without the `*`s of the job's name.
+    let mut files = std::collections::HashMap::new();
+    files.insert(
+        "/model_store/Spinning_Snowman_NoAMS_(3MF_A1_Mini)_Snowman 1,3 and Head 1,2.gcode.3mf"
+            .to_string(),
+        sim_bambu::three_mf("PLA", "#FFFFFF", "Bambu PLA Basic @BBL X2D", "18.4"),
+    );
+    files.insert(
+        "/model_store/Zz newer.gcode.3mf".to_string(),
+        sim_bambu::three_mf("PETG", "#FF0000", "Bambu PETG HF @BBL X2D", "3"),
+    );
+    files.insert("/timelapse/video.mp4".to_string(), b"not a print".to_vec());
+    let sim = sim_bambu::start("01S00F", "12345678", files).await;
+    let target = Target {
+        host: "127.0.0.1".into(),
+        serial: "01S00F".into(),
+        access_code: "12345678".into(),
+        mqtt_port: sim.mqtt_port,
+        ftps_port: sim.ftps_port,
+        public_only: false,
+    };
+    let print = fetch_print(
+        rollcall::connect::tls::printer_config(),
+        &target,
+        "Spinning_Snowman*NoAMS*(3MF_A1_Mini)_Snowman 1,3 and Head 1,2",
+        Some("/data/Metadata/plate_5.gcode"),
+    )
+    .await
+    .unwrap()
+    .expect("found the print file");
+    assert_eq!(print.slots.len(), 1);
+    assert_eq!(print.slots[0].grams.to_string(), "18.4");
 }
 
 #[tokio::test]

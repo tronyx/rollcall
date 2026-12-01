@@ -51,6 +51,7 @@ The printer card on **Printers and equipment** says why:
 - **Refused the access code**: the code changes when you turn LAN mode off and on. Copy it again from the printer's network settings.
 - **Can't reach the printer** or **refused the connection**: check the IP address, that Rollcall's server is on the same network, and that nothing blocks ports 8883 and 990. On newer firmware, turn on **LAN Only** mode and **Developer Mode** on the printer.
 - **Couldn't download the print**: Rollcall reads each print's file from the printer's storage. Check that the printer has its SD card (or internal storage) in, and that Developer Mode is on.
+- **Couldn't find the filament used by "…" in the printer's copy of it**: Rollcall couldn't find or read the print's file on the printer. It looks for the path the printer reports, then a file named like the print in `cache/`, the root and the folders in the root, then the newest print file. The log line before it, `no print file for …`, lists what each folder holds; include it if you [open an issue](https://github.com/tronyx/rollcall/issues/new/choose).
 - **A print isn't on the Prints page**: look in the log for lines about that printer, such as `grep printer data/logs/rollcall.*.log`. Rollcall logs a print it saw start; one that started while Rollcall was stopped is left out.
 
 ## 🔌 A Klipper printer won't connect

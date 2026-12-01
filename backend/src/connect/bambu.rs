@@ -382,6 +382,19 @@ pub fn closest_file<'a>(name: &str, files: &'a [String]) -> Option<&'a String> {
         .map(|(_, f)| f)
 }
 
+/// How many folders in the printer's root are searched for print files.
+const MAX_FOLDERS: usize = 12;
+
+/// Whether a name in the printer's root may be a folder: no extension, and
+/// not one of the folders that never hold prints.
+fn maybe_folder(name: &str) -> bool {
+    !name.contains('.')
+        && !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "cache" | "timelapse" | "ipcam" | "logger" | "log" | "logs" | "verify_job"
+        )
+}
+
 /// The connection details Rollcall needs.
 #[derive(Debug, Clone)]
 pub struct Target {
@@ -419,15 +432,40 @@ pub async fn fetch_print(
             break;
         }
     }
-    // Not under the job's name: the closest name in `cache/` or the root,
-    // else the newest print file there.
+    // Not under the job's name: the closest name in `cache/`, the root, or a
+    // folder in the root (printers with internal storage keep prints in
+    // their own folders), else the newest print file in any of them.
     if found.is_none() {
+        let mut dirs: Vec<String> = vec!["/cache/".into(), "/".into()];
         let mut newest: Option<(String, String)> = None;
+        let mut checked = 0;
         let mut seen = Vec::new();
-        for dir in ["/cache/", "/"] {
-            let files: Vec<String> = ftp
-                .list(dir)
-                .await?
+        let mut i = 0;
+        while i < dirs.len() && found.is_none() {
+            let dir = dirs[i].clone();
+            i += 1;
+            let entries = ftp.list(&dir).await?;
+            seen.push(match (entries.is_empty(), ftp.last_refusal()) {
+                (true, Some(why)) => format!("{dir}: {why}"),
+                _ => format!(
+                    "{dir}: {}",
+                    entries
+                        .iter()
+                        .take(12)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            });
+            if dir == "/" {
+                for d in entries.iter().filter(|e| maybe_folder(e)).take(MAX_FOLDERS) {
+                    let d = format!("/{d}/");
+                    if !dirs.contains(&d) {
+                        dirs.push(d);
+                    }
+                }
+            }
+            let files: Vec<String> = entries
                 .into_iter()
                 .filter(|f| f.to_ascii_lowercase().ends_with(".3mf"))
                 .collect();
@@ -438,7 +476,11 @@ pub async fn fetch_print(
                     break;
                 }
             }
-            for f in files.iter().take(200) {
+            for f in &files {
+                if checked >= 200 {
+                    break;
+                }
+                checked += 1;
                 let path = format!("{dir}{f}");
                 if let Some(at) = ftp.modified(&path).await?
                     && newest.as_ref().is_none_or(|(t, _)| at > *t)
@@ -446,7 +488,6 @@ pub async fn fetch_print(
                     newest = Some((at, path));
                 }
             }
-            seen.extend(files.iter().take(10).map(|f| format!("{dir}{f}")));
         }
         if found.is_none()
             && let Some((_, path)) = newest
@@ -461,8 +502,9 @@ pub async fn fetch_print(
         if found.is_none() {
             tracing::info!(
                 "printer {}: no print file for {name:?} (reported file {gcode_file:?}); \
-                 3MF files seen: {seen:?}",
-                t.host
+                 what the printer's storage holds: {}",
+                t.host,
+                seen.join("; ")
             );
         }
     }
