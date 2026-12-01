@@ -17,6 +17,7 @@
 	import AcquisitionFields from './AcquisitionFields.svelte';
 	import SpoolKindField from './SpoolKindField.svelte';
 	import ReusableSpoolField from './ReusableSpoolField.svelte';
+	import SpoolWeightSuggestions from './SpoolWeightSuggestions.svelte';
 	import DuplicateMerge from './DuplicateMerge.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
 	import { storeName } from '#lib/util/format.ts';
@@ -653,6 +654,13 @@
 						</span>
 					{/if}
 				</label>
+				{#if !form.is_refill}
+					<SpoolWeightSuggestions
+						bind:weight={form.tare_weight_g}
+						brand={form.brand_name}
+						material={form.material_code}
+					/>
+				{/if}
 				<AcquisitionFields
 					bind:acquisition={form.acquisition}
 					bind:date={form.purchase_date}

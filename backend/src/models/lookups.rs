@@ -61,6 +61,14 @@ pub struct NewReusableSpool {
     pub weight_g: Decimal,
 }
 
+/// An empty spool weight from the built-in spoolz list (public domain, from
+/// github.com/jtrmal/spoolz), offered as a suggestion for regular spools.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KnownSpool {
+    pub name: String,
+    pub weight_g: Decimal,
+}
+
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Location {
     pub id: Uuid,
