@@ -37,7 +37,7 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 csv = "1"
 flate2 = "1"
 # HTTP Digest sign-in for PrusaLink
-md-5 = "0.10"
+md-5 = "0.11"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 rust_decimal = { version = "1", features = ["serde-float"] }
