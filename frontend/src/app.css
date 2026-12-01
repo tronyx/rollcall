@@ -7,6 +7,36 @@
 	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
+/* A hand over everything you can click (Tailwind 4 leaves buttons with the
+   arrow), and the arrow back when it's turned off. */
+@layer base {
+	button,
+	[role='button'],
+	[role='option'],
+	[role='tab'],
+	[role='menuitem'],
+	summary,
+	select,
+	label:has(input[type='checkbox'], input[type='radio']),
+	label[for],
+	input[type='checkbox'],
+	input[type='radio'],
+	input[type='color'],
+	input[type='file'],
+	input[type='range'],
+	input[type='submit'],
+	input[type='button'],
+	input[type='reset'],
+	input::file-selector-button {
+		cursor: pointer;
+	}
+	:disabled,
+	[aria-disabled='true'],
+	label:has(input:disabled) {
+		cursor: not-allowed;
+	}
+}
+
 /* A clear focus ring for keyboard users, on every control. */
 :focus-visible {
 	outline: 2px solid var(--color-orange-500);
