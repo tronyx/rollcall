@@ -4309,6 +4309,33 @@ mod sim_bambu {
                                 }
                                 _ => "550 no such file\r\n".into(),
                             },
+                            // The names in a folder; the later in the alphabet, the newer.
+                            "NLST" => match data.take() {
+                                Some(l) => {
+                                    let dir = format!("{}/", arg.trim_end_matches('/'));
+                                    let names: String = files
+                                        .keys()
+                                        .filter_map(|k| k.strip_prefix(&dir))
+                                        .filter(|n| !n.contains('/'))
+                                        .map(|n| format!("{n}\r\n"))
+                                        .collect();
+                                    s.get_mut().write_all(b"150 listing\r\n").await.unwrap();
+                                    let (tcp, _) = l.accept().await.unwrap();
+                                    let mut d = acc.accept(tcp).await.unwrap();
+                                    d.write_all(names.as_bytes()).await.unwrap();
+                                    d.shutdown().await.unwrap();
+                                    "226 done\r\n".into()
+                                }
+                                None => "425 no data connection\r\n".into(),
+                            },
+                            "MDTM" => {
+                                let mut keys: Vec<_> = files.keys().collect();
+                                keys.sort();
+                                match keys.iter().position(|k| *k == arg) {
+                                    Some(i) => format!("213 202612010000{i:02}\r\n"),
+                                    None => "550 no such file\r\n".into(),
+                                }
+                            }
                             "QUIT" => {
                                 let _ = s.get_mut().write_all(b"221 bye\r\n").await;
                                 return;
@@ -6078,4 +6105,65 @@ async fn several_spools_fill_several_slots() {
     );
     let (_, a) = put(&printers[0], 0, &two).await;
     assert_eq!(a, json!([{"slot": 0, "spool_id": two}]));
+}
+
+#[tokio::test]
+async fn finds_a_bambu_print_file_under_another_name() {
+    use rollcall::connect::bambu::{Target, fetch_print};
+    let mut files = std::collections::HashMap::new();
+    // Sent from MakerWorld: the job adds the plate's name to the file's.
+    files.insert(
+        "/cache/Spinning Tree.3mf".to_string(),
+        sim_bambu::three_mf("PLA", "#00AA00", "Bambu PLA Basic @BBL X1C", "42.5"),
+    );
+    files.insert(
+        "/cache/Older.3mf".to_string(),
+        sim_bambu::three_mf("PETG", "#FF0000", "Bambu PETG HF @BBL X1C", "3"),
+    );
+    files.insert(
+        "/cache/Zz newest.gcode.3mf".to_string(),
+        sim_bambu::three_mf("ABS", "#000000", "Bambu ABS @BBL X1C", "7.25"),
+    );
+    let sim = sim_bambu::start("01S00F", "12345678", files).await;
+    let target = Target {
+        host: "127.0.0.1".into(),
+        serial: "01S00F".into(),
+        access_code: "12345678".into(),
+        mqtt_port: sim.mqtt_port,
+        ftps_port: sim.ftps_port,
+    };
+    let config = rollcall::connect::tls::printer_config();
+    let grams = |p: Option<rollcall::gcode::SlicedPrint>| {
+        p.map(|p| {
+            p.slots
+                .iter()
+                .map(|s| s.grams.to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+
+    let close = fetch_print(
+        config.clone(),
+        &target,
+        "Spinning_Tree_Tree Parts",
+        Some("/data/Metadata/plate_1.gcode"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(grams(close), Some(vec!["42.5".to_string()]));
+    // Nothing like its name: the newest print file in cache/.
+    let newest = fetch_print(config.clone(), &target, "Something else", None)
+        .await
+        .unwrap();
+    assert_eq!(grams(newest), Some(vec!["7.25".to_string()]));
+    // The path the printer reports comes first.
+    let reported = fetch_print(
+        config,
+        &target,
+        "Spinning Tree",
+        Some("ftp://cache/Older.3mf"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(grams(reported), Some(vec!["3".to_string()]));
 }

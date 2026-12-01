@@ -305,16 +305,64 @@ impl Tracker {
     }
 }
 
-/// Where the printer keeps the file it's printing, by name: the SD card's
-/// root, `cache/` (where slicers send prints) or `model/`.
-pub fn file_candidates(name: &str) -> Vec<String> {
+/// Where the printer keeps the file it's printing: the path it reports when
+/// that's a 3MF, then by name in the SD card's root, `cache/` (where slicers
+/// send prints) or `model/`.
+pub fn file_candidates(name: &str, gcode_file: Option<&str>) -> Vec<String> {
     let mut out = Vec::new();
-    for dir in ["/cache/", "/", "/model/"] {
-        for ext in [".gcode.3mf", ".3mf"] {
-            out.push(format!("{dir}{name}{ext}"));
+    if let Some(f) = gcode_file
+        .map(str::trim)
+        .filter(|f| f.to_ascii_lowercase().ends_with(".3mf"))
+    {
+        let mut path = f;
+        for prefix in ["ftp://", "file://", "/mnt/sdcard", "/sdcard"] {
+            path = path.strip_prefix(prefix).unwrap_or(path);
+        }
+        let path = format!("/{}", path.trim_start_matches('/'));
+        let file = path.rsplit('/').next().unwrap_or_default().to_string();
+        out.push(path);
+        out.push(format!("/cache/{file}"));
+    }
+    if !name.is_empty() {
+        for dir in ["/cache/", "/", "/model/"] {
+            for ext in [".gcode.3mf", ".3mf"] {
+                out.push(format!("{dir}{name}{ext}"));
+            }
         }
     }
+    out.dedup();
     out
+}
+
+/// Letters and digits only, lower case, for comparing file and job names.
+fn plain(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// The file in `files` most like the job's name: one whose name starts the
+/// job's (MakerWorld and Bambu Handy add the plate's name to the job) or
+/// the other way round. None when nothing is close.
+pub fn closest_file<'a>(name: &str, files: &'a [String]) -> Option<&'a String> {
+    let job = plain(name);
+    if job.len() < 4 {
+        return None;
+    }
+    files
+        .iter()
+        .filter_map(|f| {
+            let stem = f.to_ascii_lowercase();
+            let stem = stem
+                .strip_suffix(".gcode.3mf")
+                .or_else(|| stem.strip_suffix(".3mf"))?;
+            let stem = plain(stem);
+            (stem.len() >= 4 && (job.starts_with(&stem) || stem.starts_with(&job)))
+                .then_some((stem.len(), f))
+        })
+        .max_by_key(|(len, _)| *len)
+        .map(|(_, f)| f)
 }
 
 /// The connection details Rollcall needs.
@@ -337,10 +385,44 @@ pub async fn fetch_print(
     let plate = gcode_file.and_then(threemf::plate_from);
     let mut ftp = Ftps::login(config, &t.host, t.ftps_port, USER, &t.access_code).await?;
     let mut found = None;
-    for path in file_candidates(name) {
+    for path in file_candidates(name, gcode_file) {
         if let Some(bytes) = ftp.get(&path).await? {
             found = Some(bytes);
             break;
+        }
+    }
+    // Not under the job's name: the closest name in `cache/` or the root,
+    // else the newest print file in `cache/`, where prints are sent.
+    if found.is_none() {
+        let mut newest: Option<(String, String)> = None;
+        for dir in ["/cache/", "/"] {
+            let files: Vec<String> = ftp
+                .list(dir)
+                .await?
+                .into_iter()
+                .filter(|f| f.to_ascii_lowercase().ends_with(".3mf"))
+                .collect();
+            if let Some(f) = closest_file(name, &files) {
+                found = ftp.get(&format!("{dir}{f}")).await?;
+                if found.is_some() {
+                    break;
+                }
+            }
+            if dir == "/cache/" {
+                for f in files.iter().take(200) {
+                    let path = format!("{dir}{f}");
+                    if let Some(at) = ftp.modified(&path).await?
+                        && newest.as_ref().is_none_or(|(t, _)| at > *t)
+                    {
+                        newest = Some((at, path));
+                    }
+                }
+            }
+        }
+        if found.is_none()
+            && let Some((_, path)) = newest
+        {
+            found = ftp.get(&path).await?;
         }
     }
     ftp.quit().await;
@@ -530,9 +612,32 @@ mod tests {
     }
 
     #[test]
+    fn finds_files_by_reported_path_and_close_names() {
+        let c = file_candidates("Cube", Some("ftp://Cube_PLA.gcode.3mf"));
+        assert_eq!(c[0], "/Cube_PLA.gcode.3mf");
+        assert_eq!(c[1], "/cache/Cube_PLA.gcode.3mf");
+        let c = file_candidates("Cube", Some("/sdcard/model/Cube.3mf"));
+        assert_eq!(c[0], "/model/Cube.3mf");
+        assert_eq!(
+            file_candidates("Cube", Some("/data/Metadata/plate_1.gcode"))[0],
+            "/cache/Cube.gcode.3mf"
+        );
+        let files = vec![
+            "Benchy.3mf".to_string(),
+            "Spinning_Christmas_Tree_A1, P1 and X1.3mf".to_string(),
+            "Spinning.3mf".to_string(),
+        ];
+        assert_eq!(
+            closest_file("Spinning_Christmas_Tree_A1,_P1_and_X1_Tree Parts", &files),
+            Some(&files[1])
+        );
+        assert_eq!(closest_file("Calibration cube", &files), None);
+    }
+
+    #[test]
     fn labels_and_files() {
         assert_eq!(slot_label(7), "AMS 2 slot 4");
         assert_eq!(slot_label(255), "External spool 2");
-        assert_eq!(file_candidates("A")[0], "/cache/A.gcode.3mf");
+        assert_eq!(file_candidates("A", None)[0], "/cache/A.gcode.3mf");
     }
 }
