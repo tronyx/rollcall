@@ -68,7 +68,9 @@ If you have several of the same spool, such as two 1 kg rolls, set **How many sp
 
 ### 🔁 Duplicates
 
-When you save a spool and you already have an entry of the same filament, kind (spool or refill) and spool size, Rollcall asks whether to **Add to the existing entry** or **Keep separate**. A spool's page also lists your other entries like it, with **Merge into this one**. Merging makes one entry: the spools, weights and prices add up, the furthest status wins (an opened spool stays opened), and photos, humidity readings, custom field values and prints move over. The merged entries' weight history becomes one line, **Merged in 1 spool**, which has no Undo. Used-up and archived entries aren't offered, and only the owner can merge.
+When you save a sealed spool and you already have a sealed entry of the same filament, kind (spool or refill) and spool size, Rollcall asks whether to **Add to the existing entry** or **Keep separate**. A spool's page also lists your other entries like it, with **Merge into this one**. Merging makes one entry: the spools, weights and prices add up, the furthest status wins (an opened spool stays opened), and photos, humidity readings, custom field values and prints move over. The merged entries' weight history becomes one line, **Merged in 1 spool**, which has no Undo. Only sealed entries are offered, since an open spool is tracked by itself, and only the owner can merge.
+
+To track one spool of an entry by itself, such as the one you put on a reusable spool and in the dryer, use **Take one out** under **This spool**. It gets an entry of its own for the same filament: the spool in use, with what's left of it, or else a sealed one. The rest stay in their entry, sealed, with the weights and price shared out and a line in each weight history. Its label code, tags, photos and printer slots stay with the entry, and custom field values are copied. Setting one spool of a sealed entry to **Active** or **Drying**, or picking an entry of several for a printer slot, takes one out by itself, and the page moves to the new entry. A spool's page lists your other entries of the same filament.
 
 ![Rollcall offering to add a new spool to an existing entry](images/duplicates.png)
 
@@ -386,7 +388,7 @@ A location can sit inside another, such as a dry box on a shelf in the garage, a
 
 ## 🕑 Activity
 
-The **Activity** page (on a phone, from **Stats**; `g a`) lists who added, changed, moved, weighed, printed with, merged or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
+The **Activity** page (on a phone, from **Stats**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
 
 ## 🧰 Printers and equipment
 
@@ -504,7 +506,8 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT`, `DELETE /api/spools/{id}` | Read, change, or delete a spool |
 | `POST /api/spools/{id}/weight` | Adjust the weight, log a print (listed under prints too), or record a weigh-in; a `correction` with `undoes` set to a print's event puts that print back |
 | `GET /api/spools/{id}/weight-events` | A spool's weight history |
-| `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
+| `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other sealed entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
+| `POST /api/spools/{id}/split` | Takes one spool out of an entry of several into its own entry; returns the new entry (201) |
 | `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products |
 | `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it) |
 | `PUT /api/filaments/{id}/reorder`; `GET /api/reorder` | Keep at least `{ "reorder_below": n }` spools of a filament (`null` turns it off); the filaments with fewer left |

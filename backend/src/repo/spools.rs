@@ -329,8 +329,33 @@ pub async fn update_spool(
     pool: &Db,
     me: Uuid,
     id: Uuid,
-    input: UpdateSpool,
+    mut input: UpdateSpool,
 ) -> AppResult<SpoolView> {
+    // Opening (or drying) a spool of a sealed entry of several takes that
+    // spool out into its own entry, which gets the changes; the rest stay
+    // sealed where they were. The view returned is the new entry's.
+    if matches!(input.status, SpoolStatus::Active | SpoolStatus::Drying) {
+        require_edit(pool, me, id).await?;
+        let cur: (SpoolStatus, i32) = pool
+            .one(q("SELECT status, spool_count FROM spools WHERE id = $1").bind(id))
+            .await?;
+        if cur.0 == SpoolStatus::Sealed && cur.1 > 1 && input.spool_count == cur.1 as u32 {
+            let mut tx = pool.begin().await?;
+            if let Some(new) = split_off(&mut tx, id, Take::Unopened, None).await? {
+                tx.commit().await?;
+                let made = get_spool(pool, me, new).await?;
+                input.spool_count = 1;
+                input.initial_weight_g = made.initial_weight_g;
+                input.purchase_price = made.purchase_price;
+                input.label_code = None;
+                return apply_update(pool, me, new, input).await;
+            }
+        }
+    }
+    apply_update(pool, me, id, input).await
+}
+
+async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppResult<SpoolView> {
     let owner = require_edit(pool, me, id).await?;
     check_filament_owner(pool, input.filament_id, owner).await?;
     match input.location_id {
@@ -708,11 +733,12 @@ pub fn unopened_weight(remaining: Decimal, per_spool: Decimal, count: u32) -> De
     per_spool * Decimal::from(others)
 }
 
-/// Your other entries of the same filament, kind (spool or refill) and
-/// spool size, not archived or used up: candidates to merge into this one.
+/// Your other sealed entries of the same filament, kind (spool or refill)
+/// and spool size: candidates to merge into this one, when it's sealed too.
+/// An open spool is tracked by itself, so it's never offered.
 pub async fn duplicates(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<SpoolView>> {
     let this = get_spool(pool, me, id).await?;
-    if this.access != Access::Owner.as_str() {
+    if this.access != Access::Owner.as_str() || this.status != SpoolStatus::Sealed {
         return Ok(Vec::new());
     }
     let ids: Vec<(Uuid,)> = pool
@@ -720,7 +746,7 @@ pub async fn duplicates(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<SpoolVie
             q(r#"
         SELECT id FROM spools
         WHERE owner_id = $1 AND filament_id = $2 AND id <> $3
-          AND is_refill = $4 AND status NOT IN ('empty', 'archived')
+          AND is_refill = $4 AND status = 'sealed'
         ORDER BY created_at
         "#)
             .bind(me)
@@ -933,6 +959,203 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
     get_spool(pool, me, id).await
 }
 
+#[derive(sqlx::FromRow)]
+struct SplitRow {
+    status: SpoolStatus,
+    #[sqlx(try_from = "Dec")]
+    initial_weight_g: Decimal,
+    #[sqlx(try_from = "Dec")]
+    remaining_weight_g: Decimal,
+    #[sqlx(try_from = "i32")]
+    spool_count: u32,
+    #[sqlx(try_from = "OptDec")]
+    purchase_price: Option<Decimal>,
+}
+
+/// Which spool [`split_off`] takes out of an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Take {
+    /// The one in use, when one is: what's left of it goes with it, and the
+    /// rest stay sealed.
+    InUse,
+    /// A full, unopened one, being opened now: the entry keeps the rest as
+    /// they were.
+    Unopened,
+}
+
+/// How an entry of `count` spools splits: the grams the spool taken out
+/// holds, and what the entry keeps. None when fewer than two spools still
+/// hold filament.
+pub fn split_weights(
+    initial: Decimal,
+    remaining: Decimal,
+    count: u32,
+    take: Take,
+) -> Option<(Decimal, Decimal)> {
+    let each = per_spool(initial, count);
+    if count < 2 || spools_left(remaining, each, count) < 2 {
+        return None;
+    }
+    let taken = match take {
+        Take::InUse => remaining - unopened_weight(remaining, each, count),
+        Take::Unopened => each,
+    };
+    let taken = taken.min(remaining).max(Decimal::ZERO);
+    Some((taken, remaining - taken))
+}
+
+/// Takes one spool out of an entry of several into an entry of its own, for
+/// the same filament and with the same details, so it can be opened, moved
+/// or weighed by itself. The entry's weights, spool count and price go down
+/// by that spool's share, and both weight histories say so. Its label code,
+/// notes, tags, photos and printer slots stay with the entry; custom values
+/// are copied. Returns the new entry, or None when fewer than two spools of
+/// the entry still hold filament.
+pub(crate) async fn split_off(
+    tx: &mut Tx,
+    id: Uuid,
+    take: Take,
+    status: Option<SpoolStatus>,
+) -> AppResult<Option<Uuid>> {
+    let at = now();
+    // Writing the row first locks it until the transaction ends.
+    let n = tx
+        .run(
+            q("UPDATE spools SET updated_at = $2 WHERE id = $1")
+                .bind(id)
+                .bind(at),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("spool"));
+    }
+    let row: SplitRow = tx
+        .one(
+            q(
+                "SELECT status, initial_weight_g, remaining_weight_g, spool_count, purchase_price \
+               FROM spools WHERE id = $1",
+            )
+            .bind(id),
+        )
+        .await?;
+    let Some((taken, kept)) = split_weights(
+        row.initial_weight_g,
+        row.remaining_weight_g,
+        row.spool_count,
+        take,
+    ) else {
+        return Ok(None);
+    };
+    let count = row.spool_count;
+    let each = per_spool(row.initial_weight_g, count);
+    let price = row
+        .purchase_price
+        .map(|p| (p / Decimal::from(count)).round_dp(2));
+    let in_use = matches!(row.status, SpoolStatus::Active | SpoolStatus::Drying);
+    // The one taken out: its status, else the entry's when the spool in use
+    // goes, else sealed.
+    let new_status = status.unwrap_or(match take {
+        Take::InUse if in_use => row.status,
+        _ => SpoolStatus::Sealed,
+    });
+    // What the entry keeps is untouched once the spool in use has gone.
+    let (kept_status, kept_opened) = if take == Take::InUse && in_use {
+        (SpoolStatus::Sealed, false)
+    } else {
+        (row.status, true)
+    };
+
+    let new = new_id();
+    tx.run(
+        q(r#"
+        INSERT INTO spools (
+            id, owner_id, filament_id, location_id, status, initial_weight_g,
+            remaining_weight_g, tare_weight_g, purchase_price, currency, purchase_date,
+            vendor, lot_number, acquisition, discounted, discount_note, opened_at,
+            last_dried_at, created_at, updated_at, is_refill, spool_count
+        )
+        SELECT $2, owner_id, filament_id, location_id, $3, $4, $5, tare_weight_g, $6,
+               currency, purchase_date, vendor, lot_number, acquisition, discounted,
+               discount_note,
+               CASE WHEN $3 IN ('active', 'drying') THEN coalesce(opened_at, $7) END,
+               last_dried_at, $7, $7, is_refill, 1
+        FROM spools WHERE id = $1
+        "#)
+        .bind(id)
+        .bind(new)
+        .bind(new_status)
+        .bind(each)
+        .bind(taken)
+        .bind(price)
+        .bind(at),
+    )
+    .await?;
+    tx.run(
+        q(r#"
+        UPDATE spools SET
+            spool_count = $2, initial_weight_g = $3, remaining_weight_g = $4,
+            purchase_price = $5, status = $6,
+            opened_at = CASE WHEN $7 THEN opened_at END,
+            updated_at = $8
+        WHERE id = $1
+        "#)
+        .bind(id)
+        .bind((count - 1) as i32)
+        .bind(row.initial_weight_g - each)
+        .bind(kept)
+        .bind(row.purchase_price.zip(price).map(|(p, q)| p - q))
+        .bind(kept_status)
+        .bind(kept_opened)
+        .bind(at),
+    )
+    .await?;
+    tx.run(
+        q(r#"
+        INSERT INTO spool_custom_values (field_id, spool_id, value)
+        SELECT field_id, $2, value FROM spool_custom_values WHERE spool_id = $1
+        "#)
+        .bind(id)
+        .bind(new),
+    )
+    .await?;
+    log_event(
+        tx,
+        id,
+        WeightEventKind::Correction,
+        -taken,
+        kept,
+        None,
+        None,
+        Some("Took one spool out into its own entry".into()),
+    )
+    .await?;
+    tx.run(
+        q(r#"
+        INSERT INTO spool_weight_events (spool_id, kind, delta_g, weight_after_g, created_at)
+        VALUES ($1, 'initial', $2, $2, $3)
+        "#)
+        .bind(new)
+        .bind(taken)
+        .bind(at),
+    )
+    .await?;
+    Ok(Some(new))
+}
+
+/// "Take one out": splits one spool, the one in use when there is one, out
+/// of an entry of several. Returns the new entry.
+pub async fn split_spool(pool: &Db, me: Uuid, id: Uuid) -> AppResult<SpoolView> {
+    require_edit(pool, me, id).await?;
+    let mut tx = pool.begin().await?;
+    let Some(new) = split_off(&mut tx, id, Take::InUse, None).await? else {
+        return Err(AppError::BadRequest(
+            "This entry doesn't have two spools with filament left to split.".into(),
+        ));
+    };
+    tx.commit().await?;
+    get_spool(pool, me, new).await
+}
+
 /// Pure weight math, kept separate so it is unit-testable without a database.
 pub fn compute_new_weight(
     kind: WeightEventKind,
@@ -985,6 +1208,30 @@ fn next_status(current: SpoolStatus, new_weight: Decimal, delta: Decimal) -> Spo
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn split_weights_take_the_spool_in_use_or_a_sealed_one() {
+        use super::{Take, split_weights};
+        use rust_decimal::Decimal;
+        let d = |n: i64| Decimal::from(n);
+        // Four full spools: either way, one full one.
+        assert_eq!(
+            split_weights(d(4000), d(4000), 4, Take::InUse),
+            Some((d(1000), d(3000)))
+        );
+        // One in use at 600 g: it goes with what's left of it, or a full one.
+        assert_eq!(
+            split_weights(d(2000), d(1600), 2, Take::InUse),
+            Some((d(600), d(1000)))
+        );
+        assert_eq!(
+            split_weights(d(2000), d(1600), 2, Take::Unopened),
+            Some((d(1000), d(600)))
+        );
+        // Only one spool with filament left, or only one spool.
+        assert_eq!(split_weights(d(2000), d(900), 2, Take::InUse), None);
+        assert_eq!(split_weights(d(1000), d(1000), 1, Take::InUse), None);
+    }
 
     #[test]
     fn metres_left() {

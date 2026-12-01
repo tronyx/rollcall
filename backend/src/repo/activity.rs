@@ -26,6 +26,8 @@ pub enum Action {
     Deleted,
     /// Entries were folded into one.
     Merged,
+    /// A spool was taken out of an entry into its own.
+    Split,
     /// A print was logged.
     Printed,
     /// A print was deleted and its filament put back.
@@ -41,6 +43,7 @@ impl Action {
             Self::Weight => "weight",
             Self::Deleted => "deleted",
             Self::Merged => "merged",
+            Self::Split => "split",
             Self::Printed => "printed",
             Self::Unprinted => "unprinted",
         }

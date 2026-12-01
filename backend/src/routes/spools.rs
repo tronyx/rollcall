@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/spools/{id}/weight-events", get(history))
         .route("/spools/{id}/duplicates", get(duplicates))
         .route("/spools/{id}/merge", post(merge))
+        .route("/spools/{id}/split", post(split))
         .route("/spools/{id}/printer-tag", delete(unlink_printer_tag))
         .route("/spools/export.csv", get(export_csv))
         .route("/spools/scale", post(scale_reading))
@@ -185,6 +186,24 @@ async fn merge(
     );
     activity::spool(&s.pool, Some(me.id), &merged, Action::Merged, Some(detail)).await;
     Ok(Json(merged))
+}
+
+/// Takes one spool out of this entry into its own; returns the new entry.
+async fn split(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<(StatusCode, Json<SpoolView>)> {
+    let new = spools::split_spool(&s.pool, me.id, id).await?;
+    activity::spool(
+        &s.pool,
+        Some(me.id),
+        &new,
+        Action::Split,
+        Some("took one spool out of its entry".into()),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(new)))
 }
 
 async fn adjust_weight(
