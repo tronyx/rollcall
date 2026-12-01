@@ -23,6 +23,8 @@ pub struct Target {
     pub api_key: Option<String>,
     /// How often to ask the printer what it's doing.
     pub every: Duration,
+    /// Refuse local network addresses and redirects.
+    pub public_only: bool,
 }
 
 pub use super::http::Error;
@@ -165,7 +167,7 @@ pub struct Client {
 impl Client {
     pub fn new(target: Target) -> Self {
         Self {
-            http: super::http::client(),
+            http: super::http::client(target.public_only),
             target,
         }
     }

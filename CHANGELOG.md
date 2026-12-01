@@ -91,6 +91,9 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Changed
 
+- Using a session or API token writes to the database at most once an hour (sessions) or every 5 minutes (tokens' last use), rather than on every request.
+- The image has a `HEALTHCHECK` (`rollcall health`), and local image builds keep the Rust build between runs.
+- `docker-compose.yml` keeps `/app/data` (backups, logs, the catalog cache) in a volume for the `full` profile, and publishes the development databases on `127.0.0.1` only.
 - Grams are kept to two decimals, as slicers show them: **Log print** takes 12.34 g, and spool weights and their history keep the hundredths (a migration widens the columns on PostgreSQL and MySQL/MariaDB). Under 100 g, weights show up to two decimals.
 - **Settings** has a menu on the left, in two groups (your settings, and the server's for admins), and shows one section at a time instead of a row of tabs that scrolled sideways. The top bar and the Settings menu use line icons instead of emoji. On a phone, a **Section** picker replaces the menu. Links such as `/settings#notifications` still open that section.
 - A round of fixes from a review of the app as a new user, on a phone, for accessibility, and for someone with a lot of spools:
@@ -125,6 +128,12 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Security
 
+- The product-page parser checks every address it connects to, redirects included, through its own DNS resolver, so a redirect to a name on your network or a name that answers differently the second time (DNS rebinding) can't reach it. NAT64, 6to4, Teredo and other ranges that lead to private addresses count as private too.
+- Changing or resetting a password, including `rollcall reset-password`, now revokes the account's API tokens as well as signing it out.
+- Failed sign-ins are limited to 10 per address in 15 minutes, and new accounts to 10 per address an hour (`429` with `Retry-After`). Only a few password hashes run at once, and a closed registration is refused before hashing.
+- **Let everyone connect to addresses on the local network** in **Settings › Accounts** (on by default): turned off, only admins can point printer connections and notification channels at local network addresses (`local_network_for_all` in `/api/admin/settings`).
+- Security headers on every response: `X-Content-Type-Options`, `Referrer-Policy`, and a `Content-Security-Policy` whose `frame-ancestors` comes from the new `FRAME_ANCESTORS` setting (`'self'` unless set). The web interface's pages allow only Rollcall's own scripts.
+- Backup files are readable by Rollcall's user only, and the docs say what they hold.
 - The Docker image is now built on Debian 13 (trixie) instead of Debian 12, which clears the 8 PAM vulnerabilities (CVE-2025-6020, CVE-2024-22365) that Trivy reported in the Debian 12 base.
 - The Docker image installs Debian's latest security updates when it's built, so fixes released after the base image (such as those for zstd and shadow) ship in the next build.
 

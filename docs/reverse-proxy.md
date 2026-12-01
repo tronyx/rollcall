@@ -15,9 +15,12 @@ Each example below already does all of this.
 | Set `X-Forwarded-Proto: https` | Rollcall marks the sign-in cookie secure only when it sees this |
 | No response buffering for `/api/events` | Pages update themselves over this one long-lived request ([live updates](usage.md)). Buffering holds the updates back. Rollcall sends `X-Accel-Buffering: no`, which nginx honors |
 | Requests may stay open for at least a minute | `/api/events` stays open. Rollcall sends a keep-alive every 15 seconds, so a proxy timeout of 60 seconds or more is enough |
+| Set `X-Forwarded-For` (or `X-Real-IP`) | Rollcall limits failed sign-ins and new accounts per address. Behind a proxy, every request comes from the proxy, so Rollcall uses the last address in `X-Forwarded-For` instead, which the proxy adds. It trusts that header only from this machine or the local network |
 | Large uploads allowed | Photos are up to 20 MB, G-code from the slicer script up to 256 MB, and a backup to restore can be several GB. Many proxies stop at 1 MB unless you raise it |
 
 Rollcall doesn't use WebSockets, so the proxy needs no WebSocket setting.
+
+Because Rollcall trusts `X-Forwarded-For` from local addresses, someone on your network who connects to Rollcall directly, past the proxy, can choose the address their sign-ins count against. Publishing the port only to the proxy (below) closes that.
 
 After setting up the proxy, set `PUBLIC_URL` to the new address (see [configuration](configuration.md)), so notifications link back to Rollcall. If the proxy runs on the same machine, set `BIND_ADDR=127.0.0.1:8080` (or publish the port as `127.0.0.1:8080:8080` in Docker), so only the proxy can reach Rollcall.
 

@@ -390,6 +390,8 @@ pub struct Target {
     pub access_code: String,
     pub mqtt_port: u16,
     pub ftps_port: u16,
+    /// Refuse local network addresses (see `net::tcp_connect`).
+    pub public_only: bool,
 }
 
 /// Downloads and reads the print's 3MF, saying in the log which file it read
@@ -401,7 +403,15 @@ pub async fn fetch_print(
     gcode_file: Option<&str>,
 ) -> std::io::Result<Option<SlicedPrint>> {
     let plate = gcode_file.and_then(threemf::plate_from);
-    let mut ftp = Ftps::login(config, &t.host, t.ftps_port, USER, &t.access_code).await?;
+    let mut ftp = Ftps::login(
+        config,
+        &t.host,
+        t.ftps_port,
+        USER,
+        &t.access_code,
+        t.public_only,
+    )
+    .await?;
     let mut found = None;
     for path in file_candidates(name, gcode_file) {
         if let Some(bytes) = ftp.get(&path).await? {
@@ -490,7 +500,7 @@ impl Session {
     pub async fn open(config: Arc<rustls::ClientConfig>, t: &Target) -> std::io::Result<Self> {
         let stream = tokio::time::timeout(
             Duration::from_secs(15),
-            tls::connect(&config, &t.host, t.mqtt_port),
+            tls::connect(&config, &t.host, t.mqtt_port, t.public_only),
         )
         .await
         .map_err(|_| {

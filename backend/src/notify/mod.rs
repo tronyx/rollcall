@@ -103,9 +103,14 @@ impl Message {
     }
 }
 
+pub use crate::net::LOCAL_OFF;
+
 pub struct Notifier {
     pool: Db,
     http: reqwest::Client,
+    /// For channels of non-admins while local network addresses are off for
+    /// them: refuses names with a local address, and redirects to one.
+    public_http: reqwest::Client,
     /// The address Rollcall is reached at, for links (`PUBLIC_URL`).
     public_url: Option<String>,
     mqtt_status: Mutex<String>,
@@ -132,6 +137,21 @@ impl Notifier {
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(30))
+                .build()
+                .expect("an HTTP client"),
+            public_http: reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(30))
+                .dns_resolver(Arc::new(crate::net::PublicOnly))
+                .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                    if attempt.previous().len() >= 10 {
+                        attempt.error("too many redirects")
+                    } else if crate::net::is_private_literal(attempt.url()) {
+                        attempt.error("redirect to a local network address")
+                    } else {
+                        attempt.follow()
+                    }
+                }))
                 .build()
                 .expect("an HTTP client"),
             public_url: public_url.map(|u| u.trim_end_matches('/').to_string()),
@@ -332,10 +352,23 @@ impl Notifier {
     async fn send(&self, c: &Channel, msg: &Message) -> Result<(), String> {
         let body = msg.body();
         let link = self.link(&msg.path);
+        let local_ok = crate::repo::accounts::may_reach_local_network(&self.pool, c.owner_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        if !local_ok
+            && let Some(url) = c.url.as_deref().filter(|u| !u.trim().is_empty())
+            && crate::net::reaches_local_network(url).await
+        {
+            return Err(LOCAL_OFF.into());
+        }
+        let http = if local_ok {
+            &self.http
+        } else {
+            &self.public_http
+        };
         let req = match c.kind.as_str() {
             "ntfy" => {
-                let mut r = self
-                    .http
+                let mut r = http
                     .post(c.url.as_deref().unwrap_or_default())
                     .header("Title", msg.title.as_str())
                     .header(
@@ -354,8 +387,7 @@ impl Notifier {
                 }
                 r
             }
-            "webhook" => self
-                .http
+            "webhook" => http
                 .post(c.url.as_deref().unwrap_or_default())
                 .json(&json!({
                     "event": msg.event.key(),
@@ -372,8 +404,7 @@ impl Notifier {
                     // The Home Assistant app opens it when you tap the notification.
                     data["data"] = json!({ "url": l, "clickAction": l });
                 }
-                self.http
-                    .post(format!("{base}/api/services/notify/{service}"))
+                http.post(format!("{base}/api/services/notify/{service}"))
                     .json(&data)
             }
             "slack" => {
@@ -382,8 +413,7 @@ impl Notifier {
                 if let Some(l) = &link {
                     text.push_str(&format!("\n<{l}|Open in Rollcall>"));
                 }
-                self.http
-                    .post(c.url.as_deref().unwrap_or_default())
+                http.post(c.url.as_deref().unwrap_or_default())
                     .json(&json!({ "text": text }))
             }
             "discord" => {
@@ -395,8 +425,7 @@ impl Notifier {
                 if let Some(l) = &link {
                     embed["url"] = json!(l);
                 }
-                self.http
-                    .post(c.url.as_deref().unwrap_or_default())
+                http.post(c.url.as_deref().unwrap_or_default())
                     .json(&json!({ "username": "Rollcall", "embeds": [embed] }))
             }
             "telegram" => {
@@ -404,12 +433,13 @@ impl Notifier {
                 if let Some(l) = &link {
                     text.push_str(&format!("\n{l}"));
                 }
-                self.http
-                    .post(format!(
-                        "https://api.telegram.org/bot{}/sendMessage",
-                        c.token.as_deref().unwrap_or_default()
-                    ))
-                    .json(&json!({ "chat_id": c.target, "text": text, "disable_web_page_preview": true }))
+                http.post(format!(
+                    "https://api.telegram.org/bot{}/sendMessage",
+                    c.token.as_deref().unwrap_or_default()
+                ))
+                .json(
+                    &json!({ "chat_id": c.target, "text": text, "disable_web_page_preview": true }),
+                )
             }
             "pushover" => {
                 let mut form = vec![
@@ -422,8 +452,7 @@ impl Notifier {
                     form.push(("url", l.clone()));
                     form.push(("url_title", "Open in Rollcall".into()));
                 }
-                self.http
-                    .post("https://api.pushover.net/1/messages.json")
+                http.post("https://api.pushover.net/1/messages.json")
                     .form(&form)
             }
             "gotify" => {
@@ -432,8 +461,7 @@ impl Notifier {
                 if let Some(l) = &link {
                     m["extras"] = json!({ "client::notification": { "click": { "url": l } } });
                 }
-                self.http
-                    .post(format!("{base}/message"))
+                http.post(format!("{base}/message"))
                     .header("X-Gotify-Key", c.token.as_deref().unwrap_or_default())
                     .json(&m)
             }

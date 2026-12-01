@@ -751,6 +751,7 @@ async fn serves_frontend_with_spa_fallback() {
             base_path: base.to_string(),
             public_url: None,
             update_check: false,
+            frame_ancestors: rollcall::config::DEFAULT_FRAME_ANCESTORS.into(),
             scraper: ScraperConfig::default(),
             llm: None,
             upload_dir: test_upload_dir(),
@@ -784,6 +785,15 @@ async fn serves_frontend_with_spa_fallback() {
             let req = Request::builder().uri(&uri).body(Body::empty()).unwrap();
             let resp = app.clone().oneshot(req).await.unwrap();
             assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+            assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            let csp = resp.headers()[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .to_string();
+            assert!(csp.contains("frame-ancestors 'self'"), "{uri}: {csp}");
+            if expected == index {
+                assert!(csp.contains("script-src 'self'"), "{uri}: {csp}");
+            }
             let bytes = resp.into_body().collect().await.unwrap().to_bytes();
             assert_eq!(String::from_utf8_lossy(&bytes), expected, "{uri}");
         }
@@ -2311,7 +2321,29 @@ async fn accounts_and_sign_in() {
     let (status, _, _) = send(&app, Method::GET, "/stats", None, Some(bearer)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // Changing a password signs out other sessions, not this one.
+    // Changing a password signs out other sessions, not this one, and
+    // revokes the account's API tokens.
+    let sam_token = |cookie: (header::HeaderName, String)| {
+        let app = app.clone();
+        async move {
+            let (status, _, tok) = send(
+                &app,
+                Method::POST,
+                "/account/tokens",
+                Some(json!({ "name": "script" })),
+                Some(cookie),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{tok}");
+            (
+                header::AUTHORIZATION,
+                format!("Bearer {}", tok["secret"].as_str().unwrap()),
+            )
+        }
+    };
+    let sam_bearer = sam_token(sam_cookie.clone()).await;
+    let (status, _, _) = send(&app, Method::GET, "/stats", None, Some(sam_bearer.clone())).await;
+    assert_eq!(status, StatusCode::OK);
     let (status, _, _) = send(
         &app,
         Method::PUT,
@@ -2343,6 +2375,13 @@ async fn accounts_and_sign_in() {
     assert_eq!(status, StatusCode::OK);
     let (status, _, _) = send(&app, Method::GET, "/spools", None, Some(sam_other)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = send(&app, Method::GET, "/stats", None, Some(sam_bearer)).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "a password change revokes tokens"
+    );
+    let sam_bearer = sam_token(sam_cookie.clone()).await;
 
     // There's always an admin, and admins can't remove themselves.
     let chris_id = admin["id"].as_str().unwrap();
@@ -2380,6 +2419,8 @@ async fn accounts_and_sign_in() {
         StatusCode::UNAUTHORIZED,
         "a reset signs the account out"
     );
+    let (status, _, _) = send(&app, Method::GET, "/stats", None, Some(sam_bearer)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "a reset revokes tokens");
     let (status, _, _) = send(
         &app,
         Method::POST,
@@ -2400,6 +2441,171 @@ async fn accounts_and_sign_in() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, _, users) = send(&app, Method::GET, "/users", None, Some(chris)).await;
     assert_eq!(users.as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn sign_in_attempts_are_limited() {
+    let pool = test_db().await;
+    let app = routes::api(state(pool));
+    let creds = |p: &str| Some(json!({ "username": "chris", "password": p }));
+    let (status, _, _) = send(
+        &app,
+        Method::POST,
+        "/auth/register",
+        creds("correct horse"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    for _ in 0..rollcall::ratelimit::LOGIN_FAILURES {
+        let (status, _, _) = send(
+            &app,
+            Method::POST,
+            "/auth/login",
+            creds("wrong password"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    // Even the right password waits now.
+    let (status, h, body) = send(
+        &app,
+        Method::POST,
+        "/auth/login",
+        creds("correct horse"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert!(
+        h[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(body["error"]["code"], "too_many_requests");
+    // Sent all at once, they can't all slip past before the first is counted.
+    let fresh = routes::api(state(test_db().await));
+    let burst = (0..25).map(|_| {
+        let app = fresh.clone();
+        async move {
+            send(
+                &app,
+                Method::POST,
+                "/auth/login",
+                creds("wrong password"),
+                None,
+            )
+            .await
+            .0
+        }
+    });
+    let statuses = futures_util::future::join_all(burst).await;
+    let checked = statuses
+        .iter()
+        .filter(|s| **s == StatusCode::UNAUTHORIZED)
+        .count();
+    assert_eq!(
+        checked,
+        rollcall::ratelimit::LOGIN_FAILURES as usize,
+        "{statuses:?}"
+    );
+    // Counted per address: a client behind the local proxy isn't held up.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/auth/login")
+        .header("content-type", "application/json")
+        .header("x-forwarded-for", "203.0.113.7")
+        .body(Body::from(creds("correct horse").unwrap().to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn local_network_addresses_for_non_admins() {
+    let pool = test_db().await;
+    let shared = state(pool.clone());
+    let (admin, _) = as_user_in(shared.clone(), "admin").await;
+    let (sam, _) = as_user_in(shared, "sam").await;
+    let ntfy = |url: &str| Some(json!({ "kind": "ntfy", "name": "Phone", "url": url }));
+
+    // On by default: anyone can use the local network.
+    let (_, settings) = call(&admin, Method::GET, "/admin/settings", None).await;
+    assert_eq!(settings["local_network_for_all"], true);
+    let (status, local) = call(
+        &sam,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("http://192.168.1.5/rollcall"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{local}");
+
+    // Turned off, only for that: registration stays as it was.
+    let (status, settings) = call(
+        &admin,
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "local_network_for_all": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(settings["local_network_for_all"], false);
+    assert_eq!(settings["registration_enabled"], false);
+    let (status, _) = call(
+        &sam,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("http://printer.lan/x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        &sam,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("http://[::1]:8080/x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        &sam,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("https://8.8.8.8/x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = call(
+        &admin,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("http://192.168.1.5/x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "admins always can");
+
+    // The channel saved before doesn't send any more.
+    let id = local["id"].as_str().unwrap();
+    let (status, body) = call(
+        &sam,
+        Method::POST,
+        &format!("/notifications/channels/{id}/test"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("local network"),
+        "{body}"
+    );
 }
 
 /// The API signed in as a new account (the first one made is the admin).
@@ -4458,6 +4664,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
+            public_only: false,
         },
         live.clone(),
     ));
@@ -4609,6 +4816,7 @@ async fn bambu_rfid_tags_pick_the_spool() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
+            public_only: false,
         },
         live.clone(),
     ));
@@ -4880,11 +5088,28 @@ async fn prints_from_a_klipper_printer() {
         base: moonraker::base_url(&format!("127.0.0.1:{port}")),
         api_key: Some(key.into()),
         every: std::time::Duration::from_millis(50),
+        public_only: false,
     };
 
     // A wrong key is turned away, in words the person can act on.
     let wrong = moonraker::Client::new(target("nope")).status().await;
     assert!(matches!(wrong, Err(moonraker::Error::Denied)));
+    // An owner who may not reach the local network doesn't get through by
+    // name: the address is checked as the client connects.
+    let refused = moonraker::Client::new(moonraker::Target {
+        base: moonraker::base_url(&format!("localhost:{port}")),
+        public_only: true,
+        ..target("nope")
+    })
+    .status()
+    .await;
+    assert!(
+        matches!(
+            refused,
+            Err(moonraker::Error::Unreachable(_) | moonraker::Error::Other(_))
+        ),
+        "{refused:?}"
+    );
 
     let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
     let task = tokio::spawn(rollcall::connect::follow_moonraker(
@@ -5200,6 +5425,7 @@ async fn prints_from_a_prusa_printer() {
         username: Some("maker".into()),
         secret: Some(pass.into()),
         every: std::time::Duration::from_millis(50),
+        public_only: false,
     };
     let wrong = prusalink::Client::new(target("nope")).status().await;
     assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
@@ -6131,6 +6357,7 @@ async fn finds_a_bambu_print_file_under_another_name() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
+        public_only: false,
     };
     let config = rollcall::connect::tls::printer_config();
     let grams = |p: Option<rollcall::gcode::SlicedPrint>| {

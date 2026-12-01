@@ -16,13 +16,14 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `UPLOAD_DIR` | `uploads` (`/app/uploads` in the image) | Where uploaded photos are saved. Created if it's missing |
 | `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site |
 | `BASE_PATH` | unset | Serve Rollcall under a sub-path, such as `/rollcall`. See [a sub-path](#-a-sub-path) |
+| `FRAME_ANCESTORS` | `'self'` | Which pages may show Rollcall in a frame, as a [CSP `frame-ancestors`](https://developer.mozilla.org/docs/Web/HTTP/Headers/Content-Security-Policy/frame-ancestors) list separated by spaces. To put Rollcall on a Home Assistant dashboard, add its address: `'self' https://ha.example.com`. `'none'` allows no frames at all. See [security headers](#%EF%B8%8F-security-headers) |
 | `PUBLIC_URL` | unset | The address people open Rollcall at, such as `https://rollcall.example.com` (with the sub-path, if any). Notifications link to the spool or page they're about when it's set |
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | `rollcall=info,tower_http=info` in the image | Log levels |
 | `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page |
 | `SCRAPER_USER_AGENT` | a browser-like value | User agent for fetching product pages |
-| `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks |
+| `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks. While it's off, every address the parser connects to is checked, redirects included, so a page can't send it to your network |
 | `CATALOG_URLS` | the Open Filament Database, then its GitHub releases | Where the community filament catalog is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
 | `SPOOLMANDB_URLS` | SpoolmanDB's site | Where SpoolmanDB, the catalog's second source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
@@ -30,6 +31,12 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `ANTHROPIC_API_KEY` | unset | Turns on Claude for the AI step, until an admin picks something else in **Settings › AI**. See [the AI step](#-the-ai-step) |
 | `LLM_MODEL` | `claude-opus-5-5` | Claude's model for that step |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Where Claude's API is, for a proxy or gateway in between |
+
+## 🛡️ Security headers
+
+Every response has `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a `Content-Security-Policy` with `frame-ancestors` from `FRAME_ANCESTORS`, so other sites can't put Rollcall in a frame to trick you into clicking (clickjacking). The web interface's pages also allow only Rollcall's own scripts. Images can come from anywhere, since product photos come from the shops' sites.
+
+HTTPS, and `Strict-Transport-Security`, are your reverse proxy's job; see [reverse proxy](reverse-proxy.md).
 
 ## 🗄️ The database
 

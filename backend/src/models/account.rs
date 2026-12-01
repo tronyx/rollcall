@@ -44,9 +44,19 @@ pub struct UpdateUser {
     pub is_admin: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct AdminSettings {
     pub registration_enabled: bool,
+    /// Whether non-admins may point notifications and printer connections
+    /// at local network addresses. Admins always can.
+    pub local_network_for_all: bool,
+}
+
+/// `PUT /api/admin/settings`: the settings to change; the rest stay.
+#[derive(Debug, Deserialize)]
+pub struct UpdateAdminSettings {
+    pub registration_enabled: Option<bool>,
+    pub local_network_for_all: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]

@@ -1,10 +1,11 @@
 //! HTTP fetching with SSRF guard, size cap and block detection.
 
 use crate::config::ScraperConfig;
+use crate::net::{PublicOnly, is_local_name, is_private_ip, is_private_literal};
 use anyhow::{Result, anyhow, bail};
 use reqwest::{Client, StatusCode, header, redirect};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use url::{Host, Url};
+use std::sync::Arc;
+use url::Url;
 
 pub struct Fetched {
     pub final_url: Url,
@@ -14,7 +15,13 @@ pub struct Fetched {
 
 pub fn build_client(cfg: &ScraperConfig) -> Result<Client> {
     let allow_private = cfg.allow_private_hosts;
-    Ok(Client::builder()
+    let mut builder = Client::builder();
+    if !allow_private {
+        // Checked again for every name reqwest connects to, redirects
+        // included, so a second DNS answer can't point somewhere local.
+        builder = builder.dns_resolver(Arc::new(PublicOnly));
+    }
+    Ok(builder
         .user_agent(&cfg.user_agent)
         .timeout(cfg.timeout)
         .redirect(redirect::Policy::custom(move |attempt| {
@@ -57,11 +64,7 @@ pub async fn validate_target(url: &Url, allow_private: bool) -> Result<Target> {
     if allow_private {
         return Ok(Target::Ok);
     }
-    if is_private_literal(url)
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
-        || host.ends_with(".localhost")
-    {
+    if is_private_literal(url) || is_local_name(host) {
         bail!("refusing to fetch a local address");
     }
     let port = url.port_or_known_default().unwrap_or(443);
@@ -79,46 +82,6 @@ pub async fn validate_target(url: &Url, allow_private: bool) -> Result<Target> {
         }
     }
     Ok(Target::Ok)
-}
-
-fn is_private_literal(url: &Url) -> bool {
-    match url.host() {
-        Some(Host::Ipv4(ip)) => is_private_ip(IpAddr::V4(ip)),
-        Some(Host::Ipv6(ip)) => is_private_ip(IpAddr::V6(ip)),
-        Some(Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
-        None => true,
-    }
-}
-
-pub fn is_private_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_private_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_private_v4(v4);
-            }
-            let seg0 = v6.segments()[0];
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (seg0 & 0xfe00) == 0xfc00 // unique local fc00::/7
-                || (seg0 & 0xffc0) == 0xfe80 // link local fe80::/10
-                || v6 == Ipv6Addr::LOCALHOST
-        }
-    }
-}
-
-fn is_private_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
-    ip.is_private()
-        || ip.is_loopback()
-        || ip.is_link_local()
-        || ip.is_unspecified()
-        || ip.is_broadcast()
-        || ip.is_documentation()
-        || ip.is_multicast()
-        || (a == 100 && (64..128).contains(&b)) // CGNAT 100.64.0.0/10
-        || a == 0
 }
 
 pub async fn get(client: &Client, url: &Url, max_bytes: usize) -> Result<Fetched> {
@@ -163,26 +126,6 @@ pub fn looks_blocked(status: StatusCode, body: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn private_ranges() {
-        for ip in [
-            "127.0.0.1",
-            "10.1.2.3",
-            "192.168.1.10",
-            "172.16.0.1",
-            "169.254.169.254",
-            "100.64.0.1",
-            "::1",
-            "fd00::1",
-            "::ffff:10.0.0.1",
-        ] {
-            assert!(is_private_ip(ip.parse().unwrap()), "{ip} should be private");
-        }
-        for ip in ["8.8.8.8", "151.101.1.1", "2606:4700::1111"] {
-            assert!(!is_private_ip(ip.parse().unwrap()), "{ip} should be public");
-        }
-    }
 
     #[tokio::test]
     async fn rejects_bad_targets() {

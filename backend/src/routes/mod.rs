@@ -3,9 +3,9 @@ use crate::{AppState, config::Config};
 use axum::{
     Json, Router,
     extract::Request,
-    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     middleware,
-    response::{IntoResponse, Redirect},
+    response::{IntoResponse, Redirect, Response},
     routing::get,
 };
 use serde_json::json;
@@ -37,6 +37,29 @@ mod spools;
 mod stats;
 mod tuned;
 mod update;
+
+/// Refuses a local network `target` (a printer address or channel URL) for
+/// a non-admin while an admin has turned that off.
+pub(crate) async fn check_target(
+    s: &AppState,
+    me: &crate::models::User,
+    target: Option<&str>,
+) -> crate::error::AppResult<()> {
+    let Some(target) = target.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(());
+    };
+    if me.is_admin || crate::repo::accounts::local_network_for_all(&s.pool).await? {
+        return Ok(());
+    }
+    if crate::net::reaches_local_network(target).await {
+        return Err(crate::error::AppError::Forbidden(
+            "An admin has turned off local network addresses for non-admins. Use a public \
+             address, or ask an admin."
+                .into(),
+        ));
+    }
+    Ok(())
+}
 
 /// API routes only; used by `router` and by integration tests. Everything
 /// but health and signing in needs a session cookie or an API token.
@@ -109,9 +132,41 @@ pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
         None => CorsLayer::new(),
     };
 
-    app.layer(cors)
-        .layer(CompressionLayer::new())
-        .layer(TraceLayer::new_for_http())
+    let frame_ancestors = format!("frame-ancestors {}", config.frame_ancestors);
+    app.layer(middleware::map_response(move |res| {
+        security_headers(res, frame_ancestors.clone())
+    }))
+    .layer(cors)
+    .layer(CompressionLayer::new())
+    .layer(TraceLayer::new_for_http())
+}
+
+/// Headers for every response: no MIME sniffing, no full URLs in Referer
+/// to other sites, and only `FRAME_ANCESTORS` may frame Rollcall (against
+/// clickjacking). A response's own Content-Security-Policy gets
+/// `frame-ancestors` added to it.
+async fn security_headers(mut res: Response, frame_ancestors: String) -> Response {
+    let h = res.headers_mut();
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    let csp = match h
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+    {
+        Some(own) if own.contains("frame-ancestors") => None,
+        Some(own) => Some(format!("{own}; {frame_ancestors}")),
+        None => Some(frame_ancestors),
+    };
+    if let Some(csp) = csp.and_then(|c| HeaderValue::from_str(&c).ok()) {
+        h.insert(header::CONTENT_SECURITY_POLICY, csp);
+    }
+    res
 }
 
 /// Serves `inner` under `base` (like `/rollcall`): the prefix is taken off

@@ -10,6 +10,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
@@ -26,6 +27,52 @@ struct File {
     mime: HeaderValue,
     etag: HeaderValue,
     immutable: bool,
+    /// A page's Content-Security-Policy, allowing its own inline scripts.
+    csp: Option<HeaderValue>,
+}
+
+/// The policy for the app's pages, less `frame-ancestors`, which
+/// `routes::security_headers` adds to every response. Product photos come
+/// from any shop, so images can come from anywhere; scripts can't.
+fn page_csp(html: &str) -> String {
+    let hashes: String = inline_scripts(html)
+        .map(|s| format!(" 'sha256-{}'", base64(&Sha256::digest(s.as_bytes()))))
+        .collect();
+    format!(
+        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; \
+         img-src * data: blob:; font-src 'self' data:; connect-src 'self'; \
+         media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; \
+         object-src 'none'; base-uri 'self'; form-action 'self'"
+    )
+}
+
+/// The text of each `<script>` without a `src`.
+fn inline_scripts(html: &str) -> impl Iterator<Item = &str> {
+    static SCRIPT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    SCRIPT
+        .get_or_init(|| regex::Regex::new(r"(?is)<script\b([^>]*)>(.*?)</script>").expect("regex"))
+        .captures_iter(html)
+        .filter(|c| !c[1].to_ascii_lowercase().contains("src="))
+        .filter_map(|c| c.get(2).map(|m| m.as_str()))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// The web interface's files, keyed by their path with no leading slash.
@@ -107,6 +154,9 @@ impl WebApp {
         h.insert(header::CONTENT_TYPE, file.mime.clone());
         h.insert(header::ETAG, file.etag.clone());
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+        if let Some(csp) = &file.csp {
+            h.insert(header::CONTENT_SECURITY_POLICY, csp.clone());
+        }
         res
     }
 }
@@ -147,6 +197,12 @@ fn read_dir(
             rewritten = true;
             body = s.replace(BASE_PLACEHOLDER, base).into_bytes();
         }
+        let csp = match path.extension().and_then(|e| e.to_str()) {
+            Some("html") => Some(HeaderValue::from_str(&page_csp(&String::from_utf8_lossy(
+                &body,
+            )))?),
+            _ => None,
+        };
         let mut hasher = DefaultHasher::new();
         body.hash(&mut hasher);
         let etag = HeaderValue::from_str(&format!("\"{:016x}\"", hasher.finish()))?;
@@ -167,8 +223,32 @@ fn read_dir(
                 // A file holding the base path changes when BASE_PATH does,
                 // under the same name, so browsers must check it.
                 immutable: key.starts_with("_app/immutable/") && !rewritten,
+                csp,
             },
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn hashes_only_inline_scripts() {
+        let html = r#"<script src="/a.js"></script><script>alert(1)</script><SCRIPT type="module">x()</SCRIPT>"#;
+        let found: Vec<&str> = inline_scripts(html).collect();
+        assert_eq!(found, ["alert(1)", "x()"]);
+        // echo -n 'alert(1)' | openssl dgst -sha256 -binary | base64
+        assert!(page_csp(html).contains("'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='"));
+    }
 }

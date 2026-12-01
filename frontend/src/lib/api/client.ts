@@ -163,7 +163,7 @@ export const api = {
 		request<void>('PUT', `/users/${id}/password`, { password }),
 	deleteUser: (id: string) => request<void>('DELETE', `/users/${id}`),
 	adminSettings: () => request<AdminSettings>('GET', '/admin/settings'),
-	updateAdminSettings: (body: AdminSettings) =>
+	updateAdminSettings: (body: Partial<AdminSettings>) =>
 		request<AdminSettings>('PUT', '/admin/settings', body),
 	backups: () => request<BackupOverview>('GET', '/admin/backups'),
 	aiSettings: () => request<AiSettings>('GET', '/admin/ai'),

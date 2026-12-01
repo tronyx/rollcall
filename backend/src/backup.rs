@@ -111,6 +111,7 @@ pub const TABLES: &[Table] = &[
             ("default_currency", Kind::Text),
             ("updated_at", Kind::Time),
             ("registration_enabled", Kind::Bool),
+            ("local_network_for_all", Kind::Bool),
             ("backup_enabled", Kind::Bool),
             ("backup_interval_hours", Kind::I32),
             ("backup_keep", Kind::I32),
@@ -708,8 +709,14 @@ pub async fn create(db: &Db, uploads: &Path, dir: &Path) -> Result<BackupFile> {
 }
 
 fn write_zip(path: &Path, data: &Data, uploads: &Path, photos: &[String]) -> Result<()> {
-    let file =
-        std::fs::File::create(path).with_context(|| format!("creating {}", path.display()))?;
+    // Backups hold password hashes and saved secrets: owner-only.
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options
+        .open(path)
+        .with_context(|| format!("creating {}", path.display()))?;
     let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
     let deflate = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);

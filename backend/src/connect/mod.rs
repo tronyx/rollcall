@@ -113,24 +113,50 @@ impl Connections {
             state: LinkState::Connecting,
             ..Default::default()
         }));
+        let local_ok = connections_local_ok(&self.pool, row.owner_id).await;
+        if !local_ok && crate::net::reaches_local_network(&row.host).await {
+            tracing::info!(
+                "printer {}: not connecting to {}, local network addresses are off for non-admins",
+                row.printer_id,
+                row.host
+            );
+            {
+                let mut l = live.write().await;
+                l.state = LinkState::Offline;
+                l.message =
+                    Some("An admin has turned off local network addresses for non-admins.".into());
+            }
+            self.running.lock().await.insert(
+                row.printer_id,
+                Running {
+                    task: tokio::spawn(async {}),
+                    live,
+                },
+            );
+            return;
+        }
+        let public_only = !local_ok;
         let task = match row.kind() {
             Some(ConnectionKind::Bambu) => tokio::spawn(run_bambu(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
+                public_only,
             )),
             Some(ConnectionKind::Moonraker) => tokio::spawn(run_moonraker(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
+                public_only,
             )),
             Some(ConnectionKind::PrusaLink) => tokio::spawn(run_prusalink(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
+                public_only,
             )),
             None => return,
         };
@@ -139,6 +165,17 @@ impl Connections {
             .await
             .insert(row.printer_id, Running { task, live });
     }
+}
+
+/// Whether the printer's owner may connect to local network addresses. When
+/// that can't be read, the connection is tried as before.
+async fn connections_local_ok(pool: &Db, owner: Uuid) -> bool {
+    crate::repo::accounts::may_reach_local_network(pool, owner)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("printer connections: {e}");
+            true
+        })
 }
 
 /// A plain reason a connection failed.
@@ -206,13 +243,22 @@ pub fn part_of(print: &SlicedPrint, percent: u8) -> SlicedPrint {
     out
 }
 
-async fn run_bambu(pool: Db, events: Events, row: Stored, live: Arc<RwLock<Live>>) {
+/// `public_only`: the owner may not reach local network addresses, so
+/// every connection checks where it goes.
+async fn run_bambu(
+    pool: Db,
+    events: Events,
+    row: Stored,
+    live: Arc<RwLock<Live>>,
+    public_only: bool,
+) {
     let target = bambu::Target {
         host: row.host.clone(),
         serial: row.serial.clone().unwrap_or_default(),
         access_code: row.secret.clone().unwrap_or_default(),
         mqtt_port: bambu::MQTT_PORT,
         ftps_port: bambu::FTPS_PORT,
+        public_only,
     };
     follow_bambu(pool, events, row.printer_id, row.owner_id, target, live).await
 }
@@ -462,11 +508,20 @@ async fn finish(
     Ok(true)
 }
 
-async fn run_moonraker(pool: Db, events: Events, row: Stored, live: Arc<RwLock<Live>>) {
+/// `public_only`: the owner may not reach local network addresses, so
+/// every connection checks where it goes.
+async fn run_moonraker(
+    pool: Db,
+    events: Events,
+    row: Stored,
+    live: Arc<RwLock<Live>>,
+    public_only: bool,
+) {
     let target = moonraker::Target {
         base: moonraker::base_url(&row.host),
         api_key: row.secret.clone().filter(|k| !k.is_empty()),
         every: Duration::from_secs(5),
+        public_only,
     };
     follow_moonraker(pool, events, row.printer_id, row.owner_id, target, live).await
 }
@@ -680,12 +735,21 @@ async fn log_on_tools(
     Ok(true)
 }
 
-async fn run_prusalink(pool: Db, events: Events, row: Stored, live: Arc<RwLock<Live>>) {
+/// `public_only`: the owner may not reach local network addresses, so
+/// every connection checks where it goes.
+async fn run_prusalink(
+    pool: Db,
+    events: Events,
+    row: Stored,
+    live: Arc<RwLock<Live>>,
+    public_only: bool,
+) {
     let target = prusalink::Target {
         base: http::base_url(&row.host, None),
         username: row.username.clone().filter(|u| !u.is_empty()),
         secret: row.secret.clone().filter(|k| !k.is_empty()),
         every: Duration::from_secs(5),
+        public_only,
     };
     follow_prusalink(pool, events, row.printer_id, row.owner_id, target, live).await
 }

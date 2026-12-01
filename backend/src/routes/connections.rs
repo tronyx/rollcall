@@ -53,6 +53,7 @@ async fn save(
     Path(id): Path<Uuid>,
     Json(body): Json<SaveConnection>,
 ) -> AppResult<Json<PrinterConnection>> {
+    super::check_target(&s, &me, Some(&body.host)).await?;
     connections::save(&s.pool, me.id, id, body).await?;
     s.printers.reload(id).await;
     let c = connections::get(&s.pool, id)

@@ -7,6 +7,7 @@
 
 	let users = $state<User[]>([]);
 	let registration = $state(false);
+	let localNetwork = $state(true);
 	let loaded = $state(false);
 
 	let adding = $state(false);
@@ -31,6 +32,7 @@
 			const [u, s] = await Promise.all([api.users(), api.adminSettings()]);
 			users = u;
 			registration = s.registration_enabled;
+			localNetwork = s.local_network_for_all;
 			loaded = true;
 		} catch (e) {
 			error = message(e, 'Could not load the accounts.');
@@ -56,6 +58,12 @@
 				.registration_enabled;
 		}, 'Could not change registration.');
 
+	const toggleLocalNetwork = () =>
+		run(async () => {
+			localNetwork = (await api.updateAdminSettings({ local_network_for_all: !localNetwork }))
+				.local_network_for_all;
+		}, 'Could not change the setting.');
+
 	const addUser = (e: SubmitEvent) => {
 		e.preventDefault();
 		return run(async () => {
@@ -79,7 +87,7 @@
 			await api.resetPassword(u.id, resetPassword);
 			resetId = null;
 			resetPassword = '';
-			notice = `${u.username}'s password is changed, and they're signed out everywhere.`;
+			notice = `${u.username}'s password is changed, and they're signed out everywhere, and their API tokens are revoked.`;
 		}, 'Could not reset the password.');
 	};
 
@@ -119,6 +127,30 @@
 			<span class="block text-sm font-medium">Let people create their own accounts</span>
 			<span class="block text-xs text-slate-500 dark:text-slate-400">
 				When this is off, the login page has no sign-up, and only you can add accounts here.
+				{#if registration && localNetwork}
+					With sign-up open, think about turning off the next setting: anyone who signs up can make
+					Rollcall connect to addresses on your network.
+				{/if}
+			</span>
+		</span>
+	</label>
+
+	<label class="mt-3 flex items-start gap-3">
+		<input
+			type="checkbox"
+			checked={localNetwork}
+			disabled={busy}
+			onchange={toggleLocalNetwork}
+			class="mt-1 size-4 accent-orange-600"
+		/>
+		<span>
+			<span class="block text-sm font-medium">
+				Let everyone connect to addresses on the local network
+			</span>
+			<span class="block text-xs text-slate-500 dark:text-slate-400">
+				Printer connections and notifications (ntfy, Home Assistant, Gotify, webhooks) can point at
+				your network. When this is off, only admins can do that; everyone else can use public
+				addresses only.
 			</span>
 		</span>
 	</label>

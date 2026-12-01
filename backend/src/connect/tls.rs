@@ -66,13 +66,15 @@ pub fn printer_config() -> Arc<ClientConfig> {
     Arc::new(config)
 }
 
-/// Connects to `host:port` and starts TLS.
+/// Connects to `host:port` and starts TLS. `public_only` refuses local
+/// network addresses (see `net::tcp_connect`).
 pub async fn connect(
     config: &Arc<ClientConfig>,
     host: &str,
     port: u16,
+    public_only: bool,
 ) -> io::Result<TlsStream<TcpStream>> {
-    let tcp = TcpStream::connect((host, port)).await?;
+    let tcp = crate::net::tcp_connect(host, port, public_only).await?;
     tcp.set_nodelay(true)?;
     wrap(config, host, tcp).await
 }
