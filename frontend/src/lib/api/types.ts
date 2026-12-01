@@ -745,6 +745,8 @@ export interface NewApiToken extends ApiToken {
 
 export interface AdminSettings {
 	registration_enabled: boolean;
+	/** Whether non-admins may point notifications and printers at local network addresses. */
+	local_network_for_all: boolean;
 }
 
 /** How often Rollcall backs up by itself, and how many backups it keeps. */

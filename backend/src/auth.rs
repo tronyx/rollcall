@@ -18,6 +18,7 @@ use chrono::{DateTime, Duration, Utc};
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
+use tokio::sync::Semaphore;
 
 pub const SESSION_COOKIE: &str = "rollcall_session";
 /// A session lasts this long after it was last used.
@@ -64,9 +65,23 @@ pub fn check_password(password: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Each Argon2 hash takes about 19 MiB and a core for a moment, so only a
+/// few run at once; the rest wait their turn rather than use up the memory.
+fn hashing() -> &'static Semaphore {
+    static PERMITS: OnceLock<Semaphore> = OnceLock::new();
+    PERMITS.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+        Semaphore::new(cores.clamp(2, 8))
+    })
+}
+
 /// Argon2id with a random salt. Runs off the async threads, since it's slow on purpose.
 pub async fn hash_password(password: &str) -> AppResult<String> {
     let password = password.to_owned();
+    let _permit = hashing()
+        .acquire()
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?;
     tokio::task::spawn_blocking(move || {
         let mut salt = [0u8; 16];
         OsRng.fill_bytes(&mut salt);
@@ -84,6 +99,9 @@ pub async fn hash_password(password: &str) -> AppResult<String> {
 /// username) it checks against a throwaway one, so both cases take as long.
 pub async fn verify_password(password: &str, hash: Option<String>) -> bool {
     let password = password.to_owned();
+    let Ok(_permit) = hashing().acquire().await else {
+        return false;
+    };
     tokio::task::spawn_blocking(move || {
         let found = hash.is_some();
         let hash = hash.unwrap_or_else(|| dummy_hash().to_owned());

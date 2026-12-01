@@ -71,6 +71,11 @@ async fn main() -> anyhow::Result<()> {
         }
         return Ok(());
     }
+    // For the image's HEALTHCHECK: asks the running server, without a database.
+    if std::env::args().nth(1).as_deref() == Some("health") {
+        dotenvy::dotenv().ok();
+        return health().await;
+    }
     dotenvy::dotenv().ok();
     let _log_file = logging();
 
@@ -109,7 +114,7 @@ async fn main() -> anyhow::Result<()> {
         [] => {}
         _ => anyhow::bail!(
             "unknown command. Use no arguments to run the server, or one of:\n  \
-             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE\n  rollcall --version"
+             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE\n  rollcall health\n  rollcall --version"
         ),
     }
 
@@ -160,13 +165,18 @@ async fn main() -> anyhow::Result<()> {
         config.bind_addr,
         config.base_path
     );
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // The client's address, for the sign-in limits.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 
-/// Gives the account a new random password, prints it, and signs it out everywhere.
+/// Gives the account a new random password, prints it, signs it out
+/// everywhere, and revokes its API tokens.
 async fn reset_password(pool: &db::Db, username: &str) -> anyhow::Result<()> {
     let user = rollcall::repo::accounts::find_by_username(pool, username)
         .await?
@@ -175,6 +185,34 @@ async fn reset_password(pool: &db::Db, username: &str) -> anyhow::Result<()> {
     let hash = rollcall::auth::hash_password(&password).await?;
     rollcall::repo::accounts::set_password(pool, user.id, &hash, None).await?;
     println!("New password for {}: {password}", user.username);
+    Ok(())
+}
+
+/// `rollcall health`: exits 0 when the server at BIND_ADDR answers
+/// `/api/health`, for Docker's HEALTHCHECK.
+async fn health() -> anyhow::Result<()> {
+    use rollcall::config::{base_path, var};
+    let bind = var("BIND_ADDR")?.unwrap_or_else(|| "0.0.0.0:8080".into());
+    let mut addr: std::net::SocketAddr = bind
+        .parse()
+        .with_context(|| format!("BIND_ADDR {bind} isn't an address and port"))?;
+    if addr.ip().is_unspecified() {
+        addr.set_ip(match addr {
+            std::net::SocketAddr::V4(_) => std::net::Ipv4Addr::LOCALHOST.into(),
+            std::net::SocketAddr::V6(_) => std::net::Ipv6Addr::LOCALHOST.into(),
+        });
+    }
+    let base = base_path(var("BASE_PATH")?.as_deref().unwrap_or(""))?;
+    let url = format!("http://{addr}{base}/api/health");
+    let res = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()?
+        .get(&url)
+        .send()
+        .await
+        .with_context(|| format!("asking {url}"))?;
+    anyhow::ensure!(res.status().is_success(), "{url} answered {}", res.status());
+    println!("ok");
     Ok(())
 }
 

@@ -13,13 +13,20 @@ RUN npm run build
 
 # ---- Backend ----
 FROM rust:1-trixie AS backend
+# Set by BuildKit; keeps each platform's build folder apart.
+ARG TARGETPLATFORM
 WORKDIR /src/backend
 # The commit and branch CI builds from, so Rollcall can tell admins when a
 # newer build is out. Left empty, the check is off.
 ARG ROLLCALL_COMMIT=
 ARG ROLLCALL_BRANCH=
 COPY backend/ ./
-RUN cargo build --release --locked && cp target/release/rollcall /usr/local/bin/rollcall
+# The crate downloads and the build folder are BuildKit cache mounts, so a
+# local rebuild after a source change only compiles Rollcall, not every
+# crate again. They aren't part of the image. CI starts each build empty.
+RUN --mount=type=cache,id=rollcall-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=rollcall-target-${TARGETPLATFORM},target=/src/backend/target,sharing=locked \
+    cargo build --release --locked && cp target/release/rollcall /usr/local/bin/rollcall
 
 # ---- Runtime ----
 FROM debian:trixie-slim
@@ -52,4 +59,8 @@ VOLUME /app/uploads /app/data
 # Starts as root only to hand the folders above to PUID:PGID (10001 unless
 # you set them), then drops root before Rollcall starts.
 EXPOSE 8080
+# Asks the server's /api/health (at BIND_ADDR and BASE_PATH). Runs the binary
+# itself, not docker/rollcall.sh, so it doesn't touch the folders' owners.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD ["/usr/local/lib/rollcall/rollcall", "health"]
 CMD ["rollcall"]

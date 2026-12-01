@@ -30,7 +30,15 @@ The folder for the file must exist and be writable by the server. In Docker, put
 
 ## 🔐 Locked out
 
-Another admin can reset your password in **Settings › Accounts**. If there's no one else, run `docker compose exec rollcall rollcall reset-password USERNAME`. It prints a new random password and signs the account out everywhere.
+Another admin can reset your password in **Settings › Accounts**. If there's no one else, run `docker compose exec rollcall rollcall reset-password USERNAME`. It prints a new random password, signs the account out everywhere, and revokes its API tokens.
+
+## 🚦 "Too many failed sign-ins"
+
+After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking passwords from that address until the 15 minutes are up. Wait, or restart Rollcall to clear the count. Behind a reverse proxy, make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address (see [reverse proxy](reverse-proxy.md)).
+
+## 🌐 "An admin has turned off local network addresses for non-admins"
+
+An admin turned off **Let everyone connect to addresses on the local network** in **Settings › Accounts**. Ask an admin to turn it on, to set up the printer or channel for you, or use a public address.
 
 ## 🧾 The slicer script says HTTP 401
 

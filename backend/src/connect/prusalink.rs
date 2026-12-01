@@ -29,6 +29,8 @@ pub struct Target {
     pub username: Option<String>,
     pub secret: Option<String>,
     pub every: Duration,
+    /// Refuse local network addresses and redirects.
+    pub public_only: bool,
 }
 
 /// What the printer is doing now.
@@ -269,7 +271,7 @@ pub struct Client {
 impl Client {
     pub fn new(target: Target) -> Self {
         Self {
-            http: http::client(),
+            http: http::client(target.public_only),
             target,
             challenge: Mutex::new(None),
         }

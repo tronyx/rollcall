@@ -28,15 +28,21 @@ pub fn base_url(host: &str, default_port: Option<u16>) -> String {
     }
 }
 
-/// A client for a printer on the local network.
-pub fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+/// A client for a printer on the local network. With `public_only` (the
+/// owner may not reach local addresses), it refuses names with a local
+/// address and doesn't follow redirects.
+pub fn client(public_only: bool) -> reqwest::Client {
+    let builder = reqwest::Client::builder()
         // Printers are on the local network, never behind a proxy.
         .no_proxy()
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(120))
-        .build()
-        .expect("a plain HTTP client")
+        .timeout(Duration::from_secs(120));
+    let builder = if public_only {
+        crate::net::public_only_client(builder)
+    } else {
+        builder
+    };
+    builder.build().expect("a plain HTTP client")
 }
 
 /// Why a request failed, kept apart so the person gets a plain reason.

@@ -2,6 +2,8 @@
 # Full stack (API + built frontend): `docker compose --profile full up -d --build`.
 # MariaDB instead: `docker compose --profile mariadb up -d mariadb`, then
 # DATABASE_URL=mysql://rollcall:rollcall@localhost:3306/rollcall. SQLite needs no service.
+# These passwords are for development only. The database ports are published
+# on this machine (127.0.0.1) only, so nothing else on the network can use them.
 services:
   db:
     image: postgres:18
@@ -11,7 +13,7 @@ services:
       POSTGRES_PASSWORD: rollcall
       POSTGRES_DB: rollcall
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       # PostgreSQL 18 images keep data under /var/lib/postgresql/18/docker,
       # so the volume is mounted one level up (not at .../data as in <= 17).
@@ -32,7 +34,7 @@ services:
       MARIADB_PASSWORD: rollcall
       MARIADB_ROOT_PASSWORD: rollcall
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mariadbdata:/var/lib/mysql
     healthcheck:
@@ -58,8 +60,11 @@ services:
       - "8080:8080"
     volumes:
       - uploads:/app/uploads
+      # Backups, logs and the catalog cache.
+      - data:/app/data
 
 volumes:
   pgdata:
   mariadbdata:
   uploads:
+  data:

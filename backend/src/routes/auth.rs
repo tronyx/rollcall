@@ -4,7 +4,7 @@ use crate::{
     error::{AppError, AppResult},
     models::{
         AdminSettings, ApiToken, AuthStatus, ChangePassword, CreateApiToken, Credentials,
-        NewApiToken, SetPassword, UpdateUser, User,
+        NewApiToken, SetPassword, UpdateAdminSettings, UpdateUser, User,
     },
     repo::accounts,
 };
@@ -12,17 +12,33 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
+    middleware,
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
 use uuid::Uuid;
 
-/// Routes anyone can call: signing in, registering, and what the login page shows.
+/// Routes anyone can call: signing in, registering, and what the login page
+/// shows. Signing in and registering are limited per address (see
+/// `ratelimit`); each router gets its own counts.
 pub fn public_routes() -> Router<AppState> {
+    let limits = crate::ratelimit::AuthLimits::new();
     Router::new()
         .route("/auth/status", get(status))
-        .route("/auth/register", post(register))
-        .route("/auth/login", post(login))
+        .route(
+            "/auth/register",
+            post(register).layer(middleware::from_fn_with_state(
+                limits.clone(),
+                crate::ratelimit::limit_register,
+            )),
+        )
+        .route(
+            "/auth/login",
+            post(login).layer(middleware::from_fn_with_state(
+                limits,
+                crate::ratelimit::limit_login,
+            )),
+        )
         .route("/auth/logout", post(logout))
 }
 
@@ -79,6 +95,13 @@ async fn register(
 ) -> AppResult<Response> {
     let username = auth::check_username(&body.username)?;
     auth::check_password(&body.password)?;
+    // Refused before hashing, so a closed server does no work for it.
+    // create_user checks again, in its transaction.
+    if accounts::user_count(&s.pool).await? > 0 && !accounts::registration_enabled(&s.pool).await? {
+        return Err(AppError::Forbidden(
+            "Registration is turned off. Ask the admin for an account.".into(),
+        ));
+    }
     let hash = auth::hash_password(&body.password).await?;
     let user = accounts::create_user(&s.pool, &username, &hash, false).await?;
     tracing::info!(username = %user.username, admin = user.is_admin, "account registered");
@@ -130,7 +153,7 @@ async fn change_password(
     }
     auth::check_password(&body.new_password)?;
     let hash = auth::hash_password(&body.new_password).await?;
-    // Stay signed in here; sign out everywhere else.
+    // Stay signed in here; sign out everywhere else and revoke API tokens.
     let keep = auth::session_token(&headers).map(auth::hash_secret);
     accounts::set_password(&s.pool, user.id, &hash, keep.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -218,22 +241,31 @@ async fn reset_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn admin_settings(State(s): State<AppState>, _: Admin) -> AppResult<Json<AdminSettings>> {
-    Ok(Json(AdminSettings {
+async fn current_admin_settings(s: &AppState) -> AppResult<AdminSettings> {
+    Ok(AdminSettings {
         registration_enabled: accounts::registration_enabled(&s.pool).await?,
-    }))
+        local_network_for_all: accounts::local_network_for_all(&s.pool).await?,
+    })
+}
+
+async fn admin_settings(State(s): State<AppState>, _: Admin) -> AppResult<Json<AdminSettings>> {
+    Ok(Json(current_admin_settings(&s).await?))
 }
 
 async fn update_admin_settings(
     State(s): State<AppState>,
     _: Admin,
-    Json(body): Json<AdminSettings>,
+    Json(body): Json<UpdateAdminSettings>,
 ) -> AppResult<Json<AdminSettings>> {
-    Ok(Json(AdminSettings {
-        registration_enabled: accounts::set_registration_enabled(
-            &s.pool,
-            body.registration_enabled,
-        )
-        .await?,
-    }))
+    if let Some(on) = body.registration_enabled {
+        accounts::set_registration_enabled(&s.pool, on).await?;
+    }
+    if let Some(on) = body.local_network_for_all
+        && accounts::local_network_for_all(&s.pool).await? != on
+    {
+        accounts::set_local_network_for_all(&s.pool, on).await?;
+        // Printer connections check it when they start.
+        s.printers.restart_all().await;
+    }
+    Ok(Json(current_admin_settings(&s).await?))
 }

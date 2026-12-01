@@ -35,6 +35,7 @@ async fn create(
     CurrentUser(me): CurrentUser,
     Json(body): Json<SaveChannel>,
 ) -> AppResult<(StatusCode, Json<Channel>)> {
+    super::check_target(&s, &me, body.url.as_deref()).await?;
     Ok((
         StatusCode::CREATED,
         Json(notifications::create(&s.pool, me.id, body).await?),
@@ -47,6 +48,7 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<SaveChannel>,
 ) -> AppResult<Json<Channel>> {
+    super::check_target(&s, &me, body.url.as_deref()).await?;
     Ok(Json(notifications::update(&s.pool, me.id, id, body).await?))
 }
 

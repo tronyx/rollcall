@@ -22,6 +22,9 @@ pub struct Config {
     /// Look on GitHub once a day for a newer build (`UPDATE_CHECK`, on
     /// unless set to false).
     pub update_check: bool,
+    /// The pages allowed to show Rollcall in a frame, as a CSP
+    /// `frame-ancestors` list (`FRAME_ANCESTORS`, `'self'` unless set).
+    pub frame_ancestors: String,
     pub scraper: ScraperConfig,
     pub llm: Option<LlmConfig>,
     pub catalog: CatalogConfig,
@@ -158,6 +161,7 @@ impl Config {
                     .as_deref(),
                 Some("0" | "false" | "no" | "off")
             ),
+            frame_ancestors: frame_ancestors(var("FRAME_ANCESTORS")?.as_deref())?,
             scraper,
             llm,
             catalog: {
@@ -187,6 +191,25 @@ pub fn var(name: &str) -> Result<Option<String>> {
         return Ok(Some(text.trim_end_matches(['\n', '\r']).to_string()));
     }
     Ok(env::var(name).ok())
+}
+
+/// Who may frame Rollcall, unless `FRAME_ANCESTORS` says otherwise.
+pub const DEFAULT_FRAME_ANCESTORS: &str = "'self'";
+
+/// Checks `FRAME_ANCESTORS`: space-separated sources, like
+/// `'self' https://ha.example.com`, or `'none'`.
+pub fn frame_ancestors(raw: Option<&str>) -> Result<String> {
+    let value = raw
+        .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| DEFAULT_FRAME_ANCESTORS.to_string());
+    anyhow::ensure!(
+        value
+            .chars()
+            .all(|c| c == ' ' || (c.is_ascii_graphic() && !matches!(c, ';' | ','))),
+        "FRAME_ANCESTORS should be sources separated by spaces, like 'self' https://ha.example.com"
+    );
+    Ok(value)
 }
 
 /// Cleans up `BASE_PATH`: `rollcall/`, `/rollcall` and `/rollcall/` all

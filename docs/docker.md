@@ -29,6 +29,8 @@ docker compose exec rollcall rollcall backup                 # prints the new fi
 docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-20261128-030000.zip
 ```
 
+**Keep backups private.** A backup has every account's password hash and API token hashes, and the addresses of notification channels, which for Slack, Discord and webhooks include their secret. It leaves out printer access codes, channel tokens, and the AI, mail and MQTT passwords. Rollcall writes backup files readable by its own user only; keep the copies you download as safe.
+
 A restore replaces everything with the backup and signs everyone out. It works on any database, whichever one the backup came from. Keep copies somewhere other than the server too: `docker compose cp rollcall:/app/data/backups ./rollcall-backups`.
 
 ### 🚚 Moving to another database
@@ -77,5 +79,7 @@ services:
     volumes:
       - ./rollcall-data:/app/data
 ```
+
+The image has a `HEALTHCHECK` that runs `rollcall health`, which asks the server's `/api/health`, so `docker ps` shows whether Rollcall is answering.
 
 The container starts as root only long enough to give `/app/uploads` and `/app/data` to that user, then drops root before Rollcall starts. `docker compose exec rollcall rollcall reset-password` runs as that user too. To never start as root, use Compose's `user: "1000:1000"` instead; then `PUID` and `PGID` are ignored, and the folders must already be writable by that user.

@@ -219,7 +219,39 @@ pub async fn delete_user(pool: &Db, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Replaces the password and signs out every session except `keep`.
+/// Whether non-admins may point notifications and printer connections at
+/// local network addresses (an admin setting, on unless turned off).
+pub async fn local_network_for_all(pool: &Db) -> AppResult<bool> {
+    Ok(pool
+        .scalar(q("SELECT local_network_for_all FROM app_settings"))
+        .await?)
+}
+
+pub async fn set_local_network_for_all(pool: &Db, allowed: bool) -> AppResult<bool> {
+    pool.run(
+        q("UPDATE app_settings SET local_network_for_all = $1, updated_at = $2")
+            .bind(allowed)
+            .bind(now()),
+    )
+    .await?;
+    local_network_for_all(pool).await
+}
+
+/// Whether this account may reach local network addresses: admins always,
+/// everyone else while the admin setting allows it. An unknown account may not.
+pub async fn may_reach_local_network(pool: &Db, user_id: Uuid) -> AppResult<bool> {
+    let is_admin: Option<bool> = pool
+        .scalar_opt(q("SELECT is_admin FROM users WHERE id = $1").bind(user_id))
+        .await?;
+    match is_admin {
+        Some(true) => Ok(true),
+        Some(false) => local_network_for_all(pool).await,
+        None => Ok(false),
+    }
+}
+
+/// Replaces the password, signs out every session except `keep`, and
+/// revokes every API token, so a leaked session or token stops working.
 pub async fn set_password(
     pool: &Db,
     id: Uuid,
@@ -244,6 +276,8 @@ pub async fn set_password(
             .bind(keep.map(<[u8]>::to_vec)),
     )
     .await?;
+    tx.run(q("DELETE FROM api_tokens WHERE user_id = $1").bind(id))
+        .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -267,33 +301,49 @@ pub async fn create_session(
     Ok(())
 }
 
-/// The account behind a session, sliding its expiry forward.
+/// How far a session's expiry or a token's last use can lag before a
+/// request writes it again. Without this every request is a write, which
+/// SQLite runs one at a time.
+const SESSION_SLIDE: chrono::Duration = chrono::Duration::hours(1);
+const TOKEN_USE: chrono::Duration = chrono::Duration::minutes(5);
+
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    #[sqlx(flatten)]
+    user: User,
+    expires_at: DateTime<Utc>,
+}
+
+/// The account behind a session, sliding its expiry forward to
+/// `expires_at` (at most once an hour).
 pub async fn session_user(
     pool: &Db,
     token_hash: &[u8],
     expires_at: DateTime<Utc>,
 ) -> AppResult<Option<User>> {
-    let n = pool
-        .run(
-            q("UPDATE sessions SET expires_at = $2 WHERE token_hash = $1 AND expires_at > $3")
-                .bind(token_hash)
-                .bind(expires_at)
-                .bind(now()),
-        )
-        .await?;
-    if n == 0 {
-        return Ok(None);
-    }
-    Ok(pool
+    let row: Option<SessionRow> = pool
         .opt(
             q(r#"
-            SELECT u.id, u.username, u.is_admin, u.created_at
+            SELECT u.id, u.username, u.is_admin, u.created_at, s.expires_at
             FROM sessions s JOIN users u ON u.id = s.user_id
-            WHERE s.token_hash = $1
+            WHERE s.token_hash = $1 AND s.expires_at > $2
             "#)
-            .bind(token_hash),
+            .bind(token_hash)
+            .bind(now()),
         )
-        .await?)
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    if row.expires_at < expires_at - SESSION_SLIDE {
+        pool.run(
+            q("UPDATE sessions SET expires_at = $2 WHERE token_hash = $1")
+                .bind(token_hash)
+                .bind(expires_at),
+        )
+        .await?;
+    }
+    Ok(Some(row.user))
 }
 
 pub async fn delete_session(pool: &Db, token_hash: &[u8]) -> AppResult<()> {
@@ -352,26 +402,37 @@ pub async fn delete_token(pool: &Db, user_id: Uuid, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// The account behind an API token, noting when it was used.
+#[derive(sqlx::FromRow)]
+struct TokenRow {
+    #[sqlx(flatten)]
+    user: User,
+    last_used_at: Option<DateTime<Utc>>,
+}
+
+/// The account behind an API token, noting when it was used (to the
+/// nearest few minutes).
 pub async fn token_user(pool: &Db, token_hash: &[u8]) -> AppResult<Option<User>> {
-    let n = pool
-        .run(
-            q("UPDATE api_tokens SET last_used_at = $2 WHERE token_hash = $1")
-                .bind(token_hash)
-                .bind(now()),
-        )
-        .await?;
-    if n == 0 {
-        return Ok(None);
-    }
-    Ok(pool
+    let row: Option<TokenRow> = pool
         .opt(
             q(r#"
-            SELECT u.id, u.username, u.is_admin, u.created_at
+            SELECT u.id, u.username, u.is_admin, u.created_at, t.last_used_at
             FROM api_tokens t JOIN users u ON u.id = t.user_id
             WHERE t.token_hash = $1
             "#)
             .bind(token_hash),
         )
-        .await?)
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let at = now();
+    if row.last_used_at.is_none_or(|used| used < at - TOKEN_USE) {
+        pool.run(
+            q("UPDATE api_tokens SET last_used_at = $2 WHERE token_hash = $1")
+                .bind(token_hash)
+                .bind(at),
+        )
+        .await?;
+    }
+    Ok(Some(row.user))
 }

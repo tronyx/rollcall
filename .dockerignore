@@ -4,3 +4,4 @@ frontend/.svelte-kit
 frontend/build
 .git
 .env
+**/__pycache__

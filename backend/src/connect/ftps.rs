@@ -20,6 +20,8 @@ pub struct Ftps {
     control: BufReader<TlsStream<TcpStream>>,
     config: Arc<ClientConfig>,
     host: String,
+    /// Checks the data connection's address too.
+    public_only: bool,
 }
 
 fn err(msg: impl Into<String>) -> io::Error {
@@ -49,12 +51,14 @@ impl Ftps {
         port: u16,
         user: &str,
         password: &str,
+        public_only: bool,
     ) -> io::Result<Self> {
-        let stream = step(tls::connect(&config, host, port)).await?;
+        let stream = step(tls::connect(&config, host, port, public_only)).await?;
         let mut c = Self {
             control: BufReader::new(stream),
             config,
             host: host.to_string(),
+            public_only,
         };
         c.expect(&[220]).await?;
         c.command(&format!("USER {user}"), &[230, 331]).await?;
@@ -152,7 +156,7 @@ impl Ftps {
         let (_, text) = self.expect(&[227]).await?;
         let port = passive_port(&text).ok_or_else(|| err("bad PASV reply"))?;
         // The printer's own address, whatever PASV says: it may be behind NAT.
-        let tcp = step(TcpStream::connect((self.host.as_str(), port))).await?;
+        let tcp = step(crate::net::tcp_connect(&self.host, port, self.public_only)).await?;
         let w = self.control.get_mut();
         step(async {
             w.write_all(cmd.as_bytes()).await?;
