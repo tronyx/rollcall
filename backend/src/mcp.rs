@@ -523,6 +523,7 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     spool_id: Some(id),
                     skip: false,
                     remember: Some(true),
+                    grams: None,
                 },
             )
             .await?;

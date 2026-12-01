@@ -274,6 +274,8 @@ Spools from other makers usually have no tag, or one the AMS can't read, so you 
 
 For each filament a print used, Rollcall takes the grams from the spool in the slot the printer fed it from. When it can't tell the slot, it falls back to the slicer preset, as the script does, or the print waits under **Needs a spool**.
 
+Some printers don't share the print's file, for example one printing from internal storage, or a print started on its screen or from MakerWorld. Rollcall then logs the print anyway, with the printer, the AMS slots it used and the spools in them, and it waits on the Prints page with a **needs grams** tag. Enter the grams the print used (the slicer or MakerWorld shows them), and **Take** subtracts them from the spool. If the slicer script logged the same print in the last day, Rollcall doesn't add it again.
+
 Things to know:
 
 - Rollcall must be on the same network as the printer, and reach it on ports 8883 (MQTT) and 990 (FTPS). In Docker, the default bridge network can reach your LAN.
@@ -538,7 +540,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
 | `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body |
-| `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`) or skip it (`skip: true`); undo one. `PUT` sets `{ "project_id", "outcome" }`, where `outcome` is `success` or `failed` |
+| `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, and `grams` for one that has none yet) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome" }`, where `outcome` is `success` or `failed` |
 | `POST /api/prints/{id}/again` | Log a print once more, from the same spools |
 | `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is |
 | `GET /api/stats` | Dashboard numbers |

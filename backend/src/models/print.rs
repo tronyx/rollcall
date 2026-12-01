@@ -61,7 +61,9 @@ pub struct PrintSlot {
     #[serde(skip)]
     pub print_id: Uuid,
     pub slot: i16,
-    pub grams: Decimal,
+    /// None for a print a printer reported whose file couldn't be read,
+    /// until you enter it.
+    pub grams: Option<Decimal>,
     pub profile_name: Option<String>,
     pub filament_type: Option<String>,
     pub color_hex: Option<String>,
@@ -109,6 +111,9 @@ pub struct AssignSlot {
     /// Remember the slot's slicer preset as this spool's filament, so the
     /// next print with it is logged by itself. Defaults to true.
     pub remember: Option<bool>,
+    /// The grams it used, for a slot that doesn't have them yet (or to
+    /// correct a pending one). Alone, it only sets them.
+    pub grams: Option<Decimal>,
 }
 
 /// `PUT /api/slicer-profiles`: this slicer preset is this filament.

@@ -30,6 +30,8 @@
 	// Per slot ("<print id>:<slot>"): the spool picked and whether to remember the preset.
 	let picked = $state<Record<string, string>>({});
 	let remember = $state<Record<string, boolean>>({});
+	/** Grams typed for slots a printer reported without them. */
+	let typed = $state<Record<string, number | null>>({});
 	let busy = $state<string | null>(null);
 	let confirmDelete = $state<string | null>(null);
 
@@ -149,6 +151,13 @@
 
 	const key = (p: Print, s: PrintSlot) => `${p.id}:${s.slot}`;
 
+	/** A slot's grams: from the slicer, else what was typed for it. */
+	function gramsOf(p: Print, s: PrintSlot): number | null {
+		if (s.grams != null) return s.grams;
+		const g = typed[key(p, s)];
+		return g != null && g > 0 ? g : null;
+	}
+
 	function replace(updated: Print) {
 		prints = prints.map((p) => (p.id === updated.id ? updated : p));
 	}
@@ -171,16 +180,18 @@
 	function log(p: Print, s: PrintSlot) {
 		const k = key(p, s);
 		const spoolId = picked[k] ?? spoolChoices(s, spools)[0]?.id;
-		if (!spoolId) return;
+		const g = gramsOf(p, s);
+		if (!spoolId || g == null) return;
 		const spool = spools.find((x) => x.id === spoolId);
 		notice = null;
 		act(k, async () => {
 			const updated = await api.assignPrintSlot(p.id, s.slot, {
 				spool_id: spoolId,
-				remember: remember[k] ?? true
+				remember: remember[k] ?? true,
+				...(s.grams == null ? { grams: g } : {})
 			});
 			// With "Needs a spool" showing, the print may drop out of the list.
-			if (spool) notice = `Took ${grams(s.grams)} from ${spoolLabel(spool)} for ${p.name}.`;
+			if (spool) notice = `Took ${grams(g)} from ${spoolLabel(spool)} for ${p.name}.`;
 			return updated;
 		});
 	}
@@ -188,7 +199,10 @@
 	/** The pending slots that have a spool to take from. */
 	function ready(p: Print): PrintSlot[] {
 		return p.slots.filter(
-			(s) => s.status === 'pending' && (picked[key(p, s)] ?? spoolChoices(s, spools)[0]?.id)
+			(s) =>
+				s.status === 'pending' &&
+				gramsOf(p, s) != null &&
+				(picked[key(p, s)] ?? spoolChoices(s, spools)[0]?.id)
 		);
 	}
 
@@ -202,10 +216,11 @@
 				const k = key(p, s);
 				updated = await api.assignPrintSlot(p.id, s.slot, {
 					spool_id: (picked[k] ?? spoolChoices(s, spools)[0]?.id)!,
-					remember: remember[k] ?? true
+					remember: remember[k] ?? true,
+					...(s.grams == null ? { grams: gramsOf(p, s)! } : {})
 				});
 			}
-			const total = slots.reduce((g, s) => g + s.grams, 0);
+			const total = slots.reduce((g, s) => g + (gramsOf(p, s) ?? 0), 0);
 			notice = `Took ${grams(total)} for ${p.name}.`;
 			return updated;
 		});
@@ -219,7 +234,7 @@
 			prints = [again, ...prints];
 			const taken = again.slots
 				.filter((s) => s.status === 'logged')
-				.reduce((g, s) => g + s.grams, 0);
+				.reduce((g, s) => g + (s.grams ?? 0), 0);
 			notice = taken
 				? `Logged ${p.name} again and took ${grams(taken)}.`
 				: `Logged ${p.name} again. Pick the spools below.`;
@@ -567,7 +582,7 @@
 									disabled={busy !== null}
 									onclick={() => takeAll(p)}
 								>
-									Take all {grams(ready(p).reduce((g, s) => g + s.grams, 0))}
+									Take all {grams(ready(p).reduce((g, s) => g + (gramsOf(p, s) ?? 0), 0))}
 								</button>
 							{/if}
 							<button
@@ -595,7 +610,15 @@
 										Slot {s.slot}{#if s.filament_type}&nbsp;· {s.filament_type}{/if}
 									</p>
 								</div>
-								<span class="text-sm font-semibold tabular-nums">{grams(s.grams)}</span>
+								{#if s.grams != null}
+									<span class="text-sm font-semibold tabular-nums">{grams(s.grams)}</span>
+								{:else if s.status === 'pending'}
+									<span
+										class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+									>
+										needs grams
+									</span>
+								{/if}
 							</div>
 
 							{#if s.status === 'logged'}
@@ -635,7 +658,31 @@
 								</div>
 							{:else}
 								{@const choices = spoolChoices(s, spools)}
+								{@const g = gramsOf(p, s)}
 								<div class="mt-2 space-y-2 pl-9">
+									{#if s.grams == null}
+										<label class="block text-xs text-slate-600 dark:text-slate-300">
+											The printer doesn't share this print's file, so enter what it used, from the
+											slicer or the printer's screen.
+											<span class="mt-1 flex items-center gap-2">
+												<input
+													type="number"
+													inputmode="decimal"
+													min="0.01"
+													step="0.01"
+													placeholder="Grams"
+													aria-label="Grams used from slot {s.slot}"
+													value={typed[k] ?? ''}
+													oninput={(e) => {
+														const v = e.currentTarget.valueAsNumber;
+														typed[k] = Number.isNaN(v) ? null : v;
+													}}
+													class="w-28 rounded-lg border-0 bg-white py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+												/>
+												g
+											</span>
+										</label>
+									{/if}
 									{#if choices.length}
 										<div class="flex flex-wrap gap-2">
 											<SpoolPicker
@@ -650,10 +697,10 @@
 											<button
 												type="button"
 												class="rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
-												disabled={busy === k}
+												disabled={busy === k || g == null}
 												onclick={() => log(p, s)}
 											>
-												Take {grams(s.grams)}
+												{g == null ? 'Take' : `Take ${grams(g)}`}
 											</button>
 											<button
 												type="button"

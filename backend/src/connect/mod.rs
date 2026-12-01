@@ -243,6 +243,53 @@ pub fn part_of(print: &SlicedPrint, percent: u8) -> SlicedPrint {
     out
 }
 
+/// A print whose file the printer doesn't share: it's logged with the trays
+/// it fed from and the spools in them, and waits for its grams on the Prints
+/// page. Nothing is logged when the slicer script already logged it.
+async fn needing_grams(
+    pool: &Db,
+    tracker: &bambu::Tracker,
+    printer_id: Uuid,
+    owner: Uuid,
+    key: &str,
+    name: &str,
+    finished: bool,
+) -> Result<bool, String> {
+    let slots = connections::slots(pool, printer_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let trays: Vec<prints::UsedTray> = tracker
+        .trays_used
+        .iter()
+        .map(|t| {
+            let tray = tracker.trays.iter().find(|x| x.slot == *t);
+            prints::UsedTray {
+                spool_id: slots.iter().find(|p| p.slot == *t).map(|p| p.spool_id),
+                filament_type: tray.and_then(|x| x.filament_type.clone()),
+                color_hex: tray.and_then(|x| x.color_hex.clone()),
+            }
+        })
+        .collect();
+    let title = if name.is_empty() {
+        "Untitled print"
+    } else {
+        name
+    };
+    match prints::create_needing_grams(pool, owner, printer_id, key, title, &trays, finished)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        Some(_) => Err(format!(
+            "The printer doesn't share \"{title}\"'s file, so it's on the Prints page waiting \
+             for the grams it used."
+        )),
+        None => {
+            tracing::info!("printer {printer_id}: {title:?} was already logged from the slicer");
+            Ok(false)
+        }
+    }
+}
+
 /// `public_only`: the owner may not reach local network addresses, so
 /// every connection checks where it goes.
 async fn run_bambu(
@@ -381,6 +428,8 @@ pub async fn follow_bambu(
                                 Err(m) => {
                                     tracing::warn!("printer {printer_id}: {m}");
                                     live.write().await.message = Some(m);
+                                    // A print may have been logged waiting for its grams.
+                                    announce(&pool, &events, owner).await;
                                 }
                             }
                         }
@@ -454,9 +503,9 @@ async fn finish(
                     connections::set_job(pool, printer_id, key, true)
                         .await
                         .map_err(|e| e.to_string())?;
-                    return Err(format!(
-                        "Couldn't download \"{name}\" from the printer to read its filament: {e}"
-                    ));
+                    tracing::info!("printer {printer_id}: downloading {name:?}: {e}");
+                    return needing_grams(pool, tracker, printer_id, owner, key, name, finished)
+                        .await;
                 }
                 Err(_) => tokio::time::sleep(Duration::from_secs(5)).await,
             }
@@ -466,9 +515,7 @@ async fn finish(
         .await
         .map_err(|e| e.to_string())?;
     let Some(sliced) = sliced else {
-        return Err(format!(
-            "Couldn't find the filament used by \"{name}\" in the printer's copy of it."
-        ));
+        return needing_grams(pool, tracker, printer_id, owner, key, name, finished).await;
     };
     let used = part_of(&sliced, percent);
     if used.slots.is_empty() {

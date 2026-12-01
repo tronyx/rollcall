@@ -55,8 +55,8 @@ function nameMatch(profile: string | null, s: Spool): number {
 }
 
 /**
- * The spools to offer for a slot, likeliest first: the preset's known
- * filament, then the same material, then spools with enough left, then
+ * The spools to offer for a slot, likeliest first: the spool a printer had
+ * in that slot, then the preset's known filament, then the same material, then spools with enough left, then
  * the brand and product the preset names, then open before sealed, then
  * the closest color. Empty and archived spools, and spools shared with
  * you to view only, are left out.
@@ -64,9 +64,10 @@ function nameMatch(profile: string | null, s: Spool): number {
 export function spoolChoices(slot: PrintSlot, spools: Spool[]): Spool[] {
 	const type = slot.filament_type?.toUpperCase() ?? null;
 	const score = (s: Spool) =>
+		(s.id === slot.spool_id ? -100_000 : 0) +
 		(s.filament_id === slot.profile_filament_id ? 0 : 10_000) +
 		(type && s.material_code.toUpperCase().startsWith(type) ? 0 : 1_000) +
-		(s.remaining_weight_g < slot.grams ? 500 : 0) +
+		(slot.grams != null && s.remaining_weight_g < slot.grams ? 500 : 0) +
 		(nameMatch(slot.profile_name, s) ? -60 : 0) +
 		(s.status === 'sealed' ? 5 : 0) +
 		colorDistance(slot.color_hex, s.color_hex) / 10;
