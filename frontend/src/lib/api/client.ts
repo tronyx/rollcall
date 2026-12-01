@@ -33,6 +33,7 @@ import type {
 	ShareAccess,
 	Material,
 	MaterialDefaults,
+	KnownSpool,
 	NewReusableSpool,
 	ReusableSpool,
 	NewHumidityReading,
@@ -229,6 +230,7 @@ export const api = {
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }),
 	brands: () => request<Brand[]>('GET', '/brands'),
 	materials: () => request<Material[]>('GET', '/materials'),
+	spoolWeights: () => request<KnownSpool[]>('GET', '/spool-weights'),
 	reusableSpools: () => request<ReusableSpool[]>('GET', '/reusable-spools'),
 	createReusableSpool: (body: NewReusableSpool) =>
 		request<ReusableSpool>('POST', '/reusable-spools', body),

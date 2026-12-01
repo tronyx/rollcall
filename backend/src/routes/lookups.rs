@@ -3,8 +3,8 @@ use crate::{
     auth::{Admin, CurrentUser},
     error::AppResult,
     models::{
-        Brand, Location, LocationShare, Material, MaterialDefaults, NewLocation, NewReusableSpool,
-        ReusableSpool, ShareLocation,
+        Brand, KnownSpool, Location, LocationShare, Material, MaterialDefaults, NewLocation,
+        NewReusableSpool, ReusableSpool, ShareLocation,
     },
     repo::lookups,
 };
@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
             "/reusable-spools",
             get(reusable_spools).post(create_reusable_spool),
         )
+        .route("/spool-weights", get(spool_weights))
         .route(
             "/reusable-spools/{id}",
             put(update_reusable_spool).delete(delete_reusable_spool),
@@ -60,6 +61,11 @@ async fn reusable_spools(
     CurrentUser(_): CurrentUser,
 ) -> AppResult<Json<Vec<ReusableSpool>>> {
     Ok(Json(lookups::list_reusable_spools(&s.pool).await?))
+}
+
+/// Empty weights of regular spools by brand, to suggest a spool weight.
+async fn spool_weights(CurrentUser(_): CurrentUser) -> Json<&'static [KnownSpool]> {
+    Json(lookups::known_spools())
 }
 
 async fn create_reusable_spool(

@@ -6214,10 +6214,17 @@ async fn reusable_spools() {
         .iter()
         .map(|r| r["name"].clone())
         .collect();
+    // Sunlu's reusable spool comes with the list.
     assert_eq!(
         names,
-        vec![json!("Bambu Lab reusable spool"), json!("Marswork")]
+        vec![
+            json!("Bambu Lab reusable spool"),
+            json!("Marswork"),
+            json!("Sunlu reusable spool")
+        ]
     );
+    let sunlu = &list.as_array().unwrap()[2];
+    assert_eq!(sunlu["weight_g"], 180.0);
 
     let id = bambu["id"].as_str().unwrap();
     let (status, changed) = call(
@@ -6238,5 +6245,16 @@ async fn reusable_spools() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, list) = call(&app, Method::GET, "/reusable-spools", None).await;
-    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    // The built-in empty weights of regular spools, from spoolz.
+    let (status, known) = call(&app, Method::GET, "/spool-weights", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let known = known.as_array().unwrap();
+    assert!(known.len() > 50);
+    assert!(
+        known
+            .iter()
+            .all(|k| k["name"].is_string() && k["weight_g"].as_f64().unwrap() > 0.0)
+    );
 }

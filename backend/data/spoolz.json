@@ -1,0 +1,370 @@
+[
+ {
+  "name": "3DE Premium PLA (Cardboard Spool)",
+  "weight_g": 136.0
+ },
+ {
+  "name": "3DE Premium PLA (Plastic Spool)",
+  "weight_g": 181.0
+ },
+ {
+  "name": "3DJake ASA Black 2300g",
+  "weight_g": 604.0
+ },
+ {
+  "name": "3DJake ecoPLA spool",
+  "weight_g": 234.0
+ },
+ {
+  "name": "3DJake rPLA Cardboard spool",
+  "weight_g": 209.0
+ },
+ {
+  "name": "3DXTECH ASA",
+  "weight_g": 258.0
+ },
+ {
+  "name": "Alfawise PLA (Plastic Spool 1)",
+  "weight_g": 152.0
+ },
+ {
+  "name": "Alfawise PLA (Plastic Spool 2)",
+  "weight_g": 196.0
+ },
+ {
+  "name": "Amazon Basic PLA",
+  "weight_g": 234.0
+ },
+ {
+  "name": "Anycubic PETG",
+  "weight_g": 127.0
+ },
+ {
+  "name": "Atomic Filaments Rose Gold PLA",
+  "weight_g": 318.0
+ },
+ {
+  "name": "Aurapol PLA",
+  "weight_g": 220.0
+ },
+ {
+  "name": "Azurefilm PETG Black 1KG",
+  "weight_g": 232.0
+ },
+ {
+  "name": "bq PLA",
+  "weight_g": 218.0
+ },
+ {
+  "name": "CAILAB Silk PLA 250g Cardboard",
+  "weight_g": 73.0
+ },
+ {
+  "name": "CC3D PETG",
+  "weight_g": 162.0
+ },
+ {
+  "name": "colorFabb nGen",
+  "weight_g": 604.0
+ },
+ {
+  "name": "Creality 3D PLA White",
+  "weight_g": 135.0
+ },
+ {
+  "name": "Creality CR-PETG 1KG",
+  "weight_g": 188.0
+ },
+ {
+  "name": "DasFilament PLA",
+  "weight_g": 211.0
+ },
+ {
+  "name": "DEEPLEE Rapid PLA+ 1KG Cardboard",
+  "weight_g": 143.0
+ },
+ {
+  "name": "Devil Design ABS",
+  "weight_g": 262.0
+ },
+ {
+  "name": "Devil Design PETG",
+  "weight_g": 262.0
+ },
+ {
+  "name": "Devil Design PLA",
+  "weight_g": 262.0
+ },
+ {
+  "name": "Devil Design Silk 330g",
+  "weight_g": 143.0
+ },
+ {
+  "name": "Devil Design TPU",
+  "weight_g": 262.0
+ },
+ {
+  "name": "Elegoo Matte PLA Black 1KG",
+  "weight_g": 145.0
+ },
+ {
+  "name": "Elegoo PETG 1KG",
+  "weight_g": 114.0
+ },
+ {
+  "name": "Elegoo PLA",
+  "weight_g": 160.0
+ },
+ {
+  "name": "Elegoo PLA Basic 1KG",
+  "weight_g": 233.0
+ },
+ {
+  "name": "Elegoo Rapid PLA+",
+  "weight_g": 156.0
+ },
+ {
+  "name": "Ensina Silk PLA 1KG",
+  "weight_g": 156.0
+ },
+ {
+  "name": "Eryone PLA Matte",
+  "weight_g": 186.0
+ },
+ {
+  "name": "Essentium 10kg spool",
+  "weight_g": 1385.0
+ },
+ {
+  "name": "Essentium 2.5kg spool",
+  "weight_g": 918.0
+ },
+ {
+  "name": "Essentium 200g spool",
+  "weight_g": 128.0
+ },
+ {
+  "name": "Essentium 5kg spool",
+  "weight_g": 1146.0
+ },
+ {
+  "name": "Essentium 750g spool",
+  "weight_g": 365.0
+ },
+ {
+  "name": "ESun ABS+ Black",
+  "weight_g": 209.0
+ },
+ {
+  "name": "ESun ABS+ Black #2",
+  "weight_g": 222.0
+ },
+ {
+  "name": "ESun PETG (cardboard spool)",
+  "weight_g": 165.0
+ },
+ {
+  "name": "ESun PLA+",
+  "weight_g": 242.0
+ },
+ {
+  "name": "ESun PLA+ (cardboard spool)",
+  "weight_g": 147.0
+ },
+ {
+  "name": "Fiberlogy ASA",
+  "weight_g": 292.0
+ },
+ {
+  "name": "Fiberlogy Easy PLA 1KG",
+  "weight_g": 324.0
+ },
+ {
+  "name": "fiberlogy rounded spool (old) easy pla",
+  "weight_g": 330.0
+ },
+ {
+  "name": "Filament PM ASA",
+  "weight_g": 226.0
+ },
+ {
+  "name": "Fillamentum CPE HG100",
+  "weight_g": 235.0
+ },
+ {
+  "name": "Formfutura EasyFil PLA",
+  "weight_g": 212.0
+ },
+ {
+  "name": "FormFutura ReForm - rPLA (Cardboard Spool)",
+  "weight_g": 165.0
+ },
+ {
+  "name": "Fusion Filaments Plutonic Purple ABS 2.0",
+  "weight_g": 308.0
+ },
+ {
+  "name": "Generic Burnt Titanium PLA 1KG",
+  "weight_g": 171.0
+ },
+ {
+  "name": "ICE Filaments PLA",
+  "weight_g": 206.0
+ },
+ {
+  "name": "Inland PLA Basics (Black)",
+  "weight_g": 144.0
+ },
+ {
+  "name": "iSANMATE PLA Wood",
+  "weight_g": 185.0
+ },
+ {
+  "name": "Jayo HS Matte PETG 1100g",
+  "weight_g": 127.0
+ },
+ {
+  "name": "Jayo PLA Cardboard spool",
+  "weight_g": 125.0
+ },
+ {
+  "name": "Kingroon PLA",
+  "weight_g": 135.0
+ },
+ {
+  "name": "Kingroon PLA 1000g",
+  "weight_g": 154.0
+ },
+ {
+  "name": "Kiwi3D PLA Like-Marble",
+  "weight_g": 194.0
+ },
+ {
+  "name": "KVP Koil Spool",
+  "weight_g": 263.0
+ },
+ {
+  "name": "KVP Stellar Black ABS",
+  "weight_g": 337.0
+ },
+ {
+  "name": "Mika3D Silk PLA 1KG",
+  "weight_g": 149.0
+ },
+ {
+  "name": "Numakers PLA+ 1KG",
+  "weight_g": 202.0
+ },
+ {
+  "name": "Overture Matte PLA",
+  "weight_g": 162.0
+ },
+ {
+  "name": "Overture PLA",
+  "weight_g": 171.0
+ },
+ {
+  "name": "PETG Prusa Galaxy Black",
+  "weight_g": 193.0
+ },
+ {
+  "name": "Plexiwire Cardboard ABS 750g",
+  "weight_g": 154.0
+ },
+ {
+  "name": "Polymaker Polysonic PLA PRO (Cardboard Spool)",
+  "weight_g": 139.0
+ },
+ {
+  "name": "Polymaker PolyTerra PLA",
+  "weight_g": 139.0
+ },
+ {
+  "name": "Polymaker PolyTerra PLA (Cardboard Spool)",
+  "weight_g": 147.0
+ },
+ {
+  "name": "PrintBed PLA",
+  "weight_g": 217.0
+ },
+ {
+  "name": "Professional Lab PETG Black 1KG",
+  "weight_g": 180.0
+ },
+ {
+  "name": "Professional Lab PETG White 1KG",
+  "weight_g": 145.0
+ },
+ {
+  "name": "Protopasta Matte Fiber HTPLA",
+  "weight_g": 84.0
+ },
+ {
+  "name": "Prusa Prusament PETG",
+  "weight_g": 205.0
+ },
+ {
+  "name": "SIDDAMENT Matte PLA 1KG",
+  "weight_g": 160.6
+ },
+ {
+  "name": "Smart Print PLA+ Black 1KG",
+  "weight_g": 175.0
+ },
+ {
+  "name": "Stronghero 3D PLA",
+  "weight_g": 154.0
+ },
+ {
+  "name": "Sunlu 250g PLA blue/grey molded plastic",
+  "weight_g": 64.0
+ },
+ {
+  "name": "Sunlu HS Matte PETG 1KG",
+  "weight_g": 215.0
+ },
+ {
+  "name": "SUNLU PLA",
+  "weight_g": 124.0
+ },
+ {
+  "name": "SUNLU PLA + Refillable",
+  "weight_g": 163.0
+ },
+ {
+  "name": "Sunlu PLA 1000g blue/grey spool",
+  "weight_g": 163.0
+ },
+ {
+  "name": "Tecbears High Speed Matte PETG 1kg",
+  "weight_g": 127.0
+ },
+ {
+  "name": "Ultimaker PLA",
+  "weight_g": 229.0
+ },
+ {
+  "name": "Voxel PETG+",
+  "weight_g": 214.0
+ },
+ {
+  "name": "Wanhao PLA Slate-Grey",
+  "weight_g": 267.0
+ },
+ {
+  "name": "Wanhao PLA White",
+  "weight_g": 272.0
+ },
+ {
+  "name": "Wanhao PLA Yellow",
+  "weight_g": 270.0
+ },
+ {
+  "name": "XZN PETG 1KG",
+  "weight_g": 135.0
+ },
+ {
+  "name": "ZYLtech ABS 1KG",
+  "weight_g": 158.0
+ }
+]

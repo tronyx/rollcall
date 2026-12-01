@@ -2,8 +2,8 @@ use crate::{
     db::{Db, Tx, insert_ignore, new_id, now, q, upsert},
     error::{AppError, AppResult},
     models::{
-        Brand, Location, LocationShare, Material, NewLocation, NewReusableSpool, ReusableSpool,
-        ShareLocation,
+        Brand, KnownSpool, Location, LocationShare, Material, NewLocation, NewReusableSpool,
+        ReusableSpool, ShareLocation,
     },
 };
 use uuid::Uuid;
@@ -514,4 +514,30 @@ pub async fn delete_reusable_spool(pool: &Db, id: Uuid) -> AppResult<()> {
         return Err(AppError::NotFound("reusable spool"));
     }
     Ok(())
+}
+
+/// Empty spool weights by brand and product, from spoolz
+/// (github.com/jtrmal/spoolz, public domain). `scripts/spoolz.py` rebuilds
+/// `data/spoolz.json` from a spoolz checkout.
+pub fn known_spools() -> &'static [KnownSpool] {
+    static KNOWN: std::sync::LazyLock<Vec<KnownSpool>> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../data/spoolz.json")).unwrap_or_default()
+    });
+    &KNOWN
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn spoolz_list_is_built_in() {
+        let all = known_spools();
+        assert!(all.len() > 50, "only {} spools", all.len());
+        assert!(
+            all.iter()
+                .all(|s| s.weight_g > Decimal::ZERO && !s.name.is_empty())
+        );
+    }
 }

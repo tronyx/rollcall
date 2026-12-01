@@ -4,6 +4,7 @@
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
 	import SpoolKindField from '#lib/components/SpoolKindField.svelte';
 	import ReusableSpoolField from '#lib/components/ReusableSpoolField.svelte';
+	import SpoolWeightSuggestions from '#lib/components/SpoolWeightSuggestions.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Location, Spool, SpoolStatus } from '#lib/api/types.ts';
 	import { fromLocalInput, toLocalInput } from '#lib/util/format.ts';
@@ -162,6 +163,13 @@
 			class={input}
 		/>
 	</label>
+	{#if !form.is_refill}
+		<SpoolWeightSuggestions
+			bind:weight={form.tare_weight_g}
+			brand={spool.brand_name}
+			material={spool.material_code}
+		/>
+	{/if}
 	<AcquisitionFields
 		bind:acquisition={form.acquisition}
 		bind:date={form.purchase_date}

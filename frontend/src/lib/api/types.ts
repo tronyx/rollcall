@@ -283,6 +283,12 @@ export interface ReusableSpool {
 
 export type NewReusableSpool = Omit<ReusableSpool, 'id'>;
 
+/** A regular spool's empty weight, from the built-in spoolz list. */
+export interface KnownSpool {
+	name: string;
+	weight_g: number;
+}
+
 export interface Material {
 	id: string;
 	code: string;
