@@ -294,8 +294,16 @@ impl Ftps {
     /// folder. Asks with `NLST`, then `LIST` for printers that only know that.
     pub async fn list(&mut self, dir: &str) -> io::Result<Vec<String>> {
         self.last_refusal = None;
+        // Some printers answer NLST with nothing at all; LIST may still list.
         if let Some(bytes) = self.transfer(&format!("NLST {dir}")).await? {
-            return Ok(nlst_names(&bytes));
+            let names = nlst_names(&bytes);
+            if !names.is_empty() {
+                return Ok(names);
+            }
+            return Ok(match self.transfer(&format!("LIST {dir}")).await? {
+                Some(bytes) => list_names(&bytes),
+                None => names,
+            });
         }
         match self.transfer(&format!("LIST {dir}")).await? {
             Some(bytes) => {

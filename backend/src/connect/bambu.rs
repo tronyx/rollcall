@@ -323,14 +323,46 @@ pub fn file_candidates(name: &str, gcode_file: Option<&str>) -> Vec<String> {
         out.push(path);
         out.push(format!("/cache/{file}"));
     }
-    if !name.is_empty() {
+    for stem in name_stems(name) {
         for dir in ["/cache/", "/", "/model/"] {
             for ext in [".gcode.3mf", ".3mf"] {
-                out.push(format!("{dir}{name}{ext}"));
+                out.push(format!("{dir}{stem}{ext}"));
             }
         }
     }
-    out.dedup();
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|p| seen.insert(p.clone()));
+    out
+}
+
+/// File names a job's name may come from, best first: the name itself, then
+/// without a `_plate_2` the printer adds, then cut at each `_` from the end
+/// (MakerWorld and Bambu Handy add `_` and the plate's name to the file's).
+fn name_stems(name: &str) -> Vec<String> {
+    let name = name.trim();
+    let mut out = Vec::new();
+    if name.is_empty() {
+        return out;
+    }
+    out.push(name.to_string());
+    let lower = name.to_ascii_lowercase();
+    if let Some(i) = lower.rfind("_plate_")
+        && lower[i + 7..].chars().all(|c| c.is_ascii_digit())
+        && i > 0
+    {
+        out.push(name[..i].to_string());
+    }
+    let mut rest = name;
+    for _ in 0..3 {
+        let Some(i) = rest.rfind('_') else { break };
+        rest = &rest[..i];
+        if rest.trim().is_empty() {
+            break;
+        }
+        out.push(rest.to_string());
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|n| seen.insert(n.clone()));
     out
 }
 
@@ -710,6 +742,22 @@ mod tests {
         // The printer's own mapping wins.
         t.report(&json!({"print": {"mapping": [1, 2]}}));
         assert_eq!(t.tray_for(&print, 1), Some(1));
+    }
+
+    #[test]
+    fn guesses_file_names_from_the_job() {
+        assert_eq!(
+            name_stems("Max_plate_2"),
+            vec!["Max_plate_2", "Max", "Max_plate"]
+        );
+        assert_eq!(
+            name_stems("Candy Cane Puzzle_Candy Cane Base"),
+            vec!["Candy Cane Puzzle_Candy Cane Base", "Candy Cane Puzzle"]
+        );
+        let c = file_candidates("Max_plate_2", None);
+        assert!(c.contains(&"/cache/Max.gcode.3mf".to_string()), "{c:?}");
+        assert!(c.contains(&"/Max.3mf".to_string()), "{c:?}");
+        assert!(name_stems(" ").is_empty());
     }
 
     #[test]
