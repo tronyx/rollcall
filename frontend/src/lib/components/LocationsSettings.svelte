@@ -34,6 +34,19 @@
 	// `null` = closed, 'new' = adding, otherwise the id being edited.
 	let editingId = $state<string | null>(null);
 	let form = $state<NewLocation>(empty());
+	const MAX_BATCH = 100;
+	// Adding several: "Dry box 1", "Dry box 2" and so on.
+	let count = $state(1);
+	let start = $state(1);
+	const many = $derived(editingId === 'new' && Number(count) > 1);
+	const preview = $derived.by(() => {
+		const name = form.name.trim() || 'Name';
+		const from = Number(start) || 0;
+		const n = Math.min(Number(count) || 1, MAX_BATCH);
+		return n === 2
+			? `${name} ${from} and ${name} ${from + 1}`
+			: `${name} ${from} to ${name} ${from + n - 1}`;
+	});
 	let confirmId = $state<string | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -41,6 +54,8 @@
 	function startAdd() {
 		form = empty();
 		form.sort_order = (locations.at(-1)?.sort_order ?? 0) + 1;
+		count = 1;
+		start = 1;
 		editingId = 'new';
 		error = null;
 	}
@@ -162,7 +177,14 @@
 			capacity: form.capacity ? Number(form.capacity) : null
 		};
 		try {
-			if (editingId === 'new') {
+			if (many) {
+				const created = await api.createLocations({
+					...body,
+					count: Math.min(Number(count), MAX_BATCH),
+					start: Number(start) || 0
+				});
+				locations = sorted([...locations, ...created]);
+			} else if (editingId === 'new') {
 				const created = await api.createLocation(body);
 				locations = sorted([...locations, created]);
 			} else if (editingId) {
@@ -173,7 +195,9 @@
 		} catch (err) {
 			error =
 				err instanceof ApiError && err.status === 409
-					? `There's already a location called "${body.name}".`
+					? many
+						? 'You already have locations with all of those names.'
+						: `There's already a location called "${body.name}".`
 					: err instanceof ApiError
 						? err.message
 						: 'Could not save the location.';
@@ -246,6 +270,36 @@
 				class="{input} mt-1"
 			/>
 		</label>
+		{#if editingId === 'new'}
+			<label>
+				<span class={label}>How many</span>
+				<input
+					type="number"
+					inputmode="numeric"
+					min="1"
+					max={MAX_BATCH}
+					step="1"
+					bind:value={count}
+					class="{input} mt-1"
+				/>
+			</label>
+			{#if many}
+				<label>
+					<span class={label}>Start at</span>
+					<input
+						type="number"
+						inputmode="numeric"
+						min="0"
+						step="1"
+						bind:value={start}
+						class="{input} mt-1"
+					/>
+				</label>
+				<p class="col-span-2 -mt-1 text-xs text-slate-500 sm:col-span-3 dark:text-slate-400">
+					Adds {preview}, alike otherwise. Names you already have are skipped.
+				</p>
+			{/if}
+		{/if}
 		<label class="col-span-2 sm:col-span-3">
 			<span class={label}>Description</span>
 			<input type="text" bind:value={form.description} class="{input} mt-1" />
@@ -263,7 +317,7 @@
 				disabled={busy}
 				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
 			>
-				{editingId === 'new' ? 'Add' : 'Save'}
+				{many ? `Add ${Math.min(Number(count), MAX_BATCH)}` : editingId === 'new' ? 'Add' : 'Save'}
 			</button>
 		</div>
 	</form>

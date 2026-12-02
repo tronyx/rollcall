@@ -1033,6 +1033,84 @@ async fn settings_printers_and_locations() {
 }
 
 #[tokio::test]
+async fn adds_many_locations_at_once() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, shelf) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Rack", "kind": "shelf" })),
+    )
+    .await;
+    // One already taken is skipped, not duplicated.
+    call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "dry box 3", "kind": "dry_box" })),
+    )
+    .await;
+    let (status, made) = call(
+        &app,
+        Method::POST,
+        "/locations/batch",
+        Some(json!({
+            "name": " Dry box ", "kind": "dry_box", "count": 12, "sort_order": 5,
+            "parent_id": shelf["id"], "capacity": 4
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let made = made.as_array().unwrap();
+    assert_eq!(made.len(), 11);
+    assert_eq!(made[0]["name"], "Dry box 1");
+    assert_eq!(made[2]["name"], "Dry box 4");
+    assert_eq!(made[10]["name"], "Dry box 12");
+    assert!(
+        made.iter()
+            .all(|l| l["parent_id"] == shelf["id"] && l["capacity"] == 4 && l["kind"] == "dry_box")
+    );
+    assert_eq!(made[0]["sort_order"], 5);
+    assert_eq!(made[10]["sort_order"], 16);
+
+    // More later, from a starting number.
+    let (status, more) = call(
+        &app,
+        Method::POST,
+        "/locations/batch",
+        Some(json!({ "name": "Dry box", "kind": "dry_box", "count": 2, "start": 13 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(more[1]["name"], "Dry box 14");
+    let (_, all) = call(&app, Method::GET, "/locations", None).await;
+    assert_eq!(all.as_array().unwrap().len(), 15);
+
+    // All taken, too many, or no name.
+    for (body, want) in [
+        (
+            json!({ "name": "Dry box", "count": 3 }),
+            StatusCode::CONFLICT,
+        ),
+        (
+            json!({ "name": "Bin", "count": 101 }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "name": "Bin", "count": 0 }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (json!({ "name": " ", "count": 3 }), StatusCode::BAD_REQUEST),
+    ] {
+        let (status, _) = call(&app, Method::POST, "/locations/batch", Some(body)).await;
+        assert_eq!(status, want);
+    }
+    let (_, all) = call(&app, Method::GET, "/locations", None).await;
+    assert_eq!(all.as_array().unwrap().len(), 15);
+}
+
+#[tokio::test]
 async fn tuned_settings_per_printer() {
     let pool = test_db().await;
     let app = app(pool).await;

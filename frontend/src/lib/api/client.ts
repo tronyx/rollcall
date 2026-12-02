@@ -38,6 +38,7 @@ import type {
 	ReusableSpool,
 	NewHumidityReading,
 	NewLocation,
+	NewLocations,
 	NewPrinter,
 	SaveConnection,
 	Photo,
@@ -248,6 +249,7 @@ export const api = {
 		return request<Activity[]>('GET', `/activity${qs ? `?${qs}` : ''}`);
 	},
 	createLocation: (body: NewLocation) => request<Location>('POST', '/locations', body),
+	createLocations: (body: NewLocations) => request<Location[]>('POST', '/locations/batch', body),
 	updateLocation: (id: string, body: NewLocation) =>
 		request<Location>('PUT', `/locations/${id}`, body),
 	deleteLocation: (id: string) => request<void>('DELETE', `/locations/${id}`),

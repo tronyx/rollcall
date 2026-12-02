@@ -121,6 +121,16 @@ pub struct NewLocation {
     pub capacity: Option<i32>,
 }
 
+/// `POST /api/locations/batch`: `count` locations named "{name} {n}",
+/// numbered from `start` (1 by default), each one alike otherwise.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewLocations {
+    #[serde(flatten)]
+    pub location: NewLocation,
+    pub count: i32,
+    pub start: Option<i32>,
+}
+
 fn default_location_kind() -> LocationKind {
     LocationKind::Other
 }

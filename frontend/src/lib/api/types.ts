@@ -346,6 +346,12 @@ export interface NewLocation {
 	capacity?: number | null;
 }
 
+/** `POST /api/locations/batch`: `count` locations named "{name} {n}", from `start`. */
+export interface NewLocations extends NewLocation {
+	count: number;
+	start?: number;
+}
+
 /** One entry in the activity feed. */
 export interface Activity {
 	id: string;

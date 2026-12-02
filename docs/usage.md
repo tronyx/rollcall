@@ -31,6 +31,8 @@ Under **Settings › Appearance**, pick a color theme and whether Rollcall is li
 
 Each account has its own spools, filaments, locations, printers, equipment, prints, and settings. Other accounts can't see them. Brands and materials are one list for everyone.
 
+To add many locations at once, such as 36 dry boxes, set **How many** when adding one in **Settings › Locations**. Rollcall names them "Dry box 1" to "Dry box 36", all of the same kind, place and size, and skips a name you already have. **Start at** adds more later, from 37 on.
+
 To let someone else see some of your spools, share a location with them. In **Settings › Locations**, select **Share** next to the location, then enter their username and pick an access level:
 
 - **Can view**: they see the spools in that location, with their weight history, humidity, photos, and tuned settings, but can't change anything.
@@ -533,6 +535,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `POST /api/admin/restore` | The same, with the backup zip as the request body |
 | `GET /api/brands`, `GET /api/materials` | Lookup lists |
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
+| `POST /api/locations/batch` | Add `count` locations (at most 100) named "`name` 1", "`name` 2" and so on, from `start` (1 by default), otherwise like `POST /api/locations`; names you have are skipped |
 | `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |
 | `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers |
 | `GET`, `PUT /api/settings` | Low-stock threshold and default currency |

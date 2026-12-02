@@ -4,7 +4,7 @@ use crate::{
     error::AppResult,
     models::{
         Brand, KnownSpool, Location, LocationShare, Material, MaterialDefaults, NewLocation,
-        NewReusableSpool, ReusableSpool, ShareLocation,
+        NewLocations, NewReusableSpool, ReusableSpool, ShareLocation,
     },
     repo::lookups,
 };
@@ -12,7 +12,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    routing::{delete, get, put},
+    routing::{delete, get, post, put},
 };
 use uuid::Uuid;
 
@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
             put(update_reusable_spool).delete(delete_reusable_spool),
         )
         .route("/locations", get(locations).post(create_location))
+        .route("/locations/batch", post(create_locations))
         .route(
             "/locations/{id}",
             put(update_location).delete(delete_location),
@@ -114,6 +115,17 @@ async fn create_location(
     Ok((
         StatusCode::CREATED,
         Json(lookups::create_location(&s.pool, me.id, body).await?),
+    ))
+}
+
+async fn create_locations(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<NewLocations>,
+) -> AppResult<(StatusCode, Json<Vec<Location>>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(lookups::create_locations(&s.pool, me.id, body).await?),
     ))
 }
 
