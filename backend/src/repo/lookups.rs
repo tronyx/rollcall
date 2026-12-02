@@ -2,8 +2,8 @@ use crate::{
     db::{Db, Tx, insert_ignore, new_id, now, q, upsert},
     error::{AppError, AppResult},
     models::{
-        Brand, KnownSpool, Location, LocationShare, Material, NewLocation, NewReusableSpool,
-        ReusableSpool, ShareLocation,
+        Brand, KnownSpool, Location, LocationShare, Material, NewLocation, NewLocations,
+        NewReusableSpool, ReusableSpool, ShareLocation,
     },
 };
 use uuid::Uuid;
@@ -261,6 +261,97 @@ pub async fn create_location(pool: &Db, me: Uuid, input: NewLocation) -> AppResu
     )
     .await?;
     get_location(pool, me, id).await
+}
+
+/// The most locations one batch adds.
+pub const MAX_BATCH: i32 = 100;
+
+/// The names a batch gives its locations, in order.
+pub fn batch_names(name: &str, start: i32, count: i32) -> Vec<String> {
+    (0..count)
+        .map(|i| format!("{name} {}", start + i))
+        .collect()
+}
+
+/// Adds numbered locations ("Dry box 1", "Dry box 2" and so on) in one go,
+/// all or none, skipping a name you already have. Each comes after the one
+/// before it in the order.
+pub async fn create_locations(
+    pool: &Db,
+    me: Uuid,
+    input: NewLocations,
+) -> AppResult<Vec<Location>> {
+    let base = input.location;
+    let name = base.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("name is required".into()));
+    }
+    if !(1..=MAX_BATCH).contains(&input.count) {
+        return Err(AppError::BadRequest(format!(
+            "Add between 1 and {MAX_BATCH} locations at a time."
+        )));
+    }
+    let start = input.start.unwrap_or(1);
+    if !(0..=1_000_000).contains(&start) {
+        return Err(AppError::BadRequest("Start at a number from 0 up.".into()));
+    }
+    check_capacity(base.capacity)?;
+    if let Some(parent) = base.parent_id {
+        check_parent(pool, me, None, parent).await?;
+    }
+    let taken: std::collections::HashSet<String> = pool
+        .column::<String>(q("SELECT name FROM locations WHERE owner_id = $1").bind(me))
+        .await?
+        .into_iter()
+        .map(|n| n.to_lowercase())
+        .collect();
+    let description = base
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty());
+    let mut ids = Vec::new();
+    let at = now();
+    let mut tx = pool.begin().await?;
+    for (i, n) in batch_names(name, start, input.count)
+        .into_iter()
+        .enumerate()
+    {
+        if taken.contains(&n.to_lowercase()) {
+            continue;
+        }
+        let id = new_id();
+        tx.run(
+            q(r#"
+            INSERT INTO locations
+                (id, owner_id, name, kind, description, sort_order, created_at, updated_at,
+                 parent_id, capacity)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
+            "#)
+            .bind(id)
+            .bind(me)
+            .bind(&n)
+            .bind(base.kind)
+            .bind(description)
+            .bind(base.sort_order.saturating_add(i as i32))
+            .bind(at)
+            .bind(base.parent_id)
+            .bind(base.capacity),
+        )
+        .await?;
+        ids.push(id);
+    }
+    if ids.is_empty() {
+        return Err(AppError::Conflict(
+            "You already have locations with all of those names.".into(),
+        ));
+    }
+    tx.commit().await?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        out.push(get_location(pool, me, id).await?);
+    }
+    Ok(out)
 }
 
 pub async fn delete_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
