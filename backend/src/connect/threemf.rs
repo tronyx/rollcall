@@ -30,8 +30,9 @@ pub fn parse(bytes: &[u8], plate: Option<u32>) -> Option<SlicedPrint> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
     let gcodes: Vec<String> = zip
         .file_names()
+        .filter_map(Result::ok)
         .filter(|n| n.starts_with("Metadata/plate_") && n.ends_with(".gcode"))
-        .map(str::to_string)
+        .map(|n| n.into_owned())
         .collect();
     let name = match plate {
         Some(p)
@@ -65,9 +66,11 @@ pub fn describe(bytes: &[u8]) -> String {
     let Ok(zip) = zip::ZipArchive::new(Cursor::new(bytes)) else {
         return "not a readable 3MF".into();
     };
-    let names: Vec<&str> = zip
+    let names: Vec<String> = zip
         .file_names()
+        .filter_map(Result::ok)
         .filter(|n| n.starts_with("Metadata/"))
+        .map(|n| n.into_owned())
         .collect();
     format!("its Metadata files: {names:?}")
 }
