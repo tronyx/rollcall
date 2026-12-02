@@ -988,7 +988,9 @@ fn extract_photos(path: &Path, uploads: &Path) -> Result<usize> {
     let mut n = 0;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
-        let Some(name) = entry.name().strip_prefix("photos/").map(str::to_string) else {
+        // A name that isn't valid text can't be one of ours.
+        let Ok(full) = entry.name() else { continue };
+        let Some(name) = full.strip_prefix("photos/").map(str::to_string) else {
             continue;
         };
         if !photo_name_ok(&name) || !entry.is_file() {

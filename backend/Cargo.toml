@@ -37,7 +37,7 @@ uuid = { version = "1", features = ["v4", "v7", "serde"] }
 csv = "1"
 flate2 = "1"
 # HTTP Digest sign-in for PrusaLink
-md-5 = "0.10"
+md-5 = "0.11"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 rust_decimal = { version = "1", features = ["serde-float"] }
@@ -61,10 +61,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 argon2 = { version = "0.5", features = ["std"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
-sha2 = "0.10"
+sha2 = "0.11"
 mime_guess = "2"
 tower = { version = "0.5", features = ["util"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # Printer connections (Bambu Lab: MQTT and FTPS over TLS on the local network)
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -75,7 +75,7 @@ tracing-appender = "0.2"
 [dev-dependencies]
 rust_decimal_macros = "1"
 # A simulated Bambu Lab printer's TLS certificate in tests.
-rcgen = { version = "0.13", default-features = false, features = ["ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 
 [profile.release]
 lto = "thin"

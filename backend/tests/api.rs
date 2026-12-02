@@ -4470,7 +4470,7 @@ mod sim_bambu {
     fn acceptor() -> (TlsAcceptor, TlsAcceptor) {
         let cert = rcgen::generate_simple_self_signed(vec!["bambu-printer".into()]).unwrap();
         let der = CertificateDer::from(cert.cert.der().to_vec());
-        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))
