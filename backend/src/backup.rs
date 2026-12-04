@@ -219,6 +219,15 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "filament_barcodes",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("code", Kind::Text),
+            ("filament_id", Kind::Uuid),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "tuned_settings",
         columns: &[
             ("id", Kind::Uuid),

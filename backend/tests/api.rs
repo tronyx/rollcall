@@ -1217,6 +1217,73 @@ async fn reads_an_order_email() {
 }
 
 #[tokio::test]
+async fn scans_barcodes() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let mut body = new_spool("Red", "#ff0000", 900.0);
+    body["label_code"] = json!("RC-0042");
+    let (_, red) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let fid = red["filament_id"].as_str().unwrap().to_string();
+
+    // A spool's label code finds the spool.
+    let (status, scan) = call(&app, Method::GET, "/barcodes/rc-0042", None).await;
+    assert_eq!(status, StatusCode::OK, "{scan}");
+    assert_eq!(scan["spool_id"], red_id.as_str());
+    assert_eq!(scan["filament"], Value::Null);
+
+    // An unknown UPC: nothing yet. Link it to the filament.
+    let (_, scan) = call(&app, Method::GET, "/barcodes/012345678905", None).await;
+    assert_eq!(scan["code"], "0012345678905");
+    assert_eq!(scan["spool_id"], Value::Null);
+    assert_eq!(scan["filament"], Value::Null);
+    let (status, scan) = call(
+        &app,
+        Method::PUT,
+        "/barcodes/012345678905",
+        Some(json!({ "filament_id": fid })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{scan}");
+    assert_eq!(scan["filament"]["color_name"], "Red");
+    assert_eq!(scan["spools"][0]["id"], red_id.as_str());
+    // The same code read as an EAN-13 finds it too.
+    let (_, scan) = call(&app, Method::GET, "/barcodes/0012345678905", None).await;
+    assert_eq!(scan["filament"]["id"], fid.as_str());
+    let (_, codes) = call(
+        &app,
+        Method::GET,
+        &format!("/filaments/{fid}/barcodes"),
+        None,
+    )
+    .await;
+    assert_eq!(codes, json!(["0012345678905"]));
+
+    // Codes are each account's own; someone else's filament can't be linked.
+    let (_, theirs) = call(&bob, Method::GET, "/barcodes/012345678905", None).await;
+    assert_eq!(theirs["filament"], Value::Null);
+    let (status, _) = call(
+        &bob,
+        Method::PUT,
+        "/barcodes/999",
+        Some(json!({ "filament_id": fid })),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}");
+    let (status, _) = call(&app, Method::GET, "/barcodes/has%20space", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Unlinked, it's unknown again.
+    let (status, _) = call(&app, Method::DELETE, "/barcodes/012345678905", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, scan) = call(&app, Method::GET, "/barcodes/012345678905", None).await;
+    assert_eq!(scan["filament"], Value::Null);
+    let (status, _) = call(&app, Method::DELETE, "/barcodes/012345678905", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn adds_many_locations_at_once() {
     let pool = test_db().await;
     let app = app(pool).await;

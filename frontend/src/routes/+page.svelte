@@ -20,6 +20,7 @@
 	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
+	import CameraScanButton from '#lib/components/CameraScanButton.svelte';
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
 	import SpoolRow from '#lib/components/SpoolRow.svelte';
 	import StatTiles from '#lib/components/StatTiles.svelte';
@@ -261,6 +262,9 @@
 <div class="mb-4 flex items-center justify-between gap-2">
 	<h1 class="text-xl font-bold tracking-tight">Your spools</h1>
 	<div class="flex items-center gap-2">
+		<CameraScanButton
+			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+		/>
 		<NfcScanButton
 			onLocation={(id) => (filter = { ...filter, location_id: id })}
 			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"

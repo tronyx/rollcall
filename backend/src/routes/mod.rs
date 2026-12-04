@@ -20,6 +20,7 @@ mod activity;
 mod ai;
 mod auth;
 mod backups;
+mod barcodes;
 mod catalog;
 mod connections;
 mod custom;
@@ -72,6 +73,7 @@ pub fn api(state: AppState) -> Router {
         .merge(spools::routes())
         .merge(custom::routes())
         .merge(filaments::routes())
+        .merge(barcodes::routes())
         .merge(lookups::routes())
         .merge(notifications::routes())
         .merge(stats::routes())

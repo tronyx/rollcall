@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Barcode scanning: a USB or Bluetooth barcode scanner works on any page, and **Scan** on the Spools page uses a phone's or tablet's camera. A Rollcall QR label or a spool's label code opens the spool. A barcode on a box is linked to one of your filaments the first time, then lists your spools of it (`/api/barcodes/{code}`, `filament_barcodes` table).
 - Add spools from an order email: **Paste the order email** under **+ Add spool** reads each filament in it, with brand, color, weight, quantity (counting packs) and price, to check and add as sealed spools in one go (`POST /api/orders/parse`).
 - NFC tags for locations: write one from **Settings › Locations**. Tapping or scanning it shows the spools there, and **Move with a tag** on a spool's page puts the spool in the location you scan.
 - Power costs: printers get **Power while printing (W)** and Settings an **Electricity per kWh** rate, and each print shows how long it ran and what it cost in power, added up for projects and on the Stats page. The time comes from a connected printer, the slicer's estimate in the G-code, or by hand (**Change time**). Prints get `duration_s`, `power_cost` and `power_currency`.
