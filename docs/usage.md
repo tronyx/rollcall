@@ -469,6 +469,8 @@ When something wears out or you give it away, edit it and tick **Retired**. Reti
 
 The **Models** page (on a phone, from **Prints**; `g m`) keeps your STL, 3MF, OBJ and STEP files.
 
+![The Models page, with a grid of model pictures](images/models.png)
+
 **Add models** (or drop files on the page) uploads them. Each file becomes a model of its own, or tick **These are parts of one model** to keep them together. A ZIP becomes one model with every model file in it, keeping its folders; other files in it are left out, but a picture in it becomes the model's picture.
 
 An admin can also keep models in a folder and **Scan library folder**. Rollcall reads the folder `LIBRARY_DIR` points to (in Docker, mount it at `/app/library`, read-only if you like) and leaves the files where they are:
@@ -481,6 +483,8 @@ An admin can also keep models in a folder and **Scan library folder**. Rollcall 
 Scanning again adds new files and drops the ones that are gone. Deleting a scanned model takes it out of Rollcall only, so a scan adds it back unless you move its files.
 
 A model's page shows its files in 3D: drag to turn, pinch or scroll to zoom, and **Show** another file. Files over 40 MB wait for **Show in 3D**. STEP files download but can't be shown. Each model gets a picture: the one a slicer saved in a 3MF, otherwise one Rollcall draws from its first file. **Use as picture** saves the 3D view as it is, and **Upload a picture** takes a photo of the print.
+
+![A model's page, showing its file in 3D](images/model-page.png)
 
 A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials. **Open in Bambu Studio** and **Open in OrcaSlicer** hand a file to the slicer on this computer through a link that works for 15 minutes, so the slicer can fetch it without signing in.
 
