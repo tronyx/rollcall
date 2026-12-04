@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Barcode scanning: a USB or Bluetooth barcode scanner works on any page, and **Scan** on the Spools page uses a phone's or tablet's camera. A Rollcall QR label or a spool's label code opens the spool. A barcode on a box is linked to one of your filaments the first time, then lists your spools of it (`/api/barcodes/{code}`, `filament_barcodes` table).
 - Add spools from an order email: **Paste the order email** under **+ Add spool** reads each filament in it, with brand, color, weight, quantity (counting packs) and price, to check and add as sealed spools in one go (`POST /api/orders/parse`).
 - NFC tags for locations: write one from **Settings › Locations**. Tapping or scanning it shows the spools there, and **Move with a tag** on a spool's page puts the spool in the location you scan.
 - Colors that go with it: a spool's page suggests your spools in stock whose colors pair with it by the color wheel, of a material that prints with it, and holiday colors when one is near.

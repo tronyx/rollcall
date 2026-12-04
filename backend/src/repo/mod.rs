@@ -5,6 +5,7 @@
 pub mod accounts;
 pub mod activity;
 pub mod ai;
+pub mod barcodes;
 pub mod connections;
 pub mod custom;
 pub mod equipment;

@@ -1018,3 +1018,21 @@ export interface OrderItem {
 	unit_price: number | null;
 	currency: string | null;
 }
+
+/** What a scanned code is: a spool's label, or a filament you linked it to. */
+export interface ScanResult {
+	/** The code as kept: a 12-digit UPC is kept as its 13-digit EAN. */
+	code: string;
+	/** A spool whose label code this is. */
+	spool_id: string | null;
+	filament: {
+		id: string;
+		brand_name: string;
+		material_code: string;
+		product_name: string | null;
+		color_name: string;
+		color_hex: string | null;
+	} | null;
+	/** Your spools of that filament that aren't used up, fullest first. */
+	spools: Spool[];
+}

@@ -8,6 +8,8 @@
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
 	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
+	import ScanListener from '#lib/components/ScanListener.svelte';
+	import ScanDialog from '#lib/components/ScanDialog.svelte';
 	import { apply, followDevice, savedMode, savedTheme } from '#lib/theme.ts';
 	import { onMount } from 'svelte';
 
@@ -61,6 +63,7 @@
 		{#if !onLogin && !wall}<AppNav />{/if}
 		{#if !onLogin && !wall && session.user?.is_admin}<UpdateNotice />{/if}
 		{#if !onLogin}<ShortcutHelp />{/if}
+		{#if !onLogin && !wall}<ScanListener /><ScanDialog />{/if}
 		{@render children()}
 	{/if}
 </div>

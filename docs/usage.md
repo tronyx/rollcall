@@ -184,6 +184,21 @@ Select **✏️ Design your own** next to **Design** to make a label of your own
 
 The preview updates as you go. Give the design a name and save it; it's saved with your account, so it's there on your phone too. **✏️ Edit** changes a saved design, and can save it as a new one or delete it.
 
+## 🔎 Barcode scanning
+
+Scan a barcode or a Rollcall QR label to find a spool:
+
+- **With a barcode scanner**: a USB or Bluetooth scanner works on any page, without opening anything first. Rollcall tells a scan from typing because a scanner types the whole code and Enter in a blink. With the cursor in a field, the scanner types into the field as usual.
+- **With a phone or tablet camera**: **Scan** on the Spools page opens the camera. Point it at the barcode or label. It reads QR codes, EAN, UPC, Code 128 and Code 39. The camera needs Rollcall over HTTPS (or `localhost`); the button only shows where it works.
+
+What happens:
+
+- A Rollcall QR label or a location's NFC link opens that spool or shows that location's spools.
+- A spool's **label code** opens that spool.
+- A barcode Rollcall doesn't know yet, such as the UPC or EAN on a box, asks which of your filaments it's on, once. After that, scanning it lists your spools of that filament that aren't used up, fullest first, so you can open one. **Unlink** forgets it. A 12-digit UPC and the same code read as a 13-digit EAN are the same barcode.
+
+Codes are your own: each account links its own. Nothing is looked up online.
+
 ## 📶 NFC tags
 
 An NFC sticker on a spool can be one of two kinds. Pick one when you write it:
@@ -549,6 +564,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
+| `GET`, `PUT`, `DELETE /api/barcodes/{code}`; `GET /api/filaments/{id}/barcodes` | What a scanned code is (`spool_id` for a spool's label code; `filament` and its in-stock `spools` for a linked barcode); link it to one of your filaments with `{ "filament_id" }`, or unlink it; the codes linked to a filament |
 | `POST /api/orders/parse` | Read the filament in a pasted order email: `{ "text": … }` returns `items`, each with `line`, `brand_name`, `material_code`, `color_name`, `color_hex`, `weight_g`, `diameter_mm`, `quantity`, `unit_price` and `currency`. Saves nothing |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |

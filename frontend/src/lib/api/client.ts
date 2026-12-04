@@ -58,6 +58,7 @@ import type {
 	SlicerProfile,
 	PhotoOwner,
 	ParseResult,
+	ScanResult,
 	OrderItem,
 	ParseDraft,
 	Printer,
@@ -229,6 +230,16 @@ export const api = {
 	weightEvents: (id: string, limit = 50) =>
 		request<WeightEvent[]>('GET', `/spools/${id}/weight-events?limit=${limit}`),
 	filament: (id: string) => request<Filament>('GET', `/filaments/${id}`),
+	/** Your filaments and the ones on spools shared with you. */
+	filaments: () => request<Filament[]>('GET', '/filaments'),
+	/** What a scanned code is. */
+	barcode: (code: string) => request<ScanResult>('GET', `/barcodes/${encodeURIComponent(code)}`),
+	/** Links a scanned code to one of your filaments. */
+	linkBarcode: (code: string, filamentId: string) =>
+		request<ScanResult>('PUT', `/barcodes/${encodeURIComponent(code)}`, {
+			filament_id: filamentId
+		}),
+	unlinkBarcode: (code: string) => request<void>('DELETE', `/barcodes/${encodeURIComponent(code)}`),
 	/** Keep at least `below` spools of the filament; null turns it off. */
 	setReorder: (id: string, below: number | null) =>
 		request<Filament>('PUT', `/filaments/${id}/reorder`, { reorder_below: below }),
