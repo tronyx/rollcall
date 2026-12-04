@@ -270,6 +270,7 @@ pub const TABLES: &[Table] = &[
             ("owner_id", Kind::Uuid),
             ("is_refill", Kind::Bool),
             ("spool_count", Kind::I32),
+            ("favorite", Kind::Bool),
         ],
     },
     Table {

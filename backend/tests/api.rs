@@ -1072,6 +1072,122 @@ async fn exports_filaments_for_hueforge() {
 }
 
 #[tokio::test]
+async fn favorites_and_batch_changes() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut ids = Vec::new();
+    for (c, h) in [
+        ("Red", "#FF0000"),
+        ("Blue", "#0000FF"),
+        ("Green", "#00FF00"),
+    ] {
+        let (_, s) = call(&app, Method::POST, "/spools", Some(new_spool(c, h, 800.0))).await;
+        assert_eq!(s["favorite"], false);
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+
+    // Star one, and only it shows with the favorites filter.
+    let (status, s) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/favorite", ids[0]),
+        Some(json!({ "favorite": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(s["favorite"], true);
+    let (_, list) = call(&app, Method::GET, "/spools?favorite=true", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["color_name"], "Red");
+
+    // Move two into a dry box, star them, and open them.
+    let (_, boxes) = call(
+        &app,
+        Method::POST,
+        "/locations/batch",
+        Some(json!({ "name": "Box", "kind": "dry_box", "count": 1 })),
+    )
+    .await;
+    let dry_box = boxes[0]["id"].clone();
+    let two = json!([ids[1], ids[2]]);
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": two, "action": "move", "location_id": dry_box })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["changed"], 2);
+    let (_, r) = call(
+        &app,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": two, "action": "favorite", "favorite": true })),
+    )
+    .await;
+    assert_eq!(r["changed"], 2);
+    let (_, r) = call(
+        &app,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": two, "action": "status", "status": "active" })),
+    )
+    .await;
+    assert_eq!(r["changed"], 2);
+    let (_, list) = call(
+        &app,
+        Method::GET,
+        &format!("/spools?location_id={}", dry_box.as_str().unwrap()),
+        None,
+    )
+    .await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    assert!(
+        list.iter()
+            .all(|s| s["status"] == "active" && s["favorite"] == true)
+    );
+    let (_, act) = call(&app, Method::GET, "/activity", None).await;
+    assert!(
+        act.to_string().contains("Box"),
+        "moves are in the activity feed"
+    );
+
+    // Off the shelf again, and delete them; a spool that isn't there is named.
+    let (_, r) = call(
+        &app,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": two, "action": "move", "location_id": null })),
+    )
+    .await;
+    assert_eq!(r["changed"], 2);
+    let gone = "00000000-0000-0000-0000-000000000001";
+    let (_, r) = call(
+        &app,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": [ids[1], ids[2], gone], "action": "delete" })),
+    )
+    .await;
+    assert_eq!(r["changed"], 2);
+    assert_eq!(r["failed"][0]["id"], gone);
+    assert_eq!(r["failed"][0]["error"], "spool not found");
+    let (_, list) = call(&app, Method::GET, "/spools", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": [], "action": "delete" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn adds_many_locations_at_once() {
     let pool = test_db().await;
     let app = app(pool).await;

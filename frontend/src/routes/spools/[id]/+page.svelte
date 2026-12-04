@@ -15,6 +15,7 @@
 	import ColorSuggestions from '#lib/components/ColorSuggestions.svelte';
 	import DuplicateMerge from '#lib/components/DuplicateMerge.svelte';
 	import { shareImage, spoolCard } from '#lib/util/shareCard.ts';
+	import FavoriteButton from '#lib/components/FavoriteButton.svelte';
 	import FilamentEditForm from '#lib/components/FilamentEditForm.svelte';
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
@@ -420,6 +421,7 @@
 					<div class="min-w-0 flex-1">
 						<div class="flex flex-wrap items-center gap-2">
 							<h1 class="text-xl font-bold tracking-tight">{spool.color_name}</h1>
+							<FavoriteButton {spool} onChanged={(s) => (spool = s)} />
 							<span
 								class="rounded-full px-2 py-0.5 text-xs font-medium {statusStyles[spool.status]}"
 							>
