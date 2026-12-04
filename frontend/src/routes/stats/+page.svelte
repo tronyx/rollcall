@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { inventoryCard, shareImage } from '#lib/util/shareCard.ts';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { UsageGroup, UsageStats } from '#lib/api/types.ts';
@@ -53,6 +54,23 @@
 	const tile =
 		'rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
 	const muted = 'text-xs text-slate-500 dark:text-slate-400';
+
+	// An image of your whole stock, to post or send.
+	let sharing = $state(false);
+	let shareNote = $state<string | null>(null);
+	async function shareStock() {
+		sharing = true;
+		shareNote = null;
+		try {
+			const blob = await inventoryCard(await api.spools());
+			const how = await shareImage(blob, 'my-filament.png', 'My filament');
+			if (how === 'saved') shareNote = 'Saved the image.';
+		} catch (e) {
+			shareNote = e instanceof Error ? e.message : 'Could not make the image.';
+		} finally {
+			sharing = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -111,6 +129,17 @@
 	>
 		Activity →
 	</a>
+	<button
+		type="button"
+		onclick={shareStock}
+		disabled={sharing}
+		class="rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+	>
+		{sharing ? 'Making image…' : 'Share your stock'}
+	</button>
+	{#if shareNote}<span class="text-sm text-slate-600 dark:text-slate-300" role="status">
+			{shareNote}
+		</span>{/if}
 	<div class="flex gap-1" role="group" aria-label="How far back">
 		{#each RANGES as r (r)}
 			<button

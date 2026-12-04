@@ -8,6 +8,9 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Colors that go with it: a spool's page suggests your spools in stock whose colors pair with it by the color wheel, of a material that prints with it, and holiday colors when one is near.
+- HueForge export: **Settings › Spreadsheet › Download for HueForge** writes your filaments with a TD value in HueForge's filament library layout (`GET /api/filaments/hueforge.csv`).
+- Share images: **Share image** on a spool's page and **Share your stock** on the Stats page make a picture to post or send.
 - Stars: star the spools you use most on their card or page, and filter by **Starred only** (`PUT /api/spools/{id}/favorite`, `favorite=true`).
 - Change several spools at once: **Select** on the Spools page picks spools to move to a location, set the status of, star or delete together (`POST /api/spools/batch`).
 - Add many locations at once: **How many** in **Settings › Locations** adds "Dry box 1" to "Dry box 36" in one go, alike otherwise, with **Start at** to add more later (`POST /api/locations/batch`).

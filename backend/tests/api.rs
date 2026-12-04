@@ -1033,6 +1033,45 @@ async fn settings_printers_and_locations() {
 }
 
 #[tokio::test]
+async fn exports_filaments_for_hueforge() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut red = new_spool("Red", "#c8102e", 800.0);
+    red["filament"]["td_value"] = json!(1.2);
+    call(&app, Method::POST, "/spools", Some(red)).await;
+    // No TD: left out.
+    call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "#0000FF", 800.0)),
+    )
+    .await;
+    // Used up: still listed, as not owned.
+    let mut white = new_spool("White", "#FFFFFF", 0.0);
+    white["filament"]["td_value"] = json!(5);
+    white["status"] = json!("empty");
+    call(&app, Method::POST, "/spools", Some(white)).await;
+
+    let (status, csv) = get_text(&app, "/filaments/hueforge.csv").await;
+    assert_eq!(status, StatusCode::OK);
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "Brand,Type,Color,Name,TD,Tags,Secondary_Type,Secondary_Color,Secondary_Strength,Owned,Uuid"
+    );
+    assert_eq!(lines.len(), 3, "{csv}");
+    assert!(
+        lines[1].starts_with("Bambu Lab,PETG,#C8102E,Red,1.2,,,,,TRUE,"),
+        "{csv}"
+    );
+    assert!(
+        lines[2].starts_with("Bambu Lab,PETG,#FFFFFF,White,5,,,,,FALSE,"),
+        "{csv}"
+    );
+}
+
+#[tokio::test]
 async fn favorites_and_batch_changes() {
     let pool = test_db().await;
     let app = app(pool).await;

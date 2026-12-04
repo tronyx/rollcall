@@ -202,6 +202,7 @@ export const api = {
 	importSpools: (file: Blob) => request<{ created: number }>('POST', '/spools/import', file),
 	/** Where the browser downloads your spools as CSV. */
 	spoolsCsvUrl: () => serverUrl('/api/spools/export.csv'),
+	hueforgeCsvUrl: () => serverUrl('/api/filaments/hueforge.csv'),
 	updateSpool: (id: string, body: UpdateSpool) => request<Spool>('PUT', `/spools/${id}`, body),
 	/** Sets custom field values by field id; null clears one. */
 	setCustomValues: (id: string, values: Record<string, string | null>) =>

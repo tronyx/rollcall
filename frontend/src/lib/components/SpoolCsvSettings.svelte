@@ -39,6 +39,16 @@
 	<a href={api.spoolsCsvUrl()} download class={button}>Download spools (CSV)</a>
 </div>
 
+<h3 class="mt-4 text-sm font-semibold">For HueForge</h3>
+<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+	Your filaments in HueForge's filament library layout, to load into HueForge. Only filaments with a
+	color and a TD value are in it, and not two-color ones; the ones you have in stock are marked as
+	owned.
+</p>
+<div class="mt-2">
+	<a href={api.hueforgeCsvUrl()} download class={button}>Download for HueForge (CSV)</a>
+</div>
+
 <div class="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
 	<label class="block">
 		<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
