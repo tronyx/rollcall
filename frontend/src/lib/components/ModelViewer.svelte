@@ -74,7 +74,7 @@
 	}
 
 	const button =
-		'rounded-lg bg-white/90 px-3 py-1.5 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-slate-300 hover:bg-white disabled:opacity-50 dark:bg-slate-800/90 dark:text-slate-100 dark:ring-slate-700';
+		'rounded-lg bg-white/90 px-3 py-1.5 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-slate-300 hover:bg-white disabled:opacity-50 dark:bg-slate-800/90 dark:text-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800';
 </script>
 
 <div

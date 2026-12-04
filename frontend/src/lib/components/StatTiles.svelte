@@ -38,7 +38,7 @@
 		type="button"
 		onclick={onLowStock}
 		aria-pressed={lowStockActive}
-		class="rounded-xl p-3 text-left shadow-sm ring-1 transition {lowStockActive
+		class="flex flex-col items-start rounded-xl p-3 text-left shadow-sm ring-1 transition hover:shadow-md {lowStockActive
 			? 'bg-red-600 text-white ring-red-600'
 			: stats?.low_stock_count
 				? 'bg-red-50 text-red-900 ring-red-200 dark:bg-red-950 dark:text-red-100 dark:ring-red-900'

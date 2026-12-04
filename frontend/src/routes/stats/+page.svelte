@@ -150,7 +150,7 @@
 					? 'bg-orange-700 text-white'
 					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 			>
-				{r}<span class="sm:hidden"> mo</span><span class="hidden sm:inline"> months</span>
+				{r}&nbsp;<span class="sm:hidden">mo</span><span class="hidden sm:inline">months</span>
 			</button>
 		{/each}
 	</div>
@@ -173,7 +173,7 @@
 		{#if t.pending_prints}
 			<a
 				href={resolve('/prints') + '?pending'}
-				class="block rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"
+				class="block rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900 dark:hover:bg-amber-900"
 			>
 				🧾 {t.pending_prints === 1 ? '1 print needs' : `${t.pending_prints} prints need`} a spool picked
 				before it counts here. Pick →
