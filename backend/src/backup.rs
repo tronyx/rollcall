@@ -417,6 +417,7 @@ pub const TABLES: &[Table] = &[
             ("size_bytes", Kind::I64),
             ("sha256", Kind::Text),
             ("created_at", Kind::Time),
+            ("print_info", Kind::Text),
         ],
     },
     Table {
@@ -445,6 +446,7 @@ pub const TABLES: &[Table] = &[
             ("project_id", Kind::Uuid),
             ("outcome", Kind::Text),
             ("duration_s", Kind::I32),
+            ("model_id", Kind::Uuid),
         ],
     },
     Table {

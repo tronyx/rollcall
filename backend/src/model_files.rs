@@ -48,6 +48,13 @@ pub fn model_name(name: &str) -> String {
         Some((s, e)) if format_of(base).is_some() || e.eq_ignore_ascii_case("zip") => s,
         _ => base,
     };
+    // Bambu Studio saves sliced projects as `Name.gcode.3mf`.
+    let stem = match stem.len().checked_sub(6) {
+        Some(i) if stem.is_char_boundary(i) && stem[i..].eq_ignore_ascii_case(".gcode") => {
+            &stem[..i]
+        }
+        _ => stem,
+    };
     let spaced = stem.replace('_', " ");
     let t = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.is_empty() { "Model".into() } else { t }
@@ -225,6 +232,80 @@ pub fn threemf_thumbnail(path: &Path) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     entry.read_to_end(&mut bytes).ok()?;
     crate::models::sniff_image(&bytes).map(|_| bytes)
+}
+
+/// The largest 3MF read for what it takes to print.
+const MAX_SLICED_BYTES: u64 = 256 * 1024 * 1024;
+
+/// What a sliced 3MF (from Bambu Studio or OrcaSlicer) says each plate
+/// takes. Empty for one that was never sliced.
+pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
+    use crate::models::{SlicedFilament, SlicedPlate};
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static PLATE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^Metadata/plate_(\d+)\.gcode$").unwrap());
+    static INDEX: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"key="index"\s+value="(\d+)""#).unwrap());
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Vec::new();
+    };
+    if meta.len() > MAX_SLICED_BYTES {
+        return Vec::new();
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(bytes.as_slice())) else {
+        return Vec::new();
+    };
+    let mut numbers: Vec<u32> = zip
+        .file_names()
+        .filter_map(Result::ok)
+        .filter_map(|n| PLATE.captures(&n)?.get(1)?.as_str().parse().ok())
+        .collect();
+    if let Ok(mut f) = zip.by_name("Metadata/slice_info.config") {
+        let mut s = String::new();
+        if f.read_to_string(&mut s).is_ok() {
+            numbers.extend(
+                INDEX
+                    .captures_iter(&s)
+                    .filter_map(|c| c.get(1)?.as_str().parse::<u32>().ok()),
+            );
+        }
+    }
+    numbers.sort_unstable();
+    numbers.dedup();
+    let plates: Vec<Option<u32>> = if numbers.is_empty() {
+        vec![None]
+    } else {
+        numbers.into_iter().map(Some).collect()
+    };
+    plates
+        .into_iter()
+        .filter_map(|p| {
+            let sliced = crate::connect::threemf::parse(&bytes, p)?;
+            Some(SlicedPlate {
+                plate: p.unwrap_or(1),
+                grams: sliced
+                    .slots
+                    .iter()
+                    .map(|s| s.grams)
+                    .sum::<rust_decimal::Decimal>()
+                    .round_dp(1),
+                seconds: sliced.duration_s,
+                filaments: sliced
+                    .slots
+                    .into_iter()
+                    .map(|s| SlicedFilament {
+                        filament_type: s.filament_type,
+                        color_hex: s.color_hex,
+                        grams: s.grams.round_dp(1),
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 /// A path inside the library folder, as stored: relative, with `/`.
@@ -415,6 +496,7 @@ mod tests {
         assert_eq!(model_name("dir/Benchy_v2.stl"), "Benchy v2");
         assert_eq!(model_name("Cable clips"), "Cable clips");
         assert_eq!(model_name("Pack.zip"), "Pack");
+        assert_eq!(model_name("Gear_v2.gcode.3mf"), "Gear v2");
         assert!(safe_relative("a/b.stl").is_some());
         assert!(safe_relative("../a.stl").is_none());
         assert!(safe_relative("/etc/passwd").is_none());

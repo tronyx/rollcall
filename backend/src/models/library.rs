@@ -17,6 +17,9 @@ pub struct LibraryModel {
     pub library_path: Option<String>,
     pub file_count: i64,
     pub size_bytes: i64,
+    /// Prints logged for it.
+    #[sqlx(skip)]
+    pub print_count: i64,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// `/api/models/{id}/thumbnail?v=...` when it has one.
@@ -54,6 +57,35 @@ pub struct ModelFile {
     /// `/api/model-files/{id}/file`.
     #[sqlx(skip)]
     pub url: String,
+    /// What a sliced 3MF says each plate takes; empty for the rest.
+    #[sqlx(skip)]
+    pub plates: Vec<SlicedPlate>,
+}
+
+/// One plate of a sliced 3MF.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SlicedPlate {
+    pub plate: u32,
+    pub grams: rust_decimal::Decimal,
+    /// The slicer's estimate.
+    pub seconds: Option<i64>,
+    pub filaments: Vec<SlicedFilament>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SlicedFilament {
+    pub filament_type: Option<String>,
+    pub color_hex: Option<String>,
+    pub grams: rust_decimal::Decimal,
+}
+
+/// `POST /api/model-files/{id}/open-link`: where a slicer can fetch the
+/// file without signing in, for a few minutes.
+#[derive(Debug, Clone, Serialize)]
+pub struct OpenLink {
+    /// `/api/open/{token}/{file name}`.
+    pub url: String,
+    pub expires_at: DateTime<Utc>,
 }
 
 impl ModelFile {

@@ -4,7 +4,7 @@
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
+	import type { LibraryModel, Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ProjectPlan from '#lib/components/ProjectPlan.svelte';
 	import { costs, dateTime, duration, grams, money } from '#lib/util/format.ts';
@@ -19,6 +19,8 @@
 	let error = $state<string | null>(null);
 	let onlyPending = $state(page.url.searchParams.has('pending'));
 	let projects = $state<Project[]>([]);
+	// Models from the library, to say which one a print was.
+	let models = $state<LibraryModel[]>([]);
 	// Only this project's prints; in the address so Stats can link to it.
 	let projectId = $state(page.url.searchParams.get('project') ?? '');
 	const project = $derived(projects.find((x) => x.id === projectId) ?? null);
@@ -52,10 +54,11 @@
 
 	async function load() {
 		try {
-			[prints, spools, projects] = await Promise.all([
+			[prints, spools, projects, models] = await Promise.all([
 				api.prints({ limit: 100, project_id: projectId || undefined }),
 				api.spools(),
-				api.projects()
+				api.projects(),
+				api.models({ sort: 'name' })
 			]);
 			error = null;
 		} catch (e) {
@@ -67,7 +70,10 @@
 
 	onMount(() => {
 		load();
-		return onLiveChange(['prints', 'spools', 'filaments', 'slicer-profiles', 'projects'], load);
+		return onLiveChange(
+			['prints', 'spools', 'filaments', 'slicer-profiles', 'projects', 'models'],
+			load
+		);
 	});
 
 	function showProject(id: string) {
@@ -853,6 +859,34 @@
 							{/each}
 							<option value="+">+ New project…</option>
 						</select>
+						{#if models.length || p.model_id}
+							<select
+								class="{select} max-w-60 py-1.5"
+								aria-label="Model for {p.name}"
+								value={p.model_id ?? ''}
+								disabled={busy === p.id}
+								onchange={(e) => {
+									const v = e.currentTarget.value || null;
+									act(p.id, () => api.setPrintModel(p.id, v));
+								}}
+							>
+								<option value="">No model</option>
+								{#if p.model_id && !models.some((m) => m.id === p.model_id)}
+									<option value={p.model_id}>{p.model_name}</option>
+								{/if}
+								{#each models as m (m.id)}
+									<option value={m.id}>{m.name}</option>
+								{/each}
+							</select>
+							{#if p.model_id}
+								<a
+									href={resolve('/models/[id]', { id: p.model_id })}
+									class="self-center text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
+								>
+									View model
+								</a>
+							{/if}
+						{/if}
 						<button
 							type="button"
 							aria-pressed={p.outcome === 'failed'}

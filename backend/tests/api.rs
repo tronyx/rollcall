@@ -7098,7 +7098,7 @@ async fn finds_a_bambu_print_file_under_another_name() {
     .unwrap();
     assert_eq!(grams(close), Some(vec!["42.5".to_string()]));
     // Nothing like its name: the newest print file in cache/.
-    let newest = fetch_print(config.clone(), &target, "Something else", None)
+    let newest = fetch_print(config.clone(), &target, "Something%20else", None)
         .await
         .unwrap();
     assert_eq!(grams(newest), Some(vec!["7.25".to_string()]));
@@ -7674,4 +7674,135 @@ async fn model_library() {
 
     std::fs::remove_dir_all(uploads).ok();
     std::fs::remove_dir_all(backups).ok();
+}
+
+#[tokio::test]
+async fn model_prints() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let anon = routes::api(st.clone());
+    let app = signed_in(st).await;
+
+    // A sliced 3MF with two plates says what each takes.
+    let gcode = orca_gcode(&[("Bambu PETG Basic", "10.5"), ("Bambu PETG Basic", "3")]);
+    let threemf = zip_of(&[
+        ("3D/3dmodel.model", b"<model/>"),
+        ("Metadata/plate_1.gcode", gcode.as_bytes()),
+        ("Metadata/plate_2.gcode", gcode.as_bytes()),
+    ]);
+    let (status, m) = post_files(&app, "/models", &[], &[("Benchy.gcode.3mf", &threemf)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{m}");
+    let model_id = m["id"].as_str().unwrap().to_string();
+    let plates = &m["files"][0]["plates"];
+    assert_eq!(plates.as_array().unwrap().len(), 2, "{m}");
+    assert_eq!(plates[0]["plate"], 1);
+    assert_eq!(plates[0]["grams"], 13.5);
+    assert_eq!(plates[0]["filaments"][0]["filament_type"], "PETG");
+    assert_eq!(plates[0]["filaments"][1]["grams"], 3.0);
+    // Read once, then kept.
+    let (_, again) = call(&app, Method::GET, &format!("/models/{model_id}"), None).await;
+    assert_eq!(again["files"][0]["plates"], *plates);
+    let (_, plain) = post_files(&app, "/models", &[], &[("Other.stl", b"solid o")]).await;
+    assert_eq!(plain["files"][0]["plates"], json!([]));
+
+    // A print named for the model is linked to it.
+    let (status, p) = post_gcode(&app, "Benchy_plate_1.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    assert_eq!(p["model_id"], model_id.as_str());
+    assert_eq!(p["model_name"], "Benchy");
+    let print_id = p["id"].as_str().unwrap().to_string();
+    let (_, unrelated) = post_gcode(
+        &app,
+        "Something%20else",
+        &orca_gcode(&[("A", "1"), ("B", "1")]),
+    )
+    .await;
+    assert!(unrelated["model_id"].is_null(), "{unrelated}");
+    let (_, listed) = call(
+        &app,
+        Method::GET,
+        &format!("/prints?model_id={model_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    let (_, all) = call(&app, Method::GET, "/models", None).await;
+    let benchy = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == model_id.as_str())
+        .unwrap();
+    assert_eq!(benchy["print_count"], 1);
+
+    // Set by hand, or cleared.
+    let other_id = plain["id"].as_str().unwrap();
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{print_id}/model"),
+        Some(json!({ "model_id": other_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["model_name"], "Other");
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{print_id}/model"),
+        Some(json!({ "model_id": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(p["model_id"].is_null());
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{print_id}/model"),
+        Some(json!({ "model_id": uuid::Uuid::now_v7() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A short-lived link a slicer opens without signing in.
+    let file_id = m["files"][0]["id"].as_str().unwrap();
+    let (status, link) = call(
+        &app,
+        Method::POST,
+        &format!("/model-files/{file_id}/open-link"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{link}");
+    let url = link["url"].as_str().unwrap();
+    assert!(url.ends_with("/Benchy.gcode.3mf"), "{url}");
+    let (status, headers, bytes) = get_bytes(&anon, &url.replace("/api", "")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, threemf);
+    assert_eq!(headers["content-type"], "model/3mf");
+    let (status, _, _) = get_bytes(&anon, "/open/not-a-token/x.3mf").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = get_bytes(&anon, &format!("/model-files/{file_id}/file")).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "the regular file needs signing in"
+    );
+
+    // Deleting a model leaves its prints, unlinked.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{print_id}/model"),
+        Some(json!({ "model_id": model_id })),
+    )
+    .await;
+    call(&app, Method::DELETE, &format!("/models/{model_id}"), None).await;
+    let (status, p) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(p["model_id"].is_null());
+
+    std::fs::remove_dir_all(uploads).ok();
 }

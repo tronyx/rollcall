@@ -104,6 +104,7 @@ pub fn api(state: AppState) -> Router {
     Router::new()
         .route("/health", get(|| async { Json(json!({ "status": "ok" })) }))
         .merge(auth::public_routes())
+        .merge(library::public_routes())
         .merge(protected)
         .with_state(state)
 }

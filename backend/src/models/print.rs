@@ -19,6 +19,9 @@ pub struct Print {
     /// The project it was for, if any.
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
+    /// The model from the library it printed, if any.
+    pub model_id: Option<Uuid>,
+    pub model_name: Option<String>,
     pub outcome: PrintOutcome,
     /// How long it ran (or the slicer's estimate), in seconds.
     pub duration_s: Option<i32>,
@@ -122,6 +125,8 @@ pub struct PrintFilter {
     pub pending: bool,
     /// Only the prints of this project.
     pub project_id: Option<Uuid>,
+    /// Only the prints of this model.
+    pub model_id: Option<Uuid>,
     pub limit: Option<i64>,
 }
 

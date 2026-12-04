@@ -1,6 +1,6 @@
 // Helpers for the model library that don't need a browser.
 
-import type { LibraryModel, ModelFile } from '#lib/api/types.ts';
+import type { LibraryModel, ModelFile, SlicedPlate } from '#lib/api/types.ts';
 
 /** The formats the library keeps, and the ones a browser can show in 3D. */
 export const MODEL_FORMATS = ['stl', '3mf', 'obj', 'step', 'stp'] as const;
@@ -101,4 +101,27 @@ export function modelLine(m: LibraryModel): string {
 export function pickRandom<T>(items: T[], random = Math.random): T | null {
 	if (items.length === 0) return null;
 	return items[Math.min(items.length - 1, Math.floor(random() * items.length))];
+}
+
+/** Slicers that open a file from a link, and how. */
+export const SLICERS = [
+	{ name: 'Bambu Studio', scheme: 'bambustudio' },
+	{ name: 'OrcaSlicer', scheme: 'orcaslicer' }
+] as const;
+
+/** The link that opens a file (fetched from `fileUrl`) in a slicer. */
+export function slicerLink(scheme: string, fileUrl: string): string {
+	return `${scheme}://open?file=${encodeURIComponent(fileUrl)}`;
+}
+
+/** `Plate 2: 13.5 g · 1 h 20 min · PETG, PLA`. */
+export function plateLine(p: SlicedPlate, plates: number): string {
+	const parts = [`${p.grams} g`];
+	if (p.seconds) {
+		const m = Math.round(p.seconds / 60);
+		parts.push(m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+	}
+	const types = [...new Set(p.filaments.map((f) => f.filament_type).filter(Boolean))];
+	if (types.length) parts.push(types.join(', '));
+	return (plates > 1 ? `Plate ${p.plate}: ` : '') + parts.join(' · ');
 }

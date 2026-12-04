@@ -270,6 +270,7 @@ impl Notifier {
             &PrintFilter {
                 pending: true,
                 project_id: None,
+                model_id: None,
                 limit: Some(100),
             },
         )

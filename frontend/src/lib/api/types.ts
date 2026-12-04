@@ -637,6 +637,9 @@ export interface Print {
 	/** The project it was for, if any. */
 	project_id: string | null;
 	project_name: string | null;
+	/** The model from the library it printed, if any. */
+	model_id: string | null;
+	model_name: string | null;
 	/** A failed print still used its filament. */
 	outcome: PrintOutcome;
 	/** How long it ran (or the slicer's estimate), in seconds. */
@@ -1085,6 +1088,8 @@ export interface LibraryModel {
 	library_path: string | null;
 	file_count: number;
 	size_bytes: number;
+	/** Prints logged for it. */
+	print_count: number;
 	created_at: string;
 	updated_at: string;
 	/** `/api/models/{id}/thumbnail?v=…`, under the base path via `serverUrl`. */
@@ -1105,6 +1110,16 @@ export interface ModelFile {
 	created_at: string;
 	/** `/api/model-files/{id}/file`. */
 	url: string;
+	/** What a sliced 3MF says each plate takes. */
+	plates: SlicedPlate[];
+}
+
+export interface SlicedPlate {
+	plate: number;
+	grams: number;
+	/** The slicer's estimate. */
+	seconds: number | null;
+	filaments: { filament_type: string | null; color_hex: string | null; grams: number }[];
 }
 
 export interface LibraryModelDetail extends LibraryModel {

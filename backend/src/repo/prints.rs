@@ -175,6 +175,7 @@ async fn insert(
             }
         }
     }
+    super::library::link_print(pool, me, id, name).await?;
     Ok((get(pool, me, id).await?, true))
 }
 
@@ -220,14 +221,13 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
         "Printed again",
     )
     .await?;
-    if old.project_id.is_some() {
-        pool.run(
-            q("UPDATE prints SET project_id = $2 WHERE id = $1")
-                .bind(new.id)
-                .bind(old.project_id),
-        )
-        .await?;
-    }
+    pool.run(
+        q("UPDATE prints SET project_id = coalesce($2, project_id), model_id = coalesce($3, model_id) WHERE id = $1")
+            .bind(new.id)
+            .bind(old.project_id)
+            .bind(old.model_id),
+    )
+    .await?;
     get(pool, me, new.id).await
 }
 
@@ -550,6 +550,7 @@ pub async fn create_needing_grams(
         .await?;
     }
     tx.commit().await?;
+    super::library::link_print(pool, me, id, name).await?;
     let print = get(pool, me, id).await?;
     super::activity::print(pool, me, None, &print, "from the printer; needs its grams").await;
     Ok(Some(print))
@@ -730,7 +731,7 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
 }
 
 pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
-    let mut found = load(pool, me, Some(id), false, None, 1).await?;
+    let mut found = load(pool, me, Some(id), false, None, None, 1).await?;
     found.pop().ok_or(AppError::NotFound("print"))
 }
 
@@ -741,6 +742,7 @@ pub async fn list(pool: &Db, me: Uuid, f: &PrintFilter) -> AppResult<Vec<Print>>
         None,
         f.pending,
         f.project_id,
+        f.model_id,
         f.limit.unwrap_or(50).clamp(1, 500),
     )
     .await
@@ -757,6 +759,8 @@ struct PrintRow {
     printer_name: Option<String>,
     project_id: Option<Uuid>,
     project_name: Option<String>,
+    model_id: Option<Uuid>,
+    model_name: Option<String>,
     outcome: PrintOutcome,
     duration_s: Option<i32>,
     power_w: Option<i32>,
@@ -796,19 +800,22 @@ async fn load(
     id: Option<Uuid>,
     pending: bool,
     project: Option<Uuid>,
+    model: Option<Uuid>,
     limit: i64,
 ) -> AppResult<Vec<Print>> {
     let prints: Vec<PrintRow> = pool
         .all(
             q(r#"
         SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.printer_id,
-               pr.name AS printer_name, p.project_id, pj.name AS project_name, p.outcome,
-               p.duration_s, pr.power_w
+               pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
+               md.name AS model_name, p.outcome, p.duration_s, pr.power_w
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
         LEFT JOIN projects pj ON pj.id = p.project_id
+        LEFT JOIN models md ON md.id = p.model_id
         WHERE p.owner_id = $4 AND ($1 IS NULL OR p.id = $1)
           AND ($5 IS NULL OR p.project_id = $5)
+          AND ($6 IS NULL OR p.model_id = $6)
           AND (NOT $2 OR EXISTS (SELECT 1 FROM print_slots ps
                                  WHERE ps.print_id = p.id AND ps.status = 'pending'))
         ORDER BY p.created_at DESC, p.id DESC
@@ -818,7 +825,8 @@ async fn load(
             .bind(pending)
             .bind(limit)
             .bind(me)
-            .bind(project),
+            .bind(project)
+            .bind(model),
         )
         .await?;
     if prints.is_empty() {
@@ -905,6 +913,8 @@ async fn load(
             printer_name: p.printer_name,
             project_id: p.project_id,
             project_name: p.project_name,
+            model_id: p.model_id,
+            model_name: p.model_name,
             outcome: p.outcome,
             duration_s: p.duration_s,
             power_cost: rate.cost(p.duration_s, p.power_w),
