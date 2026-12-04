@@ -3,6 +3,8 @@ import { newClientId } from '#lib/util/live.ts';
 import type {
 	AdminSettings,
 	AiSettings,
+	BatchResult,
+	SpoolBatch,
 	SaveAiSettings,
 	UpdateStatus,
 	BackupFile,
@@ -189,6 +191,9 @@ export const api = {
 	spoolDuplicates: (id: string) => request<Spool[]>('GET', `/spools/${id}/duplicates`),
 	/** Folds `from` into spool `id` and deletes them; returns the merged spool. */
 	splitSpool: (id: string) => request<Spool>('POST', `/spools/${id}/split`),
+	setFavorite: (id: string, favorite: boolean) =>
+		request<Spool>('PUT', `/spools/${id}/favorite`, { favorite }),
+	batchSpools: (body: SpoolBatch) => request<BatchResult>('POST', '/spools/batch', body),
 	mergeSpools: (id: string, from: string[]) =>
 		request<Spool>('POST', `/spools/${id}/merge`, { spool_ids: from }),
 	/** Forgets the printer RFID tag linked to the spool. */

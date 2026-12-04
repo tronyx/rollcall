@@ -28,6 +28,7 @@ async fn query_spools(
         SELECT
             s.id, s.label_code, s.status,
             s.initial_weight_g, s.remaining_weight_g, s.tare_weight_g, s.is_refill, s.spool_count,
+            s.favorite,
             (s.status NOT IN ('empty', 'archived')
                 AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock,
             s.purchase_price, s.currency, s.purchase_date, s.vendor,
@@ -102,6 +103,9 @@ async fn query_spools(
         query = query.bind(field).bind(value);
     }
     let mut rows: Vec<SpoolView> = pool.all(query).await?;
+    if f.favorite {
+        rows.retain(|s| s.favorite);
+    }
     super::custom::attach(pool, &mut rows).await?;
     Ok(rows
         .into_iter()
@@ -496,6 +500,42 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
 }
 
 /// Forgets the printer RFID tag linked to a spool.
+/// Stars a spool, or takes its star off.
+pub async fn set_favorite(pool: &Db, me: Uuid, id: Uuid, favorite: bool) -> AppResult<SpoolView> {
+    require_edit(pool, me, id).await?;
+    pool.run(
+        q("UPDATE spools SET favorite = $2 WHERE id = $1")
+            .bind(id)
+            .bind(favorite),
+    )
+    .await?;
+    get_spool(pool, me, id).await
+}
+
+/// The spool as it is, as an update, to change one thing about it.
+pub fn as_update(s: &SpoolView) -> UpdateSpool {
+    UpdateSpool {
+        filament_id: s.filament_id,
+        label_code: s.label_code.clone(),
+        location_id: s.location_id,
+        status: s.status,
+        initial_weight_g: s.initial_weight_g,
+        tare_weight_g: s.tare_weight_g,
+        is_refill: s.is_refill,
+        spool_count: s.spool_count,
+        purchase_price: s.purchase_price,
+        currency: s.currency.clone(),
+        purchase_date: s.purchase_date,
+        vendor: s.vendor.clone(),
+        acquisition: s.acquisition,
+        discounted: s.discounted,
+        discount_note: s.discount_note.clone(),
+        lot_number: s.lot_number.clone(),
+        last_dried_at: s.last_dried_at,
+        notes: s.notes.clone(),
+    }
+}
+
 pub async fn unlink_printer_tag(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     require_edit(pool, me, id).await?;
     pool.run(q("UPDATE spools SET printer_tag = NULL WHERE id = $1").bind(id))

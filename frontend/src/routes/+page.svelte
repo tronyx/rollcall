@@ -11,8 +11,11 @@
 		Material,
 		Reorder,
 		Spool,
-		SpoolFilter
+		BatchChange,
+		SpoolFilter,
+		SpoolStatus
 	} from '#lib/api/types.ts';
+	import { inTreeOrder, locationLabel } from '#lib/util/locations.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
@@ -160,6 +163,66 @@
 		return () => clearTimeout(t);
 	});
 
+	// Picking spools for one change to all of them.
+	let selecting = $state(false);
+	let picked = $state<string[]>([]);
+	let batchBusy = $state(false);
+	let batchNote = $state<string | null>(null);
+	let confirmDelete = $state(false);
+	const pickedSpools = $derived(spools.filter((s) => picked.includes(s.id)));
+	const STATUSES: { value: SpoolStatus; label: string }[] = [
+		{ value: 'sealed', label: 'Sealed' },
+		{ value: 'active', label: 'Open' },
+		{ value: 'drying', label: 'Drying' },
+		{ value: 'empty', label: 'Empty' },
+		{ value: 'archived', label: 'Archived' }
+	];
+
+	function toggleSelecting() {
+		selecting = !selecting;
+		picked = [];
+		confirmDelete = false;
+		batchNote = null;
+	}
+
+	function pick(id: string) {
+		picked = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
+		confirmDelete = false;
+	}
+
+	// Drop what's no longer shown, such as after a filter change.
+	$effect(() => {
+		const ids = new Set(shown.map((s) => s.id));
+		if (picked.some((p) => !ids.has(p))) picked = picked.filter((p) => ids.has(p));
+	});
+
+	async function applyBatch(change: BatchChange, done: string) {
+		if (!picked.length) return;
+		batchBusy = true;
+		batchNote = null;
+		try {
+			const n = picked.length;
+			const r = await api.batchSpools({ ...change, ids: picked });
+			const names = (id: string) => {
+				const s = spools.find((x) => x.id === id);
+				return s ? `${s.color_name} (${s.brand_name})` : 'A spool';
+			};
+			batchNote =
+				`${done} ${r.changed === 1 ? '1 spool' : `${r.changed} spools`}` +
+				(r.changed < n && !r.failed.length ? ' (the rest already were)' : '') +
+				'.' +
+				r.failed.map((f) => ` ${names(f.id)}: ${f.error}`).join('');
+			picked = r.failed.map((f) => f.id);
+			confirmDelete = false;
+			await loadSpools($state.snapshot(filter) as SpoolFilter);
+			refreshStats();
+		} catch (e) {
+			batchNote = e instanceof ApiError ? e.message : 'Could not change the spools.';
+		} finally {
+			batchBusy = false;
+		}
+	}
+
 	function onChanged(updated: Spool) {
 		spools = spools.map((s) => (s.id === updated.id ? updated : s));
 		refreshStats();
@@ -184,6 +247,7 @@
 			e.preventDefault();
 			addOpen = true;
 		} else if (e.key === 'v') compact = !compact;
+		else if (e.key === 'Escape' && selecting) toggleSelecting();
 	}}
 />
 
@@ -279,7 +343,22 @@
 			{materials}
 			{locations}
 			fields={customFields}
-		/>
+		>
+			{#snippet actions()}
+				{#if spools.length}
+					<button
+						type="button"
+						onclick={toggleSelecting}
+						aria-pressed={selecting}
+						class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-slate-300 dark:ring-slate-700 {selecting
+							? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+							: 'text-slate-700 dark:text-slate-200'}"
+					>
+						{selecting ? 'Done selecting' : 'Select'}
+					</button>
+				{/if}
+			{/snippet}
+		</FilterBar>
 	{/if}
 
 	{#if error}
@@ -323,24 +402,156 @@
 				class="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800"
 			>
 				{#each shown as spool (spool.id)}
-					<SpoolRow {spool} />
+					<SpoolRow {spool} {selecting} selected={picked.includes(spool.id)} onSelect={pick} />
 				{/each}
 			</ul>
 		{:else}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				{#each shown as spool (spool.id)}
-					<SpoolCard {spool} {onChanged} />
+					<SpoolCard
+						{spool}
+						{onChanged}
+						{selecting}
+						selected={picked.includes(spool.id)}
+						onSelect={pick}
+					/>
 				{/each}
 			</div>
 		{/if}
 	{/if}
 </div>
 
+{#if selecting}
+	<!-- What to do with the spools picked, kept in reach at the bottom. -->
+	<div
+		class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
+		role="region"
+		aria-label="Change the selected spools"
+	>
+		<div class="mx-auto flex max-w-6xl flex-col gap-2">
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+				<span class="font-semibold" role="status">
+					{picked.length === 1 ? '1 selected' : `${picked.length} selected`}
+				</span>
+				<button
+					type="button"
+					class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+					onclick={() => (picked = shown.map((s) => s.id))}
+				>
+					Select all {shown.length}
+				</button>
+				{#if picked.length}
+					<button
+						type="button"
+						class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+						onclick={() => (picked = [])}
+					>
+						Select none
+					</button>
+				{/if}
+				<button
+					type="button"
+					class="ml-auto font-medium text-slate-600 hover:underline dark:text-slate-300"
+					onclick={toggleSelecting}
+				>
+					Done
+				</button>
+			</div>
+			{#if batchNote}
+				<p class="text-sm text-slate-700 dark:text-slate-200" role="alert">{batchNote}</p>
+			{/if}
+			<div class="flex flex-wrap items-center gap-2">
+				<select
+					aria-label="Move the selected spools to"
+					disabled={!picked.length || batchBusy}
+					class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
+					onchange={(e) => {
+						const v = e.currentTarget.value;
+						e.currentTarget.value = '';
+						if (!v) return;
+						const to = v === 'none' ? null : v;
+						const name = to ? locations.find((l) => l.id === to)?.name : null;
+						applyBatch(
+							{ action: 'move', location_id: to },
+							name ? `Moved to ${name}:` : 'Took out of their location:'
+						);
+					}}
+				>
+					<option value="">Move to…</option>
+					{#each inTreeOrder(locations.filter((l) => l.access !== 'view')) as { location: l } (l.id)}
+						<option value={l.id}>{locationLabel(l, locations)}</option>
+					{/each}
+					<option value="none">No location</option>
+				</select>
+				<select
+					aria-label="Set the status of the selected spools"
+					disabled={!picked.length || batchBusy}
+					class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
+					onchange={(e) => {
+						const v = e.currentTarget.value as SpoolStatus | '';
+						e.currentTarget.value = '';
+						if (!v) return;
+						const label = STATUSES.find((x) => x.value === v)?.label ?? v;
+						applyBatch({ action: 'status', status: v }, `Set to ${label.toLowerCase()}:`);
+					}}
+				>
+					<option value="">Status…</option>
+					{#each STATUSES as st (st.value)}<option value={st.value}>{st.label}</option>{/each}
+				</select>
+				<button
+					type="button"
+					disabled={!picked.length || batchBusy}
+					onclick={() =>
+						applyBatch(
+							{ action: 'favorite', favorite: !pickedSpools.every((s) => s.favorite) },
+							pickedSpools.every((s) => s.favorite) ? 'Took the star off' : 'Starred'
+						)}
+					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
+				>
+					{picked.length && pickedSpools.every((s) => s.favorite) ? 'Unstar' : 'Star'}
+				</button>
+				{#if confirmDelete}
+					<span class="text-sm">
+						Delete {picked.length === 1 ? 'this spool' : `these ${picked.length} spools`} for good?
+					</span>
+					<button
+						type="button"
+						disabled={batchBusy}
+						onclick={() => applyBatch({ action: 'delete' }, 'Deleted')}
+						class="rounded-lg bg-red-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+					>
+						Delete
+					</button>
+					<button
+						type="button"
+						onclick={() => (confirmDelete = false)}
+						class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+					>
+						Keep them
+					</button>
+				{:else}
+					<button
+						type="button"
+						disabled={!picked.length || batchBusy}
+						onclick={() => (confirmDelete = true)}
+						class="rounded-lg px-3 py-1.5 text-sm font-semibold text-red-700 ring-1 ring-red-300 disabled:opacity-50 dark:text-red-400 dark:ring-red-900"
+					>
+						Delete…
+					</button>
+				{/if}
+			</div>
+		</div>
+	</div>
+	<!-- Room so the bar doesn't cover the last spools. -->
+	<div class="h-40" aria-hidden="true"></div>
+{/if}
+
 <!-- Thumb-reachable add button on phones; the layout leaves room below the last card. -->
 <button
 	type="button"
 	onclick={() => (addOpen = true)}
 	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] rounded-full bg-orange-700 px-5 py-3.5 font-semibold text-white shadow-lg sm:hidden"
+	class:hidden={selecting}
 	aria-label="Add spool"
 >
 	+ Add spool

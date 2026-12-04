@@ -12,9 +12,23 @@
 		valueLeft
 	} from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
+	import FavoriteButton from './FavoriteButton.svelte';
 	import { autofocus } from '#lib/actions/focus.ts';
 
-	let { spool, onChanged }: { spool: Spool; onChanged: (s: Spool) => void } = $props();
+	let {
+		spool,
+		onChanged,
+		selecting = false,
+		selected = false,
+		onSelect
+	}: {
+		spool: Spool;
+		onChanged: (s: Spool) => void;
+		/** Picking spools for a batch change: a tap selects instead of opening. */
+		selecting?: boolean;
+		selected?: boolean;
+		onSelect?: (id: string) => void;
+	} = $props();
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -88,9 +102,31 @@
 </script>
 
 <article
-	class="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
-	class:opacity-60={spool.status === 'empty' || spool.status === 'archived'}
+	class="relative flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 dark:bg-slate-900 {selected
+		? 'ring-2 ring-orange-500'
+		: 'ring-slate-200 dark:ring-slate-800'}"
+	class:opacity-60={!selecting && (spool.status === 'empty' || spool.status === 'archived')}
 >
+	{#if selecting}
+		<button
+			type="button"
+			class="absolute inset-0 z-20 flex items-start justify-end rounded-2xl p-3 {selected
+				? 'bg-orange-500/10'
+				: 'hover:bg-slate-500/5'}"
+			aria-pressed={selected}
+			aria-label="Select {spool.color_name}, {spool.brand_name} {spool.material_code}"
+			onclick={() => onSelect?.(spool.id)}
+		>
+			<span
+				class="flex size-6 items-center justify-center rounded-md text-sm font-bold ring-2 {selected
+					? 'bg-orange-600 text-white ring-orange-600'
+					: 'bg-white ring-slate-400 dark:bg-slate-900'}"
+				aria-hidden="true"
+			>
+				{selected ? '✓' : ''}
+			</span>
+		</button>
+	{/if}
 	<header class="relative flex items-start gap-3">
 		<ColorSwatch
 			hex={spool.color_hex}
@@ -170,6 +206,7 @@
 				</p>
 			{/if}
 		</div>
+		{#if !selecting}<FavoriteButton {spool} {onChanged} class="-mt-1 -mr-1" />{/if}
 	</header>
 
 	<div>
