@@ -139,6 +139,16 @@ Select a spool's color name to open its page. It has:
 
 The page has its own address, `/spools/<id>`, so you can bookmark it.
 
+### 🎨 Colors that go with it
+
+For a multi-color print, a spool's page lists your other spools in stock whose colors go with it, by the color wheel: the opposite color, the ones next to it, a three-way split and a split opposite. It only pairs spools that print together: the same material family (PLA with PLA+ and silk PLA, ABS with ASA), and not support materials. Black, white and greys go with anything, so they get no suggestions.
+
+Near a holiday (two weeks before it, or all of Pride Month), a spool whose color is one of the holiday's also shows your spools of its other colors, such as green and gold next to a red in December, and which colors you don't have.
+
+### 📸 Share images
+
+**Share image** on a spool's page makes a picture of it, with its color, what's left and its tags; **Share your stock** on the Stats page makes one of everything you have in stock, with its colors, weight, worth and materials. A phone opens its share sheet; a computer saves the PNG.
+
 ## 🏷️ QR labels
 
 Print a label for each spool, and scan it with your phone's camera to open that spool's page next to the printer.
@@ -457,6 +467,8 @@ The order number sets the order the fields appear in. A field's type can't chang
 
 **Settings › Spreadsheet › Download spools (CSV)** saves your own spools, of every status, as a CSV file that Excel, Numbers and Google Sheets open. Spools in locations shared with you aren't included.
 
+**Download for HueForge (CSV)** below it saves your filaments that have a color and a TD value in HueForge's filament library layout, to load into HueForge's library. Two-color filaments are left out, as HueForge models one color, and the ones you have in stock are marked as owned.
+
 To add many spools at once, fill in a CSV file with the same columns and choose it under **Add spools from a CSV file**:
 
 | Column | Notes |
@@ -511,6 +523,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `POST /api/spools/{id}/weight` | Adjust the weight, log a print (listed under prints too), or record a weigh-in; a `correction` with `undoes` set to a print's event puts that print back |
 | `GET /api/spools/{id}/weight-events` | A spool's weight history |
 | `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other sealed entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
+| `GET /api/filaments/hueforge.csv` | Your filaments with a color and a TD value, in HueForge's filament library layout (`Brand,Type,Color,Name,TD,Tags,Secondary_Type,Secondary_Color,Secondary_Strength,Owned,Uuid`). Two-color filaments are left out; `X-Skipped` says how many were |
 | `POST /api/spools/{id}/split` | Takes one spool out of an entry of several into its own entry; returns the new entry (201) |
 | `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products |
 | `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it) |

@@ -12,7 +12,9 @@
 		WeightEvent
 	} from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import ColorSuggestions from '#lib/components/ColorSuggestions.svelte';
 	import DuplicateMerge from '#lib/components/DuplicateMerge.svelte';
+	import { shareImage, spoolCard } from '#lib/util/shareCard.ts';
 	import FilamentEditForm from '#lib/components/FilamentEditForm.svelte';
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
@@ -77,6 +79,26 @@
 	// Your other entries of this filament, such as the sealed spools one was
 	// taken out of.
 	let siblings = $state<Spool[]>([]);
+	// All your spools, for colors that go with this one.
+	let allSpools = $state<Spool[]>([]);
+	let sharing = $state(false);
+	let shareNote = $state<string | null>(null);
+
+	async function share() {
+		if (!spool) return;
+		sharing = true;
+		shareNote = null;
+		try {
+			const blob = await spoolCard(spool);
+			const name = `${spool.brand_name} ${spool.color_name}`.replace(/[^\w -]+/g, '').trim();
+			const how = await shareImage(blob, `${name || 'spool'}.png`, spool.color_name);
+			if (how === 'saved') shareNote = 'Saved the image.';
+		} catch (e) {
+			shareNote = e instanceof Error ? e.message : 'Could not make the image.';
+		} finally {
+			sharing = false;
+		}
+	}
 	const justSplit = $derived(page.url.searchParams.has('split'));
 
 	const HISTORY_LIMIT = 500;
@@ -99,6 +121,7 @@
 				api.spoolDuplicates(spoolId).catch(() => [])
 			]);
 			duplicates = dups;
+			allSpools = all;
 			filament = f;
 			events = ev;
 			locations = locs;
@@ -352,6 +375,9 @@
 />
 
 <div class="mb-4 flex items-center justify-end gap-3">
+	{#if shareNote}<span class="text-sm text-slate-600 dark:text-slate-300" role="status">
+			{shareNote}
+		</span>{/if}
 	{#if spool}
 		<span class="flex flex-wrap justify-end gap-2">
 			<NfcWriteButton
@@ -364,6 +390,9 @@
 				class={navButton}
 			/>
 			<a href="{resolve('/labels')}?ids={spool.id}" class={navButton}>🏷️ Print label</a>
+			<button type="button" class={navButton} onclick={share} disabled={sharing}>
+				{sharing ? 'Making image…' : 'Share image'}
+			</button>
 		</span>
 	{/if}
 </div>
@@ -644,6 +673,8 @@
 					onMerged={() => spool && load(spool.id, true)}
 				/>
 			{/if}
+
+			<ColorSuggestions {spool} all={allSpools} class={card} />
 
 			<!-- Weight history -->
 			<section class={card}>
