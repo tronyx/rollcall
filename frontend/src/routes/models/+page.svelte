@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { replaceState } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
 	import type {
 		DuplicateFiles,
@@ -20,6 +20,7 @@
 		fileSize,
 		modelLine,
 		parseTags,
+		pickRandom,
 		previewFile,
 		refused,
 		uploadGroups
@@ -256,6 +257,19 @@
 		{#if session.user?.is_admin}
 			<button type="button" class={button} disabled={scanning} onclick={runScan}>
 				{scanning ? 'Scanning…' : 'Scan library folder'}
+			</button>
+		{/if}
+		{#if models.length > 1}
+			<button
+				type="button"
+				class={button}
+				title="Can't decide what to print? Opens a random model from the list."
+				onclick={() => {
+					const m = pickRandom(models);
+					if (m) goto(resolve('/models/[id]', { id: m.id }));
+				}}
+			>
+				Surprise me
 			</button>
 		{/if}
 		<button type="button" class={button} onclick={showDuplicates} aria-pressed={!!duplicates}>

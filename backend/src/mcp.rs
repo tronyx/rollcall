@@ -388,6 +388,7 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                 &PrintFilter {
                     pending: true,
                     project_id: None,
+                    model_id: None,
                     limit: Some(500),
                 },
             )
@@ -410,6 +411,7 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                 &PrintFilter {
                     pending: args["pending"].as_bool().unwrap_or(false),
                     project_id: None,
+                    model_id: None,
                     limit: Some(args["limit"].as_i64().unwrap_or(20).clamp(1, 100)),
                 },
             )

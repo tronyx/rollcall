@@ -3,12 +3,18 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
-	import type { LibraryModel, LibraryModelDetail, ModelFacets } from '#lib/api/types.ts';
+	import type {
+		LibraryModel,
+		LibraryModelDetail,
+		ModelFacets,
+		ModelFile,
+		Print
+	} from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { dayOf } from '#lib/util/format.ts';
+	import { dateTime, dayOf, grams } from '#lib/util/format.ts';
 	import {
 		COMMON_LICENSES,
 		MODEL_ACCEPT,
@@ -16,12 +22,32 @@
 		fileSize,
 		modelLine,
 		parseTags,
-		previewFile
+		plateLine,
+		previewFile,
+		SLICERS,
+		slicerLink
 	} from '#lib/util/models.ts';
 	import { onMount } from 'svelte';
 
 	const id = $derived(page.params.id ?? '');
 	let model = $state<LibraryModelDetail | null>(null);
+	let prints = $state<Print[]>([]);
+
+	/** Hands a file to a slicer through a short-lived link it can fetch. */
+	let opening = $state<string | null>(null);
+	async function openIn(scheme: string, f: ModelFile) {
+		opening = f.id + scheme;
+		try {
+			const link = await api.modelFileOpenLink(f.id);
+			window.location.href = slicerLink(scheme, window.location.origin + serverUrl(link.url));
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not make a link for the slicer.';
+		} finally {
+			opening = null;
+		}
+	}
+
+	const printGrams = (p: Print) => p.slots.reduce((n, s) => n + (s.grams ?? 0), 0);
 	let error = $state<string | null>(null);
 	let loading = $state(true);
 	let shownId = $state<string | null>(null);
@@ -31,7 +57,7 @@
 
 	async function load() {
 		try {
-			model = await api.model(id);
+			[model, prints] = await Promise.all([api.model(id), api.prints({ model_id: id, limit: 20 })]);
 			error = null;
 			autoPicture();
 		} catch (e) {
@@ -225,7 +251,11 @@
 	<header class="mb-4 flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0">
 			<h1 class="text-xl font-bold tracking-tight break-words">{model.name}</h1>
-			<p class="text-sm text-slate-600 dark:text-slate-400">{modelLine(model)}</p>
+			<p class="text-sm text-slate-600 dark:text-slate-400">
+				{modelLine(model)}{model.print_count
+					? ` · printed ${model.print_count} ${model.print_count === 1 ? 'time' : 'times'}`
+					: ''}
+			</p>
 			{#if model.tags.length}
 				<p class="mt-2 flex flex-wrap gap-1">
 					{#each model.tags as t (t)}
@@ -296,6 +326,25 @@
 										? ' · in the library folder'
 										: ''}
 								</p>
+								{#each f.plates as pl (pl.plate)}
+									<p class="text-xs text-slate-600 dark:text-slate-300">
+										{plateLine(pl, f.plates.length)}
+									</p>
+								{/each}
+								{#if canPreview(f.format)}
+									<p class="mt-1 flex flex-wrap gap-x-3 text-xs">
+										{#each SLICERS as sl (sl.scheme)}
+											<button
+												type="button"
+												class={link}
+												disabled={opening !== null}
+												onclick={() => openIn(sl.scheme, f)}
+											>
+												Open in {sl.name}
+											</button>
+										{/each}
+									</p>
+								{/if}
 							</div>
 							{#if confirmFile === f.id}
 								<ConfirmInline
@@ -426,6 +475,32 @@
 					{#if model.notes}
 						<p class="mt-3 whitespace-pre-line">{model.notes}</p>
 					{/if}
+				</section>
+			{/if}
+
+			{#if prints.length}
+				<section class={card} aria-labelledby="prints-title">
+					<div class="mb-2 flex items-baseline justify-between gap-2">
+						<h2 id="prints-title" class="font-semibold">Prints</h2>
+						<a href={resolve('/prints')} class="text-sm {link}">All prints</a>
+					</div>
+					<ul class="space-y-1.5 text-sm">
+						{#each prints as p (p.id)}
+							<li class="flex flex-wrap justify-between gap-x-3">
+								<span>
+									{dateTime(p.created_at)}{p.project_name ? ` · ${p.project_name}` : ''}
+									{#if p.outcome === 'failed'}<span
+											class="font-semibold text-red-700 dark:text-red-300"
+										>
+											· failed
+										</span>{/if}
+								</span>
+								<span class="text-slate-500 tabular-nums dark:text-slate-400">
+									{grams(printGrams(p))}
+								</span>
+							</li>
+						{/each}
+					</ul>
 				</section>
 			{/if}
 

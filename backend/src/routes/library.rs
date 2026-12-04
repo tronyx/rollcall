@@ -7,7 +7,7 @@ use crate::{
     model_files,
     models::{
         DuplicateFiles, LibraryModel, LibraryModelDetail, LibraryScan, ModelBatch, ModelFacets,
-        ModelFilter, SaveModel, sniff_image,
+        ModelFilter, OpenLink, SaveModel, sniff_image,
     },
     repo::library::{self, NewFile},
 };
@@ -57,6 +57,48 @@ pub fn routes() -> Router<AppState> {
         .route("/models/{id}/download", get(download_all))
         .route("/model-files/{id}", axum::routing::delete(remove_file))
         .route("/model-files/{id}/file", get(file))
+        .route("/model-files/{id}/open-link", post(open_link))
+        .route("/prints/{id}/model", axum::routing::put(set_print_model))
+}
+
+/// Links a slicer opens: the token is the sign-in, for a few minutes.
+pub fn public_routes() -> Router<AppState> {
+    Router::new().route("/open/{token}/{name}", get(opened))
+}
+
+/// `POST /api/model-files/{id}/open-link`.
+async fn open_link(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<OpenLink>> {
+    Ok(Json(library::open_link(&s.pool, me.id, id).await?))
+}
+
+async fn opened(
+    State(s): State<AppState>,
+    Path((token, _name)): Path<(String, String)>,
+) -> AppResult<Response> {
+    let (f, name) = library::opened(&s.pool, &token).await?;
+    let path =
+        library::file_path(&s.uploads, &s.library, &f, &name).ok_or(AppError::NotFound("file"))?;
+    stream(&path, content_type(&f.format), Some(&f.original_name)).await
+}
+
+#[derive(Deserialize)]
+struct PrintModel {
+    model_id: Option<Uuid>,
+}
+
+/// `PUT /api/prints/{id}/model`: which model a print was, or `null`.
+async fn set_print_model(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<PrintModel>,
+) -> AppResult<Json<crate::models::Print>> {
+    library::set_print_model(&s.pool, me.id, id, body.model_id).await?;
+    Ok(Json(crate::repo::prints::get(&s.pool, me.id, id).await?))
 }
 
 fn bad(msg: impl Into<String>) -> AppError {
@@ -76,7 +118,13 @@ async fn show(
     CurrentUser(me): CurrentUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<LibraryModelDetail>> {
-    Ok(Json(library::get(&s.pool, me.id, id).await?))
+    Ok(Json(detail(&s, me.id, id).await?))
+}
+
+/// A model with what its sliced 3MFs take.
+async fn detail(s: &AppState, me: Uuid, id: Uuid) -> AppResult<LibraryModelDetail> {
+    let d = library::get(&s.pool, me, id).await?;
+    library::with_plates(&s.pool, &s.uploads, &s.library, d).await
 }
 
 async fn update(
@@ -325,10 +373,7 @@ async fn upload(
         .unwrap_or_else(|| model_files::model_name(saved.first_name.as_deref().unwrap_or("")));
     let thumb = picture(&s, &saved).await;
     match library::create(&s.pool, me.id, &name, &saved.files, thumb.clone(), None).await {
-        Ok(id) => Ok((
-            StatusCode::CREATED,
-            Json(library::get(&s.pool, me.id, id).await?),
-        )),
+        Ok(id) => Ok((StatusCode::CREATED, Json(detail(&s, me.id, id).await?))),
         Err(e) => {
             saved.discard().await;
             if let Some(t) = thumb {
@@ -354,7 +399,7 @@ async fn add_files(
         saved.discard().await;
         return Err(e);
     }
-    Ok(Json(library::get(&s.pool, me.id, id).await?))
+    Ok(Json(detail(&s, me.id, id).await?))
 }
 
 async fn thumbnail(

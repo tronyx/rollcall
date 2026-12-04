@@ -5,6 +5,8 @@ import {
 	formatOf,
 	parseTags,
 	pickRandom,
+	plateLine,
+	slicerLink,
 	previewFile,
 	refused,
 	uploadGroups
@@ -19,7 +21,8 @@ const file = (format: string, size: number, id = format): ModelFile => ({
 	size_bytes: size,
 	sha256: '',
 	created_at: '',
-	url: `/api/model-files/${id}/file`
+	url: `/api/model-files/${id}/file`,
+	plates: []
 });
 
 describe('model library helpers', () => {
@@ -68,5 +71,23 @@ describe('model library helpers', () => {
 		expect(pickRandom([], () => 0.5)).toBeNull();
 		expect(pickRandom(['a', 'b', 'c'], () => 0.99)).toBe('c');
 		expect(pickRandom(['a', 'b', 'c'], () => 0)).toBe('a');
+	});
+
+	it('describes plates and slicer links', () => {
+		const plate = {
+			plate: 2,
+			grams: 13.5,
+			seconds: 4800,
+			filaments: [
+				{ filament_type: 'PETG', color_hex: null, grams: 10 },
+				{ filament_type: 'PLA', color_hex: null, grams: 3.5 },
+				{ filament_type: 'PETG', color_hex: null, grams: 0 }
+			]
+		};
+		expect(plateLine(plate, 2)).toBe('Plate 2: 13.5 g · 1 h 20 min · PETG, PLA');
+		expect(plateLine({ ...plate, seconds: null, filaments: [] }, 1)).toBe('13.5 g');
+		expect(slicerLink('bambustudio', 'http://rc.lan/api/open/abc/Benchy.3mf')).toBe(
+			'bambustudio://open?file=http%3A%2F%2Frc.lan%2Fapi%2Fopen%2Fabc%2FBenchy.3mf'
+		);
 	});
 });
