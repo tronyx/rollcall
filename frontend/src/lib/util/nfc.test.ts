@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isForeignOpenSpool, recordTexts, spoolIdFrom, spoolIdFromRecords } from './nfc.ts';
+import {
+	isForeignOpenSpool,
+	locationIdFrom,
+	locationTagUrl,
+	recordTexts,
+	spoolIdFrom,
+	spoolIdFromRecords
+} from './nfc.ts';
 import { openSpoolBytes, openSpoolTag } from './openspool.ts';
 
 const ID = '0192f0a4-7b1c-7d2e-9f00-123456789abc';
@@ -65,5 +72,19 @@ describe('NFC tags', () => {
 		};
 		expect(spoolIdFromRecords([foreign], o, '')).toBeNull();
 		expect(isForeignOpenSpool([foreign])).toBe(true);
+	});
+});
+
+describe('location tags', () => {
+	it('round-trips a location', () => {
+		const o = 'https://rollcall.example';
+		expect(locationTagUrl(ID, o, '')).toBe(`${o}/?location_id=${ID}`);
+		expect(locationIdFrom(locationTagUrl(ID, o, ''), o, '')).toBe(ID);
+		expect(locationIdFrom(locationTagUrl(ID, o, '/rollcall/'), o, '/rollcall')).toBe(ID);
+		expect(locationIdFrom(`${o}/?location_id=nope`, o, '')).toBeNull();
+		expect(locationIdFrom(`https://other.example/?location_id=${ID}`, o, '')).toBeNull();
+		expect(locationIdFrom(`${o}/spools/${ID}`, o, '')).toBeNull();
+		// A spool tag isn't a location.
+		expect(spoolIdFrom(locationTagUrl(ID, o, ''), o, '')).toBeNull();
 	});
 });

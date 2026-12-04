@@ -21,6 +21,7 @@
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
 	import NfcWriteButton from '#lib/components/NfcWriteButton.svelte';
+	import NfcMoveButton from '#lib/components/NfcMoveButton.svelte';
 	import { openSpoolTag } from '#lib/util/openspool.ts';
 	import { spoolUpdate } from '#lib/util/spoolUpdate.ts';
 	import { autofocus } from '#lib/actions/focus.ts';
@@ -244,6 +245,16 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	/** A location's tag was scanned: put the spool there. */
+	async function moveTo(id: string): Promise<string | null> {
+		const l = locations.find((x) => x.id === id);
+		if (!l) return "That tag is for a location you can't put spools in.";
+		if (spool?.location_id === id) return `It's already in ${l.name}.`;
+		return (await quickSave({ location_id: id }))
+			? `Moved to ${locationLabel(l, locations)}.`
+			: actionError;
 	}
 
 	async function quickSave(changes: Parameters<typeof spoolUpdate>[1]) {
@@ -664,6 +675,10 @@
 								{/each}
 							</select>
 						</label>
+						<NfcMoveButton
+							class="col-span-full justify-self-start text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
+							onLocation={moveTo}
+						/>
 					</div>
 				{/if}
 			</section>

@@ -4,6 +4,7 @@
 	import { BASE_PATH } from '#lib/api/client.ts';
 	import {
 		isForeignOpenSpool,
+		locationIdFromRecords,
 		ndefReader,
 		nfcError,
 		nfcSupported,
@@ -12,7 +13,14 @@
 	import NfcToast from './NfcToast.svelte';
 	import { onMount } from 'svelte';
 
-	let { class: className = '' }: { class?: string } = $props();
+	let {
+		class: className = '',
+		onLocation
+	}: {
+		class?: string;
+		/** A location's tag was read; without it, the spool list opens filtered to it. */
+		onLocation?: (id: string) => void;
+	} = $props();
 
 	let supported = $state(false);
 	let status = $state<string | null>(null);
@@ -34,14 +42,24 @@
 		stop();
 		const controller = new AbortController();
 		abort = controller;
-		status = 'Hold a spool’s NFC tag to the back of your phone…';
+		status = 'Hold a spool’s or location’s NFC tag to the back of your phone…';
 		reader.addEventListener('reading', (e) => {
 			if (controller.signal.aborted) return;
 			const id = spoolIdFromRecords(e.message.records, window.location.origin, BASE_PATH);
+			const place = id
+				? null
+				: locationIdFromRecords(e.message.records, window.location.origin, BASE_PATH);
+			if (place) {
+				stop();
+				status = null;
+				if (onLocation) onLocation(place);
+				else window.location.assign(`${BASE_PATH}/?location_id=${place}`);
+				return;
+			}
 			if (!id) {
 				status = isForeignOpenSpool(e.message.records)
 					? "That OpenSpool tag wasn't written by Rollcall. Write it again from the spool's page."
-					: "That tag doesn't open a spool on this Rollcall. Try another.";
+					: "That tag doesn't open a spool or location on this Rollcall. Try another.";
 				return;
 			}
 			stop();

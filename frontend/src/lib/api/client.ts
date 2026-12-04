@@ -58,6 +58,7 @@ import type {
 	SlicerProfile,
 	PhotoOwner,
 	ParseResult,
+	OrderItem,
 	ParseDraft,
 	Printer,
 	PrinterConnection,
@@ -236,6 +237,8 @@ export const api = {
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }),
+	/** The filament in a pasted order email; saves nothing. */
+	parseOrder: (text: string) => request<{ items: OrderItem[] }>('POST', '/orders/parse', { text }),
 	brands: () => request<Brand[]>('GET', '/brands'),
 	materials: () => request<Material[]>('GET', '/materials'),
 	spoolWeights: () => request<KnownSpool[]>('GET', '/spool-weights'),

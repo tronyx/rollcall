@@ -1000,3 +1000,21 @@ export interface BatchResult {
 	changed: number;
 	failed: { id: string; error: string }[];
 }
+
+/** One filament read from a pasted order email. */
+export interface OrderItem {
+	/** The line it was read from. */
+	line: string;
+	brand_name: string | null;
+	material_code: string;
+	color_name: string | null;
+	color_hex: string | null;
+	/** One spool's filament weight. */
+	weight_g: number | null;
+	diameter_mm: number | null;
+	/** Spools, counting pack sizes. */
+	quantity: number;
+	/** What one spool cost. */
+	unit_price: number | null;
+	currency: string | null;
+}

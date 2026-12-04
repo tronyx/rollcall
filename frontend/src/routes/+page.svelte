@@ -17,6 +17,7 @@
 	} from '#lib/api/types.ts';
 	import { inTreeOrder, locationLabel } from '#lib/util/locations.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
+	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
@@ -81,6 +82,7 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let addOpen = $state(false);
+	let orderOpen = $state(false);
 	let pendingPrints = $state(0);
 	let reorders = $state<Reorder[]>([]);
 
@@ -242,7 +244,7 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (typing(e) || addOpen) return;
+		if (typing(e) || addOpen || orderOpen) return;
 		if (e.key === 'n') {
 			e.preventDefault();
 			addOpen = true;
@@ -260,6 +262,7 @@
 	<h1 class="text-xl font-bold tracking-tight">Your spools</h1>
 	<div class="flex items-center gap-2">
 		<NfcScanButton
+			onLocation={(id) => (filter = { ...filter, location_id: id })}
 			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		/>
 		<button
@@ -557,4 +560,12 @@
 	+ Add spool
 </button>
 
-<AddSpoolModal bind:open={addOpen} {materials} {locations} {onCreated} {onMerged} />
+<AddSpoolModal
+	bind:open={addOpen}
+	{materials}
+	{locations}
+	{onCreated}
+	{onMerged}
+	onImportOrder={() => (orderOpen = true)}
+/>
+<OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />

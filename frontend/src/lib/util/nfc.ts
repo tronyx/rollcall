@@ -104,6 +104,39 @@ export function spoolIdFromRecords(
 	return null;
 }
 
+/** The address a location's tag holds: the spool list, showing what's there. */
+export function locationTagUrl(id: string, origin: string, base: string): string {
+	return `${origin}${base.replace(/\/+$/, '')}/?location_id=${id}`;
+}
+
+/** The location a tag's text points at: a location tag's address on this Rollcall. */
+export function locationIdFrom(text: string, origin: string, base: string): string | null {
+	let url: URL;
+	try {
+		url = new URL(text.trim());
+	} catch {
+		return null;
+	}
+	if (url.origin !== origin) return null;
+	const path = url.pathname.replace(/\/+$/, '');
+	if (path !== base.replace(/\/+$/, '')) return null;
+	const id = url.searchParams.get('location_id') ?? '';
+	return UUID.test(id) ? id.toLowerCase() : null;
+}
+
+/** The location a tag's records point at, if any. */
+export function locationIdFromRecords(
+	records: NdefRecord[],
+	origin: string,
+	base: string
+): string | null {
+	for (const text of recordTexts(records)) {
+		const id = locationIdFrom(text, origin, base);
+		if (id) return id;
+	}
+	return null;
+}
+
 /** Whether a tag is an OpenSpool tag that Rollcall didn't write, so it has no spool. */
 export function isForeignOpenSpool(records: NdefRecord[]): boolean {
 	return recordTexts(records).some((t) => {
