@@ -150,7 +150,7 @@
 					? 'bg-orange-700 text-white'
 					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 			>
-				{r}<span class="sm:hidden"> mo</span><span class="hidden sm:inline"> months</span>
+				{r}&nbsp;<span class="sm:hidden">mo</span><span class="hidden sm:inline">months</span>
 			</button>
 		{/each}
 	</div>

@@ -70,10 +70,10 @@
 <header class="mb-4 flex items-center justify-between gap-2 print:hidden">
 	<a
 		href={resolve('/')}
-		class="flex items-center gap-2 rounded-lg text-xl font-bold tracking-tight"
+		class="flex shrink-0 items-center gap-2 rounded-lg text-xl font-bold tracking-tight"
 		aria-label="Rollcall, your spools"
 	>
-		<img src={asset('logo-mark.svg')} alt="" class="h-8 w-auto" />
+		<img src={asset('logo-mark.svg')} alt="" class="h-8 w-8 shrink-0" />
 		<span class="hidden sm:inline">Rollcall</span>
 	</a>
 	<nav aria-label="Pages">
