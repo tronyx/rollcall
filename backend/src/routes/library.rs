@@ -1,0 +1,597 @@
+//! The model library: `/api/models` and `/api/model-files`.
+
+use crate::{
+    AppState,
+    auth::{Admin, CurrentUser},
+    error::{AppError, AppResult},
+    model_files,
+    models::{
+        DuplicateFiles, LibraryModel, LibraryModelDetail, LibraryScan, ModelBatch, ModelFacets,
+        ModelFilter, SaveModel, sniff_image,
+    },
+    repo::library::{self, NewFile},
+};
+use axum::{
+    Json, Router,
+    body::{Body, Bytes},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::{Path as FsPath, PathBuf};
+use tokio::io::AsyncWriteExt;
+use uuid::Uuid;
+
+/// The most one upload may hold, all files together.
+pub const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024;
+/// A thumbnail is a small picture.
+const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/models",
+            get(list)
+                .post(upload)
+                .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+        )
+        .route("/models/facets", get(facets))
+        .route("/models/duplicates", get(duplicates))
+        .route("/models/scan", post(scan))
+        .route("/models/batch", post(batch))
+        .route("/models/{id}", get(show).put(update).delete(remove))
+        .route(
+            "/models/{id}/files",
+            post(add_files).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+        )
+        .route(
+            "/models/{id}/thumbnail",
+            get(thumbnail)
+                .put(set_thumbnail)
+                .delete(clear_thumbnail)
+                .layer(DefaultBodyLimit::max(MAX_THUMBNAIL_BYTES)),
+        )
+        .route("/models/{id}/download", get(download_all))
+        .route("/model-files/{id}", axum::routing::delete(remove_file))
+        .route("/model-files/{id}/file", get(file))
+}
+
+fn bad(msg: impl Into<String>) -> AppError {
+    AppError::BadRequest(msg.into())
+}
+
+async fn list(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Query(f): Query<ModelFilter>,
+) -> AppResult<Json<Vec<LibraryModel>>> {
+    Ok(Json(library::list(&s.pool, me.id, &f).await?))
+}
+
+async fn show(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<LibraryModelDetail>> {
+    Ok(Json(library::get(&s.pool, me.id, id).await?))
+}
+
+async fn update(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<SaveModel>,
+) -> AppResult<Json<LibraryModel>> {
+    Ok(Json(library::update(&s.pool, me.id, id, body).await?))
+}
+
+async fn remove(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    library::delete(&s.pool, me.id, &s.uploads, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn facets(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<ModelFacets>> {
+    Ok(Json(library::facets(&s.pool, me.id).await?))
+}
+
+async fn duplicates(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Vec<DuplicateFiles>>> {
+    Ok(Json(library::duplicates(&s.pool, me.id).await?))
+}
+
+/// Reads the library folder into the admin's library.
+async fn scan(State(s): State<AppState>, Admin(me): Admin) -> AppResult<Json<LibraryScan>> {
+    Ok(Json(
+        library::scan(&s.pool, me.id, &s.uploads, &s.library).await?,
+    ))
+}
+
+#[derive(Serialize)]
+struct BatchDone {
+    changed: usize,
+}
+
+async fn batch(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<ModelBatch>,
+) -> AppResult<Json<BatchDone>> {
+    Ok(Json(BatchDone {
+        changed: library::batch(&s.pool, me.id, &s.uploads, &body).await?,
+    }))
+}
+
+/// Files saved from one upload, removed again if the upload fails.
+#[derive(Default)]
+struct Saved {
+    dir: PathBuf,
+    files: Vec<NewFile>,
+    picture: Option<Vec<u8>>,
+    /// The first file's name, for the model's name.
+    first_name: Option<String>,
+}
+
+impl Saved {
+    async fn discard(&self) {
+        for f in &self.files {
+            let _ = tokio::fs::remove_file(self.dir.join(&f.file_name)).await;
+        }
+    }
+}
+
+/// Streams one file field to disk, then keeps its model files: a model
+/// file as is, a ZIP unpacked.
+async fn save_field(
+    field: &mut axum::extract::multipart::Field<'_>,
+    saved: &mut Saved,
+) -> AppResult<()> {
+    let original = field
+        .file_name()
+        .map(str::to_string)
+        .filter(|n| !n.trim().is_empty())
+        .ok_or_else(|| bad("each file needs a name"))?;
+    let format = model_files::format_of(&original);
+    let zip = model_files::is_zip(&original);
+    if format.is_none() && !zip {
+        return Err(bad(format!(
+            "{} isn't an STL, 3MF, OBJ, STEP or ZIP file",
+            model_files::base_name(&original)
+        )));
+    }
+    let id = Uuid::now_v7();
+    let partial = saved.dir.join(format!(".{id}.part"));
+    let mut out = tokio::fs::File::create(&partial)
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?;
+    let mut hasher = Sha256::new();
+    let mut size = 0u64;
+    let written: AppResult<()> = async {
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|e| bad(format!("could not read the upload: {e}")))?
+        {
+            size += chunk.len() as u64;
+            hasher.update(&chunk);
+            out.write_all(&chunk)
+                .await
+                .map_err(|e| AppError::Internal(e.into()))?;
+        }
+        out.flush()
+            .await
+            .map_err(|e| AppError::Internal(e.into()))?;
+        Ok(())
+    }
+    .await;
+    drop(out);
+    let result: AppResult<()> = async {
+        match written {
+            Err(e) => Err(e),
+            Ok(()) if size == 0 => Err(bad(format!(
+                "{} is empty",
+                model_files::base_name(&original)
+            ))),
+            Ok(()) if zip => {
+                let (p, d) = (partial.clone(), saved.dir.clone());
+                let unpacked = tokio::task::spawn_blocking(move || model_files::unpack_zip(&p, &d))
+                    .await
+                    .map_err(anyhow::Error::from)?
+                    .map_err(|e| bad(format!("{}: {e:#}", model_files::base_name(&original))))?;
+                if unpacked.files.is_empty() {
+                    Err(bad(format!(
+                        "{} has no STL, 3MF, OBJ or STEP files in it",
+                        model_files::base_name(&original)
+                    )))
+                } else {
+                    saved
+                        .files
+                        .extend(unpacked.files.into_iter().map(|u| NewFile {
+                            source: "upload",
+                            file_name: u.file_name,
+                            original_name: u.original_name,
+                            format: u.format,
+                            size: u.size,
+                            sha256: u.sha256,
+                        }));
+                    if saved.picture.is_none() {
+                        saved.picture = unpacked.image;
+                    }
+                    Ok(())
+                }
+            }
+            Ok(()) => {
+                let format = format.unwrap_or("stl");
+                let p = partial.clone();
+                let is_zip = tokio::task::spawn_blocking(move || model_files::looks_like_zip(&p))
+                    .await
+                    .unwrap_or(false);
+                if format == "3mf" && !is_zip {
+                    Err(bad(format!(
+                        "{} isn't a 3MF file",
+                        model_files::base_name(&original)
+                    )))
+                } else {
+                    let file_name = format!("{id}.{format}");
+                    tokio::fs::rename(&partial, saved.dir.join(&file_name))
+                        .await
+                        .map_err(|e| AppError::Internal(e.into()))?;
+                    saved.files.push(NewFile {
+                        source: "upload",
+                        file_name,
+                        original_name: model_files::base_name(&original).to_string(),
+                        format,
+                        size,
+                        sha256: model_files::hex(&hasher.finalize()),
+                    });
+                    Ok(())
+                }
+            }
+        }
+    }
+    .await;
+    let _ = tokio::fs::remove_file(&partial).await;
+    if saved.first_name.is_none() {
+        saved.first_name = Some(original);
+    }
+    result
+}
+
+/// Reads an upload's files, and its `name` field if there is one.
+async fn read_upload(dir: PathBuf, mut form: Multipart) -> AppResult<(Saved, Option<String>)> {
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?;
+    let mut saved = Saved {
+        dir,
+        ..Default::default()
+    };
+    let mut name = None;
+    let result: AppResult<()> = async {
+        while let Some(mut field) = form
+            .next_field()
+            .await
+            .map_err(|e| bad(format!("could not read the upload: {e}")))?
+        {
+            match field.name().unwrap_or_default() {
+                "file" | "files" => save_field(&mut field, &mut saved).await?,
+                "name" => name = Some(field.text().await.map_err(|e| bad(e.to_string()))?),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    .await;
+    if let Err(e) = result {
+        saved.discard().await;
+        return Err(e);
+    }
+    if saved.files.is_empty() {
+        return Err(bad("no files were uploaded"));
+    }
+    Ok((saved, name))
+}
+
+/// The picture for new files: one from a ZIP, or the one inside a 3MF.
+async fn picture(s: &AppState, saved: &Saved) -> Option<String> {
+    match &saved.picture {
+        Some(bytes) => library::save_picture(&s.uploads, bytes).await,
+        None => library::first_thumbnail(&s.uploads, &s.library, &saved.files).await,
+    }
+}
+
+/// `POST /api/models` as `multipart/form-data`: one or more `file` fields
+/// (STL, 3MF, OBJ, STEP, or a ZIP of them) and an optional `name`. They
+/// become one new model.
+async fn upload(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    form: Multipart,
+) -> AppResult<(StatusCode, Json<LibraryModelDetail>)> {
+    let (saved, name) = read_upload(library::dir(&s.uploads), form).await?;
+    let name = name
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| model_files::model_name(saved.first_name.as_deref().unwrap_or("")));
+    let thumb = picture(&s, &saved).await;
+    match library::create(&s.pool, me.id, &name, &saved.files, thumb.clone(), None).await {
+        Ok(id) => Ok((
+            StatusCode::CREATED,
+            Json(library::get(&s.pool, me.id, id).await?),
+        )),
+        Err(e) => {
+            saved.discard().await;
+            if let Some(t) = thumb {
+                let _ = tokio::fs::remove_file(library::dir(&s.uploads).join(t)).await;
+            }
+            Err(e)
+        }
+    }
+}
+
+/// `POST /api/models/{id}/files`: more files for a model.
+async fn add_files(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    form: Multipart,
+) -> AppResult<Json<LibraryModelDetail>> {
+    // Not found before reading a large upload.
+    library::summary(&s.pool, me.id, id).await?;
+    let (saved, _) = read_upload(library::dir(&s.uploads), form).await?;
+    let thumb = picture(&s, &saved).await;
+    if let Err(e) = library::add_files(&s.pool, me.id, &s.uploads, id, &saved.files, thumb).await {
+        saved.discard().await;
+        return Err(e);
+    }
+    Ok(Json(library::get(&s.pool, me.id, id).await?))
+}
+
+async fn thumbnail(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Response> {
+    let name = library::thumbnail(&s.pool, me.id, id)
+        .await?
+        .ok_or(AppError::NotFound("thumbnail"))?;
+    let bytes = tokio::fs::read(library::dir(&s.uploads).join(&name))
+        .await
+        .map_err(|_| AppError::NotFound("thumbnail"))?;
+    let (content_type, _) = sniff_image(&bytes).ok_or(AppError::NotFound("thumbnail"))?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, content_type)
+        .header(
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox",
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| AppError::Internal(e.into()))
+}
+
+/// `PUT /api/models/{id}/thumbnail` with the picture as the body: one the
+/// browser drew from the 3D view, or one of your own.
+async fn set_thumbnail(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    body: Bytes,
+) -> AppResult<Json<LibraryModel>> {
+    let (_, ext) =
+        sniff_image(&body).ok_or_else(|| bad("that isn't a JPEG, PNG, WebP, GIF or AVIF image"))?;
+    Ok(Json(
+        library::set_thumbnail(&s.pool, me.id, &s.uploads, id, &body, ext).await?,
+    ))
+}
+
+async fn clear_thumbnail(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    library::clear_thumbnail(&s.pool, me.id, &s.uploads, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A file name that's safe inside a quoted header value.
+fn header_name(name: &str) -> String {
+    let base = model_files::base_name(name);
+    let clean: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || " .-_()".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if clean.trim().is_empty() {
+        "model".into()
+    } else {
+        clean
+    }
+}
+
+fn content_type(format: &str) -> &'static str {
+    match format {
+        "stl" => "model/stl",
+        "3mf" => "model/3mf",
+        "obj" => "model/obj",
+        "step" | "stp" => "model/step",
+        _ => "application/octet-stream",
+    }
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    #[serde(default)]
+    download: bool,
+}
+
+async fn stream(path: &FsPath, content_type: &str, name: Option<&str>) -> AppResult<Response> {
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|_| AppError::NotFound("file"))?;
+    let len = file
+        .metadata()
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?
+        .len();
+    let mut r = Response::builder()
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_LENGTH, len)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox",
+        )
+        .header(header::CACHE_CONTROL, "private, no-cache");
+    if let Some(n) = name {
+        r = r.header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", header_name(n)),
+        );
+    }
+    r.body(Body::from_stream(tokio_util::io::ReaderStream::new(file)))
+        .map_err(|e| AppError::Internal(e.into()))
+}
+
+/// One file, for the 3D view or (with `?download=true`) to save.
+async fn file(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Query(fq): Query<FileQuery>,
+) -> AppResult<Response> {
+    let (f, name) = library::file(&s.pool, me.id, id).await?;
+    let path =
+        library::file_path(&s.uploads, &s.library, &f, &name).ok_or(AppError::NotFound("file"))?;
+    stream(
+        &path,
+        content_type(&f.format),
+        fq.download.then_some(f.original_name.as_str()),
+    )
+    .await
+}
+
+async fn remove_file(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    library::delete_file(&s.pool, me.id, &s.uploads, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// All of a model's files in one ZIP.
+async fn download_all(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Response> {
+    let (name, files) = library::files_of(&s.pool, me.id, &s.uploads, &s.library, id).await?;
+    if files.is_empty() {
+        return Err(bad("this model has no files"));
+    }
+    let dir = library::dir(&s.uploads);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?;
+    let tmp = dir.join(format!(".{}.download", Uuid::now_v7()));
+    let entries: Vec<(String, String, Option<PathBuf>)> = files
+        .into_iter()
+        .map(|(f, p)| (f.original_name, f.format, p))
+        .collect();
+    let path = tmp.clone();
+    let written = tokio::task::spawn_blocking(move || write_zip(&path, &entries))
+        .await
+        .map_err(anyhow::Error::from)?;
+    if let Err(e) = written {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(AppError::Internal(e));
+    }
+    let file = tokio::fs::File::open(&tmp)
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?;
+    let len = file
+        .metadata()
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?
+        .len();
+    // The open file stays readable after its name is gone.
+    let _ = tokio::fs::remove_file(&tmp).await;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_LENGTH, len.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}.zip\"", header_name(&name)),
+            ),
+        ],
+        Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+    )
+        .into_response())
+}
+
+fn write_zip(path: &FsPath, entries: &[(String, String, Option<PathBuf>)]) -> anyhow::Result<()> {
+    let file = std::fs::File::create(path)?;
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
+    let mut used = std::collections::HashSet::new();
+    for (original, format, path) in entries {
+        let Some(path) = path else { continue };
+        let Ok(mut f) = std::fs::File::open(path) else {
+            tracing::warn!("download: skipping missing file {}", path.display());
+            continue;
+        };
+        // Paths from a ZIP keep their folders; never one that climbs out.
+        let clean: Vec<&str> = original
+            .split(['/', '\\'])
+            .filter(|p| !p.is_empty() && *p != "." && *p != "..")
+            .collect();
+        let base = if clean.is_empty() {
+            format!("model.{format}")
+        } else {
+            clean.join("/")
+        };
+        let mut entry = base.clone();
+        let mut n = 1;
+        while !used.insert(entry.clone()) {
+            n += 1;
+            entry = match base.rsplit_once('.') {
+                Some((stem, ext)) => format!("{stem} ({n}).{ext}"),
+                None => format!("{base} ({n})"),
+            };
+        }
+        // A 3MF is compressed already.
+        let method = if format == "3mf" {
+            zip::CompressionMethod::Stored
+        } else {
+            zip::CompressionMethod::Deflated
+        };
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(method)
+            .large_file(true);
+        zip.start_file(entry, options)?;
+        std::io::copy(&mut f, &mut zip)?;
+    }
+    use std::io::Write;
+    zip.finish()?.flush()?;
+    Ok(())
+}

@@ -1071,3 +1071,97 @@ export interface ScanResult {
 	/** Your spools of that filament that aren't used up, fullest first. */
 	spools: Spool[];
 }
+
+/** A model in your library: one or more printable files. */
+export interface LibraryModel {
+	id: string;
+	name: string;
+	designer: string | null;
+	source_url: string | null;
+	license: string | null;
+	notes: string | null;
+	parent_id: string | null;
+	/** Where a scan found it in the library folder. */
+	library_path: string | null;
+	file_count: number;
+	size_bytes: number;
+	created_at: string;
+	updated_at: string;
+	/** `/api/models/{id}/thumbnail?v=…`, under the base path via `serverUrl`. */
+	thumbnail_url: string | null;
+	tags: string[];
+	/** Like `["3mf", "stl"]`. */
+	formats: string[];
+}
+
+export interface ModelFile {
+	id: string;
+	model_id: string;
+	source: 'upload' | 'library';
+	original_name: string;
+	format: string;
+	size_bytes: number;
+	sha256: string;
+	created_at: string;
+	/** `/api/model-files/{id}/file`. */
+	url: string;
+}
+
+export interface LibraryModelDetail extends LibraryModel {
+	parent_name: string | null;
+	files: ModelFile[];
+	children: LibraryModel[];
+}
+
+export interface SaveModel {
+	name: string;
+	designer: string | null;
+	source_url: string | null;
+	license: string | null;
+	notes: string | null;
+	parent_id: string | null;
+	tags: string[];
+}
+
+export interface ModelFilter {
+	q?: string;
+	tag?: string;
+	designer?: string;
+	license?: string;
+	format?: string;
+	parent_id?: string;
+	sort?: 'name' | 'newest' | 'oldest' | 'size';
+}
+
+export interface FacetCount {
+	name: string;
+	count: number;
+}
+
+export interface ModelFacets {
+	tags: FacetCount[];
+	designers: FacetCount[];
+	licenses: FacetCount[];
+}
+
+export interface DuplicateFiles {
+	sha256: string;
+	size_bytes: number;
+	files: { id: string; model_id: string; model_name: string; original_name: string }[];
+}
+
+export interface ModelBatch {
+	ids: string[];
+	add_tags?: string[];
+	remove_tags?: string[];
+	designer?: string;
+	license?: string;
+	delete?: boolean;
+}
+
+export interface LibraryScan {
+	models_added: number;
+	files_added: number;
+	files_removed: number;
+	problems: string[];
+}

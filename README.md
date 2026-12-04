@@ -37,6 +37,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - 🧰 **Printers and equipment**: add your printers, then the nozzles, AMS units, dryers, build plates, tools, and spares for each one, with brand, quantity, and how you got them, filtered by brand and printer.
 - 📷 **Photos**: add your own photos to spools, filaments, equipment, and accessories, with captions.
 - 🧾 **Print logging**: Rollcall connects to Bambu Lab, Klipper (Moonraker) and Prusa (PrusaLink) printers on your network and takes each print's filament off the spool in the slot or on the tool it used, even for a print stopped partway. For other printers, OrcaSlicer and Bambu Studio send each print's filament use through a small script.
+- 🧊 **Model library**: keep your STL, 3MF, OBJ and STEP files with a 3D view, pictures, designer, license, tags and parts, from uploads or a folder Rollcall scans, with search, duplicate finding and one-click ZIP downloads.
 - 🧵 **Spool page**: the full weight history, and editing of the spool and its filament.
 - 🔐 **Accounts**: each account has its own inventory, and you can share a location with other accounts to view, or to edit and add spools. Sign in with a username and password. The first account is the admin, who decides whether people can register and manages the others. API tokens let scripts, such as the print logger, sign in.
 - ⚙️ **Settings**: your locations, the low-stock threshold, and the default currency.

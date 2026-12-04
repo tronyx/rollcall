@@ -329,6 +329,12 @@
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-xl font-bold tracking-tight">Prints</h1>
+	<a
+		href={resolve('/models')}
+		class="ml-auto text-sm font-semibold text-orange-700 sm:hidden dark:text-orange-400"
+	>
+		Models →
+	</a>
 	<button
 		type="button"
 		onclick={() => fileInput?.click()}

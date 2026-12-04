@@ -2,7 +2,9 @@
 //! three databases can restore. That also makes a backup the way to move
 //! Rollcall from one database to another.
 //!
-//! The zip holds `rollcall.json` (the rows, as JSON) and `photos/<file>`.
+//! The zip holds `rollcall.json` (the rows, as JSON), `photos/<file>`, and
+//! `models/<file>` for uploaded model files and thumbnails. Files a library
+//! scan found stay in the library folder and aren't copied.
 //! Backups are written to `BACKUP_DIR`, on a schedule the admin sets, and
 //! made or restored from Settings or with `rollcall backup` and
 //! `rollcall restore FILE`.
@@ -383,6 +385,41 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "models",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("designer", Kind::Text),
+            ("source_url", Kind::Text),
+            ("license", Kind::Text),
+            ("notes", Kind::Text),
+            ("parent_id", Kind::Uuid),
+            ("thumbnail", Kind::Text),
+            ("library_path", Kind::Text),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "model_tags",
+        columns: &[("model_id", Kind::Uuid), ("tag", Kind::Text)],
+    },
+    Table {
+        name: "model_files",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("model_id", Kind::Uuid),
+            ("source", Kind::Text),
+            ("file_name", Kind::Text),
+            ("original_name", Kind::Text),
+            ("format", Kind::Text),
+            ("size_bytes", Kind::I64),
+            ("sha256", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "projects",
         columns: &[
             ("id", Kind::Uuid),
@@ -676,6 +713,27 @@ fn photo_name_ok(name: &str) -> bool {
     })
 }
 
+/// The uploaded model files and thumbnails, as `models/<file>`.
+fn model_files(data: &Data) -> Vec<String> {
+    let files = data
+        .tables
+        .get("model_files")
+        .into_iter()
+        .flatten()
+        .filter(|r| r.get("source").and_then(Value::as_str) == Some("upload"));
+    let names = files.filter_map(|r| r.get("file_name")?.as_str()).chain(
+        data.tables
+            .get("models")
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.get("thumbnail")?.as_str()),
+    );
+    names
+        .filter(|n| photo_name_ok(n))
+        .map(|n| format!("models/{n}"))
+        .collect()
+}
+
 /// Backup files are named for when they were made, in UTC.
 pub fn backup_name_ok(name: &str) -> bool {
     name.strip_prefix("rollcall-backup-")
@@ -692,10 +750,11 @@ pub async fn create(db: &Db, uploads: &Path, dir: &Path) -> Result<BackupFile> {
         .await
         .with_context(|| format!("creating BACKUP_DIR {}", dir.display()))?;
     let data = read_tables(db).await?;
-    let photos: Vec<String> = data.tables["photos"]
+    let mut photos: Vec<String> = data.tables["photos"]
         .iter()
         .filter_map(|r| r.get("file_name")?.as_str().map(str::to_string))
         .collect();
+    photos.extend(model_files(&data));
     let mut name = format!(
         "rollcall-backup-{}.zip",
         data.created_at.format("%Y%m%d-%H%M%S")
@@ -749,13 +808,19 @@ fn write_zip(path: &Path, data: &Data, uploads: &Path, photos: &[String]) -> Res
     let stored = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
         .large_file(true);
+    // Model files are `models/<file>`, in a folder of their own.
     for name in photos {
+        let zip_name = if name.starts_with("models/") {
+            name.clone()
+        } else {
+            format!("photos/{name}")
+        };
         match std::fs::File::open(uploads.join(name)) {
             Ok(mut f) => {
-                zip.start_file(format!("photos/{name}"), stored)?;
+                zip.start_file(zip_name, stored)?;
                 std::io::copy(&mut f, &mut zip)?;
             }
-            Err(e) => tracing::warn!("backup: skipping photo {name}: {e}"),
+            Err(e) => tracing::warn!("backup: skipping {name}: {e}"),
         }
     }
     zip.finish()?.flush()?;
@@ -830,6 +895,9 @@ pub async fn restore(db: &Db, uploads: &Path, path: &Path) -> AppResult<Restored
 
     if let Err(e) = crate::repo::photos::remove_orphan_files(db, uploads).await {
         tracing::warn!("restore: could not clean up old photo files: {e}");
+    }
+    if let Err(e) = crate::repo::library::remove_orphan_files(db, uploads).await {
+        tracing::warn!("restore: could not clean up old model files: {e}");
     }
     let count = |t: &str| data.tables.get(t).map_or(0, Vec::len);
     let restored = Restored {
@@ -945,6 +1013,33 @@ fn check(data: &Data) -> Result<Rows> {
             bail!("this backup has a photo with an unexpected file name ({name})");
         }
     }
+    let model_rows = data
+        .tables
+        .get("model_files")
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for row in model_rows {
+        let name = row.get("file_name").and_then(Value::as_str).unwrap_or("");
+        let ok = match row.get("source").and_then(Value::as_str) {
+            Some("upload") => photo_name_ok(name),
+            _ => crate::model_files::safe_relative(name).is_some(),
+        };
+        if !ok {
+            bail!("this backup has a model file with an unexpected name ({name})");
+        }
+    }
+    for row in data
+        .tables
+        .get("models")
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        if let Some(name) = row.get("thumbnail").and_then(Value::as_str)
+            && !photo_name_ok(name)
+        {
+            bail!("this backup has a model picture with an unexpected name ({name})");
+        }
+    }
     Ok(out)
 }
 
@@ -1013,14 +1108,19 @@ fn extract_photos(path: &Path, uploads: &Path) -> Result<usize> {
         let mut entry = zip.by_index(i)?;
         // A name that isn't valid text can't be one of ours.
         let Ok(full) = entry.name() else { continue };
-        let Some(name) = full.strip_prefix("photos/").map(str::to_string) else {
+        let (dir, name) = if let Some(n) = full.strip_prefix("photos/") {
+            (uploads.to_path_buf(), n.to_string())
+        } else if let Some(n) = full.strip_prefix("models/") {
+            (uploads.join("models"), n.to_string())
+        } else {
             continue;
         };
         if !photo_name_ok(&name) || !entry.is_file() {
             continue;
         }
-        let target = uploads.join(&name);
-        let tmp = uploads.join(format!(".{name}.restoring"));
+        std::fs::create_dir_all(&dir)?;
+        let target = dir.join(&name);
+        let tmp = dir.join(format!(".{name}.restoring"));
         let mut out = std::fs::File::create(&tmp)?;
         std::io::copy(&mut entry, &mut out)?;
         out.sync_all()?;

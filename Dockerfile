@@ -39,7 +39,7 @@ RUN apt-get update \
  && setpriv --version \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --user-group rollcall \
- && mkdir -p /app/uploads /app/data \
+ && mkdir -p /app/uploads /app/data /app/library \
  && chown 10001:10001 /app/uploads /app/data
 COPY --from=backend /usr/local/bin/rollcall /usr/local/lib/rollcall/rollcall
 # `rollcall` runs the server, and `docker exec ... rollcall reset-password`,
@@ -49,11 +49,12 @@ COPY --from=frontend /src/frontend/build /app/static
 ENV BIND_ADDR=0.0.0.0:8080 \
     STATIC_DIR=/app/static \
     UPLOAD_DIR=/app/uploads \
+    LIBRARY_DIR=/app/library \
     BACKUP_DIR=/app/data/backups \
     CATALOG_CACHE=/app/data/catalog.json.gz \
     LOG_DIR=/app/data/logs \
     RUST_LOG=rollcall=info,tower_http=info
-# Your uploaded photos, and the database file when DATABASE_URL is SQLite
+# Your uploaded photos and model files, and the database file when DATABASE_URL is SQLite
 # (sqlite:///app/data/rollcall.db). Mount volumes here so they outlive the container.
 VOLUME /app/uploads /app/data
 # Starts as root only to hand the folders above to PUID:PGID (10001 unless

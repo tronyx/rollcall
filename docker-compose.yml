@@ -62,6 +62,9 @@ services:
       - uploads:/app/uploads
       # Backups, logs and the catalog cache.
       - data:/app/data
+      # Optional: a folder of STL/3MF files for Models › Scan library folder.
+      # Rollcall only reads it, so it can be mounted read-only.
+      # - /path/to/your/models:/app/library:ro
 
 volumes:
   pgdata:
