@@ -132,6 +132,7 @@ fn from_slice_info(xml: &str, plate: Option<u32>, profiles: &[String]) -> Sliced
         slicer: client.map(|v| format!("BambuStudio {v}")),
         printer: None,
         slots,
+        duration_s: None,
     }
 }
 

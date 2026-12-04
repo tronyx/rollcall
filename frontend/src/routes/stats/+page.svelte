@@ -3,7 +3,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { UsageGroup, UsageStats } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { costs, grams } from '#lib/util/format.ts';
+	import { costs, grams, money } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
 
 	const RANGES = [3, 6, 12, 24];
@@ -167,6 +167,13 @@
 				<div class="mt-1 text-2xl font-semibold tabular-nums">{costs(t.costs) || '–'}</div>
 				{#if !costs(t.costs) && t.grams}
 					<div class="mt-0.5 {muted}">Add purchase prices to spools to see it</div>
+				{/if}
+				{#if t.power_cost != null && t.power_currency}
+					<div class="mt-0.5 {muted}">
+						+ {money(t.power_cost, t.power_currency)} power over {t.hours} h
+					</div>
+				{:else if t.hours}
+					<div class="mt-0.5 {muted}">{t.hours} h printing</div>
 				{/if}
 			</div>
 			<div class={tile}>

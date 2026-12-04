@@ -60,11 +60,19 @@ pub async fn create_from_printer(
     } else {
         PrintOutcome::Failed
     };
+    // How long it really ran beats the slicer's estimate, unless a finished
+    // print took under half of it: Rollcall only saw it partway through.
+    let mut sliced = sliced.clone();
+    if let Some(s) = super::connections::job_seconds(pool, printer_id).await?
+        && !(finished && sliced.duration_s.is_some_and(|e| s * 2 < e))
+    {
+        sliced.duration_s = Some(s);
+    }
     let created = insert(
         pool,
         me,
         name,
-        sliced,
+        &sliced,
         fingerprint,
         Some(printer_id),
         spools,
@@ -120,8 +128,8 @@ async fn insert(
     tx.run(
         q(r#"
         INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at,
-                            printer_id, outcome)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                            printer_id, outcome, duration_s)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         "#)
         .bind(id)
         .bind(name)
@@ -131,7 +139,8 @@ async fn insert(
         .bind(me)
         .bind(now())
         .bind(printer_id)
-        .bind(outcome),
+        .bind(outcome)
+        .bind(sliced.duration_s.and_then(|d| i32::try_from(d).ok())),
     )
     .await?;
     for s in &sliced.slots {
@@ -193,6 +202,7 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
                 color_hex: s.color_hex.clone(),
             })
             .collect(),
+        duration_s: old.duration_s.map(i64::from),
     };
     let spools: HashMap<i16, Uuid> = slots
         .iter()
@@ -502,12 +512,14 @@ pub async fn create_needing_grams(
     } else {
         trays.to_vec()
     };
+    let seconds = super::connections::job_seconds(pool, printer_id).await?;
     let mut tx = pool.begin().await?;
     let id = new_id();
     tx.run(
         q(r#"
-        INSERT INTO prints (id, name, fingerprint, owner_id, created_at, printer_id, outcome)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO prints (id, name, fingerprint, owner_id, created_at, printer_id, outcome,
+                            duration_s)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         "#)
         .bind(id)
         .bind(name)
@@ -519,7 +531,8 @@ pub async fn create_needing_grams(
             PrintOutcome::Success
         } else {
             PrintOutcome::Failed
-        }),
+        })
+        .bind(seconds.and_then(|d| i32::try_from(d).ok())),
     )
     .await?;
     for (i, t) in trays.iter().enumerate() {
@@ -745,6 +758,8 @@ struct PrintRow {
     project_id: Option<Uuid>,
     project_name: Option<String>,
     outcome: PrintOutcome,
+    duration_s: Option<i32>,
+    power_w: Option<i32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -787,7 +802,8 @@ async fn load(
         .all(
             q(r#"
         SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.printer_id,
-               pr.name AS printer_name, p.project_id, pj.name AS project_name, p.outcome
+               pr.name AS printer_name, p.project_id, pj.name AS project_name, p.outcome,
+               p.duration_s, pr.power_w
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
         LEFT JOIN projects pj ON pj.id = p.project_id
@@ -833,6 +849,7 @@ async fn load(
         query = query.bind(p.id);
     }
     let rows: Vec<SlotJoin> = pool.all(query).await?;
+    let rate = super::power::rate(pool, me).await?;
     let slots: Vec<PrintSlot> = rows
         .into_iter()
         .map(|r| PrintSlot {
@@ -889,6 +906,11 @@ async fn load(
             project_id: p.project_id,
             project_name: p.project_name,
             outcome: p.outcome,
+            duration_s: p.duration_s,
+            power_cost: rate.cost(p.duration_s, p.power_w),
+            power_currency: rate
+                .cost(p.duration_s, p.power_w)
+                .map(|_| rate.currency.clone()),
         })
         .collect())
 }

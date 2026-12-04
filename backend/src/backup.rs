@@ -140,6 +140,7 @@ pub const TABLES: &[Table] = &[
             ("default_currency", Kind::Text),
             ("updated_at", Kind::Time),
             ("mcp_write", Kind::Bool),
+            ("electricity_rate", Kind::Dec),
         ],
     },
     Table {
@@ -179,6 +180,7 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("owner_id", Kind::Uuid),
             ("hardened_nozzle", Kind::Bool),
+            ("power_w", Kind::I32),
         ],
     },
     Table {
@@ -395,6 +397,7 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("project_id", Kind::Uuid),
             ("outcome", Kind::Text),
+            ("duration_s", Kind::I32),
         ],
     },
     Table {
@@ -409,6 +412,16 @@ pub const TABLES: &[Table] = &[
             ("status", Kind::Text),
             ("spool_id", Kind::Uuid),
             ("weight_event_id", Kind::I64),
+        ],
+    },
+    Table {
+        name: "project_filaments",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("project_id", Kind::Uuid),
+            ("filament_id", Kind::Uuid),
+            ("grams", Kind::Dec),
+            ("created_at", Kind::Time),
         ],
     },
     Table {

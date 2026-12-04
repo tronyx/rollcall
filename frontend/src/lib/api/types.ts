@@ -388,6 +388,8 @@ export interface Printer {
 	notes: string | null;
 	/** Fit for abrasive filament. */
 	hardened_nozzle: boolean;
+	/** What it draws while printing, in watts. */
+	power_w: number | null;
 }
 
 export type NewPrinter = Omit<Printer, 'id'>;
@@ -484,6 +486,8 @@ export interface SaveTunedSettings extends TunedValues {
 export interface AppSettings {
 	low_stock_threshold_g: number;
 	default_currency: string;
+	/** What a kWh costs, in `default_currency`; null leaves power out of costs. */
+	electricity_rate: number | null;
 }
 
 export type FieldSource =
@@ -631,6 +635,11 @@ export interface Print {
 	project_name: string | null;
 	/** A failed print still used its filament. */
 	outcome: PrintOutcome;
+	/** How long it ran (or the slicer's estimate), in seconds. */
+	duration_s: number | null;
+	/** What that time cost in electricity, in `power_currency`. */
+	power_cost: number | null;
+	power_currency: string | null;
 	slots: PrintSlot[];
 }
 
@@ -651,6 +660,27 @@ export interface Project {
 	/** Filament taken from spools for its prints. */
 	grams: number;
 	costs: Costs;
+	/** Hours its prints ran, of those with a known time. */
+	hours: number;
+	power_cost: number | null;
+	power_currency: string | null;
+}
+
+/** Filament a project is planned to need, against what's in stock. */
+export interface PlannedFilament {
+	filament_id: string;
+	grams: number;
+	brand_name: string;
+	material_code: string;
+	product_name: string | null;
+	color_name: string;
+	color_hex: string | null;
+	/** Taken by the project's prints so far. */
+	used_g: number;
+	/** Left on your spools of it. */
+	in_stock_g: number;
+	/** How much more you need than you have; 0 when you have enough. */
+	short_g: number;
 }
 
 export interface NewProject {
@@ -670,6 +700,11 @@ export interface UsageStats {
 		failed_costs: Costs;
 		/** Prints still waiting for a spool: not counted until one is picked. */
 		pending_prints: number;
+		/** Hours printed, of the prints with a known time. */
+		hours: number;
+		/** Electricity for those hours, in `power_currency`. */
+		power_cost: number | null;
+		power_currency: string | null;
 	};
 	/** Oldest first; "2026-11". */
 	months: { month: string; prints: number; grams: number; failed_grams: number; costs: Costs }[];

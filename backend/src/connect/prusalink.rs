@@ -165,6 +165,7 @@ pub fn sliced_from_meta(m: &Value) -> Option<SlicedPrint> {
             .and_then(Value::as_str)
             .map(str::to_string),
         slots,
+        duration_s: None,
     })
 }
 

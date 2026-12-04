@@ -6,7 +6,8 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
-	import { costs, dateTime, grams, money } from '#lib/util/format.ts';
+	import ProjectPlan from '#lib/components/ProjectPlan.svelte';
+	import { costs, dateTime, duration, grams, money } from '#lib/util/format.ts';
 	import { replaceState } from '$app/navigation';
 	import { gcodeSummary, printCost, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -34,6 +35,10 @@
 	let typed = $state<Record<string, number | null>>({});
 	let busy = $state<string | null>(null);
 	let confirmDelete = $state<string | null>(null);
+	// The print whose time is being changed, and the hours and minutes typed.
+	let timing = $state<string | null>(null);
+	let hours = $state<number | null>(null);
+	let minutes = $state<number | null>(null);
 
 	let fileInput = $state<HTMLInputElement>();
 	let uploading = $state(false);
@@ -86,6 +91,33 @@
 				outcome: change.failed !== undefined ? (change.failed ? 'failed' : 'success') : p.outcome
 			});
 			projects = await api.projects();
+			return updated;
+		});
+	}
+
+	function startTiming(p: Print) {
+		timing = p.id;
+		const m = Math.round((p.duration_s ?? 0) / 60);
+		hours = p.duration_s == null ? null : Math.floor(m / 60);
+		minutes = p.duration_s == null ? null : m % 60;
+	}
+
+	/** Saves how long the print ran; both fields empty clears it. */
+	async function saveTime(e: SubmitEvent, p: Print) {
+		e.preventDefault();
+		const empty = (v: number | null) => v === null || String(v).trim() === '';
+		const s =
+			empty(hours) && empty(minutes)
+				? null
+				: Math.round((Number(hours) || 0) * 3600 + (Number(minutes) || 0) * 60);
+		await act(p.id, async () => {
+			const updated = await api.updatePrint(p.id, {
+				project_id: p.project_id,
+				outcome: p.outcome,
+				duration_s: s
+			});
+			projects = await api.projects();
+			timing = null;
 			return updated;
 		});
 	}
@@ -453,6 +485,11 @@
 							? 'print'
 							: 'prints'}{#if project.failed_count}&nbsp;({project.failed_count} failed){/if}
 						· {grams(project.grams)}{#if costs(project.costs)}&nbsp;· {costs(project.costs)}{/if}
+						{#if project.hours}· {project.hours} h{/if}
+						{#if project.power_cost != null && project.power_currency}· {money(
+								project.power_cost,
+								project.power_currency
+							)} power{/if}
 					</p>
 				</div>
 				{#if confirmProjectDelete}
@@ -493,6 +530,9 @@
 				{/if}
 			</div>
 		{/if}
+		{#key project.id}
+			<ProjectPlan projectId={project.id} {spools} />
+		{/key}
 	</section>
 {/if}
 
@@ -557,11 +597,19 @@
 							{#if p.printer_name}· from {p.printer_name}{/if}
 							{#if p.slicer}· {p.slicer}{/if}
 							{#if p.printer_preset}· {p.printer_preset}{/if}
+							{#if p.duration_s != null}· {duration(p.duration_s)}{/if}
+
 							{#if printCost(p)}
 								{@const c = printCost(p)!}
 								·
 								<span title={c.partial ? 'Only the filament with a price' : undefined}>
 									{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)}
+								</span>
+							{/if}
+							{#if p.power_cost != null && p.power_currency}
+								·
+								<span title="Electricity, from the printer's watts and your rate per kWh">
+									{money(p.power_cost, p.power_currency)} power
 								</span>
 							{/if}
 						</p>
@@ -821,8 +869,58 @@
 						>
 							Print again
 						</button>
+						<button
+							type="button"
+							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							disabled={busy === p.id}
+							title="How long it ran, for what it cost in power."
+							onclick={() => (timing === p.id ? (timing = null) : startTiming(p))}
+						>
+							{p.duration_s == null ? 'Add time' : 'Change time'}
+						</button>
 					{/if}
 				</div>
+				{#if timing === p.id}
+					<form class="mt-2 flex flex-wrap items-end gap-2" onsubmit={(e) => saveTime(e, p)}>
+						<label class="w-20">
+							<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Hours</span>
+							<input
+								type="number"
+								inputmode="numeric"
+								min="0"
+								step="1"
+								bind:value={hours}
+								class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+							/>
+						</label>
+						<label class="w-20">
+							<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Minutes</span>
+							<input
+								type="number"
+								inputmode="numeric"
+								min="0"
+								max="59"
+								step="1"
+								bind:value={minutes}
+								class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+							/>
+						</label>
+						<button
+							type="submit"
+							disabled={busy === p.id}
+							class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+						>
+							Save
+						</button>
+						<button
+							type="button"
+							class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+							onclick={() => (timing = null)}
+						>
+							Cancel
+						</button>
+					</form>
+				{/if}
 			</li>
 		{/each}
 	</ul>
