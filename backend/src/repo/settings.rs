@@ -3,30 +3,41 @@ use crate::{
     error::{AppError, AppResult},
     models::{AppSettings, NewPrinter, Printer, trim_opt},
 };
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 const PRINTER_COLUMNS: &str =
-    "id, name, model, nozzle_diameter_mm, is_default, notes, hardened_nozzle";
+    "id, name, model, nozzle_diameter_mm, is_default, notes, hardened_nozzle, power_w";
 
 pub async fn get_settings(pool: &Db, me: Uuid) -> AppResult<AppSettings> {
     Ok(pool
         .one(
-            q("SELECT low_stock_threshold_g, default_currency FROM user_settings WHERE user_id = $1")
-                .bind(me),
+            q(
+                "SELECT low_stock_threshold_g, default_currency, electricity_rate \
+               FROM user_settings WHERE user_id = $1",
+            )
+            .bind(me),
         )
         .await?)
 }
 
 pub async fn update_settings(pool: &Db, me: Uuid, input: AppSettings) -> AppResult<AppSettings> {
+    if input.electricity_rate.is_some_and(|r| r < Decimal::ZERO) {
+        return Err(AppError::BadRequest(
+            "the electricity rate can't be negative".into(),
+        ));
+    }
     pool.run(
         q(r#"
-        UPDATE user_settings SET low_stock_threshold_g = $2, default_currency = $3, updated_at = $4
+        UPDATE user_settings SET low_stock_threshold_g = $2, default_currency = $3, updated_at = $4,
+                                 electricity_rate = $5
         WHERE user_id = $1
         "#)
         .bind(me)
         .bind(input.low_stock_threshold_g)
         .bind(input.default_currency.trim().to_uppercase())
-        .bind(now()),
+        .bind(now())
+        .bind(input.electricity_rate.map(|r| r.round_dp(4))),
     )
     .await?;
     get_settings(pool, me).await
@@ -58,6 +69,12 @@ pub async fn save_printer(
     }
     let model = trim_opt(input.model);
     let notes = trim_opt(input.notes);
+    let power_w = input.power_w.filter(|w| *w > 0);
+    if power_w.is_some_and(|w| w > 100_000) {
+        return Err(AppError::BadRequest(
+            "that's more watts than a printer draws".into(),
+        ));
+    }
     let at = now();
     let mut tx = pool.begin().await?;
     if input.is_default {
@@ -79,8 +96,8 @@ pub async fn save_printer(
                 q(r#"
                 INSERT INTO printers
                     (id, owner_id, name, model, nozzle_diameter_mm, is_default, notes,
-                     created_at, updated_at, hardened_nozzle)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
+                     created_at, updated_at, hardened_nozzle, power_w)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10)
                 "#)
                 .bind(id)
                 .bind(me)
@@ -90,7 +107,8 @@ pub async fn save_printer(
                 .bind(input.is_default)
                 .bind(&notes)
                 .bind(at)
-                .bind(input.hardened_nozzle),
+                .bind(input.hardened_nozzle)
+                .bind(power_w),
             )
             .await?;
             id
@@ -101,7 +119,7 @@ pub async fn save_printer(
                     q(r#"
             UPDATE printers
             SET name = $2, model = $3, nozzle_diameter_mm = $4, is_default = $5, notes = $6,
-                updated_at = $8, hardened_nozzle = $9
+                updated_at = $8, hardened_nozzle = $9, power_w = $10
             WHERE id = $1 AND owner_id = $7
             "#)
                     .bind(id)
@@ -112,7 +130,8 @@ pub async fn save_printer(
                     .bind(&notes)
                     .bind(me)
                     .bind(at)
-                    .bind(input.hardened_nozzle),
+                    .bind(input.hardened_nozzle)
+                    .bind(power_w),
                 )
                 .await?;
             if n == 0 {

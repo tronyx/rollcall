@@ -27,7 +27,8 @@
 		nozzle_diameter_mm: 0.4,
 		is_default: false,
 		notes: '',
-		hardened_nozzle: false
+		hardened_nozzle: false,
+		power_w: null
 	});
 	let editingId = $state<string | null>(null);
 	let form = $state<NewPrinter>(empty());
@@ -59,7 +60,8 @@
 			nozzle_diameter_mm: Number(form.nozzle_diameter_mm) || 0.4,
 			is_default: form.is_default,
 			notes: form.notes?.trim() || null,
-			hardened_nozzle: form.hardened_nozzle
+			hardened_nozzle: form.hardened_nozzle,
+			power_w: Number(form.power_w) > 0 ? Math.round(Number(form.power_w)) : null
 		};
 		try {
 			const added = editingId === 'new' ? await api.createPrinter(body) : null;
@@ -127,6 +129,18 @@
 				step="0.05"
 				min="0.1"
 				bind:value={form.nozzle_diameter_mm}
+				class="{input} mt-1"
+			/>
+		</label>
+		<label>
+			<span class={label}>Power while printing (W)</span>
+			<input
+				type="number"
+				inputmode="numeric"
+				step="1"
+				min="1"
+				bind:value={form.power_w}
+				placeholder="Bambu X1C: about 200"
 				class="{input} mt-1"
 			/>
 		</label>
@@ -236,7 +250,7 @@
 						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
 							{p.model ? `${p.model} · ` : ''}{p.nozzle_diameter_mm} mm{p.hardened_nozzle
 								? ' hardened'
-								: ''} nozzle · {itemCounts[p.id] ?? 0}
+								: ''} nozzle{p.power_w ? ` · ${p.power_w} W` : ''} · {itemCounts[p.id] ?? 0}
 							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
 						</p>
 					</button>

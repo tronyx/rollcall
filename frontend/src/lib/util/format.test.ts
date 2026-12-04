@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	changesSpoolCount,
+	duration,
 	money,
 	valueLeft,
 	netWeight,
@@ -136,5 +137,15 @@ describe('money', () => {
 		expect(
 			valueLeft({ purchase_price: null, initial_weight_g: 1000, remaining_weight_g: 250 })
 		).toBeNull();
+	});
+});
+
+describe('duration', () => {
+	it('reads like a clock', () => {
+		expect(duration(2700)).toBe('45 min');
+		expect(duration(7500)).toBe('2 h 5 min');
+		expect(duration(7200)).toBe('2 h');
+		expect(duration(97200)).toBe('1 d 3 h');
+		expect(duration(86400)).toBe('1 d');
 	});
 });

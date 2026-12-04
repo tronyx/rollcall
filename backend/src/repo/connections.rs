@@ -184,14 +184,37 @@ pub async fn job(pool: &Db, printer_id: Uuid) -> AppResult<(Option<String>, bool
 }
 
 pub async fn set_job(pool: &Db, printer_id: Uuid, key: &str, logged: bool) -> AppResult<()> {
+    // A new job starts its clock; the same one keeps it. `job_started_at` is
+    // set first, as MySQL reads columns set earlier in the same statement.
     pool.run(
-        q("UPDATE printer_connections SET job_key = $2, job_logged = $3 WHERE printer_id = $1")
-            .bind(printer_id)
-            .bind(key)
-            .bind(logged),
+        q(r#"
+        UPDATE printer_connections
+        SET job_started_at = CASE WHEN job_key = $2 THEN job_started_at ELSE $4 END,
+            job_key = $2, job_logged = $3
+        WHERE printer_id = $1
+        "#)
+        .bind(printer_id)
+        .bind(key)
+        .bind(logged)
+        .bind(now()),
     )
     .await?;
     Ok(())
+}
+
+/// How long the printer's current job has run, when Rollcall saw it start.
+/// None past a week, as that's a clock that missed the job's end.
+pub async fn job_seconds(pool: &Db, printer_id: Uuid) -> AppResult<Option<i64>> {
+    let started: Option<chrono::DateTime<chrono::Utc>> = pool
+        .scalar_opt(
+            q("SELECT job_started_at FROM printer_connections WHERE printer_id = $1")
+                .bind(printer_id),
+        )
+        .await?
+        .flatten();
+    Ok(started
+        .map(|t| (now() - t).num_seconds())
+        .filter(|s| (0..7 * 24 * 3600).contains(s)))
 }
 
 pub async fn slots(pool: &Db, printer_id: Uuid) -> AppResult<Vec<PrinterSlot>> {

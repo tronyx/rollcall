@@ -364,9 +364,19 @@ Under each print, pick a project for it, or **+ New project…** to start one. P
 
 **Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose.
 
+### ⚡ Power costs
+
+Give each printer its **Power while printing (W)** on the Printers page, and **Electricity per kWh** under **Settings › General** (in your default currency). Each print then shows how long it ran and what that cost in power, next to its filament cost, and projects and the Stats page add it up. A print from the slicer uses the default printer's watts.
+
+The time comes from the printer when it's connected and Rollcall saw the print start, and otherwise from the slicer's estimate in the G-code (OrcaSlicer, PrusaSlicer and Bambu Studio write one; update `rollcall-print.py` to send it). **Add time** or **Change time** on a print sets it by hand.
+
+### 🧮 Planned filament
+
+A project shows **Planned filament** when you pick it. **+ Plan a filament** adds one of your filaments with the grams the project needs, and each line shows how much its prints have used and how much is left on your spools of it. When what's still to print needs more than you have, it says how many grams short you are, so you can order before you start.
+
 ## 📊 Stats
 
-The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. Cost comes from each spool's purchase price, so spools without one add grams but no cost. A print waiting for a spool counts once you pick it.
+The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. Cost comes from each spool's purchase price, so spools without one add grams but no cost. With power costs set up, the cost adds the electricity and the hours printed. A print waiting for a spool counts once you pick it.
 
 ## 🔔 Notifications
 
@@ -558,13 +568,13 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
 | `POST /api/locations/batch` | Add `count` locations (at most 100) named "`name` 1", "`name` 2" and so on, from `start` (1 by default), otherwise like `POST /api/locations`; names you have are skipped |
 | `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |
-| `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers |
-| `GET`, `PUT /api/settings` | Low-stock threshold and default currency |
+| `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers, with `power_w` (watts while printing) |
+| `GET`, `PUT /api/settings` | Low-stock threshold, default currency and `electricity_rate` (per kWh; null leaves power out) |
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories. Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
 | `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body |
-| `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, and `grams` for one that has none yet) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome" }`, where `outcome` is `success` or `failed` |
+| `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, and `grams` for one that has none yet) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome", "duration_s" }`, where `outcome` is `success` or `failed` and `duration_s` (seconds; left out, it stays) how long it ran. Prints have `duration_s`, `power_cost` and `power_currency` |
 | `POST /api/prints/{id}/again` | Log a print once more, from the same spools |
 | `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is |
 | `GET /api/stats` | Dashboard numbers |
@@ -573,5 +583,6 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `POST /api/notifications/channels`; `PUT`, `DELETE /api/notifications/channels/{id}`; `POST .../{id}/test` | Where your notifications go. The token is never sent back; `token_set` says there is one |
 | `GET`, `PUT /api/admin/integrations` | The mail server and MQTT broker (admins) |
 | `GET /api/stats/usage?months=12` | What your prints used over the last 1 to 120 months: totals, by month, material, brand, printer and project |
-| `GET`, `POST /api/projects`; `GET`, `PUT`, `DELETE /api/projects/{id}` | Your projects: `{ "name", "notes", "archived" }`, with their print count, grams and costs. `GET /api/prints?project_id=` lists a project's prints |
+| `GET`, `POST /api/projects`; `GET`, `PUT`, `DELETE /api/projects/{id}` | Your projects: `{ "name", "notes", "archived" }`, with their print count, grams, costs, `hours` and `power_cost`. `GET /api/prints?project_id=` lists a project's prints |
+| `GET`, `PUT /api/projects/{id}/filaments` | What a project plans to use: `PUT` replaces it with `[{ "filament_id", "grams" }]`; each comes back with `used_g`, `in_stock_g` and `short_g` |
 | `GET /api/health` | Health check |

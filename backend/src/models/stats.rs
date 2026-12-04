@@ -42,6 +42,12 @@ pub struct UsageTotals {
     /// Prints with a slot that still needs a spool picked: their grams
     /// aren't counted until one is.
     pub pending_prints: i64,
+    /// Hours printed, of the prints with a known time.
+    pub hours: Decimal,
+    /// What those hours cost in electricity, in `power_currency`; None
+    /// without a rate in Settings or watts on the printers.
+    pub power_cost: Option<Decimal>,
+    pub power_currency: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
