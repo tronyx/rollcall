@@ -3,8 +3,8 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        CreateSpool, PhotoOwner, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment,
-        WeightEvent, WeightEventKind,
+        BatchAction, BatchFailure, BatchResult, CreateSpool, PhotoOwner, SpoolBatch, SpoolFilter,
+        SpoolView, UpdateSpool, WeightAdjustment, WeightEvent, WeightEventKind,
     },
     repo::{
         activity::{self, Action},
@@ -17,7 +17,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, RawQuery, State},
     http::{StatusCode, header},
     response::IntoResponse,
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -25,7 +25,9 @@ use uuid::Uuid;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/spools", get(list).post(create))
+        .route("/spools/batch", post(batch))
         .route("/spools/{id}", get(show).put(update).delete(remove))
+        .route("/spools/{id}/favorite", put(favorite))
         .route("/spools/{id}/weight", post(adjust_weight))
         .route("/spools/{id}/weight-events", get(history))
         .route("/spools/{id}/duplicates", get(duplicates))
@@ -143,6 +145,103 @@ async fn remove(
     activity::spool(&s.pool, Some(me.id), &before, Action::Deleted, None).await;
     photos::remove_files(&s.uploads, &files).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct FavoriteBody {
+    favorite: bool,
+}
+
+/// `PUT /api/spools/{id}/favorite`: star a spool, or take its star off.
+async fn favorite(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<FavoriteBody>,
+) -> AppResult<Json<SpoolView>> {
+    Ok(Json(
+        spools::set_favorite(&s.pool, me.id, id, body.favorite).await?,
+    ))
+}
+
+/// The most spools one batch changes.
+const MAX_BATCH: usize = 500;
+
+/// `POST /api/spools/batch`: moves, sets the status of, stars or deletes
+/// several spools. Each is changed as it would be on its own, so a spool
+/// you may only view is skipped and named in `failed`; the rest still change.
+async fn batch(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<SpoolBatch>,
+) -> AppResult<Json<BatchResult>> {
+    if body.ids.is_empty() || body.ids.len() > MAX_BATCH {
+        return Err(AppError::BadRequest(format!(
+            "Pick between 1 and {MAX_BATCH} spools."
+        )));
+    }
+    let mut ids = body.ids;
+    ids.sort();
+    ids.dedup();
+    let mut out = BatchResult::default();
+    for id in ids {
+        match batch_one(&s, me.id, id, &body.action).await {
+            Ok(()) => out.changed += 1,
+            Err(e) => {
+                let error = match e {
+                    AppError::Database(_) | AppError::Internal(_) => {
+                        tracing::error!("batch change to spool {id}: {e:#}");
+                        "Something went wrong changing it.".to_string()
+                    }
+                    e => e.to_string(),
+                };
+                out.failed.push(BatchFailure { id, error });
+            }
+        }
+    }
+    Ok(Json(out))
+}
+
+async fn batch_one(s: &AppState, me: Uuid, id: Uuid, action: &BatchAction) -> AppResult<()> {
+    let before = spools::get_spool(&s.pool, me, id).await?;
+    match action {
+        BatchAction::Favorite { favorite } => {
+            spools::set_favorite(&s.pool, me, id, *favorite).await?;
+        }
+        BatchAction::Move { location_id } => {
+            if before.location_id == *location_id {
+                return Ok(());
+            }
+            let mut change = spools::as_update(&before);
+            change.location_id = *location_id;
+            let after = spools::update_spool(&s.pool, me, id, change).await?;
+            if let Some((action, detail)) = activity::changes(&before, &after) {
+                activity::spool(&s.pool, Some(me), &after, action, Some(detail)).await;
+            }
+        }
+        BatchAction::Status { status } => {
+            if before.status == *status {
+                return Ok(());
+            }
+            let mut change = spools::as_update(&before);
+            change.status = *status;
+            let after = spools::update_spool(&s.pool, me, id, change).await?;
+            if let Some((action, detail)) = activity::changes(&before, &after) {
+                activity::spool(&s.pool, Some(me), &after, action, Some(detail)).await;
+            }
+        }
+        BatchAction::Delete => {
+            let owner = PhotoOwner {
+                spool_id: Some(id),
+                ..Default::default()
+            };
+            let files = photos::file_names(&s.pool, &owner).await?;
+            spools::delete_spool(&s.pool, me, id).await?;
+            activity::spool(&s.pool, Some(me), &before, Action::Deleted, None).await;
+            photos::remove_files(&s.uploads, &files).await;
+        }
+    }
+    Ok(())
 }
 
 /// `DELETE /api/spools/{id}/printer-tag`: forgets the printer RFID tag

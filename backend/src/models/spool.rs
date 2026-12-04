@@ -19,6 +19,8 @@ pub struct SpoolView {
     pub tare_weight_g: Option<Decimal>,
     /// A refill: filament without a spool of its own.
     pub is_refill: bool,
+    /// Starred, to find it quickly.
+    pub favorite: bool,
     /// How many spools this entry tracks. `initial_weight_g` and
     /// `remaining_weight_g` are totals across all of them.
     #[sqlx(try_from = "i32")]
@@ -117,6 +119,9 @@ pub struct SpoolFilter {
     /// Include empty and archived spools. Off by default.
     #[serde(default)]
     pub include_empty: bool,
+    /// Only starred spools.
+    #[serde(default)]
+    pub favorite: bool,
     /// Custom field filters, from `field.<id>=value` in the query string.
     #[serde(skip)]
     pub fields: Vec<(Uuid, String)>,
@@ -233,4 +238,41 @@ pub struct WeightEvent {
     pub print_name: Option<String>,
     pub note: Option<String>,
     pub created_at: DateTime<Utc>,
+}
+
+/// `POST /api/spools/batch`: one change to several spools.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SpoolBatch {
+    pub ids: Vec<Uuid>,
+    #[serde(flatten)]
+    pub action: BatchAction,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum BatchAction {
+    /// To a location, or none.
+    Move {
+        location_id: Option<Uuid>,
+    },
+    Status {
+        status: SpoolStatus,
+    },
+    Favorite {
+        favorite: bool,
+    },
+    Delete,
+}
+
+/// What a batch did: how many spools changed, and why any didn't.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct BatchResult {
+    pub changed: usize,
+    pub failed: Vec<BatchFailure>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchFailure {
+    pub id: Uuid,
+    pub error: String,
 }

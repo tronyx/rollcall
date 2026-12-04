@@ -11,7 +11,7 @@ export const SORTS: { value: SpoolSort; label: string }[] = [
 ];
 
 const TEXT = ['q', 'material_family', 'brand_id', 'location_id', 'color'] as const;
-const FLAGS = ['low_stock', 'include_empty'] as const;
+const FLAGS = ['low_stock', 'include_empty', 'favorite'] as const;
 
 /** The color chips on the dashboard, each a family of hues. */
 export const COLOR_FAMILIES = [
@@ -131,6 +131,7 @@ export function filtering(f: SpoolFilter): boolean {
 		f.color?.trim() ||
 		f.status ||
 		f.low_stock ||
+		f.favorite ||
 		f.fields
 	);
 }

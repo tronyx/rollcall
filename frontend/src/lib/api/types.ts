@@ -15,6 +15,8 @@ export interface Spool {
 	tare_weight_g: number | null;
 	/** Filament without a spool of its own. */
 	is_refill: boolean;
+	/** Starred, to find it quickly. */
+	favorite: boolean;
 	/** How many spools this entry tracks; the weights are totals across them. */
 	spool_count: number;
 	/** One spool's net weight. */
@@ -106,6 +108,8 @@ export interface SpoolFilter {
 	color?: string;
 	low_stock?: boolean;
 	include_empty?: boolean;
+	/** Only starred spools. */
+	favorite?: boolean;
 	/** Custom field filters, by field id. */
 	fields?: Record<string, string>;
 }
@@ -1014,4 +1018,20 @@ export interface UpdateStatus {
 		published_at: string | null;
 		url: string;
 	} | null;
+}
+
+/** One change for several spools. */
+export type BatchChange =
+	| { action: 'move'; location_id: string | null }
+	| { action: 'status'; status: SpoolStatus }
+	| { action: 'favorite'; favorite: boolean }
+	| { action: 'delete' };
+
+/** `POST /api/spools/batch`: one change to several spools. */
+export type SpoolBatch = { ids: string[] } & BatchChange;
+
+/** What a batch did, and why any spool didn't change. */
+export interface BatchResult {
+	changed: number;
+	failed: { id: string; error: string }[];
 }
