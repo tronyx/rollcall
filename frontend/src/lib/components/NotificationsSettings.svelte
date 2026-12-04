@@ -267,7 +267,7 @@
 						onclick={() => (form.kind = k.value)}
 						class="rounded-full px-3 py-1.5 text-sm font-medium {form.kind === k.value
 							? 'bg-orange-700 text-white'
-							: 'bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700'}"
+							: 'bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 					>
 						{k.title}
 					</button>

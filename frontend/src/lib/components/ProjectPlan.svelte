@@ -94,7 +94,7 @@
 		{#if !adding}
 			<button
 				type="button"
-				class="rounded px-2 py-1 text-sm font-medium text-orange-700 hover:text-orange-900 dark:text-orange-400"
+				class="rounded px-2 py-1 text-sm font-medium text-orange-700 hover:text-orange-900 dark:text-orange-400 dark:hover:text-orange-300"
 				onclick={() => (adding = true)}
 			>
 				+ Plan a filament

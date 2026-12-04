@@ -283,7 +283,7 @@
 	{#if pendingPrints}
 		<a
 			href={resolve('/prints') + '?pending'}
-			class="block rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"
+			class="block rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900 dark:hover:bg-amber-900"
 		>
 			🧾 {pendingPrints === 1 ? '1 print needs' : `${pendingPrints} prints need`} a spool picked. Pick
 			it →
@@ -326,7 +326,7 @@
 			type="button"
 			aria-pressed={dryOnly}
 			onclick={() => (dryOnly = !dryOnly)}
-			class="block w-full rounded-lg bg-amber-50 px-3 py-2 text-left text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"
+			class="block w-full rounded-lg bg-amber-50 px-3 py-2 text-left text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900 dark:hover:bg-amber-900"
 		>
 			💧 {dryOnly
 				? 'Showing only spools due for drying. Show all →'
