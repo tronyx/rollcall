@@ -5011,6 +5011,8 @@ async fn prints_from_a_bambu_printer() {
     let p = &list[0];
     assert_eq!(p["name"], "Benchy");
     assert_eq!(p["printer_name"], "X1C");
+    // Timed from when Rollcall saw it start.
+    assert!(p["duration_s"].as_i64().is_some_and(|s| s < 60), "{p}");
     assert_eq!(p["slicer"], "BambuStudio 02.04.00.70");
     assert_eq!(p["slots"][0]["status"], "logged");
     assert_eq!(p["slots"][0]["spool_id"], red_id.as_str());
@@ -5931,6 +5933,166 @@ async fn prints_from_a_prusa_printer() {
     assert_eq!(spool["remaining_weight_g"].as_f64(), Some(989.0));
     assert!(live.read().await.message.is_none());
     task.abort();
+}
+
+#[tokio::test]
+async fn power_costs_and_planned_filaments() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+
+    // Electricity at 0.30 a kWh, and a default printer drawing 200 W.
+    let (_, settings) = call(&app, Method::GET, "/settings", None).await;
+    assert_eq!(settings["electricity_rate"], Value::Null);
+    let mut body = settings.clone();
+    body["electricity_rate"] = json!(-1);
+    let (status, _) = call(&app, Method::PUT, "/settings", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    body["electricity_rate"] = json!(0.3);
+    let (status, settings) = call(&app, Method::PUT, "/settings", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    assert_eq!(settings["electricity_rate"], 0.3);
+    let (status, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C", "is_default": true, "power_w": 200 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{printer}");
+    assert_eq!(printer["power_w"], 200);
+
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_filament = red["filament_id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({ "name": "Red PETG (Rollcall)", "filament_id": red_filament })),
+    )
+    .await;
+
+    // The slicer's estimate is the print's time: 1.5 h at 200 W = 0.3 kWh = 0.09.
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "100")])
+        + "; estimated printing time (normal mode) = 1h 30m\n";
+    let (status, print) = post_gcode(&app, "Gear.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    assert_eq!(print["duration_s"], 5400);
+    assert_eq!(print["power_cost"], 0.09);
+    assert_eq!(print["power_currency"], "USD");
+    let id = print["id"].as_str().unwrap().to_string();
+
+    // A project; the print is in it and ran 3 h by hand.
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Clock" })),
+    )
+    .await;
+    let pid = project["id"].as_str().unwrap().to_string();
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success", "duration_s": 10800 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["power_cost"], 0.18);
+    // Left out, the time stays.
+    let (_, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success" })),
+    )
+    .await;
+    assert_eq!(p["duration_s"], 10800);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success", "duration_s": -5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, project) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(project["hours"], 3.0);
+    assert_eq!(project["power_cost"], 0.18);
+    assert_eq!(project["power_currency"], "USD");
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["hours"], 3.0);
+    assert_eq!(usage["totals"]["power_cost"], 0.18);
+
+    // Plan 1 kg of red for the project: 100 g used, 800 g left, 100 g short.
+    let plan = format!("/projects/{pid}/filaments");
+    let (status, planned) = call(&app, Method::GET, &plan, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(planned, json!([]));
+    let (status, planned) = call(
+        &app,
+        Method::PUT,
+        &plan,
+        Some(json!([{ "filament_id": red_filament, "grams": 1000 }])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{planned}");
+    assert_eq!(planned[0]["color_name"], "Red");
+    assert_eq!(planned[0]["grams"], 1000.0);
+    assert_eq!(planned[0]["used_g"], 100.0);
+    assert_eq!(planned[0]["in_stock_g"], 800.0);
+    assert_eq!(planned[0]["short_g"], 100.0);
+    // Listed twice, no grams, or someone else's project: refused.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &plan,
+        Some(json!([
+            { "filament_id": red_filament, "grams": 10 },
+            { "filament_id": red_filament, "grams": 20 }
+        ])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &plan,
+        Some(json!([{ "filament_id": red_filament, "grams": 0 }])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&bob, Method::GET, &plan, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&bob, Method::PUT, &plan, Some(json!([]))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Enough of it planned away: nothing short.
+    let (_, planned) = call(
+        &app,
+        Method::PUT,
+        &plan,
+        Some(json!([{ "filament_id": red_filament, "grams": 500 }])),
+    )
+    .await;
+    assert_eq!(planned[0]["short_g"], 0.0);
+    // An empty list clears it.
+    let (_, planned) = call(&app, Method::PUT, &plan, Some(json!([]))).await;
+    assert_eq!(planned, json!([]));
+
+    // Without a rate, no power cost (the time stays).
+    let (_, mut body) = call(&app, Method::GET, "/settings", None).await;
+    body["electricity_rate"] = Value::Null;
+    call(&app, Method::PUT, "/settings", Some(body)).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["duration_s"], 10800);
+    assert_eq!(p["power_cost"], Value::Null);
 }
 
 #[tokio::test]

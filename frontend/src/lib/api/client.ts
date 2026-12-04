@@ -53,6 +53,7 @@ import type {
 	Reorder,
 	Project,
 	NewProject,
+	PlannedFilament,
 	UsageStats,
 	AssignSlot,
 	SlicerProfile,
@@ -302,8 +303,16 @@ export const api = {
 	prints: (filter: { pending?: boolean; project_id?: string; limit?: number } = {}) =>
 		request<Print[]>('GET', `/prints${toQuery(filter)}`),
 	/** Sets what the print was for and whether it failed. */
-	updatePrint: (id: string, body: { project_id: string | null; outcome: PrintOutcome }) =>
-		request<Print>('PUT', `/prints/${id}`, body),
+	updatePrint: (
+		id: string,
+		body: { project_id: string | null; outcome: PrintOutcome; duration_s?: number | null }
+	) => request<Print>('PUT', `/prints/${id}`, body),
+	/** What the project plans to use, against what's in stock. */
+	plannedFilaments: (projectId: string) =>
+		request<PlannedFilament[]>('GET', `/projects/${projectId}/filaments`),
+	/** Replaces what the project plans to use. */
+	setPlannedFilaments: (projectId: string, plan: { filament_id: string; grams: number }[]) =>
+		request<PlannedFilament[]>('PUT', `/projects/${projectId}/filaments`, plan),
 	projects: () => request<Project[]>('GET', '/projects'),
 	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
 	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),

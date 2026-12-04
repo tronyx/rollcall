@@ -146,6 +146,8 @@ pub struct Printer {
     pub notes: Option<String>,
     /// Hardened steel (or similar) nozzle, fit for abrasive filament.
     pub hardened_nozzle: bool,
+    /// What it draws while printing, in watts, for the power a print costs.
+    pub power_w: Option<i32>,
 }
 
 /// `POST /api/printers` and `PUT /api/printers/{id}`.
@@ -161,6 +163,8 @@ pub struct NewPrinter {
     pub notes: Option<String>,
     #[serde(default)]
     pub hardened_nozzle: bool,
+    #[serde(default)]
+    pub power_w: Option<i32>,
 }
 
 fn default_nozzle() -> Decimal {
@@ -173,4 +177,8 @@ pub struct AppSettings {
     #[sqlx(try_from = "crate::db::Dec")]
     pub low_stock_threshold_g: Decimal,
     pub default_currency: String,
+    /// What a kWh costs, in `default_currency`; None leaves power out of costs.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    #[serde(default)]
+    pub electricity_rate: Option<Decimal>,
 }

@@ -42,13 +42,18 @@
 		try {
 			settings = await api.updateSettings({
 				low_stock_threshold_g: Number(settings.low_stock_threshold_g) || 0,
-				default_currency: settings.default_currency
+				default_currency: settings.default_currency,
+				// An empty field leaves power out of print costs.
+				electricity_rate:
+					settings.electricity_rate === null || String(settings.electricity_rate).trim() === ''
+						? null
+						: Number(settings.electricity_rate)
 			});
 			saved = true;
 		} catch (err) {
 			error =
 				err instanceof ApiError && err.status === 422
-					? 'Use a threshold of 0 or more, and a three-letter currency code such as USD.'
+					? 'Use a threshold of 0 or more, a three-letter currency code such as USD, and an electricity rate of 0 or more.'
 					: err instanceof ApiError
 						? err.message
 						: 'Could not save.';
@@ -209,6 +214,18 @@
 								class="{input} uppercase"
 							/>
 						</label>
+						<label class="w-40">
+							<span class={label}>Electricity per kWh</span>
+							<input
+								type="number"
+								inputmode="decimal"
+								min="0"
+								step="0.0001"
+								placeholder="0.15"
+								bind:value={settings.electricity_rate}
+								class={input}
+							/>
+						</label>
 						<button
 							type="submit"
 							disabled={saving}
@@ -224,7 +241,9 @@
 							</span>{/if}
 					</form>
 					<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-						The currency is used for new spools that don't name one.
+						The currency is used for new spools that don't name one, and for electricity. With a
+						rate per kWh and each printer's watts (on the Printers page), prints show what they cost
+						in power.
 					</p>
 					{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
 							{error}

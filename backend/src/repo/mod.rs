@@ -15,6 +15,7 @@ pub mod labels;
 pub mod lookups;
 pub mod notifications;
 pub mod photos;
+pub mod power;
 pub mod prints;
 pub mod projects;
 pub mod reorder;

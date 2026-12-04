@@ -182,7 +182,20 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32) -> AppResult<UsageStats> {
             .bind(since),
         )
         .await?;
-    Ok(summarize(&used, since, now, months, pending_prints))
+    let mut stats = summarize(&used, since, now, months, pending_prints);
+    let rate = super::power::rate(pool, me).await?;
+    let mut seconds = 0i64;
+    let mut cost: Option<Decimal> = None;
+    for p in super::power::prints(pool, me, &rate, Some(since)).await? {
+        seconds += p.seconds;
+        if let Some(c) = p.cost {
+            *cost.get_or_insert_default() += c;
+        }
+    }
+    stats.totals.hours = (Decimal::from(seconds) / Decimal::from(3600)).round_dp(1);
+    stats.totals.power_currency = cost.map(|_| rate.currency.clone());
+    stats.totals.power_cost = cost;
+    Ok(stats)
 }
 
 #[derive(Default)]

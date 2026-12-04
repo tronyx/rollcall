@@ -145,6 +145,11 @@ pub fn sliced_from_metadata(m: &Value) -> Option<SlicedPrint> {
         slicer,
         printer: None,
         slots,
+        duration_s: m
+            .get("estimated_time")
+            .and_then(Value::as_f64)
+            .filter(|t| *t > 0.0)
+            .map(|t| t.round() as i64),
     })
 }
 
