@@ -20,6 +20,12 @@ pub struct Print {
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
     pub outcome: PrintOutcome,
+    /// How long it ran (or the slicer's estimate), in seconds.
+    pub duration_s: Option<i32>,
+    /// What that time cost in electricity, in `power_currency`; None
+    /// without a time, the printer's watts, or a rate in Settings.
+    pub power_cost: Option<Decimal>,
+    pub power_currency: Option<String>,
     pub slots: Vec<PrintSlot>,
 }
 
@@ -28,6 +34,18 @@ pub struct Print {
 pub struct UpdatePrint {
     pub project_id: Option<Uuid>,
     pub outcome: PrintOutcome,
+    /// How long it ran. Left out, it stays; null clears it.
+    #[serde(default, deserialize_with = "present")]
+    pub duration_s: Option<Option<i32>>,
+}
+
+/// A field that was sent, even as null, as `Some`.
+fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
 }
 
 /// A group of prints, to see what one thing took and cost.
@@ -44,6 +62,11 @@ pub struct Project {
     pub grams: Decimal,
     /// What that filament cost, by currency; spools without a price add nothing.
     pub costs: BTreeMap<String, Decimal>,
+    /// Hours its prints ran, of those with a known time.
+    pub hours: Decimal,
+    /// What they cost in electricity, in `power_currency`.
+    pub power_cost: Option<Decimal>,
+    pub power_currency: Option<String>,
 }
 
 /// `POST /api/projects` and `PUT /api/projects/{id}`.
@@ -121,4 +144,30 @@ pub struct AssignSlot {
 pub struct SlicerProfile {
     pub name: String,
     pub filament_id: Uuid,
+}
+
+/// Filament a project is planned to need, against what's in stock.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlannedFilament {
+    pub filament_id: Uuid,
+    /// Planned grams.
+    pub grams: Decimal,
+    pub brand_name: String,
+    pub material_code: String,
+    pub product_name: Option<String>,
+    pub color_name: String,
+    pub color_hex: Option<String>,
+    /// Taken from its spools by the project's prints so far.
+    pub used_g: Decimal,
+    /// Left on your spools of it that aren't used up.
+    pub in_stock_g: Decimal,
+    /// Grams more than you have for what's still to print; zero when you have enough.
+    pub short_g: Decimal,
+}
+
+/// One line of `PUT /api/projects/{id}/filaments`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlanFilament {
+    pub filament_id: Uuid,
+    pub grams: Decimal,
 }

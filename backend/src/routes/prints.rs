@@ -114,7 +114,15 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdatePrint>,
 ) -> AppResult<Json<Print>> {
-    projects::set_print(&s.pool, me.id, id, body.project_id, body.outcome).await?;
+    projects::set_print(
+        &s.pool,
+        me.id,
+        id,
+        body.project_id,
+        body.outcome,
+        body.duration_s,
+    )
+    .await?;
     Ok(Json(prints::get(&s.pool, me.id, id).await?))
 }
 
