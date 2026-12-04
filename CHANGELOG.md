@@ -8,6 +8,8 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Model library: a **Models** page for your STL, 3MF, OBJ and STEP files. Upload files or a ZIP of parts, or let an admin **Scan library folder** (`LIBRARY_DIR`) to add the models in it where they are. Each model has a 3D view, a picture (from the 3MF, the ZIP, the 3D view, or one you upload), designer, source link, license, tags, notes and the model it's part of, and downloads one file or all of them as a ZIP. Search, filter by tag, designer, license or file type, find duplicate files, and change many models at once. Uploaded files are in backups; the library folder's aren't (`/api/models`, `/api/model-files`, `models`, `model_tags` and `model_files` tables).
+
 - Barcode scanning: a USB or Bluetooth barcode scanner works on any page, and **Scan** on the Spools page uses a phone's or tablet's camera. A Rollcall QR label or a spool's label code opens the spool. A barcode on a box is linked to one of your filaments the first time, then lists your spools of it (`/api/barcodes/{code}`, `filament_barcodes` table).
 - Add spools from an order email: **Paste the order email** under **+ Add spool** reads each filament in it, with brand, color, weight, quantity (counting packs) and price, to check and add as sealed spools in one go (`POST /api/orders/parse`).
 - NFC tags for locations: write one from **Settings › Locations**. Tapping or scanning it shows the spools there, and **Move with a tag** on a spool's page puts the spool in the location you scan.

@@ -128,6 +128,11 @@ async fn main() -> anyhow::Result<()> {
         }
         Err(e) => tracing::warn!("could not clean up photo files: {e}"),
     }
+    match rollcall::repo::library::remove_orphan_files(&pool, &config.upload_dir).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("removed {n} model files left from unfinished uploads"),
+        Err(e) => tracing::warn!("could not clean up model files: {e}"),
+    }
 
     let events = rollcall::events::Events::default();
     let printers = rollcall::connect::Connections::new(pool.clone(), events.clone());
@@ -139,6 +144,7 @@ async fn main() -> anyhow::Result<()> {
         scraper: Arc::new(ScraperService::new(&config.scraper, config.llm.clone())?),
         uploads: Arc::new(config.upload_dir.clone()),
         backups: Arc::new(config.backup_dir.clone()),
+        library: Arc::new(config.library_dir.clone()),
         catalog: Arc::new(rollcall::catalog::Catalog::new(config.catalog.clone())?),
         events,
         printers,

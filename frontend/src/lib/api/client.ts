@@ -74,7 +74,15 @@ import type {
 	UpdateSpool,
 	WeightAdjustment,
 	WeightChange,
-	WeightEvent
+	WeightEvent,
+	LibraryModel,
+	LibraryModelDetail,
+	SaveModel,
+	ModelFilter,
+	ModelFacets,
+	DuplicateFiles,
+	ModelBatch,
+	LibraryScan
 } from './types';
 
 /** The base path Rollcall is served under: empty, or like `/rollcall`. */
@@ -324,6 +332,30 @@ export const api = {
 	/** Replaces what the project plans to use. */
 	setPlannedFilaments: (projectId: string, plan: { filament_id: string; grams: number }[]) =>
 		request<PlannedFilament[]>('PUT', `/projects/${projectId}/filaments`, plan),
+	models: (filter: ModelFilter = {}) => request<LibraryModel[]>('GET', `/models${toQuery(filter)}`),
+	model: (id: string) => request<LibraryModelDetail>('GET', `/models/${id}`),
+	/** Files (STL, 3MF, OBJ, STEP or a ZIP of them) as one new model. */
+	uploadModel: (files: File[], name?: string) => {
+		const form = new FormData();
+		if (name) form.append('name', name);
+		for (const f of files) form.append('file', f, f.name);
+		return request<LibraryModelDetail>('POST', '/models', form);
+	},
+	addModelFiles: (id: string, files: File[]) => {
+		const form = new FormData();
+		for (const f of files) form.append('file', f, f.name);
+		return request<LibraryModelDetail>('POST', `/models/${id}/files`, form);
+	},
+	updateModel: (id: string, body: SaveModel) => request<LibraryModel>('PUT', `/models/${id}`, body),
+	deleteModel: (id: string) => request<void>('DELETE', `/models/${id}`),
+	deleteModelFile: (id: string) => request<void>('DELETE', `/model-files/${id}`),
+	setModelThumbnail: (id: string, image: Blob) =>
+		request<LibraryModel>('PUT', `/models/${id}/thumbnail`, image),
+	clearModelThumbnail: (id: string) => request<void>('DELETE', `/models/${id}/thumbnail`),
+	modelFacets: () => request<ModelFacets>('GET', '/models/facets'),
+	modelDuplicates: () => request<DuplicateFiles[]>('GET', '/models/duplicates'),
+	batchModels: (body: ModelBatch) => request<{ changed: number }>('POST', '/models/batch', body),
+	scanLibrary: () => request<LibraryScan>('POST', '/models/scan'),
 	projects: () => request<Project[]>('GET', '/projects'),
 	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
 	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),

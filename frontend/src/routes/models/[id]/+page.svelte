@@ -1,0 +1,499 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
+	import type { LibraryModel, LibraryModelDetail, ModelFacets } from '#lib/api/types.ts';
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
+	import ModelViewer from '#lib/components/ModelViewer.svelte';
+	import { onLiveChange } from '#lib/state/live.ts';
+	import { dayOf } from '#lib/util/format.ts';
+	import {
+		COMMON_LICENSES,
+		MODEL_ACCEPT,
+		canPreview,
+		fileSize,
+		modelLine,
+		parseTags,
+		previewFile
+	} from '#lib/util/models.ts';
+	import { onMount } from 'svelte';
+
+	const id = $derived(page.params.id ?? '');
+	let model = $state<LibraryModelDetail | null>(null);
+	let error = $state<string | null>(null);
+	let loading = $state(true);
+	let shownId = $state<string | null>(null);
+	const shown = $derived(
+		model?.files.find((f) => f.id === shownId) ?? (model ? previewFile(model.files) : null)
+	);
+
+	async function load() {
+		try {
+			model = await api.model(id);
+			error = null;
+			autoPicture();
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not load this model.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	onMount(() => {
+		load();
+		return onLiveChange(['models', 'model-files'], load);
+	});
+
+	// A model without a picture gets one drawn from its first file.
+	let drawing = false;
+	async function autoPicture() {
+		const m = model;
+		if (!m || m.thumbnail_url || drawing || typeof WebGLRenderingContext === 'undefined') return;
+		const f = previewFile(m.files);
+		if (!f || f.size_bytes > 50 * 1024 * 1024) return;
+		drawing = true;
+		try {
+			const { renderThumbnail } = await import('#lib/util/modelView.ts');
+			const updated = await api.setModelThumbnail(m.id, await renderThumbnail(f.url, f.format));
+			if (model?.id === updated.id) model = { ...model, ...updated };
+		} catch {
+			// The page works without one.
+		} finally {
+			drawing = false;
+		}
+	}
+
+	async function savePicture(image: Blob) {
+		const updated = await api.setModelThumbnail(id, image);
+		if (model) model = { ...model, ...updated };
+	}
+
+	let pictureInput = $state<HTMLInputElement>();
+	async function uploadPicture(file: File | undefined) {
+		if (!file) return;
+		try {
+			await savePicture(file);
+			error = null;
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not save the picture.';
+		}
+	}
+
+	async function removePicture() {
+		await api.clearModelThumbnail(id);
+		if (model) model = { ...model, thumbnail_url: null };
+	}
+
+	// Editing.
+	let editing = $state(false);
+	let facets = $state<ModelFacets>({ tags: [], designers: [], licenses: [] });
+	let others = $state<LibraryModel[]>([]);
+	let form = $state({
+		name: '',
+		designer: '',
+		source_url: '',
+		license: '',
+		notes: '',
+		parent_id: '',
+		tags: ''
+	});
+	let saving = $state(false);
+
+	async function startEdit() {
+		if (!model) return;
+		form = {
+			name: model.name,
+			designer: model.designer ?? '',
+			source_url: model.source_url ?? '',
+			license: model.license ?? '',
+			notes: model.notes ?? '',
+			parent_id: model.parent_id ?? '',
+			tags: model.tags.join(', ')
+		};
+		editing = true;
+		[facets, others] = await Promise.all([api.modelFacets(), api.models()]);
+	}
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		saving = true;
+		try {
+			const blank = (s: string) => (s.trim() ? s.trim() : null);
+			const updated = await api.updateModel(id, {
+				name: form.name,
+				designer: blank(form.designer),
+				source_url: blank(form.source_url),
+				license: blank(form.license),
+				notes: blank(form.notes),
+				parent_id: form.parent_id || null,
+				tags: parseTags(form.tags)
+			});
+			editing = false;
+			error = null;
+			if (model) model = { ...model, ...updated };
+			await load();
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not save.';
+		} finally {
+			saving = false;
+		}
+	}
+
+	// Files.
+	let filesInput = $state<HTMLInputElement>();
+	let adding = $state(false);
+	async function addFiles(list: FileList | null) {
+		const files = Array.from(list ?? []);
+		if (!files.length) return;
+		adding = true;
+		try {
+			model = await api.addModelFiles(id, files);
+			error = null;
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not add the files.';
+		} finally {
+			adding = false;
+			if (filesInput) filesInput.value = '';
+		}
+	}
+
+	let confirmFile = $state<string | null>(null);
+	async function removeFile(fileId: string) {
+		try {
+			await api.deleteModelFile(fileId);
+			confirmFile = null;
+			await load();
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not remove the file.';
+		}
+	}
+
+	let confirmDelete = $state(false);
+	let deleting = $state(false);
+	async function remove() {
+		deleting = true;
+		try {
+			await api.deleteModel(id);
+			await goto(resolve('/models'));
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not delete the model.';
+			deleting = false;
+		}
+	}
+
+	/** Shows the source as its site's name. */
+	function siteOf(url: string): string {
+		try {
+			return new URL(url).hostname.replace(/^www\./, '');
+		} catch {
+			return url;
+		}
+	}
+
+	const card =
+		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
+	const input =
+		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
+	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
+	const button =
+		'rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800';
+	const primary =
+		'rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50';
+	const link = 'font-medium text-orange-700 hover:underline dark:text-orange-400';
+</script>
+
+<svelte:head><title>{model?.name ?? 'Model'} · Rollcall</title></svelte:head>
+
+<p class="mb-3 text-sm">
+	<a href={resolve('/models')} class={link}>All models</a>
+</p>
+
+{#if error}
+	<p
+		class="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
+		role="alert"
+	>
+		{error}
+	</p>
+{/if}
+
+{#if loading}
+	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
+{:else if model}
+	<header class="mb-4 flex flex-wrap items-start justify-between gap-3">
+		<div class="min-w-0">
+			<h1 class="text-xl font-bold tracking-tight break-words">{model.name}</h1>
+			<p class="text-sm text-slate-600 dark:text-slate-400">{modelLine(model)}</p>
+			{#if model.tags.length}
+				<p class="mt-2 flex flex-wrap gap-1">
+					{#each model.tags as t (t)}
+						<a
+							href="{resolve('/models')}?tag={encodeURIComponent(t)}"
+							class="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 hover:bg-orange-100 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-orange-950"
+						>
+							{t}
+						</a>
+					{/each}
+				</p>
+			{/if}
+		</div>
+		<div class="flex flex-wrap gap-2">
+			<a href={serverUrl(`/api/models/${model.id}/download`)} class={primary} download>
+				Download all
+			</a>
+			<button type="button" class={button} onclick={startEdit}>Edit</button>
+		</div>
+	</header>
+
+	<div class="grid gap-4 lg:grid-cols-[3fr_2fr]">
+		<div class="space-y-4">
+			{#if shown}
+				{#key shown.id}
+					<ModelViewer file={shown} onpicture={savePicture} />
+				{/key}
+			{:else}
+				<div
+					class="flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-xl bg-slate-100 p-4 text-center text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+				>
+					{#if model.thumbnail_url}
+						<img src={serverUrl(model.thumbnail_url)} alt="" class="max-h-full object-contain" />
+					{:else}
+						<MenuIcon name="cube" class="size-12 text-slate-400" />
+						<p>STEP files can't be shown here. Download them to open in your CAD app.</p>
+					{/if}
+				</div>
+			{/if}
+
+			<section class={card} aria-labelledby="files-title">
+				<div class="mb-2 flex items-center justify-between gap-2">
+					<h2 id="files-title" class="font-semibold">Files</h2>
+					<button
+						type="button"
+						class={button}
+						disabled={adding}
+						onclick={() => filesInput?.click()}
+					>
+						{adding ? 'Adding…' : 'Add files'}
+					</button>
+					<input
+						bind:this={filesInput}
+						type="file"
+						multiple
+						accept={MODEL_ACCEPT}
+						class="hidden"
+						onchange={(e) => addFiles(e.currentTarget.files)}
+					/>
+				</div>
+				<ul class="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+					{#each model.files as f (f.id)}
+						<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+							<div class="min-w-0 flex-1">
+								<p class="truncate font-medium" title={f.original_name}>{f.original_name}</p>
+								<p class="text-xs text-slate-500 dark:text-slate-400">
+									{f.format.toUpperCase()} · {fileSize(f.size_bytes)}{f.source === 'library'
+										? ' · in the library folder'
+										: ''}
+								</p>
+							</div>
+							{#if confirmFile === f.id}
+								<ConfirmInline
+									message={f.source === 'library'
+										? 'Take it out of Rollcall? The file stays in the folder.'
+										: 'Delete this file?'}
+									confirm={f.source === 'library' ? 'Take out' : 'Delete'}
+									onconfirm={() => removeFile(f.id)}
+									oncancel={() => (confirmFile = null)}
+								/>
+							{:else}
+								<div class="flex gap-3">
+									{#if canPreview(f.format)}
+										<button
+											type="button"
+											class={link}
+											aria-pressed={shown?.id === f.id}
+											onclick={() => (shownId = f.id)}
+										>
+											{shown?.id === f.id ? 'Showing' : 'Show'}
+										</button>
+									{/if}
+									<a href={serverUrl(`${f.url}?download=true`)} class={link} download>Download</a>
+									<button
+										type="button"
+										class="font-medium text-red-700 hover:underline dark:text-red-300"
+										onclick={() => (confirmFile = f.id)}
+									>
+										Remove
+									</button>
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if model.files.length === 0}
+					<p class="text-sm text-slate-500 dark:text-slate-400">No files. Add some above.</p>
+				{/if}
+			</section>
+		</div>
+
+		<div class="space-y-4">
+			{#if editing}
+				<form class="{card} space-y-3" onsubmit={save} aria-labelledby="edit-title">
+					<h2 id="edit-title" class="font-semibold">Edit {model.name}</h2>
+					<label class={label}>
+						Name
+						<input class={input} bind:value={form.name} required maxlength="300" />
+					</label>
+					<label class={label}>
+						Designer
+						<input class={input} bind:value={form.designer} list="designers" maxlength="200" />
+					</label>
+					<label class={label}>
+						Where it's from
+						<input
+							class={input}
+							type="url"
+							bind:value={form.source_url}
+							placeholder="https://www.printables.com/model/…"
+						/>
+					</label>
+					<label class={label}>
+						License
+						<input class={input} bind:value={form.license} list="licenses" maxlength="100" />
+					</label>
+					<label class={label}>
+						Tags, separated by commas
+						<input class={input} bind:value={form.tags} placeholder="desk, gifts" />
+					</label>
+					<label class={label}>
+						Part of
+						<select class={input} bind:value={form.parent_id}>
+							<option value="">Nothing (a model of its own)</option>
+							{#each others.filter((o) => o.id !== model?.id) as o (o.id)}
+								<option value={o.id}>{o.name}</option>
+							{/each}
+						</select>
+					</label>
+					<label class={label}>
+						Notes
+						<textarea class={input} rows="4" bind:value={form.notes}></textarea>
+					</label>
+					<div class="flex gap-2">
+						<button class={primary} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+						<button type="button" class={button} onclick={() => (editing = false)}>Cancel</button>
+					</div>
+					<datalist id="designers">
+						{#each facets.designers as d (d.name)}<option value={d.name}></option>{/each}
+					</datalist>
+					<datalist id="licenses">
+						{#each [...new Set( [...facets.licenses.map((l) => l.name), ...COMMON_LICENSES] )] as l (l)}<option
+								value={l}
+							></option>{/each}
+					</datalist>
+				</form>
+			{:else}
+				<section class="{card} text-sm" aria-labelledby="about-title">
+					<h2 id="about-title" class="mb-2 font-semibold">About</h2>
+					<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+						<dt class="text-slate-500 dark:text-slate-400">Designer</dt>
+						<dd>{model.designer ?? 'Not set'}</dd>
+						<dt class="text-slate-500 dark:text-slate-400">License</dt>
+						<dd>{model.license ?? 'Not set'}</dd>
+						{#if model.source_url}
+							<dt class="text-slate-500 dark:text-slate-400">From</dt>
+							<dd class="min-w-0 truncate">
+								<a href={model.source_url} class={link} target="_blank" rel="noopener noreferrer">
+									{siteOf(model.source_url)}
+								</a>
+							</dd>
+						{/if}
+						{#if model.parent_id && model.parent_name}
+							<dt class="text-slate-500 dark:text-slate-400">Part of</dt>
+							<dd>
+								<a href={resolve('/models/[id]', { id: model.parent_id })} class={link}>
+									{model.parent_name}
+								</a>
+							</dd>
+						{/if}
+						{#if model.library_path}
+							<dt class="text-slate-500 dark:text-slate-400">Folder</dt>
+							<dd class="break-all">{model.library_path}</dd>
+						{/if}
+						<dt class="text-slate-500 dark:text-slate-400">Added</dt>
+						<dd>{dayOf(model.created_at)}</dd>
+					</dl>
+					{#if model.notes}
+						<p class="mt-3 whitespace-pre-line">{model.notes}</p>
+					{/if}
+				</section>
+			{/if}
+
+			{#if model.children.length}
+				<section class={card} aria-labelledby="parts-title">
+					<h2 id="parts-title" class="mb-2 font-semibold">Parts and remixes</h2>
+					<ul class="space-y-1 text-sm">
+						{#each model.children as c (c.id)}
+							<li>
+								<a href={resolve('/models/[id]', { id: c.id })} class={link}>{c.name}</a>
+								<span class="text-slate-500 dark:text-slate-400">· {modelLine(c)}</span>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
+			<section class={card} aria-labelledby="picture-title">
+				<h2 id="picture-title" class="mb-2 font-semibold">Picture</h2>
+				{#if model.thumbnail_url}
+					<img
+						src={serverUrl(model.thumbnail_url)}
+						alt="Picture of {model.name}"
+						class="mb-2 aspect-square w-32 rounded-lg bg-slate-100 object-contain dark:bg-slate-800"
+					/>
+				{:else}
+					<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">No picture yet.</p>
+				{/if}
+				<div class="flex flex-wrap gap-2">
+					<button type="button" class={button} onclick={() => pictureInput?.click()}>
+						Upload a picture
+					</button>
+					{#if model.thumbnail_url}
+						<button type="button" class={button} onclick={removePicture}>Remove</button>
+					{/if}
+				</div>
+				<input
+					bind:this={pictureInput}
+					type="file"
+					accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+					class="hidden"
+					onchange={(e) => uploadPicture(e.currentTarget.files?.[0])}
+				/>
+				<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+					Or turn the 3D view the way you like and press Use as picture.
+				</p>
+			</section>
+
+			<section class="{card} text-sm">
+				{#if confirmDelete}
+					<ConfirmInline
+						message={model.library_path
+							? 'Delete it from Rollcall? Its files stay in the library folder, and a scan adds them back.'
+							: 'Delete this model and its files?'}
+						busy={deleting}
+						onconfirm={remove}
+						oncancel={() => (confirmDelete = false)}
+					/>
+				{:else}
+					<button
+						type="button"
+						class="font-semibold text-red-700 hover:underline dark:text-red-300"
+						onclick={() => (confirmDelete = true)}
+					>
+						Delete model
+					</button>
+				{/if}
+			</section>
+		</div>
+	</div>
+{/if}

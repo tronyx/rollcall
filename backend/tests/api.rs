@@ -82,6 +82,7 @@ fn state(pool: Db) -> AppState {
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(test_upload_dir()),
         backups: Arc::new(test_upload_dir()),
+        library: Arc::new(test_upload_dir().join("library")),
         catalog: test_catalog(),
         events: Default::default(),
         printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
@@ -759,6 +760,7 @@ async fn serves_frontend_with_spa_fallback() {
             llm: None,
             upload_dir: test_upload_dir(),
             backup_dir: test_upload_dir(),
+            library_dir: test_upload_dir().join("library"),
             catalog: rollcall::config::CatalogConfig {
                 urls: Vec::new(),
                 spoolmandb_urls: Vec::new(),
@@ -770,6 +772,7 @@ async fn serves_frontend_with_spa_fallback() {
             scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
             uploads: Arc::new(config.upload_dir.clone()),
             backups: Arc::new(config.backup_dir.clone()),
+            library: Arc::new(config.library_dir.clone()),
             catalog: test_catalog(),
             events: Default::default(),
             printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
@@ -1851,6 +1854,7 @@ async fn photos() {
         scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
         uploads: Arc::new(dir.clone()),
         backups: Arc::new(test_upload_dir()),
+        library: Arc::new(test_upload_dir().join("library")),
         catalog: test_catalog(),
         events: Default::default(),
         printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
@@ -7240,4 +7244,434 @@ async fn reusable_spools() {
             .iter()
             .all(|k| k["name"].is_string() && k["weight_g"].as_f64().unwrap() > 0.0)
     );
+}
+
+/// A `multipart/form-data` request with text fields and files.
+async fn post_files(
+    app: &Router,
+    uri: &str,
+    fields: &[(&str, &str)],
+    files: &[(&str, &[u8])],
+) -> (StatusCode, Value) {
+    const B: &str = "rollcall-model-boundary";
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!("--{B}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
+                .as_bytes(),
+        );
+    }
+    for (file_name, bytes) in files {
+        body.extend_from_slice(
+            format!(
+                "--{B}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{B}--\r\n").as_bytes());
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header("content-type", format!("multipart/form-data; boundary={B}"))
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn get_bytes(app: &Router, uri: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
+    let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, bytes.to_vec())
+}
+
+/// A ZIP holding these files.
+fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        for (name, bytes) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(bytes).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR fake png body";
+
+#[tokio::test]
+async fn model_library() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let library = uploads.join("my-library");
+    st.library = Arc::new(library.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    let app = signed_in(st).await;
+
+    // One STL becomes a model named for it.
+    let stl: &[u8] = b"solid benchy\nendsolid benchy\n";
+    let (status, benchy) = post_files(&app, "/models", &[], &[("3D_Benchy.stl", stl)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{benchy}");
+    assert_eq!(benchy["name"], "3D Benchy");
+    assert_eq!(benchy["file_count"], 1);
+    assert_eq!(benchy["files"][0]["format"], "stl");
+    assert_eq!(benchy["files"][0]["original_name"], "3D_Benchy.stl");
+    assert_eq!(benchy["size_bytes"], stl.len());
+    assert!(benchy["thumbnail_url"].is_null());
+    let benchy_id = benchy["id"].as_str().unwrap().to_string();
+    let file_url = benchy["files"][0]["url"]
+        .as_str()
+        .unwrap()
+        .replace("/api", "");
+    let (status, headers, bytes) = get_bytes(&app, &file_url).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, stl);
+    assert!(headers.get("content-disposition").is_none());
+    let (_, headers, _) = get_bytes(&app, &format!("{file_url}?download=true")).await;
+    assert_eq!(
+        headers["content-disposition"],
+        "attachment; filename=\"3D_Benchy.stl\""
+    );
+
+    // A ZIP of parts becomes one model, its picture the thumbnail; other
+    // files in it are left out.
+    let zip = zip_of(&[
+        ("Vase/body.stl", b"solid body\nendsolid\n"),
+        ("Vase/lid.obj", b"v 0 0 0\n"),
+        ("Vase/readme.txt", b"hello"),
+        ("__MACOSX/Vase/._body.stl", b"junk"),
+        ("Vase/photo.png", PNG),
+    ]);
+    let (status, vase) = post_files(
+        &app,
+        "/models",
+        &[("name", "Vase set")],
+        &[("vase.zip", &zip)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{vase}");
+    assert_eq!(vase["name"], "Vase set");
+    assert_eq!(vase["file_count"], 2);
+    assert_eq!(vase["formats"], json!(["obj", "stl"]));
+    let thumb = vase["thumbnail_url"].as_str().unwrap().replace("/api", "");
+    let (status, headers, bytes) = get_bytes(&app, &thumb).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "image/png");
+    assert_eq!(bytes, PNG);
+    let vase_id = vase["id"].as_str().unwrap().to_string();
+
+    // A 3MF brings the picture the slicer saved in it.
+    let threemf = zip_of(&[
+        ("3D/3dmodel.model", b"<model/>"),
+        ("Metadata/plate_1.png", PNG),
+    ]);
+    let (status, clip) = post_files(&app, "/models", &[], &[("clip.3mf", &threemf)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{clip}");
+    assert!(clip["thumbnail_url"].is_string());
+    let clip_id = clip["id"].as_str().unwrap().to_string();
+
+    // What isn't a model file is refused, and nothing is kept.
+    let (status, e) = post_files(&app, "/models", &[], &[("notes.txt", b"hi")]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, e) = post_files(&app, "/models", &[], &[("fake.3mf", b"not a zip")]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, e) = post_files(
+        &app,
+        "/models",
+        &[],
+        &[("a.stl", b"solid a"), ("b.zip", b"nope")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, _) = post_files(&app, "/models", &[], &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let kept = std::fs::read_dir(uploads.join("models")).unwrap().count();
+    // Benchy's STL, the vase's two parts and picture, the clip and its picture.
+    let left: Vec<_> = std::fs::read_dir(uploads.join("models"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(kept, 6, "{left:?}");
+
+    // Edit: tags are lowercase and kept once; a part points at its model.
+    let (status, m) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{clip_id}"),
+        Some(json!({
+            "name": "Cable clip",
+            "designer": "Maker Mo",
+            "license": "CC-BY",
+            "source_url": "https://example.com/clip",
+            "parent_id": vase_id,
+            "tags": ["Desk", "desk", " cable  management "],
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{m}");
+    assert_eq!(m["tags"], json!(["cable management", "desk"]));
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{vase_id}"),
+        Some(json!({ "name": "Vase set", "parent_id": clip_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a loop of parts");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{vase_id}"),
+        Some(json!({ "name": "Vase set", "source_url": "ftp://x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, detail) = call(&app, Method::GET, &format!("/models/{vase_id}"), None).await;
+    assert_eq!(detail["children"][0]["name"], "Cable clip");
+    let (_, detail) = call(&app, Method::GET, &format!("/models/{clip_id}"), None).await;
+    assert_eq!(detail["parent_name"], "Vase set");
+
+    // Search, filters and sorting.
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (_, all) = call(&app, Method::GET, "/models", None).await;
+    assert_eq!(names(&all), ["3D Benchy", "Cable clip", "Vase set"]);
+    let (_, found) = call(&app, Method::GET, "/models?q=lid", None).await;
+    assert_eq!(names(&found), ["Vase set"], "matches file names");
+    let (_, found) = call(&app, Method::GET, "/models?q=CABLE", None).await;
+    assert_eq!(names(&found), ["Cable clip"]);
+    let (_, found) = call(&app, Method::GET, "/models?tag=desk", None).await;
+    assert_eq!(names(&found), ["Cable clip"]);
+    let (_, found) = call(&app, Method::GET, "/models?designer=maker%20mo", None).await;
+    assert_eq!(names(&found), ["Cable clip"]);
+    let (_, found) = call(&app, Method::GET, "/models?format=obj", None).await;
+    assert_eq!(names(&found), ["Vase set"]);
+    let (_, found) = call(&app, Method::GET, "/models?sort=newest", None).await;
+    assert_eq!(names(&found), ["Cable clip", "Vase set", "3D Benchy"]);
+    let (_, f) = call(&app, Method::GET, "/models/facets", None).await;
+    assert_eq!(f["tags"].as_array().unwrap().len(), 2);
+    assert_eq!(f["designers"][0], json!({ "name": "Maker Mo", "count": 1 }));
+    assert_eq!(f["licenses"][0]["name"], "CC-BY");
+
+    // The same file twice is a duplicate.
+    let (status, more) = post_files(
+        &app,
+        &format!("/models/{vase_id}/files"),
+        &[],
+        &[("benchy copy.stl", stl)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{more}");
+    assert_eq!(more["file_count"], 3);
+    let (_, dups) = call(&app, Method::GET, "/models/duplicates", None).await;
+    assert_eq!(dups.as_array().unwrap().len(), 1);
+    assert_eq!(dups[0]["files"].as_array().unwrap().len(), 2);
+    assert_eq!(dups[0]["files"][0]["model_name"], "3D Benchy");
+    let copy = more["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["original_name"] == "benchy copy.stl")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, _) = call(&app, Method::DELETE, &format!("/model-files/{copy}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, dups) = call(&app, Method::GET, "/models/duplicates", None).await;
+    assert_eq!(dups, json!([]));
+
+    // All of a model's files in one ZIP.
+    let (status, headers, bytes) = get_bytes(&app, &format!("/models/{vase_id}/download")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/zip");
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut inside: Vec<String> = z
+        .file_names()
+        .filter_map(Result::ok)
+        .map(|n| n.into_owned())
+        .collect();
+    inside.sort();
+    assert_eq!(inside, ["Vase/body.stl", "Vase/lid.obj"]);
+    {
+        use std::io::Read;
+        let mut s = String::new();
+        z.by_name("Vase/body.stl")
+            .unwrap()
+            .read_to_string(&mut s)
+            .unwrap();
+        assert_eq!(s, "solid body\nendsolid\n");
+    }
+
+    // A picture drawn by the browser replaces the old one.
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/models/{benchy_id}/thumbnail"))
+        .body(Body::from(PNG.to_vec()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/models/{benchy_id}/thumbnail"))
+        .body(Body::from("not a picture"))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Many at once.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/models/batch",
+        Some(json!({ "ids": [benchy_id, vase_id], "add_tags": ["Calibration"], "license": "MIT" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["changed"], 2);
+    let (_, found) = call(
+        &app,
+        Method::GET,
+        "/models?tag=calibration&license=mit",
+        None,
+    )
+    .await;
+    assert_eq!(names(&found), ["3D Benchy", "Vase set"]);
+
+    // Someone else sees none of it.
+    let (theirs, _) = as_user(&pool, "other").await;
+    let (_, none) = call(&theirs, Method::GET, "/models", None).await;
+    assert_eq!(none, json!([]));
+    let (status, _) = call(&theirs, Method::GET, &format!("/models/{vase_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = get_bytes(&theirs, &file_url).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&theirs, Method::POST, "/models/scan", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The library folder: a missing one is explained.
+    let (status, e) = call(&app, Method::POST, "/models/scan", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    for (path, bytes) in [
+        ("Loose.stl", b"solid loose".as_slice()),
+        ("Designer/Rocket/STL/body.stl", b"solid rocket"),
+        ("Designer/Rocket/STL/fins.stl", b"solid fins"),
+        ("Designer/Rocket/rocket.3mf", &threemf),
+        ("Designer/Hook/hook.obj", b"v 1 1 1"),
+    ] {
+        let p = library.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, bytes).unwrap();
+    }
+    let (status, r) = call(&app, Method::POST, "/models/scan", None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["models_added"], 3);
+    assert_eq!(r["files_added"], 5);
+    let (_, found) = call(&app, Method::GET, "/models?q=rocket", None).await;
+    assert_eq!(names(&found), ["Rocket"]);
+    assert_eq!(found[0]["file_count"], 3);
+    assert_eq!(found[0]["library_path"], "Designer/Rocket");
+    assert!(found[0]["thumbnail_url"].is_string(), "from the 3MF");
+    let rocket_id = found[0]["id"].as_str().unwrap().to_string();
+    let (_, rocket) = call(&app, Method::GET, &format!("/models/{rocket_id}"), None).await;
+    let fins = rocket["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["original_name"] == "fins.stl")
+        .unwrap()["url"]
+        .as_str()
+        .unwrap()
+        .replace("/api", "");
+    let (status, _, bytes) = get_bytes(&app, &fins).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"solid fins");
+
+    // Scanning again adds only what's new and drops what's gone.
+    std::fs::write(library.join("Designer/Rocket/STL/nose.stl"), b"solid nose").unwrap();
+    std::fs::remove_file(library.join("Designer/Hook/hook.obj")).unwrap();
+    let (_, r) = call(&app, Method::POST, "/models/scan", None).await;
+    assert_eq!(r["models_added"], 0);
+    assert_eq!(r["files_added"], 1);
+    assert_eq!(r["files_removed"], 1);
+    let (_, found) = call(&app, Method::GET, "/models?q=hook", None).await;
+    assert_eq!(found, json!([]), "a scanned model with no files left goes");
+
+    // Deleting a scanned model leaves the folder alone.
+    let (status, _) = call(&app, Method::DELETE, &format!("/models/{rocket_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(library.join("Designer/Rocket/STL/fins.stl").exists());
+
+    // Backups hold uploaded files and pictures, not the library folder's.
+    let (_, before) = call(&app, Method::GET, &format!("/models/{vase_id}"), None).await;
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let name = file["name"].as_str().unwrap().to_string();
+    {
+        let z = zip::ZipArchive::new(std::fs::File::open(backups.join(&name)).unwrap()).unwrap();
+        let models: Vec<String> = z
+            .file_names()
+            .filter_map(Result::ok)
+            .map(|n| n.into_owned())
+            .filter(|n| n.starts_with("models/"))
+            .collect();
+        // Benchy, its new picture, the vase's two parts and picture, the
+        // clip and its picture.
+        assert_eq!(models.len(), 7, "{models:?}");
+    }
+    call(&app, Method::DELETE, &format!("/models/{vase_id}"), None).await;
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let (status, after) = call(&app, Method::GET, &format!("/models/{vase_id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(after, before);
+    let body = after["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["original_name"] == "Vase/body.stl")
+        .unwrap()["url"]
+        .as_str()
+        .unwrap()
+        .replace("/api", "");
+    let (status, _, bytes) = get_bytes(&app, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"solid body\nendsolid\n");
+
+    // Deleting a model removes its uploaded files.
+    call(&app, Method::DELETE, &format!("/models/{vase_id}"), None).await;
+    let (status, _, _) = get_bytes(&app, &body).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(backups).ok();
 }

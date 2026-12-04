@@ -4,7 +4,8 @@
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 
 	// The same bar on every page, so each page is one tap from the others.
-	// `wide`: only with room for it; on a phone, Stats links to it.
+	// `wide`: only with room for it; on a phone, Stats links to Activity and
+	// Prints to Models.
 	const links: {
 		href: string;
 		icon: IconName;
@@ -29,6 +30,13 @@
 			icon: 'list',
 			label: 'Prints',
 			match: (id: string) => id === '/prints'
+		},
+		{
+			href: resolve('/models'),
+			icon: 'cube',
+			label: 'Models',
+			match: (id: string) => id.startsWith('/models'),
+			wide: true
 		},
 		{
 			href: resolve('/stats'),
@@ -69,14 +77,14 @@
 		<span class="hidden sm:inline">Rollcall</span>
 	</a>
 	<nav aria-label="Pages">
-		<ul class="flex items-stretch gap-1 sm:gap-2">
+		<ul class="flex items-stretch gap-1 lg:gap-2">
 			{#each links as l (l.href)}
 				{@const active = l.match(current)}
 				<li class={l.wide ? 'hidden sm:block' : ''}>
 					<a
 						href={l.href}
 						aria-current={active ? 'page' : undefined}
-						class="flex min-h-11 min-w-12 flex-col items-center justify-center rounded-lg px-2 py-1 text-[11px] font-semibold sm:flex-row sm:gap-1.5 sm:px-3 sm:text-sm {active
+						class="flex min-h-11 min-w-12 flex-col items-center justify-center rounded-lg px-2 py-1 text-[11px] font-semibold lg:flex-row lg:gap-1.5 lg:px-3 lg:text-sm {active
 							? 'bg-orange-50 text-orange-800 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-800'
 							: 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'}"
 					>

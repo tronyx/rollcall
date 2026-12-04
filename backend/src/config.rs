@@ -11,6 +11,9 @@ pub struct Config {
     pub upload_dir: PathBuf,
     /// Where backups are written. Created when the first one is.
     pub backup_dir: PathBuf,
+    /// Your folder of model files, read by the library's Scan
+    /// (`LIBRARY_DIR`, `library` unless set). Rollcall never changes it.
+    pub library_dir: PathBuf,
     /// Extra allowed CORS origin, e.g. the Vite dev server.
     pub cors_origin: Option<String>,
     /// The path Rollcall is served under behind a reverse proxy, like
@@ -150,6 +153,9 @@ impl Config {
             backup_dir: var("BACKUP_DIR")?
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("backups")),
+            library_dir: var("LIBRARY_DIR")?
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("library")),
             cors_origin: var("CORS_ORIGIN")?,
             base_path: base_path(var("BASE_PATH")?.as_deref().unwrap_or(""))?,
             public_url: var("PUBLIC_URL")?

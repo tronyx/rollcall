@@ -10,6 +10,7 @@ pub mod error;
 pub mod events;
 pub mod gcode;
 pub mod mcp;
+pub mod model_files;
 pub mod models;
 pub mod net;
 pub mod notify;
@@ -32,6 +33,8 @@ pub struct AppState {
     pub uploads: Arc<PathBuf>,
     /// Folder holding backups (`BACKUP_DIR`).
     pub backups: Arc<PathBuf>,
+    /// The model library folder a scan reads (`LIBRARY_DIR`).
+    pub library: Arc<PathBuf>,
     /// The community filament catalog.
     pub catalog: Arc<catalog::Catalog>,
     /// Live updates for open pages.

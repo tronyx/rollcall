@@ -465,6 +465,29 @@ When something wears out or you give it away, edit it and tick **Retired**. Reti
 
 **🖥️ Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.
 
+## 🧊 Model library
+
+The **Models** page (on a phone, from **Prints**; `g m`) keeps your STL, 3MF, OBJ and STEP files.
+
+**Add models** (or drop files on the page) uploads them. Each file becomes a model of its own, or tick **These are parts of one model** to keep them together. A ZIP becomes one model with every model file in it, keeping its folders; other files in it are left out, but a picture in it becomes the model's picture.
+
+An admin can also keep models in a folder and **Scan library folder**. Rollcall reads the folder `LIBRARY_DIR` points to (in Docker, mount it at `/app/library`, read-only if you like) and leaves the files where they are:
+
+- A model file at the top of the folder is a model.
+- A folder with model files in it is one model, with every model file under it, named for the folder.
+- A folder without model files of its own, like a folder per designer, holds models: each folder in it is looked at the same way.
+- Folders called `STL`, `3MF`, `Files`, `Parts`, `Plates`, `Supported` and the like are always parts of the model above them.
+
+Scanning again adds new files and drops the ones that are gone. Deleting a scanned model takes it out of Rollcall only, so a scan adds it back unless you move its files.
+
+A model's page shows its files in 3D: drag to turn, pinch or scroll to zoom, and **Show** another file. Files over 40 MB wait for **Show in 3D**. STEP files download but can't be shown. Each model gets a picture: the one a slicer saved in a 3MF, otherwise one Rollcall draws from its first file. **Use as picture** saves the 3D view as it is, and **Upload a picture** takes a photo of the print.
+
+**Edit** sets the name, designer, where it's from, license, tags, notes, and **Part of**, for a part or remix of another model, which then lists it. **Download all** gets every file in one ZIP.
+
+On the Models page, search names, file names, tags and notes, filter by tag, designer, license or file type, and sort by name, age or size. **Duplicates** lists files that are in your library more than once. **Select** picks models to tag, give a designer or license, or delete together.
+
+Uploaded model files are in [backups](docker.md#-backups). Files in the library folder aren't, so back that folder up yourself.
+
 ## 🤖 AI assistants
 
 Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistant such as Claude can answer questions about your inventory: what's low, which PETG you have, what last month's prints cost, what's loaded in the AMS. **Settings › AI assistants** has the address, `https://<your Rollcall>/api/mcp`, and the line to add it to Claude Code:
