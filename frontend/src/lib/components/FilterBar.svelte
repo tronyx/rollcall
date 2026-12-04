@@ -20,7 +20,8 @@
 		brands,
 		materials,
 		locations,
-		fields = []
+		fields = [],
+		actions
 	}: {
 		filter: SpoolFilter;
 		sort?: SpoolSort;
@@ -37,6 +38,8 @@
 		locations: Location[];
 		/** Your custom fields, to filter by one of them. */
 		fields?: CustomField[];
+		/** Buttons next to the view switch, such as Select. */
+		actions?: import('svelte').Snippet;
 	} = $props();
 
 	let fieldId = $state('');
@@ -168,7 +171,7 @@
 				{count === 1 ? '1 entry' : `${count} entries`}
 			</span>
 		{/if}
-		<label class="mr-auto inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+		<label class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
 			<input
 				type="checkbox"
 				bind:checked={filter.include_empty}
@@ -176,6 +179,16 @@
 			/>
 			Show empty spools
 		</label>
+		<label class="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300">
+			<input
+				type="checkbox"
+				bind:checked={filter.favorite}
+				class="size-4 rounded accent-orange-600"
+			/>
+			Starred only
+		</label>
+		<span class="mr-auto"></span>
+		{@render actions?.()}
 		<div
 			class="flex rounded-lg ring-1 ring-slate-300 dark:ring-slate-700"
 			role="group"

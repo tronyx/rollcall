@@ -4,16 +4,44 @@
 	import { grams, levelColor, money, valueLeft } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 
-	let { spool }: { spool: Spool } = $props();
+	let {
+		spool,
+		selecting = false,
+		selected = false,
+		onSelect
+	}: {
+		spool: Spool;
+		/** Picking spools for a batch change: a tap selects instead of opening. */
+		selecting?: boolean;
+		selected?: boolean;
+		onSelect?: (id: string) => void;
+	} = $props();
 	const pct = $derived(Math.min(100, Math.max(0, spool.remaining_pct)));
 	const worth = $derived(valueLeft(spool));
 </script>
 
 <!-- One spool as a dense row, for long lists. -->
 <li
-	class="relative flex items-center gap-3 px-3 py-2"
-	class:opacity-60={spool.status === 'empty' || spool.status === 'archived'}
+	class="relative flex items-center gap-3 px-3 py-2 {selected ? 'bg-orange-500/10' : ''}"
+	class:opacity-60={!selecting && (spool.status === 'empty' || spool.status === 'archived')}
 >
+	{#if selecting}
+		<button
+			type="button"
+			class="absolute inset-0 z-20"
+			aria-pressed={selected}
+			aria-label="Select {spool.color_name}, {spool.brand_name} {spool.material_code}"
+			onclick={() => onSelect?.(spool.id)}
+		></button>
+		<span
+			class="flex size-5 shrink-0 items-center justify-center rounded text-xs font-bold ring-2 {selected
+				? 'bg-orange-600 text-white ring-orange-600'
+				: 'ring-slate-400'}"
+			aria-hidden="true"
+		>
+			{selected ? '✓' : ''}
+		</span>
+	{/if}
 	<ColorSwatch
 		hex={spool.color_hex}
 		secondary={spool.color_hex_secondary}
@@ -28,6 +56,7 @@
 			>
 				{spool.color_name}
 			</a>
+			{#if spool.favorite}<span class="text-amber-500" role="img" aria-label="Starred">★</span>{/if}
 			{#if spool.needs_drying}
 				<span
 					class="rounded-full bg-amber-100 px-1.5 text-[11px] font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
