@@ -1188,6 +1188,35 @@ async fn favorites_and_batch_changes() {
 }
 
 #[tokio::test]
+async fn reads_an_order_email() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/orders/parse",
+        Some(json!({ "text": "Your order\nSUNLU PLA+ 1.75mm 1kg White\nQty: 3\n$18.99\nTotal: $56.97" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["brand_name"], "SUNLU");
+    assert_eq!(items[0]["material_code"], "PLA+");
+    assert_eq!(items[0]["color_name"], "White");
+    assert_eq!(items[0]["quantity"], 3);
+    assert_eq!(items[0]["unit_price"], 18.99);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/orders/parse",
+        Some(json!({ "text": "x".repeat(300_000) })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn adds_many_locations_at_once() {
     let pool = test_db().await;
     let app = app(pool).await;

@@ -25,6 +25,7 @@ pub mod fetch;
 pub mod heuristics;
 pub mod llm;
 pub mod local;
+pub mod order;
 pub mod sites;
 pub mod structured;
 

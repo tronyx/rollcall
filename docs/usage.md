@@ -78,6 +78,12 @@ To track one spool of an entry by itself, such as the one you put on a reusable 
 
 [Link parser](link-parser.md) explains how a page is read.
 
+### 🛒 From an order email
+
+**Paste the order email** under **+ Add spool** adds everything you bought at once. Paste the email's text (Amazon, a maker's store and most shops work), and Rollcall reads each line that names a filament material, with the brand, color, weight, how many and the price it finds near it. A 2-pack counts as two spools at half the price each, and a store's own email (such as the Bambu Lab store's) gives its brand to items that don't name one.
+
+Check each one, untick what isn't filament, pick a location and the day you bought them, and **Add** puts each in as one entry of sealed spools. Nothing in the email is sent anywhere else, and no AI is used.
+
 ## ⚖️ Updating the weight
 
 Each spool card has these buttons:
@@ -196,6 +202,7 @@ NFC tags and [QR labels](#%EF%B8%8F-qr-labels) work side by side: put both on a 
 
 - **Write a tag** on a spool's page with **📶 Write NFC tag**, choose **For the printer (OpenSpool)** or **Tap to open (link)**, then hold the tag to the back of your phone.
 - **Scan a tag** from the dashboard with **📶 Scan tag** to open its spool.
+- **Tag a location**: **NFC tag** next to a location under **Settings › Locations** writes a link to it. Tapping it with any phone, or scanning it with **📶 Scan tag**, shows the spools there, and **📶 Move with a tag** on a spool's page puts the spool in the location whose tag you scan, such as a dry box.
 - **On the printer**, an [OpenSpool reader](https://openspool.io/) reads an OpenSpool tag when you load the spool and sets its type, color, brand and nozzle temperatures, for example in a Bambu AMS slot.
 
 An OpenSpool tag holds one `application/json` record, as OpenSpool describes:
@@ -552,6 +559,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
+| `POST /api/orders/parse` | Read the filament in a pasted order email: `{ "text": … }` returns `items`, each with `line`, `brand_name`, `material_code`, `color_name`, `color_hex`, `weight_g`, `diameter_mm`, `quantity`, `unit_price` and `currency`. Saves nothing |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |
 | `PUT /api/account/password`; `GET`, `POST /api/account/tokens`; `DELETE /api/account/tokens/{id}` | Your password and API tokens |

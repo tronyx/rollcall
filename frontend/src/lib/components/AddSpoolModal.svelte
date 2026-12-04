@@ -29,7 +29,8 @@
 		materials,
 		locations,
 		onCreated,
-		onMerged
+		onMerged,
+		onImportOrder
 	}: {
 		open: boolean;
 		materials: Material[];
@@ -37,6 +38,8 @@
 		onCreated: (s: Spool) => void;
 		/** The new spool went into an existing entry, which is `s` now. */
 		onMerged: (s: Spool) => void;
+		/** Opens the order import instead. */
+		onImportOrder?: () => void;
 	} = $props();
 
 	type Form = {
@@ -432,6 +435,21 @@
 					Enter manually
 				</button>
 			</div>
+			{#if onImportOrder}
+				<p class="text-center text-sm text-slate-600 dark:text-slate-300">
+					Bought several?
+					<button
+						type="button"
+						class="font-semibold text-orange-700 hover:underline dark:text-orange-400"
+						onclick={() => {
+							close();
+							onImportOrder?.();
+						}}
+					>
+						Paste the order email
+					</button>
+				</p>
+			{/if}
 		</form>
 	{:else if step === 'duplicate' && created}
 		<div class="p-4">

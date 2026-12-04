@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import NfcLocationWrite from '#lib/components/NfcLocationWrite.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Location,
@@ -376,6 +377,7 @@
 						>
 							{l.share_count ? `Shared (${l.share_count})` : 'Share'}
 						</button>
+						<NfcLocationWrite id={l.id} name={l.name} class={link} />
 						<button type="button" class={link} onclick={() => startEdit(l)}>Edit</button>
 						<button
 							type="button"

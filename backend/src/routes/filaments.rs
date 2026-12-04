@@ -1,10 +1,10 @@
 use crate::{
     AppState,
     auth::CurrentUser,
-    error::AppResult,
+    error::{AppError, AppResult},
     models::{Filament, NewFilament},
     repo::{filaments, hueforge, reorder},
-    scraper::ParseResult,
+    scraper::{ParseResult, order},
 };
 use axum::{
     Json, Router,
@@ -24,6 +24,33 @@ pub fn routes() -> Router<AppState> {
         .route("/filaments/parse-url", post(parse_url))
         .route("/filaments/{id}/reorder", put(set_reorder))
         .route("/reorder", get(reorder_list))
+        .route("/orders/parse", post(parse_order))
+}
+
+#[derive(Deserialize)]
+struct OrderText {
+    text: String,
+}
+
+#[derive(serde::Serialize)]
+struct OrderItems {
+    items: Vec<order::OrderItem>,
+}
+
+/// `POST /api/orders/parse`: the filament in a pasted order email, to check
+/// and add as spools. Never saves anything.
+async fn parse_order(
+    CurrentUser(_me): CurrentUser,
+    Json(body): Json<OrderText>,
+) -> AppResult<Json<OrderItems>> {
+    if body.text.len() > order::MAX_TEXT {
+        return Err(AppError::BadRequest(
+            "that's too long for an order; paste only the email's text".into(),
+        ));
+    }
+    Ok(Json(OrderItems {
+        items: order::parse(&body.text),
+    }))
 }
 
 async fn list(
