@@ -3,12 +3,14 @@ use crate::{
     auth::CurrentUser,
     error::AppResult,
     models::{Filament, NewFilament},
-    repo::{filaments, reorder},
+    repo::{filaments, hueforge, reorder},
     scraper::ParseResult,
 };
 use axum::{
     Json, Router,
     extract::{Path, State},
+    http::header,
+    response::IntoResponse,
     routing::{get, post, put},
 };
 use serde::Deserialize;
@@ -17,6 +19,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/filaments", get(list))
+        .route("/filaments/hueforge.csv", get(hueforge_csv))
         .route("/filaments/{id}", get(show).put(update))
         .route("/filaments/parse-url", post(parse_url))
         .route("/filaments/{id}/reorder", put(set_reorder))
@@ -86,4 +89,32 @@ async fn reorder_list(
     CurrentUser(me): CurrentUser,
 ) -> AppResult<Json<Vec<reorder::Reorder>>> {
     Ok(Json(reorder::list(&s.pool, me.id).await?))
+}
+
+/// `GET /api/filaments/hueforge.csv`: your filaments with a color and a TD,
+/// in HueForge's filament library layout. `X-Skipped` says how many were
+/// left out.
+async fn hueforge_csv(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<impl IntoResponse> {
+    let (csv, skipped) = hueforge::export(&s.pool, me.id).await?;
+    let name = format!(
+        "rollcall-hueforge-{}.csv",
+        chrono::Utc::now().format("%Y-%m-%d")
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+            (
+                header::HeaderName::from_static("x-skipped"),
+                skipped.to_string(),
+            ),
+        ],
+        csv,
+    ))
 }
