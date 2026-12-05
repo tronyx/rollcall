@@ -44,11 +44,14 @@ pub struct SaveAiSettings {
 }
 
 async fn row(pool: &Db) -> AppResult<Row> {
-    Ok(pool
+    let mut row: Row = pool
         .one(q(
             "SELECT ai_provider, ai_url, ai_model, ai_api_key FROM app_settings",
         ))
-        .await?)
+        .await?;
+    // It may be stored encrypted (`SECRET_KEY`).
+    row.ai_api_key = crate::secrets::open_opt(row.ai_api_key);
+    Ok(row)
 }
 
 fn choice(r: &Row) -> AiChoice {
@@ -164,7 +167,7 @@ pub async fn save(
             .bind(new.ai_provider)
             .bind(new.ai_url)
             .bind(new.ai_model)
-            .bind(new.ai_api_key)
+            .bind(crate::secrets::seal_opt(new.ai_api_key))
             .bind(now()),
     )
     .await?;

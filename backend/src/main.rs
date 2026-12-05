@@ -101,6 +101,9 @@ async fn run() -> anyhow::Result<()> {
     let pool = db::connect(&config.database_url).await?;
     db::migrate(&pool).await?;
     tracing::info!("using {}", pool.backend().name());
+    // Before anything reads a saved secret: the commands below too.
+    rollcall::secrets::install_from_env()?;
+    rollcall::secrets::migrate_and_log(&pool).await;
 
     // Commands: `rollcall reset-password USERNAME` for a locked-out account,
     // `rollcall backup`, and `rollcall restore FILE`.
@@ -118,8 +121,12 @@ async fn run() -> anyhow::Result<()> {
             println!("{}", config.backup_dir.join(file.name).display());
             return Ok(());
         }
-        ["restore", file] => {
-            let r = rollcall::backup::restore(&pool, &config.upload_dir, file.as_ref()).await?;
+        ["restore", file] | ["restore", file, "--without-secrets"] => {
+            let without = args.len() == 3;
+            let r =
+                rollcall::backup::restore_with(&pool, &config.upload_dir, file.as_ref(), without)
+                    .await?;
+            rollcall::secrets::migrate_and_log(&pool).await;
             println!(
                 "Restored the backup from {}: {} accounts, {} spools, {} photos. Everyone needs to sign in again.",
                 r.created_at.format("%Y-%m-%d %H:%M UTC"),
@@ -132,7 +139,7 @@ async fn run() -> anyhow::Result<()> {
         [] => {}
         _ => anyhow::bail!(
             "unknown command. Use no arguments to run the server, or one of:\n  \
-             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE\n  rollcall health\n  rollcall --version"
+             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE [--without-secrets]\n  rollcall health\n  rollcall --version"
         ),
     }
 
@@ -155,7 +162,9 @@ async fn run() -> anyhow::Result<()> {
     let events = rollcall::events::Events::default();
     let printers = rollcall::connect::Connections::new(pool.clone(), events.clone());
     let notify = rollcall::notify::Notifier::new(pool.clone(), config.public_url.clone());
+    notify.watch_printers(printers.clone());
     notify.start(&events);
+    rollcall::metrics::set_token(rollcall::config::var("METRICS_TOKEN")?);
     let state = AppState {
         notify,
         pool,

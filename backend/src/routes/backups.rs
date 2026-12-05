@@ -10,7 +10,7 @@ use crate::{
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -118,21 +118,40 @@ async fn restore_saved(
     State(s): State<AppState>,
     _: Admin,
     Path(name): Path<String>,
+    Query(how): Query<RestoreQuery>,
 ) -> AppResult<Json<Restored>> {
     let path = s.backups.join(checked(&name)?);
     if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
         return Err(AppError::NotFound("backup"));
     }
-    let restored = backup::restore(&s.pool, &s.uploads, &path).await?;
+    let restored = backup::restore_with(&s.pool, &s.uploads, &path, how.without_secrets).await?;
+    after_restore(&s).await?;
+    Ok(Json(restored))
+}
+
+/// `?without_secrets=true` restores a backup whose saved secrets were
+/// encrypted with another `SECRET_KEY`, leaving them to be entered again.
+#[derive(Debug, Default, serde::Deserialize)]
+struct RestoreQuery {
+    #[serde(default)]
+    without_secrets: bool,
+}
+
+/// The backup may pick another AI step, and has its own printers and
+/// MQTT broker.
+async fn after_restore(s: &AppState) -> AppResult<()> {
+    crate::secrets::migrate_and_log(&s.pool).await;
     crate::repo::ai::apply(&s.pool, &s.scraper).await?;
     s.printers.restart_all().await;
-    Ok(Json(restored))
+    s.notify.reload_mqtt();
+    Ok(())
 }
 
 /// The same, with the backup file as the request body.
 async fn restore_upload(
     State(s): State<AppState>,
     _: Admin,
+    Query(how): Query<RestoreQuery>,
     body: Body,
 ) -> AppResult<Json<Restored>> {
     tokio::fs::create_dir_all(s.backups.as_ref())
@@ -154,13 +173,11 @@ async fn restore_upload(
         }
         file.flush().await.map_err(anyhow::Error::from)?;
         drop(file);
-        backup::restore(&s.pool, &s.uploads, &tmp).await
+        backup::restore_with(&s.pool, &s.uploads, &tmp, how.without_secrets).await
     }
     .await;
     let _ = tokio::fs::remove_file(&tmp).await;
     let restored = result?;
-    // The backup may pick another AI step, and has its own printers.
-    crate::repo::ai::apply(&s.pool, &s.scraper).await?;
-    s.printers.restart_all().await;
+    after_restore(&s).await?;
     Ok(Json(restored))
 }
