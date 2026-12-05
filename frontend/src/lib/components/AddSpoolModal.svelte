@@ -20,6 +20,7 @@
 	import ReusableSpoolField from './ReusableSpoolField.svelte';
 	import SpoolWeightSuggestions from './SpoolWeightSuggestions.svelte';
 	import DuplicateMerge from './DuplicateMerge.svelte';
+	import ExistingFilament from './ExistingFilament.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
 	import { storeName } from '#lib/util/format.ts';
 	import { catalogName } from '#lib/util/catalog.ts';
@@ -31,7 +32,8 @@
 		locations,
 		onCreated,
 		onMerged,
-		onImportOrder
+		onImportOrder,
+		onBuyAgain
 	}: {
 		open: boolean;
 		materials: Material[];
@@ -41,6 +43,8 @@
 		onMerged: (s: Spool) => void;
 		/** Opens the order import instead. */
 		onImportOrder?: () => void;
+		/** Opens "Buy again" for a filament that's already here, instead of this form. */
+		onBuyAgain?: (s: Spool) => void;
 	} = $props();
 
 	type Form = {
@@ -517,6 +521,19 @@
 					{fromCatalog.product_name}, {fromCatalog.color_name}. Check the weight and add what you
 					paid.
 				</p>
+			{/if}
+
+			{#if onBuyAgain}
+				<ExistingFilament
+					brand={form.brand_name}
+					material={form.material_code}
+					product={form.product_name}
+					color={form.color_name}
+					onBuyAgain={(s) => {
+						close();
+						onBuyAgain(s);
+					}}
+				/>
 			{/if}
 
 			<section class="grid grid-cols-2 gap-3">

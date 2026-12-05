@@ -194,7 +194,9 @@
 		<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 	{:else if loaded && !readings.length}
 		<p class="text-sm text-slate-600 dark:text-slate-400">
-			Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying.
+			{readonly
+				? 'No humidity readings.'
+				: "Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying."}
 		</p>
 	{:else if latest}
 		<div class="flex items-center gap-3">

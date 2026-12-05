@@ -135,3 +135,34 @@ export function filtering(f: SpoolFilter): boolean {
 		f.fields
 	);
 }
+
+/** What was typed for a new spool's filament. */
+export type TypedFilament = {
+	brand_name: string;
+	material_code: string;
+	product_name?: string | null;
+	color_name: string;
+};
+
+/**
+ * Your spools of the filament being typed in "Add spool": the same brand,
+ * material and color (and product line, when one is typed), whatever the
+ * letter case. The newest comes first, so it is the one bought again.
+ */
+export function sameFilament(spools: Spool[], typed: TypedFilament): Spool[] {
+	const norm = (v: string | null | undefined) => (v ?? '').trim().toLowerCase();
+	const brand = norm(typed.brand_name);
+	const color = norm(typed.color_name);
+	const product = norm(typed.product_name);
+	if (!brand || !color || !typed.material_code) return [];
+	return spools
+		.filter(
+			(s) =>
+				s.access === 'owner' &&
+				norm(s.brand_name) === brand &&
+				s.material_code === typed.material_code &&
+				norm(s.color_name) === color &&
+				(!product || norm(s.product_name) === product)
+		)
+		.sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
