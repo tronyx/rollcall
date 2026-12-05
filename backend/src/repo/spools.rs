@@ -3,8 +3,9 @@ use crate::{
     db::{Db, Dec, OptDec, Tx, ilike, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Access, CreateSpool, MAX_SPOOL_COUNT, SpoolFilter, SpoolStatus, SpoolView, UpdateSpool,
-        WeightAdjustment, WeightEvent, WeightEventKind, trim_opt,
+        Access, CreateSpool, MAX_SPOOL_COUNT, Measured, MoveSpool, MovedSpools, Occupants,
+        SpoolFilter, SpoolStatus, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
+        WeightEventKind, trim_opt,
     },
 };
 use chrono::{DateTime, Utc};
@@ -764,6 +765,7 @@ pub(crate) async fn adjust_weight_in(
         )
         .await?
         .ok_or(AppError::NotFound("spool"))?;
+    check_adjustment(&input, &cur)?;
 
     let mut target = compute_new_weight(
         input.kind,
@@ -827,6 +829,75 @@ pub(crate) async fn adjust_weight_in(
             .bind(event_id),
         )
         .await?)
+}
+
+/// Refuses what can't be right, and asks before a spool is used up when the
+/// request says to (`WeightAdjustment::allow_empty`). Checked with the
+/// spool's row locked, so it holds against a change from somewhere else.
+fn check_adjustment(input: &WeightAdjustment, cur: &CurrentWeight) -> AppResult<()> {
+    let ask = input.allow_empty == Some(false);
+    let whole = |g: Decimal| g.round_dp(1).normalize();
+    match input.kind {
+        WeightEventKind::WeighIn => {
+            let Some(gross) = input.gross_reading_g else {
+                return Ok(());
+            };
+            if gross < Decimal::ZERO {
+                return Err(AppError::BadRequest(
+                    "A scale reading can't be less than 0 g.".into(),
+                ));
+            }
+            if let Some(tare) = cur.tare_weight_g
+                && ask
+                && gross <= tare
+            {
+                return Err(would_empty(
+                    format!(
+                        "{} g is no more than the empty spool weighs ({} g), so this would \
+                         mark the spool as used up.",
+                        whole(gross),
+                        whole(tare)
+                    ),
+                    cur.remaining_weight_g,
+                ));
+            }
+        }
+        WeightEventKind::Print | WeightEventKind::QuickAdjust | WeightEventKind::Correction => {
+            let Some(delta) = input.delta_g.filter(|d| *d < Decimal::ZERO) else {
+                return Ok(());
+            };
+            let ever = (cur.initial_weight_g * MAX_OVERFILL).round_dp(2);
+            if input.measured == Measured::ByHand && -delta > ever {
+                return Err(AppError::BadRequest(format!(
+                    "{} g is more than this spool ever held ({} g). Check the number.",
+                    whole(-delta),
+                    whole(cur.initial_weight_g)
+                )));
+            }
+            if ask && input.kind != WeightEventKind::Correction && -delta > cur.remaining_weight_g {
+                return Err(would_empty(
+                    format!(
+                        "Only {} g is left on this spool, less than the {} g to take.",
+                        whole(cur.remaining_weight_g),
+                        whole(-delta)
+                    ),
+                    cur.remaining_weight_g,
+                ));
+            }
+        }
+        WeightEventKind::Initial => {}
+    }
+    Ok(())
+}
+
+/// The answer to a change that would use a spool up, when the request
+/// asked to be told first.
+fn would_empty(message: String, remaining: Decimal) -> AppError {
+    AppError::Ask {
+        code: "would_empty",
+        message,
+        data: serde_json::json!({ "remaining_g": remaining }),
+    }
 }
 
 /// Adds a row to the weight log and returns its id. Call inside the

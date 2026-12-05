@@ -2992,6 +2992,138 @@ async fn prints_logged_by_hand() {
 }
 
 #[tokio::test]
+async fn a_spool_is_not_used_up_without_a_word() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 40.0)),
+    )
+    .await;
+    let id = spool["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{id}/weight");
+    let left = || {
+        let (app, id) = (app.clone(), id.clone());
+        async move {
+            let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+            (
+                s["remaining_weight_g"].as_f64().unwrap(),
+                s["status"].clone(),
+            )
+        }
+    };
+
+    // More than the spool ever held is a slip of the finger, whoever asks.
+    for body in [
+        json!({ "kind": "print", "delta_g": -99999 }),
+        json!({ "kind": "print", "delta_g": -99999, "allow_empty": true }),
+        json!({ "kind": "quick_adjust", "delta_g": -1100.5 }),
+        json!({ "kind": "correction", "delta_g": -5000 }),
+        json!({ "kind": "weigh_in", "gross_reading_g": -1 }),
+    ] {
+        let (status, refused) = call(&app, Method::POST, &weight, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {refused}");
+    }
+    assert_eq!(left().await, (40.0, json!("sealed")));
+    let (_, prints) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(prints.as_array().unwrap().len(), 0);
+
+    // Asked to say first: more than is left is refused, with what is left.
+    for body in [
+        json!({ "kind": "print", "delta_g": -50, "allow_empty": false }),
+        json!({ "kind": "quick_adjust", "delta_g": -40.01, "allow_empty": false }),
+        // 250 g is the empty spool: at or under it there is nothing on it.
+        json!({ "kind": "weigh_in", "gross_reading_g": 250, "allow_empty": false }),
+        json!({ "kind": "weigh_in", "gross_reading_g": 100, "allow_empty": false }),
+    ] {
+        let (status, refused) = call(&app, Method::POST, &weight, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}: {refused}");
+        assert_eq!(refused["error"]["code"], "would_empty", "{refused}");
+        assert_eq!(refused["remaining_g"], 40.0);
+    }
+    assert_eq!(left().await, (40.0, json!("sealed")));
+    let (_, prints) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(
+        prints.as_array().unwrap().len(),
+        0,
+        "a refused print leaves none"
+    );
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(history.as_array().unwrap().len(), 1);
+
+    // Within what is left needs no asking, down to the last gram.
+    let (status, ok) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "quick_adjust", "delta_g": -10, "allow_empty": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(ok["spool"]["remaining_weight_g"], 30.0);
+    let (status, ok) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 275, "allow_empty": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(ok["spool"]["remaining_weight_g"], 25.0);
+
+    // "Yes, take the rest": the spool is used up, and the print says what
+    // was asked for.
+    let (status, done) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "print", "delta_g": -60, "print_name": "Last one", "allow_empty": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["spool"]["remaining_weight_g"], 0.0);
+    assert_eq!(done["spool"]["status"], "empty");
+    assert_eq!(done["event"]["delta_g"], -25.0);
+
+    // A script, a scale or an older app says nothing either way, and gets
+    // what it always did: what is there.
+    let (_, other) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "#0000ff", 40.0)),
+    )
+    .await;
+    let other = format!("/spools/{}/weight", other["id"].as_str().unwrap());
+    let (status, done) = call(
+        &app,
+        Method::POST,
+        &other,
+        Some(json!({ "kind": "quick_adjust", "delta_g": -50 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["spool"]["status"], "empty");
+    let (status, done) = call(
+        &app,
+        Method::POST,
+        &other,
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 100 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["spool"]["remaining_weight_g"], 0.0);
+}
+
+#[tokio::test]
 async fn prints_get_more_filaments_by_hand() {
     let pool = test_db().await;
     let app = app(pool).await;
@@ -3052,6 +3184,173 @@ async fn prints_get_more_filaments_by_hand() {
     assert_eq!(status, StatusCode::OK);
     let (status, _) = call(&app, Method::DELETE, &format!("/prints/{id}/slots/1"), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn several_filaments_logged_by_hand_as_one_print() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut ids = Vec::new();
+    for (color, hex, left) in [("Red", "#ff0000", 800.0), ("Blue", "#0000ff", 30.0)] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(color, hex, left)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let (red, blue) = (ids[0].clone(), ids[1].clone());
+    let left = |id: String| {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, &format!("/spools/{id}"), None)
+                .await
+                .1["remaining_weight_g"]
+                .as_f64()
+                .unwrap()
+        }
+    };
+
+    // Two colors, one print, each from its own spool.
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({
+            "name": " Two-tone vase ",
+            "filaments": [
+                { "spool_id": red, "grams": 120.456 },
+                { "spool_id": blue, "grams": 12 }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    assert_eq!(print["name"], "Two-tone vase");
+    let slots = print["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 2);
+    assert_eq!(slots[0]["status"], "logged");
+    assert_eq!(slots[0]["spool_id"], red.as_str());
+    assert_eq!(slots[0]["grams"], 120.46);
+    assert_eq!(slots[0]["filament_type"], "PETG");
+    assert_eq!(slots[1]["spool_id"], blue.as_str());
+    assert_eq!(left(red.clone()).await, 679.54);
+    assert_eq!(left(blue.clone()).await, 18.0);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let print_id = print["id"].as_str().unwrap().to_string();
+
+    // All or nothing: asked to say first, a spool that holds too little
+    // stops the whole print, and names itself.
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({
+            "filaments": [
+                { "spool_id": red, "grams": 50 },
+                { "spool_id": blue, "grams": 40 }
+            ],
+            "allow_empty": false
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["error"]["code"], "would_empty");
+    assert_eq!(refused["spool_id"], blue.as_str());
+    assert_eq!(refused["remaining_g"], 18.0);
+    assert_eq!(left(red.clone()).await, 679.54);
+    assert_eq!(left(blue.clone()).await, 18.0);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // What can't be a print: none, nothing, one spool twice, a spool that
+    // isn't there, or more than a spool ever held. None leaves a trace.
+    let gone = uuid::Uuid::new_v4().to_string();
+    for (filaments, expect) in [
+        (json!([]), StatusCode::BAD_REQUEST),
+        (
+            json!([{ "spool_id": red, "grams": 0 }]),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!([{ "spool_id": red, "grams": -5 }]),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!([{ "spool_id": red, "grams": 5 }, { "spool_id": red, "grams": 5 }]),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!([{ "spool_id": red, "grams": 5 }, { "spool_id": gone, "grams": 5 }]),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!([{ "spool_id": blue, "grams": 5 }, { "spool_id": red, "grams": 99999 }]),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/prints/by-hand",
+            Some(json!({ "filaments": filaments })),
+        )
+        .await;
+        assert_eq!(status, expect, "{filaments}: {body}");
+    }
+    assert_eq!(left(red.clone()).await, 679.54);
+    assert_eq!(left(blue.clone()).await, 18.0);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Said yes to (or not asked, as before): it takes what is there.
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({
+            "filaments": [{ "spool_id": blue, "grams": 40 }],
+            "allow_empty": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    assert_eq!(print["name"], "Untitled print");
+    let (_, after) = call(&app, Method::GET, &format!("/spools/{blue}"), None).await;
+    assert_eq!(after["remaining_weight_g"], 0.0);
+    assert_eq!(after["status"], "empty");
+
+    // Undoing one filament of several from its spool's history gives that
+    // one back and leaves the print, with the filament waiting.
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{red}/weight-events"),
+        None,
+    )
+    .await;
+    let event = history[0]["id"].as_i64().unwrap();
+    assert_eq!(history[0]["print_name"], "Two-tone vase");
+    let (status, undone) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{red}/weight"),
+        Some(json!({ "kind": "correction", "delta_g": 120.46, "undoes": event })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{undone}");
+    assert_eq!(undone["spool"]["remaining_weight_g"], 800.0);
+    let (status, print) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{print}");
+    assert_eq!(print["slots"][0]["status"], "pending");
+    assert_eq!(print["slots"][1]["status"], "logged");
+    // Deleting the print gives back the rest.
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{print_id}"), None).await;
+    assert!(status.is_success());
+    assert_eq!(left(red).await, 800.0);
 }
 
 /// Sends these requests at the same moment, each from its own task.

@@ -223,6 +223,30 @@ pub struct WeightAdjustment {
     /// print's event puts the print back too.
     #[serde(default)]
     pub undoes: Option<i64>,
+    /// Whether this may use the spool up. Left out (a script, a scale, an
+    /// older app), a deduction of more than is left takes what's there, as
+    /// it always has. `false` asks first: such a deduction, or a weigh-in
+    /// at or under the empty spool's weight, is refused with the code
+    /// `would_empty` and changes nothing. `true` says the person was asked
+    /// and meant it.
+    #[serde(default)]
+    pub allow_empty: Option<bool>,
+    /// Who measured it; never read from a request, so what a person sends
+    /// is always checked as typed.
+    #[serde(skip)]
+    pub measured: Measured,
+}
+
+/// Where a deduction's grams come from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Measured {
+    /// Typed by a person (or sent for one): an amount the spool could never
+    /// have held is a slip of the finger, and is refused.
+    #[default]
+    ByHand,
+    /// Read from a slicer's file or reported by a printer: a long print can
+    /// outlast its spool, so it takes what's there.
+    BySlicer,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]

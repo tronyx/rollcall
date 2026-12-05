@@ -3,8 +3,8 @@ use crate::{
     error::{AppError, AppResult},
     gcode::SlicedPrint,
     models::{
-        AssignSlot, Print, PrintFilter, PrintOutcome, PrintSlot, PrintSlotStatus, PrintSpool,
-        SlicerProfile, SpoolStatus, WeightAdjustment, WeightEventKind,
+        AssignSlot, ByHandPrint, Measured, Print, PrintFilter, PrintOutcome, PrintSlot,
+        PrintSlotStatus, PrintSpool, SlicerProfile, SpoolStatus, WeightAdjustment, WeightEventKind,
     },
     repo::spools,
 };
@@ -240,7 +240,7 @@ async fn log_known_slots(
         if let Some(spool_id) = spool {
             // A spool that's gone or no longer yours leaves the slot waiting,
             // and a slot someone logged or skipped by hand just now is theirs.
-            match log_slot(pool, me, id, slot, spool_id, note).await {
+            match log_slot(pool, me, id, slot, spool_id, Taking::measured(note)).await {
                 Ok(_) => {}
                 Err(AppError::NotFound(_) | AppError::Forbidden(_) | AppError::Conflict(_)) => {}
                 Err(e) => return Err(e),
@@ -592,6 +592,27 @@ fn changed() -> AppError {
     )
 }
 
+/// How a slot's grams come off its spool: the note for the weight history,
+/// who measured them, and whether to ask before the spool is used up (see
+/// `WeightAdjustment::allow_empty`).
+#[derive(Clone, Copy)]
+struct Taking<'a> {
+    note: &'a str,
+    measured: Measured,
+    allow_empty: Option<bool>,
+}
+
+impl<'a> Taking<'a> {
+    /// Grams a slicer or printer gave, taken as they are.
+    fn measured(note: &'a str) -> Self {
+        Self {
+            note,
+            measured: Measured::BySlicer,
+            allow_empty: None,
+        }
+    }
+}
+
 /// Deducts a pending slot's grams from the spool. The slot is claimed and
 /// the spool's weight changed in one transaction: of two requests for the
 /// same slot at the same moment, one takes the filament and the other is
@@ -602,7 +623,7 @@ async fn log_slot(
     print_id: Uuid,
     slot: i16,
     spool_id: Uuid,
-    note: &str,
+    taking: Taking<'_>,
 ) -> AppResult<spools::WeightChange> {
     // Checked here for a quick, plain answer; the claim below is what holds.
     let row = slot_row(pool, print_id, slot).await?;
@@ -649,8 +670,10 @@ async fn log_slot(
             delta_g: Some(-grams),
             gross_reading_g: None,
             print_name: Some(row.print_name),
-            note: Some(note.into()),
+            note: Some(taking.note.into()),
             undoes: None,
+            allow_empty: taking.allow_empty,
+            measured: taking.measured,
         },
     )
     .await?;
@@ -685,7 +708,11 @@ pub async fn assign(
     }
     match (body.spool_id, body.skip) {
         (Some(spool_id), false) => {
-            log_slot(pool, me, print_id, slot, spool_id, "Logged from the slicer").await?;
+            let taking = Taking {
+                allow_empty: body.allow_empty,
+                ..Taking::measured("Logged from the slicer")
+            };
+            log_slot(pool, me, print_id, slot, spool_id, taking).await?;
             if body.remember.unwrap_or(true) {
                 remember_preset(pool, me, print_id, slot, spool_id).await?;
             }
@@ -969,6 +996,8 @@ async fn undo_slot(
                 print_name: None,
                 note: Some(format!("Undo print: {}", row.print_name)),
                 undoes: row.weight_event_id,
+                allow_empty: None,
+                measured: Measured::BySlicer,
             },
         )
         .await?;
@@ -1046,8 +1075,12 @@ pub async fn log_by_hand(
     )
     .await?;
     tx.commit().await?;
-    let note = body.note.as_deref().unwrap_or("Logged by hand");
-    match log_slot(pool, me, id, 1, spool_id, note).await {
+    let taking = Taking {
+        note: body.note.as_deref().unwrap_or("Logged by hand"),
+        measured: Measured::ByHand,
+        allow_empty: body.allow_empty,
+    };
+    match log_slot(pool, me, id, 1, spool_id, taking).await {
         Ok(change) => Ok(change),
         Err(e) => {
             pool.run(q("DELETE FROM prints WHERE id = $1").bind(id))
@@ -1057,8 +1090,135 @@ pub async fn log_by_hand(
     }
 }
 
+/// Logs a print of several filaments by hand, each taken from its own
+/// spool, as one print. All or nothing: the print, its filaments and every
+/// spool's weight change in one transaction, so a spool that can't give
+/// (gone, view only, or one that would be used up when the request asks
+/// first) leaves all of them as they were.
+pub async fn log_several_by_hand(pool: &Db, me: Uuid, body: &ByHandPrint) -> AppResult<Print> {
+    if body.filaments.is_empty() || body.filaments.len() > MAX_SLOTS as usize {
+        return Err(AppError::BadRequest(format!(
+            "A print has between 1 and {MAX_SLOTS} filaments."
+        )));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::with_capacity(body.filaments.len());
+    for f in &body.filaments {
+        // Weights are kept to 0.01 g.
+        let grams = f.grams.round_dp(2);
+        if grams <= Decimal::ZERO {
+            return Err(AppError::BadRequest(
+                "Each filament needs the grams it used, more than 0.".into(),
+            ));
+        }
+        if !seen.insert(f.spool_id) {
+            return Err(AppError::BadRequest(
+                "Pick each spool once; add its grams together.".into(),
+            ));
+        }
+        spools::require_edit(pool, me, f.spool_id).await?;
+        let spool = spools::get_spool(pool, me, f.spool_id).await?;
+        rows.push((f.spool_id, grams, spool.material_code, spool.color_hex));
+    }
+    let name: String = body
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or("Untitled print")
+        .chars()
+        .take(200)
+        .collect();
+
+    let id = new_id();
+    let mut tx = pool.begin().await?;
+    // Every spool's row first, in one order whatever order they were given
+    // in, then the slots: see `spools::lock`.
+    let mut order: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+    order.sort();
+    for spool_id in order {
+        spools::lock(&mut tx, spool_id).await?;
+    }
+    tx.run(
+        q(r#"
+        INSERT INTO prints (id, name, fingerprint, owner_id, created_at)
+        VALUES ($1, $2, $3, $4, $5)
+        "#)
+        .bind(id)
+        .bind(&name)
+        .bind(format!("{BY_HAND}{id}"))
+        .bind(me)
+        .bind(now()),
+    )
+    .await?;
+    for (i, (spool_id, grams, material, color)) in rows.into_iter().enumerate() {
+        let slot = (i + 1) as i16;
+        tx.run(
+            q(r#"
+            INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, status, spool_id)
+            VALUES ($1, $2, $3, $4, $5, 'logged', $6)
+            "#)
+            .bind(id)
+            .bind(slot)
+            .bind(grams)
+            .bind(material)
+            .bind(color)
+            .bind(spool_id),
+        )
+        .await?;
+        let event = spools::adjust_weight_in(
+            &mut tx,
+            spool_id,
+            WeightAdjustment {
+                kind: WeightEventKind::Print,
+                delta_g: Some(-grams),
+                gross_reading_g: None,
+                print_name: Some(name.clone()),
+                note: Some("Logged by hand".into()),
+                undoes: None,
+                allow_empty: body.allow_empty,
+                measured: Measured::ByHand,
+            },
+        )
+        .await
+        .map_err(|e| which_spool(e, spool_id))?;
+        tx.run(
+            q("UPDATE print_slots SET weight_event_id = $3 WHERE print_id = $1 AND slot = $2")
+                .bind(id)
+                .bind(slot)
+                .bind(event.id),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    get(pool, me, id).await
+}
+
+/// Says which spool a refusal is about, for a print of several.
+fn which_spool(e: AppError, spool_id: Uuid) -> AppError {
+    match e {
+        AppError::Ask {
+            code,
+            message,
+            mut data,
+        } => {
+            if let Some(d) = data.as_object_mut() {
+                d.insert("spool_id".into(), serde_json::json!(spool_id));
+            }
+            AppError::Ask {
+                code,
+                message,
+                data,
+            }
+        }
+        other => other,
+    }
+}
+
 /// Undoes a weight event that a print logged: a print logged by hand is
-/// removed, and a slicer's or printer's goes back to waiting for a spool.
+/// removed (one of several filaments logged by hand goes back to waiting
+/// on the Prints page), and a slicer's or printer's goes back to waiting
+/// for a spool.
 /// `None` when no print of yours logged that event on that spool.
 pub async fn undo_event(
     pool: &Db,
@@ -1100,7 +1260,12 @@ pub async fn undo_event(
         }
         return Ok(None);
     };
-    let by_hand = fingerprint.starts_with(BY_HAND);
+    // A print logged by hand with one filament is only that filament; with
+    // several, the others stay logged, so the print stays too.
+    let filaments: i64 = pool
+        .scalar(q("SELECT count(*) FROM print_slots WHERE print_id = $1").bind(print_id))
+        .await?;
+    let by_hand = fingerprint.starts_with(BY_HAND) && filaments <= 1;
     let change = match undo_slot(pool, me, print_id, slot, by_hand).await {
         // Another undo removed the print between finding it and here.
         Err(AppError::NotFound("print slot")) => return Err(already_undone()),

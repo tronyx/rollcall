@@ -161,6 +161,8 @@ pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResul
             print_name: None,
             note: Some("From the scale".into()),
             undoes: None,
+            allow_empty: None,
+            measured: Default::default(),
         },
     )
     .await?;
