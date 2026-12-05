@@ -159,7 +159,7 @@
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h2 class="font-semibold">Custom fields</h2>
 	{#if loaded && !adding}
-		<button type="button" class={button} onclick={startAdd}>+ Add field</button>
+		<button type="button" class="btn-add" onclick={startAdd}>+ Add field</button>
 	{/if}
 </div>
 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">

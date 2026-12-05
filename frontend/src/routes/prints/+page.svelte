@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { copyText } from '#lib/util/clipboard.ts';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
@@ -352,12 +353,6 @@
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-xl font-bold tracking-tight">Prints</h1>
-	<a
-		href={resolve('/models')}
-		class="ml-auto text-sm font-semibold text-orange-700 sm:hidden dark:text-orange-400"
-	>
-		Models →
-	</a>
 	<button
 		type="button"
 		onclick={() => fileInput?.click()}
@@ -378,7 +373,7 @@
 </header>
 
 <details class="{card} mb-4">
-	<summary class="cursor-pointer font-semibold">
+	<summary class="tap-pad cursor-pointer font-semibold">
 		Log prints from your slicer with a script
 	</summary>
 	<div class="mt-3 space-y-3 text-sm text-slate-700 dark:text-slate-300">
@@ -390,8 +385,9 @@
 		</p>
 		<ol class="list-decimal space-y-2 pl-5">
 			<li>
-				Download <a href={asset('rollcall-print.py')} download class={small}>rollcall-print.py</a> and
-				save it somewhere it can stay.
+				Download <a href={asset('rollcall-print.py')} download class="tap-pad {small}">
+					rollcall-print.py
+				</a> and save it somewhere it can stay.
 			</li>
 			<li>
 				Create an API token under <a href={resolve('/settings') + '#account'} class={small}>
@@ -444,7 +440,7 @@
 					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 			>
 				{t.label}
-				{#if t.id}<span class="tabular-nums opacity-75">{pendingCount}</span>{/if}
+				{#if t.id}<span class="tabular-nums">{pendingCount}</span>{/if}
 			</button>
 		{/each}
 	</div>
@@ -575,7 +571,7 @@
 {/if}
 
 {#if loading}
-	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
+	<ListSkeleton rows count={4} label="Loading prints…" />
 {:else if !shown.length}
 	<div
 		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
@@ -743,7 +739,7 @@
 									{#if s.spool && s.spool_id}
 										<a
 											href={resolve('/spools/[id]', { id: s.spool_id })}
-											class="min-w-0 truncate text-emerald-700 hover:underline dark:text-emerald-400"
+											class="tap-pad min-w-0 truncate text-emerald-700 hover:underline dark:text-emerald-400"
 										>
 											✓ Taken from {spoolLabel(s.spool)}{s.spool.cost != null
 												? ` · ${money(s.spool.cost, s.spool.currency)}`
@@ -853,11 +849,8 @@
 												{#if s.color_hex}
 													<span>
 														Next time “{s.profile_name}” prints in this color{' '}
-														<span
-															class="inline-block size-3 rounded-full align-[-1px] ring-1 ring-slate-300 dark:ring-slate-600"
-															style:background-color={s.color_hex}
-															aria-hidden="true"
-														></span>, take it from this spool's filament by itself
+														<ColorSwatch hex={s.color_hex} size="xs" class="align-[-2px]" />, take
+														it from this spool's filament by itself
 													</span>
 												{:else}
 													Next time, use this spool's filament for “{s.profile_name}” by itself
@@ -929,7 +922,7 @@
 						</form>
 					{:else}
 						<select
-							class="{select} max-w-60 py-1.5"
+							class="{select} basis-full py-1.5 sm:max-w-60 sm:basis-0"
 							aria-label="Project for {p.name}"
 							value={p.project_id ?? ''}
 							disabled={busy === p.id}
@@ -950,7 +943,7 @@
 						</select>
 						{#if models.length || p.model_id}
 							<select
-								class="{select} max-w-60 py-1.5"
+								class="{select} basis-full py-1.5 sm:max-w-60 sm:basis-0"
 								aria-label="Model for {p.name}"
 								value={p.model_id ?? ''}
 								disabled={busy === p.id}

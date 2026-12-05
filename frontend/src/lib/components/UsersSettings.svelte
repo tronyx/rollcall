@@ -110,7 +110,7 @@
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h2 class="font-semibold">Accounts</h2>
 	{#if loaded && !adding}
-		<button type="button" class={button} onclick={() => (adding = true)}>+ Add account</button>
+		<button type="button" class="btn-add" onclick={() => (adding = true)}>+ Add account</button>
 	{/if}
 </div>
 

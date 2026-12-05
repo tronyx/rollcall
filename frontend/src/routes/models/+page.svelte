@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -641,7 +642,7 @@
 {/if}
 
 {#if loading}
-	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
+	<ListSkeleton label="Loading models…" />
 {:else if models.length === 0}
 	<div
 		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
@@ -689,10 +690,12 @@
 								src={serverUrl(m.thumbnail_url)}
 								alt=""
 								loading="lazy"
+								width="320"
+								height="320"
 								class="size-full object-contain"
 							/>
 						{:else}
-							<MenuIcon name="cube" class="size-12 text-slate-400 dark:text-slate-500" />
+							<MenuIcon name="cube" class="size-12 text-slate-500 dark:text-slate-400" />
 						{/if}
 					</div>
 					<div class="p-3">

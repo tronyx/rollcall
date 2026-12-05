@@ -360,7 +360,7 @@
 					{#if model.thumbnail_url}
 						<img src={serverUrl(model.thumbnail_url)} alt="" class="max-h-full object-contain" />
 					{:else}
-						<MenuIcon name="cube" class="size-12 text-slate-400" />
+						<MenuIcon name="cube" class="size-12 text-slate-500 dark:text-slate-400" />
 						<p>STEP files can't be shown here. Download them to open in your CAD app.</p>
 					{/if}
 				</div>
@@ -735,6 +735,8 @@
 					<img
 						src={serverUrl(model.thumbnail_url)}
 						alt="Picture of {model.name}"
+						width="128"
+						height="128"
 						class="mb-2 aspect-square w-32 rounded-lg bg-slate-100 object-contain dark:bg-slate-800"
 					/>
 				{:else}

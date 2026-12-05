@@ -324,10 +324,10 @@
 	</form>
 {/snippet}
 
-<div class="mb-1 flex items-center justify-between">
+<div class="mb-1 flex flex-wrap items-center justify-between gap-2">
 	<h2 class="font-semibold">Locations</h2>
 	{#if editingId !== 'new'}
-		<button type="button" class={link} onclick={startAdd}>+ Add location</button>
+		<button type="button" class="btn-add" onclick={startAdd}>+ Add location</button>
 	{/if}
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
@@ -350,7 +350,7 @@
 				<div class="flex items-center gap-3 py-2 text-sm">
 					<div class="min-w-0 flex-1">
 						<p class="font-medium">
-							{#if depth}<span class="text-slate-400 dark:text-slate-500" aria-hidden="true">
+							{#if depth}<span class="text-slate-500 dark:text-slate-400" aria-hidden="true">
 									└
 								</span>{/if}
 							{l.name}

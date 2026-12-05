@@ -69,7 +69,7 @@
 
 <div class="mx-auto mt-8 max-w-sm sm:mt-16">
 	<div class="mb-6 flex flex-col items-center gap-3">
-		<img src={asset('logo-mark.svg')} alt="" class="h-16 w-auto" />
+		<img src={asset('logo-mark.svg')} alt="" width="64" height="64" class="h-16 w-auto" />
 		<h1 class="text-2xl font-bold tracking-tight">Rollcall</h1>
 	</div>
 

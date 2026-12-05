@@ -1,4 +1,7 @@
 <script lang="ts">
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
+	import { scrollFade } from '#lib/actions/scrollFade.ts';
+	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -179,9 +182,9 @@
 	<h1 class="text-xl font-bold tracking-tight">Printers and equipment</h1>
 	<a
 		href={resolve('/wall')}
-		class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+		class="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 pointer-coarse:min-h-11 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 	>
-		🖥️ Wall view
+		<MenuIcon name="screen" class="size-4" />Wall view
 	</a>
 </header>
 
@@ -255,7 +258,7 @@
 {/if}
 
 <div class="mb-4 space-y-3">
-	<div class="flex gap-1 overflow-x-auto" role="group" aria-label="Category">
+	<div class="scroll-fade-x flex gap-1 p-0.5" role="group" aria-label="Category" use:scrollFade>
 		{#each tabs as t (t.id)}
 			<button
 				type="button"
@@ -266,7 +269,7 @@
 					? 'bg-orange-700 text-white'
 					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 			>
-				{t.label} <span class="tabular-nums opacity-75">{counts[t.count]}</span>
+				{t.label} <span class="tabular-nums">{counts[t.count]}</span>
 			</button>
 		{/each}
 	</div>
@@ -304,7 +307,7 @@
 		{error}
 	</Notice>
 {:else if loading}
-	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
+	<ListSkeleton label="Loading equipment…" />
 {:else if !shown.length}
 	<div
 		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
@@ -349,6 +352,8 @@
 								src={serverUrl(e.photo_url)}
 								alt=""
 								loading="lazy"
+								width="56"
+								height="56"
 								class="size-14 shrink-0 rounded-lg object-cover ring-1 ring-slate-200 dark:ring-slate-700"
 							/>
 						{/if}
@@ -379,7 +384,10 @@
 						</button>
 					</div>
 					<p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-						<span>🖨️ {e.printer_name ?? 'Any printer'}</span>
+						<span class="inline-flex items-center gap-1">
+							<MenuIcon name="printer" class="size-3.5 shrink-0" /><span class="sr-only">For</span>
+							{e.printer_name ?? 'Any printer'}
+						</span>
 						{#if acquiredLine( { acquisition: e.acquisition, purchase_date: e.acquired_on, vendor: e.acquired_from } )}
 							<span>
 								{acquiredLine({
@@ -390,7 +398,9 @@
 							</span>
 						{/if}
 						{#if e.price != null}<span>{e.price.toFixed(2)} {e.currency}</span>{/if}
-						{#if e.discounted}<span>🏷️ {e.discount_note ?? 'Discounted'}</span>{/if}
+						{#if e.discounted}<span class="inline-flex items-center gap-1">
+								<MenuIcon name="tag" class="size-3.5 shrink-0" />{e.discount_note ?? 'Discounted'}
+							</span>{/if}
 					</p>
 					{#if e.notes}
 						<p class="mt-2 text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">
