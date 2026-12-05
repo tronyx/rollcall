@@ -11,7 +11,13 @@
 	import ProjectPlan from '#lib/components/ProjectPlan.svelte';
 	import { costs, dateTime, duration, grams, money } from '#lib/util/format.ts';
 	import { replaceState } from '$app/navigation';
-	import { gcodeSummary, printCost, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
+	import {
+		gcodeSummary,
+		printCost,
+		printTotal,
+		spoolChoices,
+		spoolLabel
+	} from '#lib/util/prints.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
 
@@ -624,13 +630,20 @@
 								{@const c = printCost(p)!}
 								·
 								<span title={c.partial ? 'Only the filament with a price' : undefined}>
-									{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)}
+									{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)} filament
 								</span>
 							{/if}
 							{#if p.power_cost != null && p.power_currency}
 								·
 								<span title="Electricity, from the printer's watts and your rate per kWh">
 									{money(p.power_cost, p.power_currency)} power
+								</span>
+							{/if}
+							{#if printTotal(p)}
+								{@const c = printTotal(p)!}
+								·
+								<span class="font-medium text-slate-700 dark:text-slate-200">
+									{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)} total
 								</span>
 							{/if}
 						</p>
