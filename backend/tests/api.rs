@@ -5493,7 +5493,8 @@ async fn prints_from_a_bambu_printer() {
             None,
         )
         .await;
-        if p["awaiting_print"] == false {
+        // Printed, and its grams taken off the spool.
+        if p["awaiting_print"] == false && p["slots"][0]["status"] != "pending" {
             done = p;
             break;
         }

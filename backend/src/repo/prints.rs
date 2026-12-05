@@ -136,25 +136,34 @@ pub async fn printed(
         Some((printer_id, _)) => super::connections::job_seconds(pool, printer_id).await?,
         None => None,
     };
-    pool.run(
-        q(r#"
+    // Only one caller gets to confirm it: a printer's report and a tap on
+    // Printed it at the same moment mustn't both take the filament.
+    let confirmed = pool
+        .run(
+            q(r#"
         UPDATE prints SET awaiting_print = false, created_at = $2,
                printer_id = coalesce($3, printer_id), fingerprint = coalesce($4, fingerprint),
                outcome = $5, duration_s = coalesce($6, duration_s)
-        WHERE id = $1
+        WHERE id = $1 AND awaiting_print
         "#)
-        .bind(id)
-        .bind(now())
-        .bind(printer.map(|(p, _)| p))
-        .bind(printer.map(|(p, job)| format!("printer:{p}:{job}")))
-        .bind(if finished {
-            PrintOutcome::Success
-        } else {
-            PrintOutcome::Failed
-        })
-        .bind(seconds.and_then(|d| i32::try_from(d).ok())),
-    )
-    .await?;
+            .bind(id)
+            .bind(now())
+            .bind(printer.map(|(p, _)| p))
+            .bind(printer.map(|(p, job)| format!("printer:{p}:{job}")))
+            .bind(if finished {
+                PrintOutcome::Success
+            } else {
+                PrintOutcome::Failed
+            })
+            .bind(seconds.and_then(|d| i32::try_from(d).ok())),
+        )
+        .await?;
+    if confirmed == 0 {
+        return Err(AppError::Conflict(format!(
+            "{} is already printed",
+            print.name
+        )));
+    }
     let note = if printer.is_some() {
         "Logged from the printer"
     } else {
