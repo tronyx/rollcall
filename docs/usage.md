@@ -490,6 +490,14 @@ The **Models** page (on a phone, from **Prints**; `g m`) keeps your STL, 3MF, OB
 
 **Add models** (or drop files on the page) uploads them. Each file becomes a model of its own, or tick **These are parts of one model** to keep them together. A ZIP becomes one model with every model file in it, keeping its folders; other files in it are left out, but a picture in it becomes the model's picture.
 
+If an upload repeats a model you already have, with a file of the same contents or the same name, Rollcall asks what to do before it keeps anything:
+
+- **Add as new model** keeps both, under a free name such as "Benchy (2)" that you can change.
+- **Replace** puts the new files in place of that model's, and deletes its old ones. The model keeps its name, picture, designer, tags, notes, parts and prints, so use it for a new version of a file. A model from the library folder can't be replaced this way: change its files in the folder and scan again.
+- **Cancel this upload** keeps nothing. When you upload several files, the others go on as usual.
+
+Scripts that upload through the API aren't asked. They send `duplicates=ask` to get a `409` that lists the models it repeats and a free name, `duplicates=replace` with `replace=<model id>` to replace one, or nothing to always add a new model.
+
 An admin can also keep models in a folder and **Scan library folder**. Rollcall reads the folder `LIBRARY_DIR` points to (in Docker, mount it at `/app/library`, read-only if you like) and leaves the files where they are:
 
 - A model file at the top of the folder is a model.

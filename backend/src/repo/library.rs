@@ -12,7 +12,8 @@ use crate::{
     model_files,
     models::{
         DuplicateFile, DuplicateFiles, FacetCount, LibraryModel, LibraryModelDetail, LibraryScan,
-        ModelBatch, ModelFacets, ModelFile, ModelFilter, OpenLink, SaveModel, trim_opt,
+        ModelBatch, ModelFacets, ModelFile, ModelFilter, OpenLink, SaveModel, UploadDuplicate,
+        trim_opt,
     },
 };
 use chrono::{DateTime, Utc};
@@ -439,6 +440,166 @@ pub async fn add_files(
         .await?;
     }
     tx.commit().await?;
+    if !use_thumb && let Some(t) = thumbnail {
+        let _ = tokio::fs::remove_file(dir(uploads).join(t)).await;
+    }
+    Ok(())
+}
+
+/// Your models that a new model named `name` holding files with these
+/// contents would repeat: one with a file of the same contents, or one with
+/// the same name (ignoring case).
+pub async fn upload_duplicates(
+    pool: &Db,
+    me: Uuid,
+    name: &str,
+    hashes: &[&str],
+) -> AppResult<Vec<UploadDuplicate>> {
+    #[derive(sqlx::FromRow)]
+    struct Hit {
+        id: Uuid,
+        name: String,
+        original_name: String,
+    }
+    let mut found: Vec<UploadDuplicate> = Vec::new();
+    fn entry<'a>(
+        found: &'a mut Vec<UploadDuplicate>,
+        id: Uuid,
+        name: &str,
+    ) -> &'a mut UploadDuplicate {
+        let i = match found.iter().position(|d| d.id == id) {
+            Some(i) => i,
+            None => {
+                found.push(UploadDuplicate {
+                    id,
+                    name: name.to_string(),
+                    same_file: false,
+                    same_name: false,
+                    files: Vec::new(),
+                    in_library_folder: false,
+                });
+                found.len() - 1
+            }
+        };
+        &mut found[i]
+    }
+    let mut seen = HashSet::new();
+    for h in hashes.iter().filter(|h| seen.insert(**h)) {
+        let hits: Vec<Hit> = pool
+            .all(
+                q("SELECT m.id, m.name, f.original_name FROM model_files f \
+                   JOIN models m ON m.id = f.model_id \
+                   WHERE m.owner_id = $1 AND f.sha256 = $2 ORDER BY m.created_at, f.original_name")
+                .bind(me)
+                .bind(h.to_string()),
+            )
+            .await?;
+        for hit in hits {
+            let d = entry(&mut found, hit.id, &hit.name);
+            d.same_file = true;
+            if !d.files.contains(&hit.original_name) {
+                d.files.push(hit.original_name);
+            }
+        }
+    }
+    let named: Vec<(Uuid, String)> = pool
+        .all::<(Uuid, String)>(
+            q(
+                "SELECT id, name FROM models WHERE owner_id = $1 AND lower(name) = lower($2) \
+               ORDER BY created_at",
+            )
+            .bind(me)
+            .bind(name.trim().to_string()),
+        )
+        .await?;
+    for (id, n) in named {
+        entry(&mut found, id, &n).same_name = true;
+    }
+    for d in &mut found {
+        d.in_library_folder = pool
+            .scalar::<i64>(
+                q("SELECT count(*) FROM model_files WHERE model_id = $1 AND source = 'library'")
+                    .bind(d.id),
+            )
+            .await?
+            > 0;
+    }
+    Ok(found)
+}
+
+/// `name`, or `name (2)`, `name (3)` and so on: the first that none of
+/// your models has.
+pub async fn free_name(pool: &Db, me: Uuid, name: &str) -> AppResult<String> {
+    let base = name.trim();
+    let taken = |n: String| async move {
+        pool.scalar::<i64>(
+            q("SELECT count(*) FROM models WHERE owner_id = $1 AND lower(name) = lower($2)")
+                .bind(me)
+                .bind(n),
+        )
+        .await
+    };
+    if taken(base.to_string()).await? == 0 {
+        return Ok(base.to_string());
+    }
+    for i in 2..1000 {
+        let n = format!("{base} ({i})");
+        if taken(n.clone()).await? == 0 {
+            return Ok(n);
+        }
+    }
+    Ok(format!("{base} ({})", Uuid::now_v7().simple()))
+}
+
+/// Puts `files` in place of a model's uploaded files, keeping its name,
+/// details, tags, parts and prints. Its picture stays; `thumbnail` becomes
+/// it only when it has none. A model with files from the library folder
+/// can't be replaced this way: those change in the folder.
+pub async fn replace_files(
+    pool: &Db,
+    me: Uuid,
+    uploads: &Path,
+    id: Uuid,
+    files: &[NewFile],
+    thumbnail: Option<String>,
+) -> AppResult<()> {
+    let r = row(pool, me, id).await?;
+    let library_files = pool
+        .scalar::<i64>(
+            q("SELECT count(*) FROM model_files WHERE model_id = $1 AND source = 'library'")
+                .bind(id),
+        )
+        .await?;
+    if library_files > 0 {
+        return Err(AppError::BadRequest(format!(
+            "{} has files from the library folder; replace them there instead",
+            r.name
+        )));
+    }
+    let old: Vec<String> = pool
+        .column(
+            q("SELECT file_name FROM model_files WHERE model_id = $1 AND source = 'upload'")
+                .bind(id),
+        )
+        .await?;
+    let use_thumb = r.thumbnail.is_none() && thumbnail.is_some();
+    let mut tx = pool.begin().await?;
+    tx.run(q("DELETE FROM model_files WHERE model_id = $1").bind(id))
+        .await?;
+    insert_files(&mut tx, id, files).await?;
+    tx.run(
+        q("UPDATE models SET thumbnail = $2, updated_at = $3 WHERE id = $1")
+            .bind(id)
+            .bind(if use_thumb {
+                thumbnail.clone()
+            } else {
+                r.thumbnail.clone()
+            })
+            .bind(now()),
+    )
+    .await?;
+    tx.commit().await?;
+    remove_files(uploads, &old).await;
     if !use_thumb && let Some(t) = thumbnail {
         let _ = tokio::fs::remove_file(dir(uploads).join(t)).await;
     }

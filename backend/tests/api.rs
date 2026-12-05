@@ -7488,6 +7488,128 @@ fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR fake png body";
 
 #[tokio::test]
+async fn uploads_that_repeat_a_model() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let app = signed_in(st).await;
+    let ask = [("duplicates", "ask")];
+
+    let v1: &[u8] = b"solid gear\nendsolid gear\n";
+    let (status, gear) = post_files(&app, "/models", &ask, &[("Gear.stl", v1)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{gear}");
+    let gear_id = gear["id"].as_str().unwrap().to_string();
+    let files_on_disk = || std::fs::read_dir(uploads.join("models")).unwrap().count();
+    let (_, tagged) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{gear_id}"),
+        Some(json!({"name": "Gear", "designer": "Ann", "tags": ["gears"]})),
+    )
+    .await;
+    assert_eq!(tagged["designer"], "Ann", "{tagged}");
+
+    // The same file under another name: asked about, nothing kept.
+    let (status, conflict) = post_files(&app, "/models", &ask, &[("gear-copy.stl", v1)]).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+    assert_eq!(conflict["error"]["code"], "duplicate");
+    let d = &conflict["duplicate"];
+    assert_eq!(d["name"], "gear-copy");
+    assert_eq!(d["suggested_name"], "gear-copy");
+    assert_eq!(d["duplicates"][0]["id"], gear_id.as_str());
+    assert_eq!(d["duplicates"][0]["same_file"], true);
+    assert_eq!(d["duplicates"][0]["same_name"], false);
+    assert_eq!(d["duplicates"][0]["files"], json!(["Gear.stl"]));
+    assert_eq!(d["duplicates"][0]["in_library_folder"], false);
+    let (_, list) = call(&app, Method::GET, "/models", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // A new file with the same name (any case): asked about, with a free name.
+    let v2: &[u8] = b"solid gear\nfacet normal 0 0 1\nendsolid gear\n";
+    let (status, conflict) = post_files(&app, "/models", &ask, &[("GEAR.stl", v2)]).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+    let d = &conflict["duplicate"];
+    assert_eq!(d["duplicates"][0]["same_file"], false);
+    assert_eq!(d["duplicates"][0]["same_name"], true);
+    assert_eq!(d["suggested_name"], "GEAR (2)");
+
+    // Keep both, under the free name.
+    let (status, copy) = post_files(
+        &app,
+        "/models",
+        &[("duplicates", "keep"), ("name", "GEAR (2)")],
+        &[("GEAR.stl", v2)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{copy}");
+    assert_eq!(copy["name"], "GEAR (2)");
+    let (status, conflict) = post_files(&app, "/models", &ask, &[("Gear.stl", v2)]).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(conflict["duplicate"]["suggested_name"], "Gear (3)");
+    assert_eq!(
+        conflict["duplicate"]["duplicates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // Replace: the model keeps its id, details and tags; the old file goes.
+    let (status, replaced) = post_files(
+        &app,
+        "/models",
+        &[("duplicates", "replace"), ("replace", &gear_id)],
+        &[("Gear.stl", v2)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{replaced}");
+    assert_eq!(replaced["id"], gear_id.as_str());
+    assert_eq!(replaced["designer"], "Ann");
+    assert_eq!(replaced["tags"], json!(["gears"]));
+    assert_eq!(replaced["file_count"], 1);
+    assert_eq!(replaced["size_bytes"], v2.len());
+    assert_eq!(files_on_disk(), 2);
+    let (_, list) = call(&app, Method::GET, "/models", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    // Without `duplicates`, an upload is kept as before.
+    let (status, _) = post_files(&app, "/models", &[], &[("Gear.stl", v2)]).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Bad choices.
+    let (status, _) = post_files(
+        &app,
+        "/models",
+        &[("duplicates", "replace")],
+        &[("x.stl", v2)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = post_files(
+        &app,
+        "/models",
+        &[("duplicates", "merge")],
+        &[("x.stl", v2)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = post_files(
+        &app,
+        "/models",
+        &[
+            ("duplicates", "replace"),
+            ("replace", "0190a1b2-0000-7000-8000-000000000000"),
+        ],
+        &[("x.stl", v2)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Nothing from the refused uploads is left on disk: three models' files.
+    assert_eq!(files_on_disk(), 3);
+}
+
+#[tokio::test]
 async fn model_library() {
     let pool = test_db().await;
     let mut st = state(pool.clone());

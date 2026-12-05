@@ -8,9 +8,13 @@
 		LibraryModel,
 		LibraryScan,
 		ModelFacets,
-		ModelFilter
+		ModelFilter,
+		UploadConflict
 	} from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import UploadDuplicateDialog, {
+		type DuplicateChoice
+	} from '#lib/components/UploadDuplicateDialog.svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -140,25 +144,67 @@
 		together = false;
 	}
 
+	// An upload that repeats a model you have waits here for your choice.
+	let conflict = $state<UploadConflict | null>(null);
+	let conflictFiles = $state<string[]>([]);
+	let answer: ((c: DuplicateChoice) => void) | null = null;
+	function askAbout(c: UploadConflict, files: File[]): Promise<DuplicateChoice> {
+		conflictFiles = files.map((f) => f.name);
+		conflict = c;
+		return new Promise((r) => (answer = r));
+	}
+	function chose(c: DuplicateChoice) {
+		conflict = null;
+		answer?.(c);
+		answer = null;
+	}
+
 	async function upload() {
 		const groups = uploadGroups(picked, together);
-		let done = 0;
+		let added = 0;
+		const replaced: string[] = [];
+		const skipped: string[] = [];
 		const failed: string[] = [];
 		let last: LibraryModel | null = null;
-		for (const g of groups) {
-			uploading = groups.length > 1 ? `Uploading ${done + 1} of ${groups.length}…` : 'Uploading…';
-			try {
-				last = await api.uploadModel(g);
-				done++;
-			} catch (e) {
-				failed.push(`${g[0].name}: ${e instanceof ApiError ? e.message : 'upload failed'}`);
+		for (const [i, g] of groups.entries()) {
+			const label = groups.length > 1 ? `Uploading ${i + 1} of ${groups.length}…` : 'Uploading…';
+			let opts: Parameters<typeof api.uploadModel>[1] = { duplicates: 'ask' };
+			for (;;) {
+				uploading = label;
+				try {
+					last = await api.uploadModel(g, opts);
+					if (opts.duplicates === 'replace') replaced.push(last.name);
+					else added++;
+				} catch (e) {
+					const found = e instanceof ApiError && e.code === 'duplicate' && e.data?.duplicate;
+					if (found) {
+						uploading = 'Waiting for your choice…';
+						const c = await askAbout(found as UploadConflict, g);
+						if (c.action === 'cancel') skipped.push(g[0].name);
+						else {
+							opts =
+								c.action === 'replace'
+									? { duplicates: 'replace', replace: c.id }
+									: { duplicates: 'keep', name: c.name };
+							continue;
+						}
+					} else {
+						failed.push(`${g[0].name}: ${e instanceof ApiError ? e.message : 'upload failed'}`);
+					}
+				}
+				break;
 			}
 		}
 		uploading = null;
 		picked = [];
 		if (fileInput) fileInput.value = '';
 		error = failed.length ? failed.join(' ') : null;
-		notice = done === 1 && last ? `Added ${last.name}.` : done > 1 ? `Added ${done} models.` : null;
+		const said: string[] = [];
+		if (added === 1 && last && replaced.length === 0) said.push(`Added ${last.name}.`);
+		else if (added > 0) said.push(`Added ${added} ${added === 1 ? 'model' : 'models'}.`);
+		if (replaced.length) said.push(`Replaced the files of ${replaced.join(', ')}.`);
+		if (skipped.length) said.push(`Didn't upload ${skipped.join(', ')}.`);
+		notice = said.length ? said.join(' ') : null;
 		await load();
 	}
 
@@ -691,3 +737,5 @@
 		{/each}
 	</ul>
 {/if}
+
+<UploadDuplicateDialog {conflict} files={conflictFiles} onchoose={chose} />
