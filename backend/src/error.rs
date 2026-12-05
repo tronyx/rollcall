@@ -93,16 +93,21 @@ fn internal() -> (StatusCode, &'static str, String) {
     )
 }
 
+/// The body every API error has: `{"error":{"code":...,"message":...}}`.
+pub fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
+    (
+        status,
+        Json(json!({ "error": { "code": code, "message": message } })),
+    )
+        .into_response()
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, code, message) = self.parts();
         if status.is_server_error() {
             tracing::error!(error = ?self, "request failed");
         }
-        (
-            status,
-            Json(json!({ "error": { "code": code, "message": message } })),
-        )
-            .into_response()
+        error_response(status, code, &message)
     }
 }

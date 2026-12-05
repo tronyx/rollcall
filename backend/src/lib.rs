@@ -18,6 +18,7 @@ pub mod ratelimit;
 pub mod repo;
 pub mod routes;
 pub mod scraper;
+pub mod site;
 pub mod update;
 pub mod web;
 

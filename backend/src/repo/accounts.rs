@@ -311,30 +311,40 @@ const TOKEN_USE: chrono::Duration = chrono::Duration::minutes(5);
 struct SessionRow {
     #[sqlx(flatten)]
     user: User,
+    started_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
 }
 
 /// The account behind a session, sliding its expiry forward to
-/// `expires_at` (at most once an hour).
+/// `expires_at` (at most once an hour), but never past
+/// `SESSION_MAX_DAYS` after it was started.
 pub async fn session_user(
     pool: &Db,
     token_hash: &[u8],
     expires_at: DateTime<Utc>,
 ) -> AppResult<Option<User>> {
+    let at = now();
     let row: Option<SessionRow> = pool
         .opt(
             q(r#"
-            SELECT u.id, u.username, u.is_admin, u.created_at, s.expires_at
+            SELECT u.id, u.username, u.is_admin, u.created_at,
+                   s.created_at AS started_at, s.expires_at
             FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = $1 AND s.expires_at > $2
             "#)
             .bind(token_hash)
-            .bind(now()),
+            .bind(at),
         )
         .await?;
     let Some(row) = row else {
         return Ok(None);
     };
+    let last_day = row.started_at + chrono::Duration::days(crate::auth::SESSION_MAX_DAYS);
+    if at >= last_day {
+        delete_session(pool, token_hash).await?;
+        return Ok(None);
+    }
+    let expires_at = expires_at.min(last_day);
     if row.expires_at < expires_at - SESSION_SLIDE {
         pool.run(
             q("UPDATE sessions SET expires_at = $2 WHERE token_hash = $1")

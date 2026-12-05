@@ -16,6 +16,9 @@ pub struct Config {
     pub library_dir: PathBuf,
     /// Extra allowed CORS origin, e.g. the Vite dev server.
     pub cors_origin: Option<String>,
+    /// The reverse proxies whose `X-Forwarded-*` headers are believed
+    /// (`TRUSTED_PROXIES`). None unless set.
+    pub trusted_proxies: crate::site::TrustedProxies,
     /// The path Rollcall is served under behind a reverse proxy, like
     /// `/rollcall`. Empty when it's served at the root.
     pub base_path: String,
@@ -157,6 +160,9 @@ impl Config {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("library")),
             cors_origin: var("CORS_ORIGIN")?,
+            trusted_proxies: crate::site::TrustedProxies::parse(
+                var("TRUSTED_PROXIES")?.as_deref(),
+            )?,
             base_path: base_path(var("BASE_PATH")?.as_deref().unwrap_or(""))?,
             public_url: var("PUBLIC_URL")?
                 .map(|u| u.trim().trim_end_matches('/').to_string())
