@@ -6,7 +6,7 @@
 
 use crate::{
     AppState,
-    auth::CurrentUser,
+    auth::{CurrentUser, Rights},
     error::{AppError, AppResult},
     events::{Change, audience},
     models::{
@@ -85,6 +85,7 @@ fn fail(id: Value, code: i32, message: &str) -> Response {
 async fn handle(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
+    rights: Rights,
     _headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
@@ -118,13 +119,17 @@ async fn handle(
         }
         "ping" => reply(id, json!({})),
         "tools/list" => {
-            let write = settings::mcp_write(&s.pool, me.id).await.unwrap_or(false);
+            // The tools that change things are listed only when this
+            // request could use them: a view-only account or a read-only
+            // token never can, whatever the setting says.
+            let write =
+                rights.can_write() && settings::mcp_write(&s.pool, me.id).await.unwrap_or(false);
             reply(id, json!({ "tools": tools(write) }))
         }
         "tools/call" => {
             let name = req.params["name"].as_str().unwrap_or("").to_string();
             let args = req.params.get("arguments").cloned().unwrap_or(json!({}));
-            let result = call(&s, me.id, &name, &args).await;
+            let result = call(&s, me.id, rights, &name, &args).await;
             match result {
                 Ok(v) => reply(
                     id,
@@ -346,8 +351,19 @@ async fn announce(s: &AppState, me: Uuid, topic: &str) {
     }
 }
 
-async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value, Problem> {
+async fn call(
+    s: &AppState,
+    me: Uuid,
+    rights: Rights,
+    name: &str,
+    args: &Value,
+) -> Result<Value, Problem> {
     let writes = ["log_print", "set_remaining", "pick_print_spool"];
+    // Every MCP call is a POST, so the check on reading and writing that
+    // other requests get by their method is made here, by the tool.
+    if writes.contains(&name) && !rights.can_write() {
+        return Err(rights.refusal().into());
+    }
     if writes.contains(&name) && !settings::mcp_write(&s.pool, me).await? {
         return Err(Problem::Tool(
             "Changes are off for AI assistants. The account can allow them under Settings › AI assistants.".into(),
