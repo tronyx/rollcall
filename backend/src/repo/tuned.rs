@@ -3,9 +3,11 @@ use crate::{
     error::{AppError, AppResult},
     models::{SaveTunedSettings, TunedSettings, trim_opt},
 };
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
-/// The settings for one filament: the any-printer row first, then by printer name.
+/// The settings for one filament: the any-printer rows first, then by
+/// printer name; for each printer the any-nozzle row first, then by size.
 pub async fn list_for_filament(
     pool: &Db,
     me: Uuid,
@@ -17,7 +19,7 @@ pub async fn list_for_filament(
         .all(
             q(r#"
         SELECT t.id, t.filament_id, t.printer_id, p.name AS printer_name,
-               t.nozzle_temp_c, t.first_layer_nozzle_temp_c, t.bed_temp_c, t.print_speed_mm_s,
+               t.nozzle_diameter_mm, t.nozzle_temp_c, t.first_layer_nozzle_temp_c, t.bed_temp_c, t.print_speed_mm_s,
                t.max_volumetric_speed_mm3_s, t.flow_ratio, t.pressure_advance,
                t.retraction_length_mm, t.retraction_speed_mm_s, t.fan_speed_pct,
                t.drying_temp_c, t.drying_time_min, t.notes, t.verified_at, t.updated_at
@@ -25,15 +27,16 @@ pub async fn list_for_filament(
         LEFT JOIN printers p ON p.id = t.printer_id
         WHERE t.filament_id = $1
         ORDER BY CASE WHEN t.printer_id IS NULL THEN 0 ELSE 1 END,
-                 CASE WHEN p.is_default THEN 0 ELSE 1 END, lower(p.name)
+                 CASE WHEN p.is_default THEN 0 ELSE 1 END, lower(p.name), t.printer_id,
+                 CASE WHEN t.nozzle_diameter_mm IS NULL THEN 0 ELSE 1 END, t.nozzle_diameter_mm
         "#)
             .bind(filament_id),
         )
         .await?)
 }
 
-/// Creates or replaces the row for (filament, printer). An unknown filament
-/// is a 404, and so is a printer that isn't yours.
+/// Creates or replaces the row for (filament, printer, nozzle size). An
+/// unknown filament is a 404, and so is a printer that isn't yours.
 pub async fn save(
     pool: &Db,
     me: Uuid,
@@ -53,10 +56,16 @@ pub async fn save(
             return Err(AppError::NotFound("printer"));
         }
     }
+    let nozzle = input.nozzle_diameter_mm.map(|d| d.round_dp(2));
+    if nozzle.is_some_and(|d| d <= Decimal::ZERO || d > Decimal::TEN) {
+        return Err(AppError::BadRequest(
+            "A nozzle's diameter is more than 0 mm and at most 10 mm.".into(),
+        ));
+    }
     let notes = trim_opt(input.notes);
     let at = now();
     let mut tx = pool.begin().await?;
-    // Lock the filament row so two saves of the same pair can't both insert.
+    // Lock the filament row so two saves of the same key can't both insert.
     tx.run(q("UPDATE filaments SET updated_at = updated_at WHERE id = $1").bind(filament_id))
         .await?;
     let existing: Option<Uuid> = tx
@@ -64,9 +73,11 @@ pub async fn save(
             q(r#"
         SELECT id FROM tuned_settings
         WHERE filament_id = $1 AND (printer_id = $2 OR ($2 IS NULL AND printer_id IS NULL))
+          AND (nozzle_diameter_mm = $3 OR ($3 IS NULL AND nozzle_diameter_mm IS NULL))
         "#)
             .bind(filament_id)
-            .bind(input.printer_id),
+            .bind(input.printer_id)
+            .bind(nozzle),
         )
         .await?;
     let id = existing.unwrap_or_else(new_id);
@@ -78,7 +89,7 @@ pub async fn save(
             pressure_advance = $9, retraction_length_mm = $10, retraction_speed_mm_s = $11,
             fan_speed_pct = $12, drying_temp_c = $13, drying_time_min = $14, notes = $15,
             verified_at = CASE WHEN $16 THEN coalesce(verified_at, $17) END,
-            updated_at = $17
+            updated_at = $17, nozzle_diameter_mm = $19
         WHERE id = $18 AND filament_id = $1
         "#
     } else {
@@ -87,10 +98,10 @@ pub async fn save(
             filament_id, printer_id, nozzle_temp_c, first_layer_nozzle_temp_c, bed_temp_c,
             print_speed_mm_s, max_volumetric_speed_mm3_s, flow_ratio, pressure_advance,
             retraction_length_mm, retraction_speed_mm_s, fan_speed_pct, drying_temp_c,
-            drying_time_min, notes, verified_at, created_at, updated_at, id
+            drying_time_min, notes, verified_at, created_at, updated_at, id, nozzle_diameter_mm
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                CASE WHEN $16 THEN $17 END, $17, $17, $18)
+                CASE WHEN $16 THEN $17 END, $17, $17, $18, $19)
         "#
     };
     tx.run(
@@ -112,7 +123,8 @@ pub async fn save(
             .bind(notes)
             .bind(input.verified)
             .bind(at)
-            .bind(id),
+            .bind(id)
+            .bind(nozzle),
     )
     .await?;
     tx.commit().await?;

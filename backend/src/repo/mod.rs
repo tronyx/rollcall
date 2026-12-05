@@ -8,6 +8,7 @@ pub mod ai;
 pub mod barcodes;
 pub mod connections;
 pub mod custom;
+pub mod drying;
 pub mod equipment;
 pub mod filaments;
 pub mod hueforge;
@@ -30,6 +31,7 @@ pub mod spools;
 pub mod stats;
 pub mod storage;
 pub mod tuned;
+pub mod wear;
 
 /// Asks the database for nothing, to learn whether it answers: for the
 /// health check.

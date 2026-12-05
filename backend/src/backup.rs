@@ -186,6 +186,7 @@ pub const TABLES: &[Table] = &[
             ("humidity_alert_pct", Kind::Dec),
             ("quick_deduct_1_g", Kind::Dec),
             ("quick_deduct_2_g", Kind::Dec),
+            ("reorder_days_ahead", Kind::I32),
         ],
     },
     Table {
@@ -267,6 +268,10 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "reorder_skips",
+        columns: &[("filament_id", Kind::Uuid), ("created_at", Kind::Time)],
+    },
+    Table {
         name: "filament_barcodes",
         columns: &[
             ("owner_id", Kind::Uuid),
@@ -297,6 +302,7 @@ pub const TABLES: &[Table] = &[
             ("verified_at", Kind::Time),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("nozzle_diameter_mm", Kind::Dec),
         ],
     },
     Table {
@@ -383,6 +389,7 @@ pub const TABLES: &[Table] = &[
         columns: &[
             ("id", Kind::Uuid),
             ("spool_id", Kind::Uuid),
+            ("location_id", Kind::Uuid),
             ("measured_at", Kind::Time),
             ("humidity_pct", Kind::Dec),
             ("temperature_c", Kind::Dec),
@@ -416,6 +423,36 @@ pub const TABLES: &[Table] = &[
             ("nozzle_diameter_mm", Kind::Dec),
             ("plate_surface", Kind::Text),
             ("installed", Kind::Bool),
+            ("replace_after_hours", Kind::Dec),
+            ("replace_after_g", Kind::Dec),
+            ("replace_after_abrasive_g", Kind::Dec),
+            ("wear_reset_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "equipment_installs",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("equipment_id", Kind::Uuid),
+            ("printer_id", Kind::Uuid),
+            ("installed_at", Kind::Time),
+            ("removed_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "drying_sessions",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("spool_id", Kind::Uuid),
+            ("batch_id", Kind::Uuid),
+            ("dryer_id", Kind::Uuid),
+            ("temperature_c", Kind::I16),
+            ("planned_min", Kind::I32),
+            ("started_at", Kind::Time),
+            ("ended_at", Kind::Time),
+            ("ended_by", Kind::Text),
+            ("note", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
     Table {

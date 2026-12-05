@@ -1,15 +1,12 @@
 //! Readings that arrive over MQTT (`repo::mqtt_inputs`): a hygrometer's
-//! humidity for a spool or a location, or a scale's weight for a spool.
+//! humidity for a spool or for a location (and so for the spools kept
+//! there), or a scale's weight for a spool.
 //! They go the way the same reading would through the API.
 
 use crate::{
     db::Db,
     models::NewHumidityReading,
-    repo::{
-        humidity,
-        mqtt_inputs::{self, MqttInput},
-        scale,
-    },
+    repo::{humidity, mqtt_inputs::MqttInput, scale},
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -155,31 +152,25 @@ async fn humid(
     let temperature_c = temperature_c
         .map(|t| t.round_dp(1))
         .filter(|t| *t >= Decimal::from(-40) && *t <= Decimal::from(150));
-    let spools = match (input.spool_id, input.location_id) {
-        (Some(spool), _) => vec![spool],
-        (None, Some(location)) => mqtt_inputs::spools_in(pool, input.owner_id, location)
+    let reading = NewHumidityReading {
+        measured_at: None,
+        humidity_pct: pct,
+        temperature_c,
+        note: Some("From MQTT".into()),
+    };
+    // A location's reading is kept for the location: it goes for whatever
+    // is stored there, now and later.
+    match (input.spool_id, input.location_id) {
+        (Some(spool), _) => humidity::add(pool, input.owner_id, spool, reading)
             .await
             .map_err(|e| e.to_string())?,
-        (None, None) => Vec::new(),
+        (None, Some(location)) => {
+            humidity::add_for_location(pool, input.owner_id, location, reading)
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        (None, None) => return Ok((format!("{said}, with nowhere to note it"), false)),
     };
-    if spools.is_empty() {
-        return Ok((format!("{said}, with no spool there to note it for"), false));
-    }
-    for spool in spools {
-        humidity::add(
-            pool,
-            input.owner_id,
-            spool,
-            NewHumidityReading {
-                measured_at: None,
-                humidity_pct: pct,
-                temperature_c,
-                note: Some("From MQTT".into()),
-            },
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    }
     kept.0.insert(input.id, (Instant::now(), pct));
     Ok((said, true))
 }

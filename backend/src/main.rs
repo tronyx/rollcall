@@ -178,6 +178,7 @@ async fn run() -> anyhow::Result<()> {
     };
     state.printers.start_all().await;
     rollcall::update::spawn(config.update_check, &state.events);
+    rollcall::repo::drying::spawn(state.pool.clone(), &state.events);
     rollcall::repo::ai::apply(&state.pool, &state.scraper).await?;
     rollcall::backup::spawn_schedule(
         state.pool.clone(),

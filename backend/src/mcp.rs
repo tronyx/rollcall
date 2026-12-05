@@ -243,7 +243,15 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "list_locations",
             "List locations",
-            "Where spools are kept: dry boxes, shelves, AMS units and so on.",
+            "Where spools are kept: dry boxes, shelves, AMS units and so on, with the newest humidity reading of the ones that have a hygrometer.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "reorder_list",
+            "What to reorder",
+            "The shopping list: filaments with fewer spools left than the person keeps, and filaments that run out soon at the pace they are used (grams a day from the last 30 and 90 days), each with the reason. Also how many days every filament and material in use will last.",
             json!({}),
             &[],
             true,
@@ -490,7 +498,19 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
             json!({ "printers": out })
         }
         "list_locations" => {
-            json!({ "locations": lookups::list_locations(pool, me).await? })
+            json!({
+                "locations": lookups::list_locations(pool, me).await?,
+                "humidity": crate::repo::humidity::by_location(pool, me).await?,
+            })
+        }
+        "reorder_list" => {
+            let outlook = crate::repo::reorder::outlook(pool, me).await?;
+            json!({
+                "to_reorder": crate::repo::reorder::list(pool, me).await?,
+                "warn_days_ahead": outlook.days_ahead,
+                "filaments_in_use": outlook.filaments,
+                "materials_in_use": outlook.materials,
+            })
         }
         "log_print" => {
             let id = spool_arg(s, me, args).await?;
