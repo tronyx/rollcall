@@ -127,6 +127,9 @@ pub struct SpoolFilter {
     /// Matches either the material code or its family (`PLA` also finds `PLA-SILK`).
     pub material_family: Option<String>,
     pub brand_id: Option<Uuid>,
+    /// Only spools of this filament.
+    pub filament_id: Option<Uuid>,
+    /// In this location, or in a location inside it.
     pub location_id: Option<Uuid>,
     pub status: Option<SpoolStatus>,
     /// Substring match on color name.

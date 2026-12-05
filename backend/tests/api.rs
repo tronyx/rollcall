@@ -10377,13 +10377,21 @@ async fn power_costs_and_planned_filaments() {
     let (_, planned) = call(&app, Method::PUT, &plan, Some(json!([]))).await;
     assert_eq!(planned, json!([]));
 
-    // Without a rate, no power cost (the time stays).
+    // Taking the rate away changes no print already priced: it keeps what
+    // it cost at the rate it was logged at. A print logged now has no cost.
     let (_, mut body) = call(&app, Method::GET, "/settings", None).await;
     body["electricity_rate"] = Value::Null;
     call(&app, Method::PUT, "/settings", Some(body)).await;
     let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
     assert_eq!(p["duration_s"], 10800);
-    assert_eq!(p["power_cost"], Value::Null);
+    assert_eq!(p["power_cost"], 0.18);
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "10")])
+        + "; estimated printing time (normal mode) = 1h 0m\n";
+    let (status, unpriced) = post_gcode(&app, "Washer.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{unpriced}");
+    assert_eq!(unpriced["duration_s"], 3600);
+    assert_eq!(unpriced["power_cost"], Value::Null);
+    assert_eq!(unpriced["power_wh"], 200.0);
 
     // Two default printers can't break the prints list. PostgreSQL and
     // SQLite refuse the second one outright; MySQL and MariaDB have no rule
@@ -13511,6 +13519,1041 @@ async fn model_prints() {
     let (status, p) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(p["model_id"].is_null());
+
+    std::fs::remove_dir_all(uploads).ok();
+}
+
+// ---------------------------------------------------------------------------
+// C3: history that stays as it was (cost and usage snapshots, other use),
+// and long lists in pages.
+// ---------------------------------------------------------------------------
+
+/// A GET that also gives the paging headers: the cursor for the next page
+/// and how many rows match in all.
+async fn page_of(app: &Router, uri: &str) -> (StatusCode, Value, Option<String>, Option<i64>) {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri(uri)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let header = |name: &str| {
+        resp.headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+    let cursor = header("x-next-cursor");
+    let total = header("x-total-count").and_then(|t| t.parse().ok());
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        cursor,
+        total,
+    )
+}
+
+/// Follows a list's cursors to its end, `limit` at a time; returns the
+/// values of `field` in the order they came.
+async fn all_pages(app: &Router, uri: &str, limit: usize, field: &str) -> Vec<String> {
+    let sep = if uri.contains('?') { '&' } else { '?' };
+    let mut out = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..1000 {
+        let at = cursor
+            .as_deref()
+            .map_or(String::new(), |c| format!("&cursor={c}"));
+        let (status, page, next, _) = page_of(app, &format!("{uri}{sep}limit={limit}{at}")).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let page = page.as_array().unwrap();
+        assert!(page.len() <= limit, "a page holds at most its limit");
+        out.extend(page.iter().map(|x| x[field].as_str().unwrap().to_string()));
+        match next {
+            Some(n) => cursor = Some(n),
+            None => return out,
+        }
+    }
+    panic!("the list never ended");
+}
+
+/// An account with electricity at 0.30 a kWh and a default printer drawing
+/// 200 W. Returns the printer's id.
+async fn with_power(app: &Router) -> String {
+    let (_, mut settings) = call(app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(0.3);
+    let (status, _) = call(app, Method::PUT, "/settings", Some(settings)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, printer) = call(
+        app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C", "is_default": true, "power_w": 200 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{printer}");
+    printer["id"].as_str().unwrap().to_string()
+}
+
+/// A full 1 kg spool at `price`, with a slicer preset `preset` known to be
+/// its filament. Returns the spool.
+async fn priced_spool(app: &Router, color: &str, hex: &str, price: Value, preset: &str) -> Value {
+    let mut body = new_spool(color, hex, 1000.0);
+    body["purchase_price"] = price;
+    let (status, spool) = call(app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    call(
+        app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({ "name": preset, "filament_id": spool["filament_id"] })),
+    )
+    .await;
+    spool
+}
+
+/// What `PUT /api/spools/{id}` takes, from a spool as it is, at `price`.
+fn at_price(spool: &Value, price: Value) -> Value {
+    json!({
+        "filament_id": spool["filament_id"], "status": spool["status"],
+        "initial_weight_g": spool["initial_weight_g"], "tare_weight_g": spool["tare_weight_g"],
+        "currency": "USD", "spool_count": 1, "purchase_price": price
+    })
+}
+
+#[tokio::test]
+async fn past_prints_keep_what_they_cost() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let printer = with_power(&app).await;
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Clock" })),
+    )
+    .await;
+    let pid = project["id"].as_str().unwrap().to_string();
+
+    // 100 g of a 20.00 kilo is 2.00; an hour at 200 W and 0.30 is 0.06.
+    let hour = "; estimated printing time (normal mode) = 1h 0m\n";
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "100")]) + hour;
+    let (status, print) = post_gcode(&app, "Gear.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let id = print["id"].as_str().unwrap().to_string();
+    let slot = &print["slots"][0];
+    assert_eq!(slot["status"], "logged");
+    assert_eq!(slot["cost"], 2.0);
+    assert_eq!(slot["currency"], "USD");
+    assert_eq!(slot["spool"]["cost"], 2.0, "the older field says the same");
+    assert_eq!(slot["filament_id"], red["filament_id"]);
+    assert_eq!(slot["used"]["brand_name"], red["brand_name"]);
+    assert_eq!(slot["used"]["material_code"], "PETG");
+    assert_eq!(slot["used"]["color_name"], "Red");
+    assert_eq!(slot["used"]["color_hex"], red["color_hex"]);
+    assert_eq!(print["power_cost"], 0.06);
+    assert_eq!(print["power_wh"], 200.0);
+    call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success" })),
+    )
+    .await;
+
+    // The price doubles, the rate doubles and the printer draws twice as
+    // much: the print logged before costs what it did.
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{red_id}"),
+        Some(at_price(&red, json!(40))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    assert_eq!(e["purchase_price"], 40.0);
+    let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(0.6);
+    call(&app, Method::PUT, "/settings", Some(settings)).await;
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer}"),
+        Some(json!({ "name": "X1C", "is_default": true, "power_w": 400 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let kept = |p: &Value| {
+        assert_eq!(p["slots"][0]["cost"], 2.0, "{p}");
+        assert_eq!(p["power_cost"], 0.06, "{p}");
+        assert_eq!(p["power_wh"], 200.0, "{p}");
+    };
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    kept(&p);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["costs"]["USD"], 2.0);
+    assert_eq!(usage["totals"]["power_cost"], 0.06);
+    let (_, clock) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(clock["grams"], 100.0);
+    assert_eq!(clock["costs"]["USD"], 2.0);
+    assert_eq!(clock["power_cost"], 0.06);
+    assert_eq!(clock["hours"], 1.0);
+
+    // A print logged now is at today's price, rate and watts.
+    let (_, second) = post_gcode(&app, "Gear-2.gcode", &gcode).await;
+    assert_eq!(second["slots"][0]["cost"], 4.0);
+    assert_eq!(second["power_cost"], 0.24);
+    let second_id = second["id"].as_str().unwrap().to_string();
+
+    // Undo empties what the slot kept; logged again it is at today's price.
+    let (status, undone) = call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{undone}");
+    let slot = &undone["slots"][0];
+    assert_eq!(slot["status"], "pending");
+    for field in ["cost", "currency", "filament_id", "used"] {
+        assert_eq!(slot[field], Value::Null, "{field}");
+    }
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(
+        usage["totals"]["costs"]["USD"], 4.0,
+        "only the second print's"
+    );
+    // Its electricity stays: the print still ran.
+    assert_eq!(undone["power_cost"], 0.06);
+    let (status, again) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/1"),
+        Some(json!({ "spool_id": red_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["slots"][0]["cost"], 4.0);
+
+    // A longer time takes more energy, at the watts and rate the print was
+    // priced at (200 W and 0.30), not today's.
+    let (_, longer) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success", "duration_s": 7200 })),
+    )
+    .await;
+    assert_eq!(longer["power_wh"], 400.0);
+    assert_eq!(longer["power_cost"], 0.12);
+
+    // The spool is deleted, then its filament: the prints still say what
+    // they used and what it cost, and the stats still count it as PETG.
+    let (status, _) = call(&app, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{second_id}"), None).await;
+    let slot = &p["slots"][0];
+    assert_eq!(slot["status"], "logged");
+    assert_eq!(slot["spool"], Value::Null);
+    assert_eq!(slot["spool_id"], Value::Null);
+    assert_eq!(slot["cost"], 4.0);
+    assert_eq!(slot["used"]["color_name"], "Red");
+    assert_eq!(slot["filament_id"], red["filament_id"]);
+    let _ = pool
+        .run(rollcall::db::q("DELETE FROM slicer_profiles"))
+        .await;
+    pool.run(
+        rollcall::db::q("DELETE FROM filaments WHERE id = $1")
+            .bind(uuid::Uuid::parse_str(red["filament_id"].as_str().unwrap()).unwrap()),
+    )
+    .await
+    .unwrap();
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{second_id}"), None).await;
+    assert_eq!(p["slots"][0]["used"]["brand_name"], red["brand_name"]);
+    assert_eq!(p["slots"][0]["cost"], 4.0);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["grams"], 200.0);
+    assert_eq!(usage["totals"]["costs"]["USD"], 8.0);
+    assert_eq!(usage["by_material"][0]["name"], "PETG");
+    assert_eq!(usage["by_material"][0]["costs"]["USD"], 8.0);
+    assert_eq!(usage["by_brand"][0]["name"], red["brand_name"]);
+    assert_eq!(usage["totals"]["power_cost"], 0.36, "0.12 and 0.24");
+    let (_, clock) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(clock["costs"]["USD"], 4.0);
+    let (_, all) = call(&app, Method::GET, "/projects", None).await;
+    assert_eq!(all[0]["costs"]["USD"], 4.0);
+    assert_eq!(all[0]["power_cost"], 0.12);
+}
+
+#[tokio::test]
+async fn a_price_or_rate_entered_later_fills_what_had_none() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // No rate, no watts and no price yet.
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Mini", "is_default": true })),
+    )
+    .await;
+    let spool = priced_spool(&app, "Scarlet", "#ff0000", Value::Null, "Scarlet PETG").await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let gcode =
+        orca_gcode(&[("Scarlet PETG", "50")]) + "; estimated printing time (normal mode) = 2h 0m\n";
+    let (_, print) = post_gcode(&app, "Hook.gcode", &gcode).await;
+    let id = print["id"].as_str().unwrap().to_string();
+    assert_eq!(print["slots"][0]["cost"], Value::Null);
+    assert_eq!(print["slots"][0]["used"]["color_name"], "Scarlet");
+    assert_eq!(print["power_cost"], Value::Null);
+    assert_eq!(print["power_wh"], Value::Null);
+
+    // The price is entered: the print gets its cost. Changed afterwards,
+    // the cost stays.
+    let edit = |price: Value| {
+        at_price(
+            &json!({ "filament_id": spool["filament_id"], "status": "active",
+                     "initial_weight_g": 1000, "tare_weight_g": 250 }),
+            price,
+        )
+    };
+    let uri = format!("/spools/{spool_id}");
+    let (status, e) = call(&app, Method::PUT, &uri, Some(edit(json!(30)))).await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], 1.5);
+    assert_eq!(p["slots"][0]["currency"], "USD");
+    call(&app, Method::PUT, &uri, Some(edit(json!(60)))).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], 1.5);
+
+    // The printer's watts, then the rate: priced once both are known, and
+    // not again when they change.
+    let pid = printer["id"].as_str().unwrap();
+    let watts = |w: i64| json!({ "name": "Mini", "is_default": true, "power_w": w });
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}"),
+        Some(watts(100)),
+    )
+    .await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_wh"], 200.0);
+    assert_eq!(p["power_cost"], Value::Null);
+    let rate = |r: f64| {
+        let app = app.clone();
+        async move {
+            let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+            settings["electricity_rate"] = json!(r);
+            call(&app, Method::PUT, "/settings", Some(settings)).await;
+        }
+    };
+    rate(0.5).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_cost"], 0.1);
+    rate(5.0).await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}"),
+        Some(watts(1000)),
+    )
+    .await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_cost"], 0.1);
+    assert_eq!(p["power_wh"], 200.0);
+}
+
+#[tokio::test]
+async fn older_history_gets_its_costs_once() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    with_power(&app).await;
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{red_id}/weight");
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "100")])
+        + "; estimated printing time (normal mode) = 1h 0m\n";
+    let (_, print) = post_gcode(&app, "Gear.gcode", &gcode).await;
+    let id = print["id"].as_str().unwrap().to_string();
+    // A print that was undone and logged again leaves an "Undo print"
+    // correction in the weight history: that isn't other use.
+    call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/1"),
+        Some(json!({ "spool_id": red_id })),
+    )
+    .await;
+    // And a quick deduct, which is.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "quick_adjust", "delta_g": -30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // As a database from before these were kept: nothing written down.
+    let forget = async || {
+        for sql in [
+            "UPDATE print_slots SET filament_id = NULL, brand_name = NULL, material_code = NULL, \
+             color_name = NULL, spool_color_hex = NULL, cost = NULL, currency = NULL",
+            "UPDATE prints SET power_w = NULL, power_rate = NULL, power_wh = NULL, \
+             power_cost = NULL, power_currency = NULL",
+            "DELETE FROM other_use",
+        ] {
+            pool.run(rollcall::db::q(sql)).await.unwrap();
+        }
+    };
+    forget().await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], Value::Null);
+    assert_eq!(p["power_cost"], Value::Null);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["other_grams"], 0.0);
+    assert_eq!(usage["by_material"][0]["name"], "Unknown");
+
+    // Starting up fills them from what is there today.
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    let filled = async || {
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+        assert_eq!(p["slots"][0]["cost"], 2.0, "{p}");
+        assert_eq!(p["slots"][0]["used"]["color_name"], "Red");
+        assert_eq!(p["slots"][0]["filament_id"], red["filament_id"]);
+        assert_eq!(p["power_cost"], 0.06);
+        assert_eq!(p["power_wh"], 200.0);
+        let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+        assert_eq!(usage["totals"]["grams"], 100.0);
+        assert_eq!(usage["totals"]["costs"]["USD"], 2.0);
+        assert_eq!(
+            usage["totals"]["other_grams"], 30.0,
+            "the quick deduct, once"
+        );
+        assert_eq!(usage["totals"]["other_costs"]["USD"], 0.6);
+        assert_eq!(usage["by_material"][0]["name"], "PETG");
+        let rows: i64 = pool
+            .scalar(rollcall::db::q("SELECT count(*) FROM other_use"))
+            .await
+            .unwrap();
+        assert_eq!(rows, 1);
+    };
+    filled().await;
+
+    // Starting up again, after prices changed, changes nothing.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{red_id}"),
+        Some(at_price(
+            &json!({ "filament_id": red["filament_id"], "status": "active",
+                     "initial_weight_g": 1000, "tare_weight_g": 250 }),
+            json!(99),
+        )),
+    )
+    .await;
+    let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(9);
+    call(&app, Method::PUT, "/settings", Some(settings)).await;
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    filled().await;
+}
+
+#[tokio::test]
+async fn weigh_ins_and_deducts_count_as_other_use() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // 1 kg at 20.00 on a 250 g spool.
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{red_id}/weight");
+    let other = async || {
+        let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+        usage
+    };
+    let adjust = async |body: Value| {
+        let (status, change) = call(&app, Method::POST, &weight, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{change}");
+        change
+    };
+
+    // A logged print takes 100 g. Weighed right after, the scale says 10 g
+    // less than Rollcall thought: other use is those 10 g, not 110.
+    let (_, print) = post_gcode(
+        &app,
+        "Gear.gcode",
+        &orca_gcode(&[("Red PETG (Rollcall)", "100")]),
+    )
+    .await;
+    assert_eq!(print["slots"][0]["status"], "logged");
+    adjust(json!({ "kind": "weigh_in", "gross_reading_g": 1140 })).await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["grams"], 100.0);
+    assert_eq!(usage["totals"]["other_grams"], 10.0);
+    assert_eq!(usage["totals"]["other_costs"]["USD"], 0.2);
+    assert_eq!(usage["totals"]["prints"], 1);
+
+    // A quick deduct and "set remaining" count too.
+    let deduct = adjust(json!({ "kind": "quick_adjust", "delta_g": -50 })).await;
+    adjust(json!({ "kind": "correction", "delta_g": -40, "note": "Set on the spool page" })).await;
+    assert_eq!(other().await["totals"]["other_grams"], 100.0);
+    // Undoing the quick deduct takes it back out.
+    adjust(json!({
+        "kind": "correction", "delta_g": 50, "note": "Undo event",
+        "undoes": deduct["event"]["id"]
+    }))
+    .await;
+    assert_eq!(other().await["totals"]["other_grams"], 50.0);
+    // A scale's reading, through its own address: 20 g less again.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": red_id, "weight_g": 1080 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["spool"]["remaining_weight_g"], 830.0);
+    let usage = other().await;
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+    assert_eq!(usage["totals"]["other_costs"]["USD"], 1.4);
+    // Its own share, by month, material and brand, next to the print's.
+    let month = usage["months"].as_array().unwrap().last().unwrap();
+    assert_eq!(month["grams"], 100.0);
+    assert_eq!(month["other_grams"], 70.0);
+    let petg = &usage["by_material"][0];
+    assert_eq!(petg["name"], "PETG");
+    assert_eq!(petg["grams"], 100.0);
+    assert_eq!(petg["other_grams"], 70.0);
+    assert_eq!(petg["prints"], 1);
+    assert_eq!(usage["by_brand"][0]["other_grams"], 70.0);
+    assert_eq!(usage["by_printer"][0]["other_grams"], 0.0);
+
+    // Undoing the print gives its 100 g back: that is the print's, and
+    // other use is as it was.
+    let id = print["id"].as_str().unwrap();
+    call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["grams"], 0.0);
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+
+    // A second spool weighed in heavier than Rollcall thought: no use, and
+    // it takes nothing away from the first spool's.
+    let blue = priced_spool(&app, "Blue", "#0000ff", json!(20), "Blue PETG").await;
+    let blue_id = blue["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue_id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue_id}/weight"),
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 1270 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(other().await["totals"]["other_grams"], 70.0);
+
+    // Deleting the spool keeps what it used in the stats.
+    call(&app, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+    assert_eq!(usage["by_material"][0]["other_grams"], 70.0);
+
+    // Someone else sees none of it.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
+    assert_eq!(theirs["totals"]["other_grams"], 0.0);
+}
+
+#[tokio::test]
+async fn prints_come_in_pages_that_neither_skip_nor_repeat() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 1000.0)),
+    )
+    .await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let log = async |name: String| {
+        let (status, print) = call(
+            &app,
+            Method::POST,
+            "/prints/by-hand",
+            Some(json!({ "name": name, "filaments": [{ "spool_id": spool_id, "grams": 1 }] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{print}");
+        print["id"].as_str().unwrap().to_string()
+    };
+    let mut first = Vec::new();
+    for i in 0..7 {
+        first.push(log(format!("Print {i}")).await);
+    }
+    // Several finished at the very same moment: the id puts them in order.
+    pool.run(
+        rollcall::db::q("UPDATE prints SET finished_at = $1, created_at = $1")
+            .bind(rollcall::db::now() - chrono::Duration::hours(1)),
+    )
+    .await
+    .unwrap();
+
+    let (status, page, cursor, total) = page_of(&app, "/prints?limit=3").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page.as_array().unwrap().len(), 3);
+    assert_eq!(total, Some(7));
+    let cursor = cursor.expect("more to come");
+    let mut seen: Vec<String> = page
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap().to_string())
+        .collect();
+
+    // Two more are logged while paging: they belong before the first page,
+    // so the pages that follow neither show them nor lose their place.
+    let mut later = Vec::new();
+    for i in 0..2 {
+        later.push(log(format!("Later {i}")).await);
+    }
+    let rest = {
+        let mut out = Vec::new();
+        let mut at = Some(cursor);
+        while let Some(c) = at {
+            let (status, page, next, total) =
+                page_of(&app, &format!("/prints?limit=3&cursor={c}")).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            assert_eq!(total, Some(9));
+            out.extend(
+                page.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| p["id"].as_str().unwrap().to_string()),
+            );
+            at = next;
+        }
+        out
+    };
+    seen.extend(rest);
+    let mut sorted = seen.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), seen.len(), "no print twice");
+    let mut expected = first.clone();
+    expected.sort();
+    assert_eq!(sorted, expected, "every print that was there, none skipped");
+
+    // From the start again, all nine, newest first.
+    let all = all_pages(&app, "/prints", 4, "id").await;
+    assert_eq!(all.len(), 9);
+    assert_eq!(all[..2], [later[1].clone(), later[0].clone()]);
+
+    // Without `limit` the answer is as it always was: an array of up to 50.
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 9);
+    // A limit past the maximum is the maximum, and a cursor from somewhere
+    // else is refused.
+    let (status, list, cursor, _) = page_of(&app, "/prints?limit=100000").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 9);
+    assert_eq!(cursor, None);
+    let (status, body, ..) = page_of(&app, "/prints?cursor=not-a-cursor").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // Filters page too.
+    let (_, page, cursor, total) = page_of(&app, "/prints?pending=true&limit=2").await;
+    assert_eq!(page, json!([]));
+    assert_eq!((cursor, total), (None, Some(0)));
+
+    // Prints older than the 500 a page can hold are still reached.
+    let owner: uuid::Uuid = pool
+        .scalar(rollcall::db::q("SELECT owner_id FROM prints LIMIT 1"))
+        .await
+        .unwrap();
+    for i in 0..520 {
+        pool.run(
+            rollcall::db::q(
+                "INSERT INTO prints (id, name, fingerprint, owner_id, created_at, finished_at) \
+                 VALUES ($1, $2, $3, $4, $5, $5)",
+            )
+            .bind(uuid::Uuid::now_v7())
+            .bind(format!("Old {i}"))
+            .bind(format!("old:{i}"))
+            .bind(owner)
+            .bind(rollcall::db::now() - chrono::Duration::days(30 + i)),
+        )
+        .await
+        .unwrap();
+    }
+    let (_, page, cursor, total) = page_of(&app, "/prints?limit=100000").await;
+    assert_eq!(page.as_array().unwrap().len(), 500);
+    assert_eq!(total, Some(529));
+    let (_, page, cursor, _) = page_of(
+        &app,
+        &format!("/prints?limit=500&cursor={}", cursor.unwrap()),
+    )
+    .await;
+    assert_eq!(page.as_array().unwrap().len(), 29);
+    assert_eq!(cursor, None);
+    assert_eq!(page[28]["name"], "Old 519");
+}
+
+#[tokio::test]
+async fn spools_come_in_pages_with_every_filter_in_the_database() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // A garage with a shelf in it, and a box on the shelf.
+    let place = async |name: &str, parent: Option<&str>| {
+        let (status, l) = call(
+            &app,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name, "kind": "shelf", "parent_id": parent })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{l}");
+        l["id"].as_str().unwrap().to_string()
+    };
+    let garage = place("Garage", None).await;
+    let shelf = place("Shelf", Some(&garage)).await;
+    let bin = place("Bin", Some(&shelf)).await;
+    let office = place("Office", None).await;
+
+    let colors = [
+        ("Red", "#dc2626", 900.0, Some(&bin)),
+        ("Orange", "#f97316", 800.0, Some(&shelf)),
+        ("Green", "#16a34a", 700.0, Some(&garage)),
+        ("Blue", "#2563eb", 600.0, Some(&office)),
+        ("Purple", "#9333ea", 500.0, None),
+        ("Grey", "#808080", 400.0, None),
+        ("Crimson", "#b91c1c", 300.0, None),
+    ];
+    let mut ids = Vec::new();
+    for (name, hex, left, location) in colors {
+        let mut body = new_spool(name, hex, left);
+        body["location_id"] = json!(location);
+        let (status, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+
+    // Without `limit`: the whole array, as before, and the count with it.
+    let (status, all, cursor, total) = page_of(&app, "/spools").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all.as_array().unwrap().len(), 7);
+    assert_eq!((cursor, total), (None, Some(7)));
+    let whole: Vec<String> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect();
+
+    // In pages: the same spools in the same order, each once.
+    assert_eq!(all_pages(&app, "/spools", 3, "id").await, whole);
+    assert_eq!(all_pages(&app, "/spools", 1, "id").await, whole);
+
+    // One is added while paging; the pages after carry on from the spool
+    // the last one ended on.
+    let (_, first, cursor, total) = page_of(&app, "/spools?limit=3").await;
+    assert_eq!(total, Some(7));
+    let (_, added) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Aqua", "#06b6d4", 950.0)),
+    )
+    .await;
+    let mut seen: Vec<String> = first
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect();
+    let mut at = cursor;
+    while let Some(c) = at {
+        let (status, page, next, _) = page_of(&app, &format!("/spools?limit=3&cursor={c}")).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        seen.extend(
+            page.as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["id"].as_str().unwrap().to_string()),
+        );
+        at = next;
+    }
+    let mut unique = seen.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), seen.len(), "no spool twice");
+    for id in &whole {
+        assert!(seen.contains(id), "none of the first seven skipped");
+    }
+    call(
+        &app,
+        Method::DELETE,
+        &format!("/spools/{}", added["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    // The spool a cursor ended on is deleted: the next page still follows.
+    let (_, first, cursor, _) = page_of(&app, "/spools?limit=3&sort=remaining").await;
+    let last = first[2]["id"].as_str().unwrap().to_string();
+    call(&app, Method::DELETE, &format!("/spools/{last}"), None).await;
+    let (status, next, ..) = page_of(
+        &app,
+        &format!("/spools?limit=3&sort=remaining&cursor={}", cursor.unwrap()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(next.as_array().unwrap().len(), 3);
+    assert!(next.as_array().unwrap().iter().all(|s| s["id"] != last));
+    let names = async |uri: &str| all_pages(&app, uri, 2, "color_name").await;
+
+    // Sorted by the server, so pages are right: least left first, most
+    // recently changed first, and around the color wheel with greys last.
+    assert_eq!(
+        names("/spools?sort=remaining").await,
+        ["Crimson", "Grey", "Blue", "Green", "Orange", "Red"]
+    );
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{}/weight", ids[3]),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -1 })),
+    )
+    .await;
+    assert_eq!(names("/spools?sort=recent").await[0], "Blue");
+    assert_eq!(
+        names("/spools?sort=color").await,
+        ["Red", "Crimson", "Orange", "Green", "Blue", "Grey"]
+    );
+
+    // Starred only, a location with the locations inside it, a color
+    // family, and a filament: each narrows in the database, and pages.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/favorite", ids[3]),
+        Some(json!({ "favorite": true })),
+    )
+    .await;
+    assert_eq!(names("/spools?favorite=true").await, ["Blue"]);
+    let mut inside = names(&format!("/spools?location_id={garage}")).await;
+    inside.sort();
+    assert_eq!(inside, ["Green", "Orange", "Red"]);
+    assert_eq!(names(&format!("/spools?location_id={bin}")).await, ["Red"]);
+    let mut reds = names("/spools?hue=red").await;
+    reds.sort();
+    assert_eq!(reds, ["Crimson", "Red"]);
+    let (_, one) = call(&app, Method::GET, &format!("/spools/{}", ids[1]), None).await;
+    assert_eq!(
+        names(&format!(
+            "/spools?filament_id={}",
+            one["filament_id"].as_str().unwrap()
+        ))
+        .await,
+        ["Orange"]
+    );
+    let (status, body, ..) = page_of(&app, "/spools?hue=teal").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body, ..) = page_of(&app, "/spools?limit=2&cursor=zz").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // The total is of everything that matches, not of the page.
+    let (_, page, _, total) = page_of(&app, "/spools?hue=red&limit=1").await;
+    assert_eq!(page.as_array().unwrap().len(), 1);
+    assert_eq!(total, Some(2));
+
+    // The counts the dashboard shows beside a partly loaded list.
+    let (status, summary) = call(&app, Method::GET, "/spools/summary?hue=red", None).await;
+    assert_eq!(status, StatusCode::OK, "{summary}");
+    assert_eq!(summary["total"], 2);
+    assert_eq!(summary["mine"], 6);
+    assert_eq!(summary["shared"], 0);
+    assert_eq!(summary["needs_drying"], 0);
+    assert_eq!(
+        summary["hues"],
+        json!(["red", "orange", "green", "blue", "grey"])
+    );
+
+    // Bob shares a location with Alice: his spools come after hers, and
+    // can be asked for alone.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, shed) = call(
+        &bob,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shed", "kind": "shelf" })),
+    )
+    .await;
+    let mut body = new_spool("Amber", "#f59e0b", 50.0);
+    body["location_id"] = shed["id"].clone();
+    call(&bob, Method::POST, "/spools", Some(body)).await;
+    let (status, shared) = call(
+        &bob,
+        Method::PUT,
+        &format!("/locations/{}/shares", shed["id"].as_str().unwrap()),
+        Some(json!({ "username": "alice", "access": "view" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    let order = names("/spools?sort=remaining").await;
+    assert_eq!(
+        order.last().unwrap(),
+        "Amber",
+        "the least left, and still last"
+    );
+    assert_eq!(names("/spools?owner=shared").await, ["Amber"]);
+    assert_eq!(names("/spools?owner=mine").await.len(), 6);
+    let (_, summary) = call(&app, Method::GET, "/spools/summary", None).await;
+    assert_eq!(
+        (summary["mine"].as_i64(), summary["shared"].as_i64()),
+        (Some(6), Some(1))
+    );
+}
+
+#[tokio::test]
+async fn humidity_readings_and_models_come_in_pages() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let app = signed_in(st).await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#FF0000", 1000.0)),
+    )
+    .await;
+    let uri = format!("/spools/{}/humidity", spool["id"].as_str().unwrap());
+    for day in 1..=5 {
+        let (status, r) = call(
+            &app,
+            Method::POST,
+            &uri,
+            Some(json!({ "measured_at": format!("2026-11-0{day}T12:00:00Z"),
+                         "humidity_pct": 40 + day })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{r}");
+    }
+    // Two at the same moment: told apart by their ids.
+    for _ in 0..2 {
+        call(
+            &app,
+            Method::POST,
+            &uri,
+            Some(json!({ "measured_at": "2026-11-03T12:00:00Z", "humidity_pct": 50 })),
+        )
+        .await;
+    }
+    let (status, all, cursor, total) = page_of(&app, &uri).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all.as_array().unwrap().len(), 7);
+    assert_eq!((cursor, total), (None, Some(7)));
+    let whole: Vec<String> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(all[0]["humidity_pct"], 45.0, "newest first");
+    assert_eq!(all_pages(&app, &uri, 2, "id").await, whole);
+    assert_eq!(all_pages(&app, &uri, 3, "id").await, whole);
+    let (status, body, ..) = page_of(&app, &format!("{uri}?cursor=00")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // Models: five, each with a file; one has two files and a tag.
+    let mut models = Vec::new();
+    for name in ["Echo", "alpha", "Delta", "bravo", "Charlie"] {
+        let file = format!("{name}.stl");
+        let body = format!("solid {name}\nendsolid {name}\n");
+        let (status, m) = post_files(&app, "/models", &[], &[(&file, body.as_bytes())]).await;
+        assert_eq!(status, StatusCode::CREATED, "{m}");
+        models.push(m["id"].as_str().unwrap().to_string());
+    }
+    let (status, more) = post_files(
+        &app,
+        &format!("/models/{}/files", models[1]),
+        &[],
+        &[("alpha-lid.stl", b"solid lid of alpha\nendsolid lid\n")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{more}");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{}", models[1]),
+        Some(json!({ "name": "alpha", "tags": ["clip"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, list, cursor, total) = page_of(&app, "/models").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((cursor, total), (None, Some(5)));
+    let by_name: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(by_name, ["alpha", "bravo", "Charlie", "Delta", "Echo"]);
+    // Each model's own files and tags, counted for it alone.
+    assert_eq!(list[0]["file_count"], 2);
+    assert_eq!(list[0]["tags"], json!(["clip"]));
+    assert_eq!(list[0]["formats"], json!(["stl"]));
+    assert_eq!(list[1]["file_count"], 1);
+    assert_eq!(list[1]["tags"], json!([]));
+    assert_eq!(
+        all_pages(&app, "/models", 2, "name").await,
+        ["alpha", "bravo", "Charlie", "Delta", "Echo"]
+    );
+    assert_eq!(
+        all_pages(&app, "/models?sort=newest", 2, "name").await,
+        ["Charlie", "bravo", "Delta", "alpha", "Echo"]
+    );
+    assert_eq!(
+        all_pages(&app, "/models?sort=size", 4, "name").await[0],
+        "alpha"
+    );
+    let (_, page, cursor, total) = page_of(&app, "/models?limit=2&tag=clip").await;
+    assert_eq!(page.as_array().unwrap().len(), 1);
+    assert_eq!((cursor, total), (None, Some(1)));
+    // One model alone says the same as the list does.
+    let (_, one) = call(&app, Method::GET, &format!("/models/{}", models[1]), None).await;
+    assert_eq!(one["file_count"], 2);
+    assert_eq!(one["size_bytes"], list[0]["size_bytes"]);
+    assert_eq!(one["files"].as_array().unwrap().len(), 2);
 
     std::fs::remove_dir_all(uploads).ok();
 }

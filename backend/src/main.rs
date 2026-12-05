@@ -104,6 +104,11 @@ async fn run() -> anyhow::Result<()> {
     // Before anything reads a saved secret: the commands below too.
     rollcall::secrets::install_from_env()?;
     rollcall::secrets::migrate_and_log(&pool).await;
+    // Prints and weight changes from before costs were kept with them get
+    // theirs from today's values, once. It only fills what is missing.
+    if let Err(e) = rollcall::repo::snapshots::backfill(&pool).await {
+        tracing::warn!("could not record costs for older history: {e}");
+    }
 
     // Commands: `rollcall reset-password USERNAME` for a locked-out account,
     // `rollcall backup`, and `rollcall restore FILE`.

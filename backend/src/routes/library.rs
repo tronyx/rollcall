@@ -108,12 +108,25 @@ fn bad(msg: impl Into<String>) -> AppError {
     AppError::BadRequest(msg.into())
 }
 
+#[derive(Deserialize)]
+struct ListPage {
+    /// How many to return, at most 5000. Left out: all, up to that many.
+    limit: Option<i64>,
+    /// The `X-Next-Cursor` of the page before.
+    cursor: Option<String>,
+}
+
+/// `GET /api/models`: the answer is the array it always was. With `limit`
+/// it is one page of it; `X-Next-Cursor` says there is more, and
+/// `X-Total-Count` how many match in all.
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     Query(f): Query<ModelFilter>,
-) -> AppResult<Json<Vec<LibraryModel>>> {
-    Ok(Json(library::list(&s.pool, me.id, &f).await?))
+    Query(at): Query<ListPage>,
+) -> AppResult<Response> {
+    let page = library::page(&s.pool, me.id, &f, at.limit, at.cursor.as_deref()).await?;
+    Ok(super::paged::paged(page))
 }
 
 async fn show(
