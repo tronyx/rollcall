@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.1 (beta), 2026-12-05
+
 ### Added
 
 - **What it takes** on a model's page adds the electricity (kWh over the slicer's time at a printer's watts, with a printer picker) and the total cost next to the filament. Sliced 3MFs from Bambu Studio now give the slicer's time for each plate.
@@ -16,6 +20,12 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - The Stats page shows **Filament cost**, **Electricity cost** and **Total cost** in their own tiles, and the hours printed under **Prints**. Each print on the Prints page shows its filament, power and total cost.
 - Slices wait until they're printed: a print from the slicer script takes no filament until a connected printer reports it (which also gives a Bambu Lab printer without file access its grams) or you tap **Printed it**. Slicing the same model again replaces the waiting slice, and one never printed goes after 7 days. `--printed` on the script, or `printed=true` on `POST /api/prints`, takes the filament straight away as before (`POST /api/prints/{id}/printed`, `awaiting_print` on prints).
+
+### Fixed
+
+- The grams field on a print's filament, and the **Read it from** picker on a model's page, have room on the left side.
+- **Remove connection…** on a printer's connection is a red button instead of a grey link.
+- A waiting slice is confirmed only once, so a printer's report and a tap on **Printed it** at the same moment can't both take the filament.
 
 ## 0.1.0 (beta), 2026-12-05
 
