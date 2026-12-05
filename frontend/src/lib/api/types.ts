@@ -488,20 +488,43 @@ export interface Printer {
 	hardened_nozzle: boolean;
 	/** What it draws while printing, in watts. */
 	power_w: number | null;
+	/**
+	 * The nozzles of the tools after the first, on a printer with more than
+	 * one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.
+	 */
+	extra_nozzles: ToolNozzle[];
 }
 
-export type NewPrinter = Omit<Printer, 'id'>;
+/** The nozzle on one of a printer's tools: T1 is tool 1. */
+export interface ToolNozzle {
+	tool: number;
+	diameter_mm: number;
+}
+
+/** `extra_nozzles` left out stay as they are; a list replaces them. */
+export type NewPrinter = Omit<Printer, 'id' | 'extra_nozzles'> & { extra_nozzles?: ToolNozzle[] };
 
 /** How Rollcall reaches a printer. */
-export type ConnectionKind = 'bambu' | 'moonraker' | 'prusalink';
+export type ConnectionKind = 'bambu' | 'moonraker' | 'prusalink' | 'octoprint';
 
 export type LinkState = 'off' | 'connecting' | 'online' | 'offline';
 
 /** One of the printer's filament slots, as the printer reports it. */
 export interface Tray {
+	/**
+	 * The slot's number. On a Bambu Lab printer it is `unit * 4 + position`
+	 * for the AMS units, 128 and up for an AMS HT, 254 and 255 for external
+	 * spools; on the others it is the tool's index.
+	 */
 	slot: number;
-	/** "AMS 1 slot 2", "AMS HT 1", "External spool" or "Tool T1". */
+	/** "AMS 1 · slot 2", "AMS HT 1", "External spool" or "Tool T1". */
 	label: string;
+	/** The AMS unit the slot is in, from 0, where the printer reports units. */
+	unit?: number | null;
+	/** The slot's place in its unit, from 0. */
+	position?: number | null;
+	/** Percent of the spool the AMS says is left, when it knows. */
+	remain_pct?: number | null;
 	filament_type: string | null;
 	color_hex: string | null;
 	name: string | null;
@@ -518,7 +541,31 @@ export interface PrinterLive {
 	job: string | null;
 	progress: number | null;
 	trays: Tray[];
+	/** The printer's AMS units and the air in them, where it has them. */
+	ams?: AmsUnit[];
+	/** What the printer reports as wrong right now. */
+	faults?: PrinterFault[];
 	last_seen_at: string | null;
+}
+
+/** One AMS unit, as the printer reports it. */
+export interface AmsUnit {
+	/** From 0; 128 and up for an AMS HT. */
+	unit: number;
+	/** "AMS 1" or "AMS HT 1". */
+	label: string;
+	/** Relative humidity in percent, when the unit measures it. */
+	humidity_pct: number | null;
+	/** As Bambu Studio shows it: 1 (dry) to 5 (wet). */
+	humidity_level: number | null;
+	temperature_c: number | null;
+}
+
+/** Something the printer says is wrong with it. */
+export interface PrinterFault {
+	/** The printer's own code, like `HMS_0700_2000_0002_0001`. */
+	code: string;
+	text: string;
 }
 
 export interface PrinterSlot {
@@ -863,6 +910,15 @@ export interface PrintSlot {
 	status: PrintSlotStatus;
 	spool_id: string | null;
 	weight_event_id: number | null;
+	/** The printer's slot it came from, for a print a printer reported without grams. */
+	printer_slot?: number | null;
+	/** What a person calls that slot, like "AMS 2 · slot 3". */
+	printer_slot_label?: string | null;
+	/**
+	 * The grams the printer's own count suggests while `grams` isn't known
+	 * (the percent an AMS says the spool lost). To show and confirm.
+	 */
+	estimated_grams?: number | null;
 	/** The Rollcall filament this preset is known to be. */
 	profile_filament_id: string | null;
 	spool: {
