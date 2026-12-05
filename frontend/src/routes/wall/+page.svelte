@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Printer, PrinterConnection, Spool, Tray } from '#lib/api/types.ts';
+	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
@@ -106,7 +107,7 @@
 		<div class="flex items-center gap-3">
 			<a
 				href={resolve('/equipment')}
-				class="rounded-lg px-2 py-1 text-sm font-medium text-slate-400 hover:text-white"
+				class="inline-flex items-center justify-center rounded-lg px-2 py-1 text-sm font-medium text-slate-400 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
 				aria-label="Back to printers"
 			>
 				←
@@ -140,8 +141,9 @@
 			<p class="text-lg font-medium">No connected printers yet.</p>
 			<p class="mt-2 text-slate-400">
 				Connect a Bambu Lab, Klipper or Prusa printer on the
-				<a href={resolve('/equipment')} class="font-semibold text-orange-400">Printers page</a>, and
-				its slots show here.
+				<a href={resolve('/equipment')} class="tap-pad font-semibold text-orange-400">
+					Printers page
+				</a>, and its slots show here.
 			</p>
 		</div>
 	{:else}
@@ -193,11 +195,13 @@
 								{@const hex = s?.color_hex ?? t.color_hex}
 								<li class="flex min-w-0 flex-col rounded-xl bg-slate-800/70 p-3">
 									<div class="mb-2 flex items-center gap-2">
-										<span
-											class="size-8 shrink-0 rounded-full ring-2 ring-slate-600"
-											style="background: {hex ?? 'transparent'}"
-											aria-hidden="true"
-										></span>
+										<ColorSwatch
+											{hex}
+											secondary={s?.color_hex_secondary}
+											size="custom"
+											class="size-8"
+											surface="dark"
+										/>
 										<span class="text-xs leading-tight text-slate-400">{t.label}</span>
 									</div>
 									{#if s}
@@ -241,7 +245,7 @@
 										<p class="text-sm text-slate-300">
 											{[t.name, t.filament_type].filter(Boolean).join(' · ') || 'Empty'}
 										</p>
-										<p class="mt-auto pt-2 text-xs text-slate-500">No Rollcall spool picked</p>
+										<p class="mt-auto pt-2 text-xs text-slate-400">No Rollcall spool picked</p>
 									{/if}
 								</li>
 							{/each}
