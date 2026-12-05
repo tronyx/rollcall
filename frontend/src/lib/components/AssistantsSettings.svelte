@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyText } from '#lib/util/clipboard.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -52,17 +53,12 @@
 	}
 
 	async function copy(what: string, text: string) {
-		try {
-			await navigator.clipboard.writeText(text);
-			copied = what;
-			setTimeout(() => (copied = null), 2000);
-		} catch {
-			// Selecting the text by hand still works.
-		}
+		copied = (await copyText(text)) ? what : `${what}-failed`;
+		setTimeout(() => (copied = null), 3000);
 	}
 
 	const code =
-		'block min-w-0 flex-1 overflow-x-auto rounded-lg bg-slate-100 px-3 py-2 text-xs whitespace-pre dark:bg-slate-800';
+		'block min-w-0 flex-1 overflow-x-auto rounded-lg bg-slate-100 px-3 py-2 text-xs whitespace-pre select-all dark:bg-slate-800';
 	const small = 'shrink-0 self-start text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
@@ -103,7 +99,7 @@
 		<div class="flex gap-2">
 			<code class={code}>{endpoint}</code>
 			<button type="button" class={small} onclick={() => copy('url', endpoint)}>
-				{copied === 'url' ? 'Copied' : 'Copy'}
+				{copied === 'url' ? 'Copied' : copied === 'url-failed' ? 'Select it to copy' : 'Copy'}
 			</button>
 		</div>
 	</div>
@@ -112,7 +108,7 @@
 		<div class="flex gap-2">
 			<code class={code}>{claudeCode}</code>
 			<button type="button" class={small} onclick={() => copy('cc', claudeCode)}>
-				{copied === 'cc' ? 'Copied' : 'Copy'}
+				{copied === 'cc' ? 'Copied' : copied === 'cc-failed' ? 'Select it to copy' : 'Copy'}
 			</button>
 		</div>
 	</div>
@@ -123,7 +119,7 @@
 		<div class="mt-2 flex gap-2">
 			<code class={code}>{json}</code>
 			<button type="button" class={small} onclick={() => copy('json', json)}>
-				{copied === 'json' ? 'Copied' : 'Copy'}
+				{copied === 'json' ? 'Copied' : copied === 'json-failed' ? 'Select it to copy' : 'Copy'}
 			</button>
 		</div>
 	</details>
