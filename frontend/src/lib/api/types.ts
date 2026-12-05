@@ -819,6 +819,14 @@ export interface AdminSettings {
 	registration_enabled: boolean;
 	/** Whether non-admins may point notifications and printers at local network addresses. */
 	local_network_for_all: boolean;
+	/** The megabytes of photos and model files each account may upload; null for no limit. */
+	storage_quota_mb: number | null;
+}
+
+/** What your photos and uploaded model files take, and the limit if the admin set one. */
+export interface StorageUse {
+	used_bytes: number;
+	quota_bytes: number | null;
 }
 
 /** How often Rollcall backs up by itself, and how many backups it keeps. */

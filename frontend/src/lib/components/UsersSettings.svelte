@@ -8,6 +8,9 @@
 	let users = $state<User[]>([]);
 	let registration = $state(false);
 	let localNetwork = $state(true);
+	// The megabytes each account may upload: empty for no limit.
+	let quota = $state<number | string | null>(null);
+	let savedQuota = $state<number | null>(null);
 	let loaded = $state(false);
 
 	let adding = $state(false);
@@ -33,6 +36,7 @@
 			users = u;
 			registration = s.registration_enabled;
 			localNetwork = s.local_network_for_all;
+			quota = savedQuota = s.storage_quota_mb;
 			loaded = true;
 		} catch (e) {
 			error = message(e, 'Could not load the accounts.');
@@ -63,6 +67,21 @@
 			localNetwork = (await api.updateAdminSettings({ local_network_for_all: !localNetwork }))
 				.local_network_for_all;
 		}, 'Could not change the setting.');
+
+	/** What the field holds, as megabytes or null for no limit. */
+	const quotaValue = $derived(quota == null || quota === '' ? null : Number(quota));
+
+	const saveQuota = (e: SubmitEvent) => {
+		e.preventDefault();
+		return run(async () => {
+			const s = await api.updateAdminSettings({ storage_quota_mb: quotaValue });
+			quota = savedQuota = s.storage_quota_mb;
+			notice =
+				savedQuota == null
+					? 'Accounts can upload without a limit.'
+					: `Each account can upload up to ${savedQuota} MB of photos and model files.`;
+		}, 'Could not change the storage limit.');
+	};
 
 	const addUser = (e: SubmitEvent) => {
 		e.preventDefault();
@@ -154,6 +173,29 @@
 			</span>
 		</span>
 	</label>
+
+	<form onsubmit={saveQuota} class="mt-3 flex flex-wrap items-end gap-2">
+		<label class="min-w-0 flex-1 sm:max-w-xs">
+			<span class="block text-sm font-medium">Storage for each account (MB)</span>
+			<input
+				type="number"
+				inputmode="numeric"
+				min="1"
+				max="1048576"
+				step="1"
+				placeholder="No limit"
+				bind:value={quota}
+				class={input}
+			/>
+		</label>
+		<button type="submit" disabled={busy || quotaValue === savedQuota} class={button}>
+			Save
+		</button>
+		<span class="block w-full text-xs text-slate-500 dark:text-slate-400">
+			The most room an account's photos and uploaded model files can take. Leave it empty for no
+			limit. Nothing is deleted when an account is over it: it can't add more until it makes room.
+		</span>
+	</form>
 
 	{#if adding}
 		<form

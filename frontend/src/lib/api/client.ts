@@ -56,6 +56,7 @@ import type {
 	NewProject,
 	PlannedFilament,
 	UsageStats,
+	StorageUse,
 	AssignSlot,
 	SlicerProfile,
 	PhotoOwner,
@@ -432,5 +433,7 @@ export const api = {
 		request<TunedSettings>('PUT', `/filaments/${filamentId}/tuned`, body),
 	deleteTuned: (id: string) => request<void>('DELETE', `/tuned/${id}`),
 	settings: () => request<AppSettings>('GET', '/settings'),
+	/** The room your photos and uploaded model files take. */
+	storage: () => request<StorageUse>('GET', '/storage'),
 	updateSettings: (body: AppSettings) => request<AppSettings>('PUT', '/settings', body)
 };

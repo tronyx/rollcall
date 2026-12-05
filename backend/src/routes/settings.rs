@@ -2,8 +2,8 @@ use crate::{
     AppState,
     auth::CurrentUser,
     error::AppResult,
-    models::{AppSettings, NewPrinter, Printer},
-    repo::settings,
+    models::{AppSettings, NewPrinter, Printer, StorageUse},
+    repo::{settings, storage},
 };
 use axum::{
     Json, Router,
@@ -16,6 +16,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/settings", get(show).put(update))
+        .route("/storage", get(storage_use))
         .route("/printers", get(printers).post(create_printer))
         .route("/printers/{id}", put(update_printer).delete(delete_printer))
 }
@@ -25,6 +26,14 @@ async fn show(
     CurrentUser(me): CurrentUser,
 ) -> AppResult<Json<AppSettings>> {
     Ok(Json(settings::get_settings(&s.pool, me.id).await?))
+}
+
+/// `GET /api/storage`: the room your photos and uploaded model files take.
+async fn storage_use(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<StorageUse>> {
+    Ok(Json(storage::usage(&s.pool, me.id).await?))
 }
 
 async fn update(

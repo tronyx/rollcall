@@ -26,6 +26,7 @@ pub mod settings;
 pub mod spool_csv;
 pub mod spools;
 pub mod stats;
+pub mod storage;
 pub mod tuned;
 
 /// Turns user text into a lowercase `LIKE` pattern for [`crate::db::ilike`],

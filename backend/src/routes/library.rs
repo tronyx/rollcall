@@ -9,7 +9,10 @@ use crate::{
         DuplicateFiles, LibraryModel, LibraryModelDetail, LibraryScan, ModelBatch, ModelFacets,
         ModelFilter, OpenLink, SaveModel, UploadConflict, sniff_image,
     },
-    repo::library::{self, NewFile},
+    repo::{
+        library::{self, NewFile},
+        storage,
+    },
 };
 use axum::{
     Json, Router,
@@ -189,9 +192,21 @@ struct Saved {
     picture: Option<Vec<u8>>,
     /// The first file's name, for the model's name.
     first_name: Option<String>,
+    /// The bytes the account may still upload, when the admin set a limit.
+    room: Option<u64>,
 }
 
 impl Saved {
+    /// The bytes of the files kept so far.
+    fn kept(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
+
+    /// Whether `more` bytes on top of the files kept still fit.
+    fn fits(&self, more: u64) -> AppResult<()> {
+        storage::fits(self.room, self.kept().saturating_add(more), true)
+    }
+
     async fn discard(&self) {
         for f in &self.files {
             let _ = tokio::fs::remove_file(self.dir.join(&f.file_name)).await;
@@ -232,6 +247,10 @@ async fn save_field(
             .map_err(|e| bad(format!("could not read the upload: {e}")))?
         {
             size += chunk.len() as u64;
+            // A ZIP is weighed by what comes out of it, once it's unpacked.
+            if !zip {
+                saved.fits(size)?;
+            }
             hasher.update(&chunk);
             out.write_all(&chunk)
                 .await
@@ -326,13 +345,34 @@ struct Fields {
     replace: Option<String>,
 }
 
+/// Takes in the rest of an upload without keeping any of it. A browser
+/// that is still sending when the answer comes shows a failed connection
+/// instead of the answer, and "you're out of storage" is worth reading.
+async fn drain(form: &mut Multipart) {
+    while let Ok(Some(mut field)) = form.next_field().await {
+        while let Ok(Some(_)) = field.chunk().await {}
+    }
+}
+
 /// Reads an upload's files and its text fields.
-async fn read_upload(dir: PathBuf, mut form: Multipart) -> AppResult<(Saved, Fields)> {
+///
+/// `room` is how many bytes the account may still upload, if the admin set a
+/// limit: an upload that needs more stops as soon as that shows.
+async fn read_upload(
+    dir: PathBuf,
+    room: Option<u64>,
+    mut form: Multipart,
+) -> AppResult<(Saved, Fields)> {
+    if room == Some(0) {
+        drain(&mut form).await;
+        return Err(storage::full(true));
+    }
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| AppError::Internal(e.into()))?;
     let mut saved = Saved {
         dir,
+        room,
         ..Default::default()
     };
     let mut fields = Fields::default();
@@ -344,7 +384,10 @@ async fn read_upload(dir: PathBuf, mut form: Multipart) -> AppResult<(Saved, Fie
         {
             let key = field.name().unwrap_or_default().to_string();
             match key.as_str() {
-                "file" | "files" => save_field(&mut field, &mut saved).await?,
+                "file" | "files" => {
+                    save_field(&mut field, &mut saved).await?;
+                    saved.fits(0)?;
+                }
                 "name" | "duplicates" | "replace" => {
                     let v = Some(field.text().await.map_err(|e| bad(e.to_string()))?);
                     match key.as_str() {
@@ -361,6 +404,9 @@ async fn read_upload(dir: PathBuf, mut form: Multipart) -> AppResult<(Saved, Fie
     .await;
     if let Err(e) = result {
         saved.discard().await;
+        if matches!(e, AppError::TooLarge(_)) {
+            drain(&mut form).await;
+        }
         return Err(e);
     }
     if saved.files.is_empty() {
@@ -391,7 +437,8 @@ async fn upload(
     CurrentUser(me): CurrentUser,
     form: Multipart,
 ) -> AppResult<Response> {
-    let (saved, fields) = read_upload(library::dir(&s.uploads), form).await?;
+    let room = storage::room(&s.pool, me.id).await?;
+    let (saved, fields) = read_upload(library::dir(&s.uploads), room, form).await?;
     let name = fields
         .name
         .filter(|n| !n.trim().is_empty())
@@ -474,7 +521,8 @@ async fn add_files(
 ) -> AppResult<Json<LibraryModelDetail>> {
     // Not found before reading a large upload.
     library::summary(&s.pool, me.id, id).await?;
-    let (saved, _) = read_upload(library::dir(&s.uploads), form).await?;
+    let room = storage::room(&s.pool, me.id).await?;
+    let (saved, _) = read_upload(library::dir(&s.uploads), room, form).await?;
     let thumb = picture(&s, &saved).await;
     if let Err(e) = library::add_files(&s.pool, me.id, &s.uploads, id, &saved.files, thumb).await {
         saved.discard().await;
