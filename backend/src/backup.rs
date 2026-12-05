@@ -1221,9 +1221,12 @@ pub async fn run_now(db: &Db, uploads: &Path, dir: &Path) -> Result<BackupFile> 
     Ok(file)
 }
 
-/// Checks every minute whether a backup is due.
-pub fn spawn_schedule(db: Db, uploads: PathBuf, dir: PathBuf) {
+/// Checks every minute whether a backup is due, until the server shuts
+/// down. A backup that's being made then isn't cut off here.
+pub fn spawn_schedule(db: Db, uploads: PathBuf, dir: PathBuf, events: crate::events::Events) {
     tokio::spawn(async move {
+        let closed = events.closed();
+        tokio::pin!(closed);
         // The first check is a minute after startup, not during it.
         let mut tick = tokio::time::interval_at(
             tokio::time::Instant::now() + Duration::from_secs(60),
@@ -1231,7 +1234,10 @@ pub fn spawn_schedule(db: Db, uploads: PathBuf, dir: PathBuf) {
         );
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            tick.tick().await;
+            tokio::select! {
+                _ = &mut closed => break,
+                _ = tick.tick() => {}
+            }
             let s = match settings(&db).await {
                 Ok(s) => s,
                 Err(e) => {

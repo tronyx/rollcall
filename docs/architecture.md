@@ -58,7 +58,7 @@ rollcall/
 │   │   ├── sqlite/              # the same changes for SQLite
 │   │   └── mysql/               # the same changes for MySQL/MariaDB
 │   ├── src/
-│   │   ├── main.rs              # boot: config, tracing, pool, migrate, serve
+│   │   ├── main.rs              # boot: config, tracing, pool, migrate, serve; stops on SIGTERM or Ctrl-C, within about 6 seconds
 │   │   ├── config.rs            # env vars (or NAME_FILE), BASE_PATH
 │   │   ├── web.rs               # the built frontend, served from memory with BASE_PATH filled in
 │   │   ├── db.rs                # Db (one pool per backend), queries and their values, migrations
@@ -66,7 +66,7 @@ rollcall/
 │   │   ├── catalog.rs           # the Open Filament Database and SpoolmanDB: download, cache, merged in-memory search
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
-│   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events)
+│   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events); tells the streams and background jobs when the server shuts down
 │   │   ├── gcode.rs             # reads each filament's grams from a slicer's G-code comments
 │   │   ├── connect/             # printer connections: one background task per printer
 │   │   │   ├── mod.rs           # starts and restarts them, logs a print when it ends

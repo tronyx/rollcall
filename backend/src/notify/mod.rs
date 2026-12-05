@@ -196,13 +196,19 @@ impl Notifier {
     pub fn start(self: &Arc<Self>, events: &Events) {
         let me = self.clone();
         let mut rx = events.subscribe();
+        let events_ = events.clone();
         tokio::spawn(async move {
+            // The server shutting down: a check that's running finishes, no
+            // other starts.
+            let closed = events_.closed();
+            tokio::pin!(closed);
             let mut dirty: HashSet<Uuid> = HashSet::new();
             let mut flush: Option<Instant> = None;
             let mut sweep = tokio::time::interval(SWEEP);
             let mut retry = tokio::time::interval(REST);
             loop {
                 tokio::select! {
+                    _ = &mut closed => break,
                     _ = sweep.tick() => me.scan_all().await,
                     // Something is held back for a channel that failed.
                     _ = retry.tick() => {
@@ -232,7 +238,7 @@ impl Notifier {
                 }
             }
         });
-        homeassistant::spawn(self.clone(), events.subscribe());
+        homeassistant::spawn(self.clone(), events);
     }
 
     async fn scan_all(&self) {

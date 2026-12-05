@@ -137,21 +137,22 @@ impl Connections {
         }
         let public_only = !local_ok;
         let task = match row.kind() {
-            Some(ConnectionKind::Bambu) => tokio::spawn(run_bambu(
+            // Each stops when the server shuts down.
+            Some(ConnectionKind::Bambu) => self.events.spawn(run_bambu(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
                 public_only,
             )),
-            Some(ConnectionKind::Moonraker) => tokio::spawn(run_moonraker(
+            Some(ConnectionKind::Moonraker) => self.events.spawn(run_moonraker(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
                 public_only,
             )),
-            Some(ConnectionKind::PrusaLink) => tokio::spawn(run_prusalink(
+            Some(ConnectionKind::PrusaLink) => self.events.spawn(run_prusalink(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),

@@ -5031,6 +5031,20 @@ async fn live_updates() {
     assert!(next_change(&mut to_alice).await.is_some());
     assert_eq!(next_change(&mut to_bob).await, None);
     assert_eq!(next_change(&mut to_carol).await, None);
+
+    // The server shutting down ends every stream, so a page left open
+    // doesn't keep it up. One opened after that ends at once.
+    st.events.close();
+    let mut late = open_events(&alice).await;
+    for body in [&mut to_alice, &mut to_bob, &mut to_carol, &mut late] {
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while let Some(frame) = body.frame().await {
+                frame.unwrap();
+            }
+        })
+        .await;
+        assert!(ended.is_ok(), "a stream stayed open");
+    }
 }
 
 #[tokio::test]

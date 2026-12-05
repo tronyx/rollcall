@@ -1,6 +1,6 @@
 use anyhow::Context;
 use rollcall::{AppState, config::Config, db, routes, scraper::ScraperService};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
 /// How many days of log files LOG_DIR keeps.
@@ -54,8 +54,26 @@ fn logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     guard
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// How long requests still running get to finish after SIGTERM or Ctrl-C,
+/// before the server stops anyway. With `EXIT_WAIT` it stays well under the
+/// 10 seconds Docker waits before it kills a container.
+const GRACE: Duration = Duration::from_secs(5);
+/// How long a job on a blocking thread (a backup being zipped) gets after
+/// that.
+const EXIT_WAIT: Duration = Duration::from_secs(1);
+
+fn main() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("starting the async runtime")?;
+    let result = runtime.block_on(run());
+    // Dropping the runtime would wait for blocking jobs without limit.
+    runtime.shutdown_timeout(EXIT_WAIT);
+    result
+}
+
+async fn run() -> anyhow::Result<()> {
     // Answered before anything else, so it works without settings or a database.
     if matches!(
         std::env::args().nth(1).as_deref(),
@@ -150,13 +168,15 @@ async fn main() -> anyhow::Result<()> {
         printers,
     };
     state.printers.start_all().await;
-    rollcall::update::spawn(config.update_check);
+    rollcall::update::spawn(config.update_check, &state.events);
     rollcall::repo::ai::apply(&state.pool, &state.scraper).await?;
     rollcall::backup::spawn_schedule(
         state.pool.clone(),
         config.upload_dir.clone(),
         config.backup_dir.clone(),
+        state.events.clone(),
     );
+    let events = state.events.clone();
     let web = match &config.static_dir {
         Some(dir) => Some(rollcall::web::WebApp::load(dir, &config.base_path)?),
         None => None,
@@ -172,12 +192,30 @@ async fn main() -> anyhow::Result<()> {
         config.base_path
     );
     // The client's address, for the sign-in limits.
-    axum::serve(
+    let serve = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    .with_graceful_shutdown({
+        let events = events.clone();
+        async move {
+            shutdown_signal().await;
+            // Ends the live update streams, which would keep the server up
+            // for as long as a page is open, and stops the background jobs.
+            events.close();
+        }
+    })
+    .into_future();
+    tokio::select! {
+        served = serve => served?,
+        _ = async {
+            events.closed().await;
+            tokio::time::sleep(GRACE).await;
+        } => tracing::warn!(
+            "requests were still running {} seconds after the signal; stopping anyway",
+            GRACE.as_secs()
+        ),
+    }
     Ok(())
 }
 
@@ -222,7 +260,26 @@ async fn health() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Waits for Ctrl-C or, on Unix, SIGTERM: what `docker stop`, systemd and
+/// `service rollcall stop` send. As process 1 of a container Rollcall gets
+/// SIGTERM only when it asks for it, so without this Docker waited its 10
+/// seconds and then killed it.
 async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            },
+            Err(e) => {
+                tracing::warn!("can't listen for SIGTERM: {e}");
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("shutting down");
 }
