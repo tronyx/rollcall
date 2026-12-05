@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- Marswork's reusable spool (203 g empty) is on the starting list of reusable spools. It's skipped when your list already has a Marswork spool.
+
 ### Changed
 
 - Slices wait until they're printed: a print from the slicer script takes no filament until a connected printer reports it (which also gives a Bambu Lab printer without file access its grams) or you tap **Printed it**. Slicing the same model again replaces the waiting slice, and one never printed goes after 7 days. `--printed` on the script, or `printed=true` on `POST /api/prints`, takes the filament straight away as before (`POST /api/prints/{id}/printed`, `awaiting_print` on prints).
