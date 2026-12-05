@@ -592,6 +592,43 @@ pub async fn adjust_weight(
 ) -> AppResult<WeightChange> {
     require_edit(pool, me, spool_id).await?;
     let mut tx = pool.begin().await?;
+    let event = adjust_weight_in(&mut tx, spool_id, input).await?;
+    tx.commit().await?;
+    Ok(WeightChange {
+        spool: get_spool(pool, me, spool_id).await?,
+        event,
+    })
+}
+
+/// Locks a spool's row until the transaction ends, by writing it. A
+/// transaction that changes a spool and something that points at it (a
+/// print's slot) takes this lock first and the other row second, always in
+/// that order, so two of them can't wait on each other. On SQLite it also
+/// makes the transaction a writer from its first statement, so it queues
+/// behind another writer rather than failing when it tries to become one.
+pub(crate) async fn lock(tx: &mut Tx, spool_id: Uuid) -> AppResult<()> {
+    let n = tx
+        .run(
+            q("UPDATE spools SET updated_at = $2 WHERE id = $1")
+                .bind(spool_id)
+                .bind(now()),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("spool"));
+    }
+    Ok(())
+}
+
+/// [`adjust_weight`] inside the caller's transaction, so the weight changes
+/// together with whatever else the caller writes, or not at all. The caller
+/// checks that the account may change the spool, commits, and reads the
+/// spool afterwards. Returns the logged event.
+pub(crate) async fn adjust_weight_in(
+    tx: &mut Tx,
+    spool_id: Uuid,
+    input: WeightAdjustment,
+) -> AppResult<WeightEvent> {
     let at = now();
     // Writing the row first locks it until the transaction ends.
     tx.run(
@@ -655,7 +692,7 @@ pub async fn adjust_weight(
     .await?;
 
     let event_id = log_event(
-        &mut tx,
+        tx,
         spool_id,
         input.kind,
         delta,
@@ -665,20 +702,14 @@ pub async fn adjust_weight(
         trim_opt(input.note),
     )
     .await?;
-    let event = tx
+    Ok(tx
         .one(
             q(format!(
                 "SELECT {EVENT_COLUMNS} FROM spool_weight_events WHERE id = $1"
             ))
             .bind(event_id),
         )
-        .await?;
-
-    tx.commit().await?;
-    Ok(WeightChange {
-        spool: get_spool(pool, me, spool_id).await?,
-        event,
-    })
+        .await?)
 }
 
 /// Adds a row to the weight log and returns its id. Call inside the
@@ -712,6 +743,18 @@ pub(crate) async fn log_event(
     .await?;
     Ok(tx
         .scalar(q("SELECT max(id) FROM spool_weight_events WHERE spool_id = $1").bind(spool_id))
+        .await?)
+}
+
+/// One row of the weight log.
+pub(crate) async fn weight_event(pool: &Db, id: i64) -> AppResult<Option<WeightEvent>> {
+    Ok(pool
+        .opt(
+            q(format!(
+                "SELECT {EVENT_COLUMNS} FROM spool_weight_events WHERE id = $1"
+            ))
+            .bind(id),
+        )
         .await?)
 }
 

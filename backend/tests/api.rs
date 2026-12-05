@@ -2527,6 +2527,176 @@ async fn prints_get_more_filaments_by_hand() {
     assert_eq!(status, StatusCode::CONFLICT);
 }
 
+/// Sends these requests at the same moment, each from its own task.
+async fn at_once(app: &Router, requests: Vec<(Method, String, Option<Value>)>) -> Vec<StatusCode> {
+    let start = Arc::new(tokio::sync::Barrier::new(requests.len()));
+    let tasks: Vec<_> = requests
+        .into_iter()
+        .map(|(method, uri, body)| {
+            let (app, start) = (app.clone(), start.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                call(&app, method, &uri, body).await
+            })
+        })
+        .collect();
+    let mut statuses = Vec::new();
+    for t in tasks {
+        let (status, body) = t.await.unwrap();
+        // The one that loses is told so plainly: never a server error.
+        assert!(
+            status == StatusCode::OK || status == StatusCode::CONFLICT,
+            "{status}: {body}"
+        );
+        statuses.push(status);
+    }
+    statuses
+}
+
+/// Several requests for one print slot at the same moment (two tabs, an
+/// assistant and the page, a retry) take its filament once and give it back
+/// once. Runs on several threads so the requests really overlap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_print_slot_is_logged_and_undone_once() {
+    const AT_ONCE: usize = 6;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut ids = Vec::new();
+    for (color, hex) in [("Red", "#ff0000"), ("Blue", "#0000ff")] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(color, hex, 900.0)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    // What both spools hold, and their weight events of one kind.
+    let state = |kind: &'static str| {
+        let (app, ids) = (app.clone(), ids.clone());
+        async move {
+            let (mut grams, mut events) = (0.0, Vec::new());
+            for id in &ids {
+                let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+                grams += s["remaining_weight_g"].as_f64().unwrap();
+                let uri = format!("/spools/{id}/weight-events?limit=500");
+                let (_, list) = call(&app, Method::GET, &uri, None).await;
+                events.extend(
+                    list.as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|e| e["kind"] == kind)
+                        .cloned(),
+                );
+            }
+            (grams, events)
+        }
+    };
+
+    let gcode = orca_gcode(&[("Generic PETG @System", "10")]);
+    let (status, print) = post_gcode(&app, "Vase.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let print = print["id"].as_str().unwrap().to_string();
+    let slot = format!("/prints/{print}/slots/1");
+
+    // A few rounds, to give a race more than one chance to show.
+    for round in 1..=3 {
+        // Assigned from everywhere at once, to either spool: one wins.
+        let assigns = (0..AT_ONCE)
+            .map(|i| {
+                let body = json!({ "spool_id": ids[i % 2], "remember": false });
+                (Method::PUT, slot.clone(), Some(body))
+            })
+            .collect();
+        let statuses = at_once(&app, assigns).await;
+        let won = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+        assert_eq!(won, 1, "{statuses:?}");
+        let (grams, prints) = state("print").await;
+        assert_eq!(grams, 1790.0, "round {round}");
+        assert_eq!(prints.len(), round, "{prints:?}");
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+        assert_eq!(p["slots"][0]["status"], "logged", "{p}");
+        // The slot points at the one event that took its grams.
+        let event = prints
+            .iter()
+            .find(|e| e["id"] == p["slots"][0]["weight_event_id"])
+            .unwrap_or_else(|| panic!("{p} {prints:?}"));
+        assert_eq!(event["delta_g"], -10.0);
+        assert_eq!(event["spool_id"], p["slots"][0]["spool_id"]);
+
+        // A slot that's taken stays as it is: no skipping, new grams or
+        // removing it from under its spool.
+        for body in [json!({ "skip": true }), json!({ "grams": 500 })] {
+            let (status, _) = call(&app, Method::PUT, &slot, Some(body)).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+        }
+
+        // Undone from everywhere at once: the grams come back once. An undo
+        // that arrives after the others finds nothing left to do.
+        let undos = (0..AT_ONCE)
+            .map(|_| (Method::POST, format!("{slot}/undo"), None))
+            .collect();
+        let statuses = at_once(&app, undos).await;
+        assert!(statuses.contains(&StatusCode::OK), "{statuses:?}");
+        let (grams, corrections) = state("correction").await;
+        assert_eq!(grams, 1800.0, "round {round}");
+        assert_eq!(corrections.len(), round, "{corrections:?}");
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+        assert_eq!(p["slots"][0]["status"], "pending", "{p}");
+        assert!(p["slots"][0]["spool_id"].is_null());
+    }
+
+    // The same for a print logged on a spool's card and undone from there:
+    // the second undo of its event isn't taken for a plain correction.
+    let weight = format!("/spools/{}/weight", ids[0]);
+    let (status, change) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "print", "delta_g": -25, "print_name": "Clip" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{change}");
+    let undo = json!({ "kind": "correction", "delta_g": 25, "undoes": change["event"]["id"] });
+    let undos = (0..AT_ONCE)
+        .map(|_| (Method::POST, weight.clone(), Some(undo.clone())))
+        .collect();
+    let statuses = at_once(&app, undos).await;
+    let won = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+    assert_eq!(won, 1, "{statuses:?}");
+    let (status, again) = call(&app, Method::POST, &weight, Some(undo)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    let (grams, corrections) = state("correction").await;
+    assert_eq!(grams, 1800.0);
+    assert_eq!(corrections.len(), 4, "{corrections:?}");
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert!(list.as_array().unwrap().iter().all(|p| p["name"] != "Clip"));
+
+    // A print that took nothing, from a spool that was already empty, can
+    // still be undone and deleted.
+    let (_, empty) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Grey", "#808080", 0.0)),
+    )
+    .await;
+    let empty = empty["id"].as_str().unwrap().to_string();
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &slot,
+        Some(json!({ "spool_id": empty, "remember": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{print}"), None).await;
+    assert!(status.is_success(), "{status}");
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{empty}"), None).await;
+    assert_eq!(s["remaining_weight_g"], 0.0);
+}
+
 #[tokio::test]
 async fn prints_from_the_slicer() {
     let pool = test_db().await;
