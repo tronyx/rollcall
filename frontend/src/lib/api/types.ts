@@ -1123,6 +1123,9 @@ export interface ModelFile {
 
 export interface SlicedPlate {
 	plate: number;
+	/** False for a project saved without slicing: its filaments are the ones
+	 *  it's set to print with, and the grams are 0. */
+	sliced: boolean;
 	grams: number;
 	/** The slicer's estimate. */
 	seconds: number | null;

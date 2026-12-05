@@ -62,10 +62,19 @@ pub struct ModelFile {
     pub plates: Vec<SlicedPlate>,
 }
 
-/// One plate of a sliced 3MF.
+fn yes() -> bool {
+    true
+}
+
+/// One plate of a 3MF: what slicing it says it takes, or for one never
+/// sliced, the filaments it's set to print with.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SlicedPlate {
     pub plate: u32,
+    /// False for a project saved without slicing: its filaments are the ones
+    /// it's set to print with, with no grams.
+    #[serde(default = "yes")]
+    pub sliced: bool,
     pub grams: rust_decimal::Decimal,
     /// The slicer's estimate.
     pub seconds: Option<i64>,

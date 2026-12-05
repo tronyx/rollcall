@@ -18,7 +18,7 @@
 	import { onLiveChange } from '#lib/state/live.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import { costs, dateTime, dayOf, grams, money } from '#lib/util/format.ts';
-	import { checkStock, needsOf, needsSources, totalCost } from '#lib/util/modelNeeds.ts';
+	import { checkStock, isSliced, needsOf, needsSources, totalCost } from '#lib/util/modelNeeds.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import {
 		COMMON_LICENSES,
@@ -30,7 +30,8 @@
 		plateLine,
 		previewFile,
 		SLICERS,
-		slicerLink
+		slicerLink,
+		unslicedLine
 	} from '#lib/util/models.ts';
 	import { onMount } from 'svelte';
 
@@ -53,13 +54,21 @@
 	const source = $derived(sources[Math.min(sourceIndex, sources.length - 1)] ?? null);
 	const needs = $derived(source ? checkStock(needsOf(source), spools) : []);
 	const needsTotal = $derived(totalCost(needs));
+	/** Grams and cost are known: it's from a sliced 3MF or a print. */
+	const needsGrams = $derived(needs.every((n) => n.grams != null));
 	const previewable = $derived(model?.files.filter((f) => canPreview(f.format)).length ?? 0);
 	const slicedFiles = $derived(model?.files.filter((f) => f.plates.length).length ?? 0);
+	/** `The sliced 3MF` as `the sliced 3MF`. */
+	function lowerFirst(s: string): string {
+		return s.charAt(0).toLowerCase() + s.slice(1);
+	}
 	function sourceLabel(src: (typeof sources)[number]): string {
 		if (src.kind === 'print') return `Its last print, ${dayOf(src.print.created_at)}`;
 		const name = slicedFiles > 1 ? `${src.file.original_name}: ` : '';
-		if (src.plate != null) return `${name}Plate ${src.plate}`;
-		return `${name}${src.file.plates.length > 1 ? 'All plates' : 'The sliced 3MF'}`;
+		const unsliced = isSliced(src.file) ? '' : ', not sliced';
+		if (src.plate != null) return `${name}Plate ${src.plate}${unsliced}`;
+		if (!unsliced) return `${name}${src.file.plates.length > 1 ? 'All plates' : 'The sliced 3MF'}`;
+		return `${name}${src.file.plates.length > 1 ? 'All plates' : 'The 3MF'}${unsliced}`;
 	}
 
 	/** Hands a file to a slicer through a short-lived link it can fetch. */
@@ -353,11 +362,15 @@
 										? ' · in the library folder'
 										: ''}
 								</p>
-								{#each f.plates as pl (pl.plate)}
-									<p class="text-xs text-slate-600 dark:text-slate-300">
-										{plateLine(pl, f.plates.length)}
-									</p>
-								{/each}
+								{#if f.plates.length && !isSliced(f)}
+									<p class="text-xs text-slate-600 dark:text-slate-300">{unslicedLine(f.plates)}</p>
+								{:else}
+									{#each f.plates as pl (pl.plate)}
+										<p class="text-xs text-slate-600 dark:text-slate-300">
+											{plateLine(pl, f.plates.length)}
+										</p>
+									{/each}
+								{/if}
 								{#if canPreview(f.format)}
 									<p class="mt-1 flex flex-wrap gap-x-3 text-xs">
 										{#each SLICERS as sl (sl.scheme)}
@@ -508,8 +521,8 @@
 				<h2 id="needs-title" class="mb-2 font-semibold">What it takes</h2>
 				{#if !source}
 					<p class="text-slate-600 dark:text-slate-300">
-						Add a 3MF saved from Bambu Studio or OrcaSlicer after slicing, or print it once, and
-						this shows the filament it needs, what that costs and whether you have it.
+						Add a 3MF saved from Bambu Studio or OrcaSlicer (sliced, for the grams), or print it
+						once, and this shows the filament it needs, what that costs and whether you have it.
 					</p>
 				{:else}
 					{#if sources.length > 1}
@@ -526,7 +539,7 @@
 						</label>
 					{:else}
 						<p class="mb-2 text-xs text-slate-500 dark:text-slate-400">
-							From {sourceLabel(source).toLowerCase()}
+							From {lowerFirst(sourceLabel(source))}
 						</p>
 					{/if}
 					<ul class="divide-y divide-slate-200 dark:divide-slate-800">
@@ -536,7 +549,9 @@
 								<div class="min-w-0 flex-1">
 									<p class="flex justify-between gap-2">
 										<span class="font-medium">{n.filament_type ?? 'Filament'}</span>
-										<span class="tabular-nums">{grams(n.grams)}</span>
+										{#if n.grams != null}
+											<span class="tabular-nums">{grams(n.grams)}</span>
+										{/if}
 									</p>
 									{#if n.stock === 'yes'}
 										<a
@@ -575,13 +590,21 @@
 								? 'You have everything for it'
 								: `Missing ${needs.filter((n) => n.stock !== 'yes').length} of ${needs.length}`}
 						</span>
-						<span class="tabular-nums">
-							{grams(needs.reduce((g, n) => g + n.grams, 0))}{costs(needsTotal)
-								? ` · ${needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}${costs(needsTotal)}`
-								: ''}
-						</span>
+						{#if needsGrams}
+							<span class="tabular-nums">
+								{grams(needs.reduce((g, n) => g + (n.grams ?? 0), 0))}{costs(needsTotal)
+									? ` · ${needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}${costs(needsTotal)}`
+									: ''}
+							</span>
+						{/if}
 					</p>
-					{#if needs.some((n) => !n.cost)}
+					{#if !needsGrams}
+						<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+							This 3MF wasn’t sliced, so it says which filaments it’s set to print with but not how
+							much. Slice it in Bambu Studio or OrcaSlicer, save it, and upload it again with
+							<b>Replace</b> for the grams and cost.
+						</p>
+					{:else if needs.some((n) => !n.cost)}
 						<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
 							Spools without a price leave their filament out of the cost.
 						</p>
