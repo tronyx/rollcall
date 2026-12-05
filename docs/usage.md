@@ -470,7 +470,7 @@ The star on a spool's card or page marks the spools you use most, and **Starred 
 
 ## 🕑 Activity
 
-The **Activity** page (on a phone, from **Stats**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
+The **Activity** page (on a phone, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
 
 ## 🧰 Printers and equipment
 
@@ -497,7 +497,7 @@ When something wears out or you give it away, edit it and tick **Retired**. Reti
 
 ## 🧊 Model library
 
-The **Models** page (on a phone, from **Prints**; `g m`) keeps your STL, 3MF, OBJ and STEP files.
+The **Models** page (`g m`) keeps your STL, 3MF, OBJ and STEP files.
 
 ![The Models page, with a grid of model pictures](images/models.png)
 
@@ -604,9 +604,11 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search and filter by material, brand, color, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
 
-The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
+The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories, with each spool's status, how much is left in grams and percent and, where there's room, in metres; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
-The bar at the top of every page links to your spools, printers and equipment, prints, stats, activity (on a phone, from Stats), labels and settings.
+The bar at the top of every page links to your spools, printers and equipment, prints, models, stats, activity, labels and settings. On a phone it shows the first four, and **More** opens the rest.
+
+If the list can't be loaded, for example when the server is restarting, Rollcall says so and keeps showing the spools it loaded last. **Retry** loads them again.
 
 ### ⌨️ Keyboard shortcuts
 
