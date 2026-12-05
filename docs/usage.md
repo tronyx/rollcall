@@ -27,6 +27,8 @@ A sign-in lasts 30 days from the last time you used it. Behind an HTTPS reverse 
 
 Under **Settings › Appearance**, pick a color theme and whether Rollcall is light, dark, or follows your device. Besides Rollcall's own orange, there are themes in the colors of Bambu Lab, Prusa, Snapmaker, Elegoo, Creality and Anycubic, each in light and dark. The choice is kept in the browser, so your phone and your computer can each have their own.
 
+Messages such as **prints need a spool picked**, errors and confirmations take a tint of the theme's color, and an icon says which kind each one is: a triangle for a warning, an octagon with an × for an error, a circle with an *i* for information, and a check mark when something worked.
+
 ## 🤝 Your inventory and sharing
 
 Each account has its own spools, filaments, locations, printers, equipment, prints, and settings. Other accounts can't see them. Brands and materials are one list for everyone.

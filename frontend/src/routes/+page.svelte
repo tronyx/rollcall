@@ -1,4 +1,6 @@
 <script lang="ts">
+	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -281,19 +283,15 @@
 
 <div class="space-y-4">
 	{#if pendingPrints}
-		<a
-			href={resolve('/prints') + '?pending'}
-			class="block rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900 dark:hover:bg-amber-900"
-		>
-			🧾 {pendingPrints === 1 ? '1 print needs' : `${pendingPrints} prints need`} a spool picked. Pick
-			it →
-		</a>
+		<Notice kind="warning" href={resolve('/prints') + '?pending'}>
+			{pendingPrints === 1 ? '1 print needs' : `${pendingPrints} prints need`} a spool picked. Pick it
+			→
+		</Notice>
 	{/if}
 	{#if reorders.length}
-		<details
-			class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"
-		>
+		<details class="rounded-lg px-3 py-2 text-sm {NOTICE_TINT}">
 			<summary class="cursor-pointer font-medium">
+				<NoticeIcon kind="warning" class="mr-1 inline-block align-[-4px]" />
 				{reorders.length === 1
 					? 'Time to reorder 1 filament'
 					: `Time to reorder ${reorders.length} filaments`}: fewer spools left than you keep
@@ -302,7 +300,7 @@
 				{#each reorders as r (r.filament_id)}
 					<li class="flex items-center gap-2">
 						<span
-							class="size-3 shrink-0 rounded-full ring-1 ring-amber-300 dark:ring-amber-800"
+							class="size-3 shrink-0 rounded-full ring-1 ring-orange-300 dark:ring-orange-800"
 							style:background-color={r.color_hex ?? 'transparent'}
 							aria-hidden="true"
 						></span>
@@ -313,7 +311,7 @@
 						{:else}
 							<span>{r.name}</span>
 						{/if}
-						<span class="text-amber-800/80 dark:text-amber-200/80">
+						<span class="text-orange-800/80 dark:text-orange-200/80">
 							{r.spools_left} of {r.reorder_below} left
 						</span>
 					</li>
@@ -322,16 +320,11 @@
 		</details>
 	{/if}
 	{#if dueForDrying || dryOnly}
-		<button
-			type="button"
-			aria-pressed={dryOnly}
-			onclick={() => (dryOnly = !dryOnly)}
-			class="block w-full rounded-lg bg-amber-50 px-3 py-2 text-left text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900 dark:hover:bg-amber-900"
-		>
-			💧 {dryOnly
+		<Notice kind="info" pressed={dryOnly} onclick={() => (dryOnly = !dryOnly)}>
+			{dryOnly
 				? 'Showing only spools due for drying. Show all →'
 				: `${dueForDrying === 1 ? '1 open spool is' : `${dueForDrying} open spools are`} due for drying. Show ${dueForDrying === 1 ? 'it' : 'them'} →`}
-		</button>
+		</Notice>
 	{/if}
 	<StatTiles
 		{stats}
@@ -369,12 +362,9 @@
 	{/if}
 
 	{#if error}
-		<p
-			class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-			role="alert"
-		>
+		<Notice kind="error">
 			{error}
-		</p>
+		</Notice>
 	{/if}
 
 	{#if loading}

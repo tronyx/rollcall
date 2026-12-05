@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import '../app.css';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -53,12 +54,9 @@
 		: 'mx-auto min-h-dvh max-w-6xl px-4 pt-4 pb-24 sm:px-6 print:max-w-none print:p-0'}
 >
 	{#if loadError}
-		<p
-			class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-			role="alert"
-		>
+		<Notice kind="error">
 			{loadError}
-		</p>
+		</Notice>
 	{:else if checked && (session.user || onLogin)}
 		{#if !onLogin && !wall}<AppNav />{/if}
 		{#if !onLogin && !wall && session.user?.is_admin}<UpdateNotice />{/if}

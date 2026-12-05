@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Integrations, SaveIntegrations } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
@@ -103,12 +104,9 @@
 </p>
 
 {#if error}
-	<p
-		class="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-		role="alert"
-	>
+	<Notice kind="error" class="mb-3">
 		{error}
-	</p>
+	</Notice>
 {/if}
 
 {#if form && saved}

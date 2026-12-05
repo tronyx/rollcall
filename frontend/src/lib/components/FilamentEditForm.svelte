@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Material } from '#lib/api/types.ts';
 	import { untrack } from 'svelte';
@@ -103,11 +104,9 @@
 
 <form onsubmit={save} class="grid grid-cols-2 gap-3">
 	{#if spoolCount !== null && spoolCount > 1}
-		<p
-			class="col-span-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
-		>
+		<Notice kind="warning" class="col-span-2">
 			{spoolCount} spools use this filament. Your changes apply to all of them.
-		</p>
+		</Notice>
 	{/if}
 	<label>
 		<span class={label}>Brand *</span>

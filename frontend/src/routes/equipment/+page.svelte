@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
@@ -299,12 +300,9 @@
 </div>
 
 {#if error}
-	<p
-		class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-		role="alert"
-	>
+	<Notice kind="error">
 		{error}
-	</p>
+	</Notice>
 {:else if loading}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else if !shown.length}

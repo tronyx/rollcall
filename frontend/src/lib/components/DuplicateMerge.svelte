@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool } from '#lib/api/types.ts';
 	import { grams, netWeight } from '#lib/util/format.ts';
@@ -45,11 +46,9 @@
 	const many = $derived(candidates.length > 1);
 </script>
 
-<section
-	class="space-y-3 rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-900"
-	aria-labelledby="dup-title"
->
-	<h3 id="dup-title" class="font-semibold">
+<section class="space-y-3 rounded-2xl p-4 {NOTICE_TINT}" aria-labelledby="dup-title">
+	<h3 id="dup-title" class="flex items-center gap-2 font-semibold">
+		<NoticeIcon kind="warning" />
 		{#if fresh}
 			You already have this filament
 		{:else}
