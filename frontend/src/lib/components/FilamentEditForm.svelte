@@ -87,14 +87,16 @@
 				type="number"
 				inputmode="decimal"
 				placeholder="min"
+				aria-label="{title} minimum ({unit})"
 				bind:value={form[minKey]}
 				class={input}
 			/>
-			<span class="mt-1 text-slate-400">–</span>
+			<span class="mt-1 text-slate-500 dark:text-slate-400" aria-hidden="true">–</span>
 			<input
 				type="number"
 				inputmode="decimal"
 				placeholder="max"
+				aria-label="{title} maximum ({unit})"
 				bind:value={form[maxKey]}
 				class={input}
 			/>
@@ -133,13 +135,14 @@
 				type="color"
 				value={form.color_hex ?? '#888888'}
 				oninput={(e) => (form.color_hex = e.currentTarget.value.toUpperCase())}
-				class="mt-1 h-9 w-12 rounded border-0 bg-transparent"
+				class="mt-1 h-11 w-12 shrink-0 rounded border-0 bg-transparent"
 				aria-label="Pick swatch color"
 			/>
 			<input
 				type="text"
 				bind:value={form.color_hex}
 				placeholder="#RRGGBB"
+				aria-label="Swatch color as a hex code"
 				class="{input} font-mono"
 			/>
 		</div>
@@ -162,6 +165,7 @@
 				type="number"
 				inputmode="decimal"
 				placeholder="°C"
+				aria-label="Drying temperature (°C)"
 				bind:value={form.drying_temp_c}
 				class={input}
 			/>
@@ -169,6 +173,7 @@
 				type="number"
 				inputmode="decimal"
 				placeholder="min"
+				aria-label="Drying time (minutes)"
 				bind:value={form.drying_time_min}
 				class={input}
 			/>

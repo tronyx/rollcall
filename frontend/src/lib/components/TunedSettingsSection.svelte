@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -188,12 +189,19 @@
 	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
-{#snippet editor(title: string)}
+{#snippet printerName(name: string | null)}
+	{#if name}<MenuIcon name="printer" class="mr-1 inline size-4 align-[-3px]" />{name}{:else}Any
+		printer{/if}
+{/snippet}
+
+{#snippet editor(title: string | null, printer = false)}
 	<form
 		onsubmit={save}
 		class="mt-2 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50"
 	>
-		<p class="col-span-2 text-sm font-semibold">{title}</p>
+		<p class="col-span-2 text-sm font-semibold">
+			{#if printer}{@render printerName(title)}{:else}{title}{/if}
+		</p>
 		{#if editingId === 'new'}
 			<label class="col-span-2">
 				<span class={label}>Printer</span>
@@ -369,13 +377,11 @@
 			{#each rows as row (row.id)}
 				<li class="rounded-xl ring-1 ring-slate-200 dark:ring-slate-800">
 					{#if editingId === row.id}
-						{@render editor(row.printer_name ? `🖨️ ${row.printer_name}` : 'Any printer')}
+						{@render editor(row.printer_name, true)}
 					{:else}
 						<div class="p-3">
 							<div class="flex flex-wrap items-center justify-between gap-2">
-								<p class="font-medium">
-									{row.printer_name ? `🖨️ ${row.printer_name}` : 'Any printer'}
-								</p>
+								<p class="font-medium">{@render printerName(row.printer_name)}</p>
 								<div class="flex items-center gap-3">
 									{#if row.verified_at}
 										<span
