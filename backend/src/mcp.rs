@@ -249,7 +249,7 @@ fn tools(write: bool) -> Vec<Value> {
         out.push(tool(
             "log_print",
             "Log a print",
-            "Takes the grams a print used from a spool, and lists it with the prints.",
+            "Takes the grams a print used from a spool, and lists it with the prints. More than the spool has left uses it up (it shows as empty); more than the spool ever held is refused as a slip.",
             json!({
                 "spool": spool,
                 "grams": { "type": "number", "exclusiveMinimum": 0 },
