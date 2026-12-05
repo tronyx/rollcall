@@ -5511,6 +5511,51 @@ async fn prints_from_a_bambu_printer() {
     );
     let list = prints().await;
     assert_eq!(list.as_array().unwrap().len(), 5, "{list}");
+
+    // A slice under the slicer's temporary file name (".46884.0") can't be
+    // matched by name: a newer temp-named slice replaces it, and the next
+    // print the printer reports is taken as it, under the printer's name.
+    let (_, first) = post_slice(&app, ".111.0", &orca_gcode(&[("Generic PETG", "3")])).await;
+    let (status, slice) = post_slice(&app, ".222.0", &orca_gcode(&[("Generic PETG", "4")])).await;
+    assert_eq!(status, StatusCode::CREATED, "{slice}");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/prints/{}", first["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the older temp slice stayed");
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Star Ornament_plate_1", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764518000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let mut done = Value::Null;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (_, p) = call(
+            &app,
+            Method::GET,
+            &format!("/prints/{}", slice["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+        if p["awaiting_print"] == false && p["slots"][0]["status"] != "pending" {
+            done = p;
+            break;
+        }
+    }
+    assert_eq!(
+        done["awaiting_print"], false,
+        "the temp slice wasn't printed"
+    );
+    assert_eq!(done["name"], "Star Ornament_plate_1", "{done}");
+    assert_eq!(done["slots"][0]["status"], "logged", "{done}");
+    // No second "needs grams" print for the same job.
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 6, "{list}");
     task.abort();
 
     // The connection list shows it without its secret.

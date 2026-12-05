@@ -140,3 +140,9 @@ export function printTotal(
 		partial: filament.partial
 	};
 }
+
+/** Whether a print's name is the slicer's temporary file name, like `.46884.0`. */
+export function tempName(name: string): boolean {
+	const n = name.trim();
+	return /^\.[\d.]*\d[\d.]*$/.test(n);
+}

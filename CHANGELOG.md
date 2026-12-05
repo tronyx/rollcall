@@ -26,6 +26,7 @@ Nothing yet.
 - The grams field on a print's filament, and the **Read it from** picker on a model's page, have room on the left side.
 - **Remove connection…** on a printer's connection is a red button instead of a grey link.
 - A waiting slice is confirmed only once, so a printer's report and a tap on **Printed it** at the same moment can't both take the filament.
+- A slice that Bambu Studio sends straight to the printer arrives under a temporary file name (such as `.46884.0`), so it never matched the printer's job and the print showed up twice: once as the waiting slice and once as a print needing grams. The next print a connected printer reports within a day is now taken as that slice, under the printer's job name, and a newer temp-named slice replaces an older one.
 
 ## 0.1.0 (beta), 2026-12-05
 

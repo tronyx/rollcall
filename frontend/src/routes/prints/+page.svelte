@@ -16,7 +16,8 @@
 		printCost,
 		printTotal,
 		spoolChoices,
-		spoolLabel
+		spoolLabel,
+		tempName
 	} from '#lib/util/prints.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
@@ -704,6 +705,13 @@
 						When a connected printer reports it, or you tap Printed it, its filament comes off your
 						spools. Slicing it again replaces it, and it goes after 7 days if it isn't printed.
 					</p>
+					{#if tempName(p.name)}
+						<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+							The slicer gave it a temporary file name, so it can't be matched by name: the next
+							print a connected printer reports within a day is taken as this one, under that
+							print's name.
+						</p>
+					{/if}
 				{/if}
 				<ul class="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
 					{#each p.slots as s (s.slot)}
