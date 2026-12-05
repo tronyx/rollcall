@@ -953,6 +953,10 @@ pub async fn restore(db: &Db, uploads: &Path, path: &Path) -> AppResult<Restored
     Ok(restored)
 }
 
+/// The most a backup's data (every table, as JSON) unpacks to. It's read
+/// whole, so a ZIP made to unpack to more can't fill the memory.
+const MAX_DATA_BYTES: u64 = 512 * 1024 * 1024;
+
 fn open_zip(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
     let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     zip::ZipArchive::new(file).context("this isn't a Rollcall backup (not a zip file)")
@@ -963,8 +967,17 @@ fn read_data(path: &Path) -> Result<Data> {
     let mut entry = zip
         .by_name(DATA_FILE)
         .map_err(|_| anyhow!("this isn't a Rollcall backup (no {DATA_FILE})"))?;
+    // What it unpacks to is counted: the size the ZIP gives is only its word.
     let mut text = String::new();
-    entry.read_to_string(&mut text)?;
+    (&mut entry)
+        .take(MAX_DATA_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_DATA_BYTES {
+        bail!(
+            "this backup's data is larger than Rollcall restores ({} MB)",
+            MAX_DATA_BYTES / 1024 / 1024
+        );
+    }
     let data: Data = serde_json::from_str(&text).context("reading the backup's data")?;
     if data.format != FORMAT {
         bail!("this isn't a Rollcall backup");

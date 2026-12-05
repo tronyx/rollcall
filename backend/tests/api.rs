@@ -1141,6 +1141,49 @@ async fn serves_frontend_with_spa_fallback() {
             let (status, _) = call(&app, Method::GET, "/rollcallx/api/health", None).await;
             assert_eq!(status, StatusCode::NOT_FOUND);
         }
+
+        // Every response carries an id for the logs: pages, the API and its
+        // errors alike. A short, plain one that came with the request is
+        // kept, so a proxy's id follows the request; anything else is replaced.
+        for uri in [
+            format!("{base}/"),
+            format!("{base}/api/health"),
+            format!("{base}/api/does-not-exist"),
+            format!("{base}/api/spools"),
+        ] {
+            let req = Request::builder().uri(&uri).body(Body::empty()).unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            let id = resp.headers()["x-request-id"].to_str().unwrap();
+            assert_eq!(id.len(), 32, "{uri}: {id}");
+            assert!(id.bytes().all(|b| b.is_ascii_hexdigit()), "{uri}: {id}");
+        }
+        for (sent, kept) in [
+            ("proxy-7f3a.01_b", true),
+            ("two words", false),
+            ("<script>", false),
+            (&"a".repeat(65), false),
+        ] {
+            let req = Request::builder()
+                .uri(format!("{base}/api/health"))
+                .header("x-request-id", sent)
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            let id = resp.headers()["x-request-id"].to_str().unwrap();
+            assert_eq!(id == sent, kept, "{sent}: {id}");
+            assert!(!id.is_empty());
+        }
+
+        // With the database gone, health says so: a 503 in the same shape,
+        // so `rollcall health` and a container's health check fail. Done
+        // last, on the last round, since it closes the pool.
+        if !base.is_empty() {
+            pool.close().await;
+            let (status, body) = call(&app, Method::GET, &format!("{base}/api/health"), None).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+            assert_eq!(body["status"], "unavailable");
+            assert_eq!(body["error"]["code"], "unavailable");
+        }
     }
 
     std::fs::remove_dir_all(dir).ok();
@@ -3153,6 +3196,27 @@ async fn prints_from_the_slicer() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(again["id"], id.as_str());
     assert_eq!(weight(&spool(red_id.clone()).await), 887.66);
+
+    // A whole file, moves and all, is read in passing: megabytes of G-code
+    // around the same few lines log the same print.
+    let moves = "G1 X10.123 Y20.456 E0.0312 F1800\n".repeat(200_000);
+    let whole = format!("{moves}{gcode}{moves}");
+    assert!(whole.len() > 12 * 1024 * 1024);
+    let (status, big) = post_gcode(&app, "Benchy_PETG.gcode", &whole).await;
+    assert_eq!(status, StatusCode::OK, "{big}");
+    assert_eq!(big["id"], id.as_str());
+    // A file made to fill memory doesn't: settings lines without end are
+    // turned away with a plain answer, and one line that never ends is
+    // passed over, which leaves a file that says nothing of a print.
+    let endless = format!("; filament_settings_id = \"{}\"\n", "x".repeat(1000)).repeat(5000);
+    let (status, refused) = post_gcode(&app, "Bomb.gcode", &endless).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{refused}");
+    assert_eq!(refused["error"]["code"], "payload_too_large", "{refused}");
+    let one_line = format!("; filament_type = {}", "PLA;".repeat(600_000));
+    let (status, refused) = post_gcode(&app, "Bomb.gcode", &one_line).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
 
     let (_, pending) = call(&app, Method::GET, "/prints?pending=true", None).await;
     assert_eq!(pending.as_array().unwrap().len(), 1);

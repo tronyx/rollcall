@@ -537,7 +537,10 @@ G1 X10 Y10
             assert_eq!(parse(&read_comments(file.as_bytes()).unwrap()), whole);
         }
         // Next to nothing of a real file is kept.
-        let big = format!("{}{ORCA}", "G1 X10 Y10 E0.5\n;TYPE:Outer wall\n".repeat(20_000));
+        let big = format!(
+            "{}{ORCA}",
+            "G1 X10 Y10 E0.5\n;TYPE:Outer wall\n".repeat(20_000)
+        );
         assert!(kept(&big, 4096).len() < 600);
     }
 

@@ -735,7 +735,10 @@ mod tests {
         let plates = project_plates(&file);
         assert_eq!(slots(&plates[0]), vec![1, 2, 3]);
         assert_eq!(slots(&plates[1]), vec![2, 3]);
-        assert_eq!(parse(&file, Some(1)).unwrap().slots[0].grams.to_string(), "12.5");
+        assert_eq!(
+            parse(&file, Some(1)).unwrap().slots[0].grams.to_string(),
+            "12.5"
+        );
     }
 
     #[test]

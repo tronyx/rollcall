@@ -148,8 +148,9 @@ async fn read_gcode(mut body: Body, max: u64) -> AppResult<String> {
         if total > max {
             return Err(too_large());
         }
-        kept.push(data)
-            .map_err(|e| AppError::TooLarge(format!("That isn't a print Rollcall can read: {e}.")))?;
+        kept.push(data).map_err(|e| {
+            AppError::TooLarge(format!("That isn't a print Rollcall can read: {e}."))
+        })?;
     }
     kept.finish()
         .map_err(|e| AppError::TooLarge(format!("That isn't a print Rollcall can read: {e}.")))
@@ -358,7 +359,10 @@ mod tests {
         let e = read_gcode(pieces(vec![b'\n'; 1024 * 1024], 3, ""), 2 * 1024 * 1024)
             .await
             .unwrap_err();
-        assert!(matches!(&e, AppError::TooLarge(m) if m.contains("up to 2 MB")), "{e}");
+        assert!(
+            matches!(&e, AppError::TooLarge(m) if m.contains("up to 2 MB")),
+            "{e}"
+        );
         // With the length given, before any of it is read.
         let e = read_gcode(Body::from(vec![b'\n'; 4096]), 1024)
             .await
@@ -369,7 +373,10 @@ mod tests {
         let e = read_gcode(pieces(line, 200, ""), 64 * 1024 * 1024)
             .await
             .unwrap_err();
-        assert!(matches!(&e, AppError::TooLarge(m) if m.contains("more settings")), "{e}");
+        assert!(
+            matches!(&e, AppError::TooLarge(m) if m.contains("more settings")),
+            "{e}"
+        );
     }
 
     #[test]
