@@ -114,12 +114,16 @@ rollcall/
 ├── frontend/
 │   ├── package.json             # #lib/* subpath import for src/lib
 │   ├── vite.config.ts           # SvelteKit options (adapter-static), /api proxy in dev
+│   ├── static/                  # icons, manifest.webmanifest and offline.html for the installed app
 │   └── src/
-│       ├── app.css              # Tailwind
+│       ├── app.css              # Tailwind, the themes, dark mode and workshop mode
+│       ├── app.html             # applies the saved theme before the page paints
+│       ├── service-worker/      # keeps the app's own files; never the API or pages
 │       ├── lib/
 │       │   ├── api/             # typed fetch client + types mirroring backend DTOs
 │       │   ├── components/      # SpoolCard, AddSpoolModal, DuplicateMerge, LabelDesigner, the settings sections, ...
-│       │   ├── state/           # live updates
+│       │   ├── state/           # live updates, installing as an app
+│       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
 │       └── routes/              # dashboard (/), spools/[id], prints, labels, equipment, settings, login
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
