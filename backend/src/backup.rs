@@ -75,6 +75,7 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("printer_connections", "job_key"),
     ("printer_connections", "job_logged"),
     ("printer_connections", "job_started_at"),
+    ("printer_connections", "job_trays"),
 ];
 
 /// The tables a backup holds, parents before children. Sessions are left
@@ -513,6 +514,9 @@ pub const TABLES: &[Table] = &[
             ("status", Kind::Text),
             ("spool_id", Kind::Uuid),
             ("weight_event_id", Kind::I64),
+            ("printer_slot", Kind::I16),
+            ("printer_slot_label", Kind::Text),
+            ("estimated_grams", Kind::Dec),
         ],
     },
     Table {
@@ -555,6 +559,14 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("slot", Kind::I16),
             ("spool_id", Kind::Uuid),
+        ],
+    },
+    Table {
+        name: "printer_nozzles",
+        columns: &[
+            ("printer_id", Kind::Uuid),
+            ("tool", Kind::I16),
+            ("diameter_mm", Kind::Dec),
         ],
     },
     // Where notifications go, but not the token.

@@ -53,9 +53,103 @@ fn reason(host: &str, e: &io::Error) -> String {
 /// How often a printer's RFID tags are matched again when none changed.
 const TAG_CHECK: Duration = Duration::from_secs(30);
 
+/// How long after a print ended the AMS's count of what's left is still
+/// watched: it can settle a moment after the printer says the print is done.
+const SETTLE: Duration = Duration::from_secs(120);
+
+/// How often an AMS unit's humidity is noted for the spools in it, when its
+/// level stays the same; and the least time between two notes when it doesn't.
+const AIR_EVERY: Duration = Duration::from_secs(60 * 60);
+const AIR_AT_MOST_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Without a level from the printer, a move of this many percent counts as one.
+const AIR_STEP: u8 = 10;
+
+/// The humidity last noted for an AMS unit.
+struct AirNoted {
+    at: Instant,
+    level: Option<u8>,
+    pct: u8,
+}
+
+/// Notes each AMS unit's humidity as a reading for the spools in it: once an
+/// hour, or sooner when its level changes. It goes the way a reading typed
+/// in does, so the humidity alert sees it. Returns whether any was noted.
+async fn note_air(
+    pool: &Db,
+    printer_id: Uuid,
+    owner: Uuid,
+    tracker: &bambu::Tracker,
+    noted: &mut BTreeMap<i16, AirNoted>,
+) -> bool {
+    let mut any = false;
+    for unit in &tracker.ams {
+        let Some(pct) = unit.humidity_pct else {
+            continue;
+        };
+        let due = match noted.get(&unit.unit) {
+            None => true,
+            Some(n) => {
+                let moved = match (n.level, unit.humidity_level) {
+                    (Some(a), Some(b)) => a != b,
+                    _ => n.pct.abs_diff(pct) >= AIR_STEP,
+                };
+                n.at.elapsed() >= AIR_EVERY || (moved && n.at.elapsed() >= AIR_AT_MOST_EVERY)
+            }
+        };
+        if !due {
+            continue;
+        }
+        noted.insert(
+            unit.unit,
+            AirNoted {
+                at: Instant::now(),
+                level: unit.humidity_level,
+                pct,
+            },
+        );
+        let slots = match connections::slots(pool, printer_id).await {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!("printer {printer_id}: {e}");
+                continue;
+            }
+        };
+        for slot in slots
+            .iter()
+            .filter(|s| bambu::unit_of(s.slot).is_some_and(|(u, _)| u == unit.unit))
+        {
+            let reading = crate::models::NewHumidityReading {
+                measured_at: None,
+                humidity_pct: pct.into(),
+                temperature_c: unit.temperature_c,
+                note: Some(format!("From {}", unit.label)),
+            };
+            match crate::repo::humidity::add(pool, owner, slot.spool_id, reading).await {
+                Ok(_) => any = true,
+                Err(e) => tracing::warn!("printer {printer_id}: noting humidity: {e}"),
+            }
+        }
+    }
+    any
+}
+
+/// What each tray held when the printer's job started, if that was kept.
+async fn start_remains(pool: &Db, printer_id: Uuid, key: &str) -> bambu::Remains {
+    match connections::job_trays(pool, printer_id, key).await {
+        Ok(Some(json)) => serde_json::from_str(&json).unwrap_or_default(),
+        Ok(None) => Default::default(),
+        Err(e) => {
+            tracing::warn!("printer {printer_id}: {e}");
+            Default::default()
+        }
+    }
+}
+
 /// A print whose file the printer doesn't share: it's logged with the trays
 /// it fed from and the spools in them, and waits for its grams on the Prints
-/// page. Nothing is logged when the slicer script already logged it.
+/// page. Where the AMS counted what its spools lost over the print, that is
+/// kept as a suggestion for the grams. Nothing is logged when the slicer
+/// script already logged it.
 async fn needing_grams(
     pool: &Db,
     tracker: &bambu::Tracker,
@@ -68,8 +162,12 @@ async fn needing_grams(
     let slots = connections::slots(pool, printer_id)
         .await
         .map_err(|e| e.to_string())?;
-    let trays: Vec<prints::UsedTray> = tracker
-        .trays_used
+    let estimates = tracker.used_since(&start_remains(pool, printer_id, key).await);
+    // The trays seen feeding, and any other whose spool lost some: a tray
+    // that fed while Rollcall was away still counts.
+    let mut used = tracker.trays_used.clone();
+    used.extend(estimates.keys().copied());
+    let trays: Vec<prints::UsedTray> = used
         .iter()
         .map(|t| {
             let tray = tracker.trays.iter().find(|x| x.slot == *t);
@@ -77,6 +175,9 @@ async fn needing_grams(
                 spool_id: slots.iter().find(|p| p.slot == *t).map(|p| p.spool_id),
                 filament_type: tray.and_then(|x| x.filament_type.clone()),
                 color_hex: tray.and_then(|x| x.color_hex.clone()),
+                printer_slot: Some(*t),
+                label: Some(bambu::slot_label(*t)),
+                estimated_grams: estimates.get(t).copied(),
             }
         })
         .collect();
@@ -146,6 +247,8 @@ pub async fn follow(
         fetched: Arc::default(),
         tags_seen: BTreeMap::new(),
         tags_checked: Instant::now(),
+        air_noted: BTreeMap::new(),
+        settling: None,
     };
     supervise(printer_id, live, link).await
 }
@@ -164,6 +267,19 @@ struct Bambu {
     /// RFID tags in the slots, as last matched to spools, and when.
     tags_seen: BTreeMap<i16, connections::TagSeen>,
     tags_checked: Instant,
+    /// The humidity last noted for each AMS unit.
+    air_noted: BTreeMap<i16, AirNoted>,
+    /// The print that just ended, while the AMS's count may still settle.
+    settling: Option<Settling>,
+}
+
+/// A print that ended a moment ago: its job, what the trays held when it
+/// started and when last looked at, and when it ended.
+struct Settling {
+    key: String,
+    start: bambu::Remains,
+    seen: bambu::Remains,
+    since: Instant,
 }
 
 impl Link for Bambu {
@@ -182,6 +298,7 @@ impl Link for Bambu {
         let (printer_id, owner) = (self.printer_id, self.owner);
         let (tracker, fetched) = (&mut self.tracker, &self.fetched);
         let (tags_seen, tags_checked) = (&mut self.tags_seen, &mut self.tags_checked);
+        let (air_noted, settling) = (&mut self.air_noted, &mut self.settling);
         let mut session = bambu::Session::open(config.clone(), target).await?;
         {
             let mut l = live.write().await;
@@ -219,6 +336,28 @@ impl Link for Bambu {
                     Err(e) => tracing::warn!("printer {printer_id}: matching tags: {e}"),
                 }
             }
+            if note_air(pool, printer_id, owner, tracker, air_noted).await {
+                announce_slots(pool, events, owner).await;
+            }
+            // The AMS's count of the print that just ended, if it moved.
+            if settling
+                .as_ref()
+                .is_some_and(|s| s.since.elapsed() > SETTLE)
+            {
+                *settling = None;
+            }
+            if let Some(s) = settling.as_mut() {
+                let now = tracker.remains();
+                if now != s.seen {
+                    s.seen = now;
+                    let estimates = tracker.used_since(&s.start);
+                    match prints::estimate(pool, owner, printer_id, &s.key, &estimates).await {
+                        Ok(true) => announce(pool, events, owner).await,
+                        Ok(false) => {}
+                        Err(e) => tracing::warn!("printer {printer_id}: {e}"),
+                    }
+                }
+            }
             for job in jobs {
                 match job {
                     bambu::JobEvent::Started {
@@ -226,7 +365,18 @@ impl Link for Bambu {
                         name,
                         gcode_file,
                     } => {
+                        *settling = None;
                         if let Err(e) = connections::set_job(pool, printer_id, &key, false).await {
+                            tracing::warn!("printer {printer_id}: {e}");
+                        }
+                        // What the AMS says is left on each spool, to
+                        // compare with at the end.
+                        let remains = tracker.remains();
+                        if !remains.is_empty()
+                            && let Ok(json) = serde_json::to_string(&remains)
+                            && let Err(e) =
+                                connections::set_job_trays(pool, printer_id, &key, &json).await
+                        {
                             tracing::warn!("printer {printer_id}: {e}");
                         }
                         let (config, target, fetched) =
@@ -263,6 +413,15 @@ impl Link for Bambu {
                             (&key, &name, gcode_file.as_deref(), finished, percent),
                         )
                         .await;
+                        let start = start_remains(pool, printer_id, &key).await;
+                        if !start.is_empty() {
+                            *settling = Some(Settling {
+                                key: key.clone(),
+                                start,
+                                seen: tracker.remains(),
+                                since: Instant::now(),
+                            });
+                        }
                         match msg {
                             Ok(true) => {
                                 // A print went through, so an earlier

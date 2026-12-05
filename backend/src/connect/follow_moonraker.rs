@@ -1,12 +1,14 @@
 //! Following a Klipper printer through Moonraker. Rollcall listens on
 //! Moonraker's WebSocket for the print's state and for history changes, and
-//! falls back to asking over HTTP every few seconds when the socket can't
-//! be opened. Either way the print history says which prints ended.
+//! asks over HTTP every few seconds instead while the socket can't be
+//! opened. Either way the print history, read over HTTP, says which prints
+//! ended.
 
 use super::{
     http,
-    log::{announce, log_on_tools, retried},
+    log::{announce, announce_slots, log_on_tools, retried},
     moonraker,
+    moonraker_ws::{self, Notice},
     supervisor::{Link, supervise},
 };
 use crate::{
@@ -17,7 +19,7 @@ use crate::{
     repo::{connections, connections::Stored},
 };
 use std::{convert::Infallible, sync::Arc, time::Duration};
-use tokio::sync::RwLock;
+use tokio::{sync::RwLock, time::Instant};
 use uuid::Uuid;
 
 /// `reach`: how far the owner may connect. Short of an admin's, every
@@ -43,6 +45,7 @@ pub(super) async fn run(
         row.owner_id,
         client,
         target,
+        reach,
         live,
     )
     .await
@@ -77,8 +80,15 @@ pub async fn follow(
     live: Arc<RwLock<Live>>,
 ) {
     let client = moonraker::Client::new(target.clone());
-    follow_with(pool, events, printer_id, owner, client, target, live).await
+    let reach = if target.public_only {
+        Reach::Public
+    } else {
+        Reach::Anywhere
+    };
+    follow_with(pool, events, printer_id, owner, client, target, reach, live).await
 }
+
+#[allow(clippy::too_many_arguments)]
 async fn follow_with(
     pool: Db,
     events: Events,
@@ -86,6 +96,7 @@ async fn follow_with(
     owner: Uuid,
     client: moonraker::Client,
     target: moonraker::Target,
+    reach: Reach,
     live: Arc<RwLock<Live>>,
 ) {
     let link = Moonraker {
@@ -95,9 +106,24 @@ async fn follow_with(
         owner,
         client,
         target,
+        reach,
+        socket_after: Instant::now(),
+        socket_fails: 0,
     };
     supervise(printer_id, live, link).await
 }
+
+/// How long the socket may say nothing before it's asked whether it's
+/// there, and how many times in a row before it's taken for gone.
+const QUIET: Duration = Duration::from_secs(30);
+const QUIET_ROUNDS: u8 = 3;
+/// How often the history is read anyway while the socket is open, in case
+/// a change went by unheard.
+const LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
+/// How long a socket that didn't open, or dropped, is left before it's
+/// tried again: this long the first time, longer each time after.
+const SOCKET_RETRY: Duration = Duration::from_secs(60);
+const SOCKET_RETRY_MOST: Duration = Duration::from_secs(15 * 60);
 
 struct Moonraker {
     pool: Db,
@@ -106,6 +132,10 @@ struct Moonraker {
     owner: Uuid,
     client: moonraker::Client,
     target: moonraker::Target,
+    reach: Reach,
+    /// When the socket is tried next, and how often it failed in a row.
+    socket_after: Instant,
+    socket_fails: u32,
 }
 
 impl Link for Moonraker {
@@ -120,36 +150,225 @@ impl Link for Moonraker {
     }
 
     async fn session(&mut self, live: &Arc<RwLock<Live>>) -> Result<Infallible, moonraker::Error> {
-        let (pool, events, client) = (&self.pool, &self.events, &self.client);
-        let (printer_id, owner) = (self.printer_id, self.owner);
-        let tools = client.tools().await?;
+        // Over HTTP first: it says in plain terms why Moonraker can't be
+        // reached or turned Rollcall away, which a socket doesn't.
+        let tools = self.client.tools().await?;
         live.write().await.message = None;
         loop {
-            let status = client.status().await?;
-            let jobs = client.history(5).await?;
-            {
-                let mut l = live.write().await;
-                l.state = LinkState::Online;
-                let meta = jobs.first().map(|j| &j.metadata);
-                moonraker::live(
-                    &mut l,
-                    &status,
-                    moonraker::trays(tools, meta.unwrap_or(&serde_json::Value::Null)),
-                );
-                l.last_seen_at = Some(chrono::Utc::now());
-            }
-            match moonraker_history(pool, client, printer_id, owner, jobs).await? {
-                Ok(true) => {
-                    live.write().await.message = None;
-                    announce(pool, events, owner).await;
+            if Instant::now() >= self.socket_after {
+                let ended = match self.open_feed().await {
+                    Ok(feed) => {
+                        self.socket_fails = 0;
+                        let why = self.listen(feed, tools, live).await?;
+                        format!("ended ({why})")
+                    }
+                    Err(e) => format!("didn't open ({e})"),
+                };
+                let wait = (SOCKET_RETRY * 2u32.saturating_pow(self.socket_fails.min(8)))
+                    .min(SOCKET_RETRY_MOST);
+                if self.socket_fails == 0 {
+                    tracing::info!(
+                        "printer {}: Moonraker's WebSocket {ended}; asking over HTTP every {} s \
+                         meanwhile",
+                        self.printer_id,
+                        self.target.every.as_secs()
+                    );
                 }
-                Ok(false) => {}
-                Err(m) => {
-                    tracing::warn!("printer {printer_id}: {m}");
-                    live.write().await.message = Some(m);
-                }
+                self.socket_fails += 1;
+                self.socket_after = Instant::now() + wait;
             }
+            self.look(tools, None, live).await?;
             tokio::time::sleep(self.target.every).await;
+        }
+    }
+}
+
+impl Moonraker {
+    async fn open_feed(&self) -> Result<moonraker_ws::Feed, String> {
+        // A Moonraker that wants its key gives a token for the socket.
+        let token = match &self.target.api_key {
+            Some(_) => Some(
+                self.client
+                    .oneshot_token()
+                    .await
+                    .map_err(|e| format!("no token for it: {e}"))?,
+            ),
+            None => None,
+        };
+        moonraker_ws::Feed::open(self.reach, &self.target.base, token.as_deref()).await
+    }
+
+    /// Reads the print history, logs what ended, and shows the printer's
+    /// state: `status` as the socket reported it, else asked for.
+    async fn look(
+        &self,
+        tools: usize,
+        status: Option<moonraker::Status>,
+        live: &Arc<RwLock<Live>>,
+    ) -> Result<(), moonraker::Error> {
+        let (pool, client) = (&self.pool, &self.client);
+        let status = match status {
+            Some(s) => s,
+            None => client.status().await?,
+        };
+        let jobs = client.history(5).await?;
+        {
+            let mut l = live.write().await;
+            l.state = LinkState::Online;
+            let meta = jobs.first().map(|j| &j.metadata);
+            moonraker::live(
+                &mut l,
+                &status,
+                moonraker::trays(tools, meta.unwrap_or(&serde_json::Value::Null)),
+            );
+            l.last_seen_at = Some(chrono::Utc::now());
+        }
+        match moonraker_history(pool, client, self.printer_id, self.owner, jobs).await? {
+            Ok(true) => {
+                live.write().await.message = None;
+                announce(pool, &self.events, self.owner).await;
+            }
+            Ok(false) => {}
+            Err(m) => {
+                tracing::warn!("printer {}: {m}", self.printer_id);
+                live.write().await.message = Some(m);
+            }
+        }
+        Ok(())
+    }
+
+    /// Follows the printer over the socket until the socket fails, and
+    /// says why it did. An error is Moonraker's HTTP API failing, which
+    /// ends the session.
+    async fn listen(
+        &self,
+        mut feed: moonraker_ws::Feed,
+        tools: usize,
+        live: &Arc<RwLock<Live>>,
+    ) -> Result<String, moonraker::Error> {
+        let mut watched = moonraker::Watched::default();
+        match feed.subscribe().await {
+            Ok(status) => watched.merge(&status),
+            Err(e) => return Ok(e),
+        }
+        tracing::info!(
+            "printer {}: following Moonraker over its WebSocket{}",
+            self.printer_id,
+            if feed.agent { ", as an agent" } else { "" }
+        );
+        self.look(tools, Some(watched.status()), live).await?;
+        let mut looked = Instant::now();
+        let mut quiet = 0u8;
+        loop {
+            let notice = match tokio::time::timeout(QUIET, feed.next()).await {
+                Ok(Ok(notice)) => {
+                    quiet = 0;
+                    notice
+                }
+                Ok(Err(e)) => return Ok(e),
+                Err(_) => {
+                    quiet += 1;
+                    if quiet > QUIET_ROUNDS {
+                        return Ok("it went quiet".into());
+                    }
+                    if let Err(e) = feed.ping().await {
+                        return Ok(e);
+                    }
+                    Notice::Nothing
+                }
+            };
+            match notice {
+                Notice::Status(changes) => {
+                    watched.merge(&changes);
+                    let status = watched.status();
+                    let mut l = live.write().await;
+                    l.print_state = Some(status.state).filter(|s| !s.is_empty());
+                    if status.filename.is_some() {
+                        l.job = status.filename;
+                    }
+                    l.progress = status.progress;
+                    l.last_seen_at = Some(chrono::Utc::now());
+                }
+                Notice::History => {
+                    self.look(tools, Some(watched.status()), live).await?;
+                    looked = Instant::now();
+                }
+                Notice::KlippyReady => {
+                    match feed.subscribe().await {
+                        Ok(status) => watched.merge(&status),
+                        Err(e) => return Ok(e),
+                    }
+                    self.look(tools, Some(watched.status()), live).await?;
+                    looked = Instant::now();
+                }
+                Notice::KlippyDown(what) => {
+                    watched.state = what.to_string();
+                    let mut l = live.write().await;
+                    l.print_state = Some(what.to_string());
+                    l.progress = None;
+                    l.last_seen_at = Some(chrono::Utc::now());
+                }
+                Notice::SetSpool(params) => self.set_spool(&params, live).await,
+                Notice::Nothing => {}
+            }
+            if looked.elapsed() > LOOK_EVERY {
+                self.look(tools, Some(watched.status()), live).await?;
+                looked = Instant::now();
+            }
+        }
+    }
+
+    /// A Klipper macro said which spool is on a tool (`SET_SPOOL`): the
+    /// spool with that label code or id, among the ones the printer's owner
+    /// may change, goes in the tool's slot. An empty name empties the slot.
+    async fn set_spool(&self, params: &serde_json::Value, live: &Arc<RwLock<Live>>) {
+        let tool = match &params["tool"] {
+            serde_json::Value::Null => Some(0),
+            serde_json::Value::Number(n) => n.as_i64(),
+            serde_json::Value::String(s) => s.trim().parse().ok(),
+            _ => None,
+        };
+        let Some(tool) = tool.filter(|t| (0..=15).contains(t)) else {
+            tracing::info!(
+                "printer {}: a macro named a tool Rollcall doesn't know: {}",
+                self.printer_id,
+                params["tool"]
+            );
+            return;
+        };
+        let named = match &params["spool"] {
+            serde_json::Value::String(s) => s.trim().to_string(),
+            serde_json::Value::Number(n) => n.to_string(),
+            _ => String::new(),
+        };
+        // A name is short; anything longer isn't one.
+        let named: String = named.chars().take(200).collect();
+        let spool = if matches!(named.to_ascii_lowercase().as_str(), "" | "0" | "none") {
+            None
+        } else {
+            match crate::repo::scale::resolve(&self.pool, self.owner, &named).await {
+                Ok(id) => Some(id),
+                Err(e) => {
+                    tracing::info!("printer {}: spool {named:?}: {e}", self.printer_id);
+                    live.write().await.message = Some(format!(
+                        "A Klipper macro named spool \"{named}\" for tool T{tool}, but no \
+                         spool of yours has that label code."
+                    ));
+                    return;
+                }
+            }
+        };
+        match connections::set_slot(&self.pool, self.owner, self.printer_id, tool as i16, spool)
+            .await
+        {
+            Ok(_) => announce_slots(&self.pool, &self.events, self.owner).await,
+            Err(e) => {
+                tracing::info!("printer {}: spool {named:?}: {e}", self.printer_id);
+                live.write().await.message = Some(format!(
+                    "A Klipper macro named spool \"{named}\" for tool T{tool}, but it \
+                     couldn't go there: {e}"
+                ));
+            }
         }
     }
 }

@@ -235,7 +235,7 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "list_printers",
             "List printers",
-            "Printers, whether each is connected and printing, and the spool in each of its filament slots.",
+            "Printers, whether each is connected and printing, what a printer reports as wrong with it (faults), the nozzles of a printer with more than one tool (extra_nozzles), and the spool in each of its filament slots, with the slot's name (like \"AMS 2 · slot 3\") and the percent the AMS says is left where the printer reports them.",
             json!({}),
             &[],
             true,
@@ -470,9 +470,17 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                 };
                 let loaded: Vec<Value> = slots
                     .iter()
-                    .map(
-                        |sl| json!({ "slot": sl.slot, "spool": held.get(&sl.spool_id).map(brief) }),
-                    )
+                    .map(|sl| {
+                        let tray = live
+                            .as_ref()
+                            .and_then(|l| l.trays.iter().find(|t| t.slot == sl.slot));
+                        json!({
+                            "slot": sl.slot,
+                            "label": tray.map(|t| t.label.clone()),
+                            "remain_pct": tray.and_then(|t| t.remain_pct),
+                            "spool": held.get(&sl.spool_id).map(brief),
+                        })
+                    })
                     .collect();
                 out.push(json!({
                     "id": p.id,
@@ -480,6 +488,8 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     "model": p.model,
                     "nozzle_diameter_mm": p.nozzle_diameter_mm,
                     "hardened_nozzle": p.hardened_nozzle,
+                    "extra_nozzles": p.extra_nozzles,
+                    "faults": live.as_ref().map(|l| l.faults.clone()).unwrap_or_default(),
                     "connected": live.as_ref().map(|l| l.state),
                     "print_state": live.as_ref().and_then(|l| l.print_state.clone()),
                     "job": live.as_ref().and_then(|l| l.job.clone()),

@@ -3,27 +3,34 @@
 //! runs as a background task that reconnects when the printer goes away.
 //!
 //! - Bambu Lab: MQTT for the printer's state, FTPS for the print's 3MF.
-//! - Klipper: Moonraker's HTTP API, polled for the state and print history.
+//! - Klipper: Moonraker's WebSocket for the state and history changes (its
+//!   HTTP API, polled, when the socket can't be opened), HTTP for the history.
 //! - Prusa: PrusaLink's HTTP API, polled for the state and the job.
+//! - OctoPrint: its HTTP API, polled for the job and its filament analysis.
 //!
 //! How the code is laid out: `supervisor` keeps a connection going whatever
 //! its kind; `follow_*` is what one kind does while it's connected; `log`
 //! is what they share when a print ends; the rest (`bambu`, `mqtt`, `ftps`,
-//! `threemf`, `moonraker`, `prusalink`, `http`, `tls`) speaks to the printers.
+//! `threemf`, `moonraker`, `moonraker_ws`, `ws`, `prusalink`, `octoprint`,
+//! `http`, `tls`) speaks to the printers.
 
 pub mod bambu;
 mod follow_bambu;
 mod follow_moonraker;
+mod follow_octoprint;
 mod follow_prusalink;
 pub mod ftps;
 pub mod http;
 mod log;
 pub mod moonraker;
+pub mod moonraker_ws;
 pub mod mqtt;
+pub mod octoprint;
 pub mod prusalink;
 pub mod supervisor;
 pub mod threemf;
 pub mod tls;
+pub mod ws;
 
 pub use crate::models::{LinkState, Live, Tray};
 use crate::{
@@ -37,6 +44,8 @@ use crate::{
 pub use follow_bambu::follow as follow_bambu;
 #[doc(hidden)]
 pub use follow_moonraker::follow as follow_moonraker;
+#[doc(hidden)]
+pub use follow_octoprint::follow as follow_octoprint;
 #[doc(hidden)]
 pub use follow_prusalink::follow as follow_prusalink;
 pub use log::part_of;
@@ -195,6 +204,13 @@ impl Connections {
                 reach,
             )),
             Some(ConnectionKind::PrusaLink) => self.events.spawn(follow_prusalink::run(
+                self.pool.clone(),
+                self.events.clone(),
+                row.clone(),
+                live.clone(),
+                reach,
+            )),
+            Some(ConnectionKind::OctoPrint) => self.events.spawn(follow_octoprint::run(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
