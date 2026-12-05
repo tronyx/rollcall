@@ -7,6 +7,7 @@
 		printers = $bindable(),
 		selected = $bindable(''),
 		itemCounts = {},
+		fitted = {},
 		linked = {},
 		onchange
 	}: {
@@ -15,6 +16,8 @@
 		selected?: string;
 		/** Equipment and accessories per printer id. */
 		itemCounts?: Record<string, number>;
+		/** What is on each printer now (nozzle, plate), by printer id. */
+		fitted?: Record<string, string[]>;
 		/** Connected printers' link state, by printer id. */
 		linked?: Record<string, string>;
 		/** After a printer is renamed or deleted, so items can show the change. */
@@ -255,6 +258,11 @@
 								: ''} nozzle{p.power_w ? ` · ${p.power_w} W` : ''} · {itemCounts[p.id] ?? 0}
 							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
 						</p>
+						{#if fitted[p.id]?.length}
+							<p class="text-xs text-slate-600 dark:text-slate-300">
+								On it now: {fitted[p.id].join(', ')}
+							</p>
+						{/if}
 					</button>
 					{#if confirmId === p.id}
 						<ConfirmInline
