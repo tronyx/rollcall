@@ -253,7 +253,7 @@ fn tools(write: bool) -> Vec<Value> {
         out.push(tool(
             "log_print",
             "Log a print",
-            "Takes the grams a print used from a spool, and lists it with the prints.",
+            "Takes the grams a print used from a spool, and lists it with the prints. More than the spool has left uses it up (it shows as empty); more than the spool ever held is refused as a slip.",
             json!({
                 "spool": spool,
                 "grams": { "type": "number", "exclusiveMinimum": 0 },
@@ -509,6 +509,8 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     print_name: text_arg(args, "name").map(Into::into),
                     note: Some("From an AI assistant".into()),
                     undoes: None,
+                    allow_empty: None,
+                    measured: Default::default(),
                 },
             )
             .await?;
@@ -540,6 +542,8 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                             .collect(),
                     ),
                     undoes: None,
+                    allow_empty: None,
+                    measured: Default::default(),
                 },
             )
             .await?;
@@ -565,6 +569,7 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     skip: false,
                     remember: Some(true),
                     grams: None,
+                    allow_empty: None,
                 },
             )
             .await?;

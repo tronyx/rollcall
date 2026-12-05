@@ -358,8 +358,12 @@
 	{:else}
 		{#if rows.length === 0 && editingId === null}
 			<p class="text-sm text-slate-600 dark:text-slate-400">
-				Save the settings you've dialed in for this filament, for each printer or for any printer.
-				They're shared by every spool of it.
+				{#if readonly}
+					No tuned settings saved for this filament.
+				{:else}
+					Save the settings you've dialed in for this filament, for each printer or for any printer.
+					They're shared by every spool of it.
+				{/if}
 			</p>
 		{/if}
 		{#if printers.length === 0 && !readonly}

@@ -4,7 +4,8 @@
 	import type { Spool } from '#lib/api/types.ts';
 	import { grams } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
-	import { spoolLabel } from '#lib/util/prints.ts';
+	import { spoolLabel, spoolWhere } from '#lib/util/prints.ts';
+	import { dayOf } from '#lib/util/format.ts';
 	import { searchSpools } from '#lib/util/spoolSearch.ts';
 
 	let {
@@ -35,7 +36,19 @@
 	let listEl = $state<HTMLUListElement>();
 
 	const current = $derived(value ? spools.find((s) => s.id === value) : undefined);
-	const shown = $derived(current ? spoolLabel(current) : (none ?? 'Pick a spool'));
+	const shown = $derived(
+		current
+			? `${spoolLabel(current)} · ${grams(current.remaining_weight_g)}`
+			: (none ?? 'Pick a spool')
+	);
+	// Spools that read the same in every way shown (two blacks on one shelf
+	// with the same left): these also say when they were added.
+	const twins = $derived.by(() => {
+		const seen = new Map<string, number>();
+		const key = (s: Spool) => `${spoolLabel(s)}|${spoolWhere(s)}|${grams(s.remaining_weight_g)}`;
+		for (const s of spools) seen.set(key(s), (seen.get(key(s)) ?? 0) + 1);
+		return new Set(spools.filter((s) => (seen.get(key(s)) ?? 0) > 1).map((s) => s.id));
+	});
 
 	type Option = { id: string | null; spool?: Spool };
 	const options = $derived.by((): Option[] => {
@@ -138,7 +151,7 @@
 					data-i={i}
 					role="option"
 					aria-selected={o.id === (value ?? null)}
-					class="flex cursor-pointer items-center gap-2 px-3 py-2 {i === active
+					class="flex cursor-pointer items-center gap-2.5 px-3 py-2 {i === active
 						? 'bg-orange-50 dark:bg-slate-800'
 						: ''}"
 					onpointerdown={(e) => {
@@ -149,11 +162,22 @@
 					onpointermove={() => (active = i)}
 				>
 					{#if o.spool}
-						<ColorSwatch of={o.spool} size="xs" />
-						<span class="min-w-0 flex-1 truncate">
-							{spoolLabel(o.spool)}{o.spool.is_abrasive ? ' (abrasive)' : ''}
+						<ColorSwatch of={o.spool} size="sm" />
+						<span class="min-w-0 flex-1">
+							<!-- Wraps on a phone: the color at the end is what tells spools apart. -->
+							<span class="line-clamp-2">
+								{spoolLabel(o.spool)}{o.spool.is_abrasive ? ' (abrasive)' : ''}
+							</span>
+							<!-- What tells it from another spool of the same filament. -->
+							<span class="block truncate text-xs text-slate-600 dark:text-slate-400">
+								{spoolWhere(o.spool)}{twins.has(o.spool.id)
+									? ` · added ${dayOf(o.spool.created_at)}`
+									: ''}
+							</span>
 						</span>
-						<span class="shrink-0 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+						<span
+							class="shrink-0 text-xs font-medium text-slate-700 tabular-nums dark:text-slate-300"
+						>
 							{grams(o.spool.remaining_weight_g)}
 						</span>
 					{:else}

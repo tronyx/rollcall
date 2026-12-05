@@ -1578,7 +1578,9 @@ async fn metrics_for_prometheus() {
     pool.close().await;
     let (status, _, body) = get("/api/health", None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body, r#"{"status":"unavailable"}"#);
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["status"], "unavailable");
+    assert_eq!(body["error"]["code"], "unavailable");
 }
 
 #[tokio::test]
@@ -2017,6 +2019,60 @@ async fn one_default_printer_when_several_are_saved_at_once() {
 }
 
 #[tokio::test]
+async fn quick_deduct_amounts_are_each_accounts_own() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, s) = call(&alice, Method::GET, "/settings", None).await;
+    assert_eq!(s["quick_deduct_1_g"], 10.0);
+    assert_eq!(s["quick_deduct_2_g"], 50.0);
+
+    let (status, s) = call(
+        &alice,
+        Method::PUT,
+        "/settings",
+        Some(json!({
+            "low_stock_threshold_g": 200, "default_currency": "USD",
+            "quick_deduct_1_g": 2.54, "quick_deduct_2_g": 25
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["quick_deduct_1_g"], 2.5);
+    assert_eq!(s["quick_deduct_2_g"], 25.0);
+    let (_, s) = call(&bob, Method::GET, "/settings", None).await;
+    assert_eq!(s["quick_deduct_1_g"], 10.0);
+
+    // An older app that doesn't know them leaves them as they are.
+    let (status, s) = call(
+        &alice,
+        Method::PUT,
+        "/settings",
+        Some(json!({ "low_stock_threshold_g": 150, "default_currency": "USD" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["low_stock_threshold_g"], 150.0);
+    assert_eq!(s["quick_deduct_1_g"], 2.5);
+    assert_eq!(s["quick_deduct_2_g"], 25.0);
+
+    for bad in [json!(0), json!(-10), json!(5001)] {
+        let (status, refused) = call(
+            &alice,
+            Method::PUT,
+            "/settings",
+            Some(json!({
+                "low_stock_threshold_g": 150, "default_currency": "USD", "quick_deduct_2_g": bad
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {refused}");
+    }
+    let (_, s) = call(&alice, Method::GET, "/settings", None).await;
+    assert_eq!(s["quick_deduct_2_g"], 25.0);
+}
+
+#[tokio::test]
 async fn exports_filaments_for_hueforge() {
     let pool = test_db().await;
     let app = app(pool).await;
@@ -2180,6 +2236,251 @@ async fn favorites_and_batch_changes() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_move_swaps_or_moves_out_the_spool_that_is_there() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut locs = Vec::new();
+    for (name, kind, capacity) in [
+        ("AMS 1", "ams_slot", json!(1)),
+        ("Shelf", "shelf", json!(null)),
+        ("Dry box", "dry_box", json!(null)),
+    ] {
+        let (status, l) = call(
+            &app,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name, "kind": kind, "capacity": capacity })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{l}");
+        locs.push(l["id"].as_str().unwrap().to_string());
+    }
+    let (ams, shelf, box_) = (locs[0].clone(), locs[1].clone(), locs[2].clone());
+    let add = |color: &'static str, at: Option<String>| {
+        let app = app.clone();
+        async move {
+            let mut body = new_spool(color, "#123456", 500.0);
+            body["location_id"] = json!(at);
+            let (status, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{s}");
+            s["id"].as_str().unwrap().to_string()
+        }
+    };
+    let red = add("Red", Some(ams.clone())).await;
+    let blue = add("Blue", Some(shelf.clone())).await;
+    let loose = add("Green", None).await;
+    let at = |id: String| {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, &format!("/spools/{id}"), None)
+                .await
+                .1["location_id"]
+                .clone()
+        }
+    };
+
+    // A swap: Blue takes the slot, and Red goes to the shelf Blue came from.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue}/move"),
+        Some(json!({ "location_id": ams, "occupants": "swap" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["spool"]["location_id"], ams.as_str());
+    assert_eq!(moved["moved_out"].as_array().unwrap().len(), 1);
+    assert_eq!(moved["moved_out"][0]["id"], red.as_str());
+    assert_eq!(moved["moved_out"][0]["location_id"], shelf.as_str());
+    assert_eq!(at(red.clone()).await, shelf.as_str());
+    let (_, locations) = call(&app, Method::GET, "/locations", None).await;
+    let slot = locations
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == ams.as_str())
+        .unwrap();
+    assert_eq!(slot["spools_here"], 1);
+    // Both moves are in the activity feed.
+    let (_, feed) = call(&app, Method::GET, "/activity", None).await;
+    let moves = feed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["action"] == "moved")
+        .count();
+    assert_eq!(moves, 2, "{feed}");
+
+    // A spool from no location swaps too: the one there ends up in none.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": ams, "occupants": "swap" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"][0]["id"], blue.as_str());
+    assert!(moved["moved_out"][0]["location_id"].is_null());
+    assert_eq!(at(loose.clone()).await, ams.as_str());
+
+    // "Move that one out to...": Red takes the slot, Green goes in the dry box.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{red}/move"),
+        Some(json!({ "location_id": ams, "occupants": "move", "occupants_to": box_ })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"][0]["id"], loose.as_str());
+    assert_eq!(at(loose.clone()).await, box_.as_str());
+    assert_eq!(at(red.clone()).await, ams.as_str());
+
+    // All or nothing: a place the other spool can't go stops both.
+    let nowhere = uuid::Uuid::new_v4().to_string();
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": ams, "occupants": "move", "occupants_to": nowhere })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    // Moving it "out" to the slot itself makes no room.
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": ams, "occupants": "move", "occupants_to": ams })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(at(loose.clone()).await, box_.as_str());
+    assert_eq!(at(red.clone()).await, ams.as_str());
+
+    // Left to themselves, the ones there stay (as a plain move always did),
+    // and a used-up spool is never in the way.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue}/move"),
+        Some(json!({ "location_id": ams })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"].as_array().unwrap().len(), 0);
+    assert_eq!(at(red.clone()).await, ams.as_str());
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{red}/weight"),
+        Some(json!({ "kind": "correction", "delta_g": -500 })),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue}/move"),
+        Some(json!({ "location_id": shelf })),
+    )
+    .await;
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": ams, "occupants": "swap" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"].as_array().unwrap().len(), 0);
+    assert_eq!(at(red).await, ams.as_str());
+
+    // Out of every location, and a spool that isn't there.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert!(moved["spool"]["location_id"].is_null());
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{nowhere}/move"),
+        Some(json!({ "location_id": ams })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_swap_stays_inside_what_is_shared() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let mut locs = Vec::new();
+    for name in ["Slot", "Shelf", "Private"] {
+        let (_, l) = call(
+            &alice,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name, "kind": "shelf", "capacity": 1 })),
+        )
+        .await;
+        locs.push(l["id"].as_str().unwrap().to_string());
+    }
+    let mut ids = Vec::new();
+    for (color, loc) in [("Red", &locs[0]), ("Blue", &locs[1])] {
+        let mut body = new_spool(color, "#123456", 500.0);
+        body["location_id"] = json!(loc);
+        let (_, s) = call(&alice, Method::POST, "/spools", Some(body)).await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let share = |loc: String, access: &'static str| {
+        let alice = alice.clone();
+        async move {
+            call(
+                &alice,
+                Method::PUT,
+                &format!("/locations/{loc}/shares"),
+                Some(json!({ "username": "bob", "access": access })),
+            )
+            .await
+        }
+    };
+    share(locs[0].clone(), "edit").await;
+    share(locs[1].clone(), "view").await;
+    let swap = json!({ "location_id": locs[0], "occupants": "swap" });
+    let uri = format!("/spools/{}/move", ids[1]);
+
+    // Blue is only Bob's to look at: he can't move it at all.
+    let (status, _) = call(&bob, Method::POST, &uri, Some(swap.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // With both shared to edit he can swap them, but not push the one
+    // there out to a place of Alice's he can't put spools in, or to none.
+    share(locs[1].clone(), "edit").await;
+    for to in [json!(locs[2]), json!(null)] {
+        let (status, refused) = call(
+            &bob,
+            Method::POST,
+            &uri,
+            Some(json!({ "location_id": locs[0], "occupants": "move", "occupants_to": to })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    }
+    let (_, red) = call(&alice, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(red["location_id"], locs[0].as_str());
+    let (status, moved) = call(&bob, Method::POST, &uri, Some(swap)).await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["spool"]["location_id"], locs[0].as_str());
+    assert_eq!(moved["moved_out"][0]["location_id"], locs[1].as_str());
 }
 
 #[tokio::test]
@@ -2795,6 +3096,92 @@ async fn equipment_and_accessories() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = call(&app, Method::DELETE, &format!("/equipment/{id}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn nozzles_plates_and_what_is_on_the_printer() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, x1) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C" })),
+    )
+    .await;
+    let x1_id = x1["id"].as_str().unwrap().to_string();
+
+    // A nozzle with its diameter, on the printer now.
+    let (status, nozzle) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "equipment", "kind": "Nozzle", "name": "Hardened steel",
+            "printer_id": x1_id, "nozzle_diameter_mm": 0.6, "installed": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{nozzle}");
+    assert_eq!(nozzle["nozzle_diameter_mm"], 0.6);
+    assert_eq!(nozzle["installed"], true);
+    assert!(nozzle["plate_surface"].is_null());
+
+    // A plate with its surface, a spare for the printer; older apps that
+    // send neither field still save.
+    let (status, plate) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "accessory", "kind": "Build plate", "name": "Cool plate",
+            "printer_id": x1_id, "plate_surface": "  Textured PEI  "
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plate}");
+    assert_eq!(plate["plate_surface"], "Textured PEI");
+    assert_eq!(plate["installed"], false);
+    assert!(plate["nozzle_diameter_mm"].is_null());
+
+    // Nothing is "on" no printer; a diameter is a real one.
+    let (status, loose) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({ "category": "accessory", "name": "Scraper", "installed": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{loose}");
+    assert_eq!(loose["installed"], false);
+    for bad in [0.0, -0.4, 25.0] {
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/equipment",
+            Some(json!({ "category": "equipment", "name": "Odd", "nozzle_diameter_mm": bad })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    // Editing keeps them, and can take them off.
+    let uri = format!("/equipment/{}", nozzle["id"].as_str().unwrap());
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        &uri,
+        Some(json!({
+            "category": "equipment", "kind": "Nozzle", "name": "Hardened steel",
+            "printer_id": x1_id, "nozzle_diameter_mm": 0.4, "installed": false
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["nozzle_diameter_mm"], 0.4);
+    assert_eq!(saved["installed"], false);
+    let (_, list) = call(&app, Method::GET, "/equipment", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 3);
 }
 
 /// A `multipart/form-data` upload: text fields, then an optional file.
@@ -3614,6 +4001,138 @@ async fn prints_logged_by_hand() {
 }
 
 #[tokio::test]
+async fn a_spool_is_not_used_up_without_a_word() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 40.0)),
+    )
+    .await;
+    let id = spool["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{id}/weight");
+    let left = || {
+        let (app, id) = (app.clone(), id.clone());
+        async move {
+            let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+            (
+                s["remaining_weight_g"].as_f64().unwrap(),
+                s["status"].clone(),
+            )
+        }
+    };
+
+    // More than the spool ever held is a slip of the finger, whoever asks.
+    for body in [
+        json!({ "kind": "print", "delta_g": -99999 }),
+        json!({ "kind": "print", "delta_g": -99999, "allow_empty": true }),
+        json!({ "kind": "quick_adjust", "delta_g": -1100.5 }),
+        json!({ "kind": "correction", "delta_g": -5000 }),
+        json!({ "kind": "weigh_in", "gross_reading_g": -1 }),
+    ] {
+        let (status, refused) = call(&app, Method::POST, &weight, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {refused}");
+    }
+    assert_eq!(left().await, (40.0, json!("sealed")));
+    let (_, prints) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(prints.as_array().unwrap().len(), 0);
+
+    // Asked to say first: more than is left is refused, with what is left.
+    for body in [
+        json!({ "kind": "print", "delta_g": -50, "allow_empty": false }),
+        json!({ "kind": "quick_adjust", "delta_g": -40.01, "allow_empty": false }),
+        // 250 g is the empty spool: at or under it there is nothing on it.
+        json!({ "kind": "weigh_in", "gross_reading_g": 250, "allow_empty": false }),
+        json!({ "kind": "weigh_in", "gross_reading_g": 100, "allow_empty": false }),
+    ] {
+        let (status, refused) = call(&app, Method::POST, &weight, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}: {refused}");
+        assert_eq!(refused["error"]["code"], "would_empty", "{refused}");
+        assert_eq!(refused["remaining_g"], 40.0);
+    }
+    assert_eq!(left().await, (40.0, json!("sealed")));
+    let (_, prints) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(
+        prints.as_array().unwrap().len(),
+        0,
+        "a refused print leaves none"
+    );
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(history.as_array().unwrap().len(), 1);
+
+    // Within what is left needs no asking, down to the last gram.
+    let (status, ok) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "quick_adjust", "delta_g": -10, "allow_empty": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(ok["spool"]["remaining_weight_g"], 30.0);
+    let (status, ok) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 275, "allow_empty": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(ok["spool"]["remaining_weight_g"], 25.0);
+
+    // "Yes, take the rest": the spool is used up, and the print says what
+    // was asked for.
+    let (status, done) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "print", "delta_g": -60, "print_name": "Last one", "allow_empty": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["spool"]["remaining_weight_g"], 0.0);
+    assert_eq!(done["spool"]["status"], "empty");
+    assert_eq!(done["event"]["delta_g"], -25.0);
+
+    // A script, a scale or an older app says nothing either way, and gets
+    // what it always did: what is there.
+    let (_, other) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "#0000ff", 40.0)),
+    )
+    .await;
+    let other = format!("/spools/{}/weight", other["id"].as_str().unwrap());
+    let (status, done) = call(
+        &app,
+        Method::POST,
+        &other,
+        Some(json!({ "kind": "quick_adjust", "delta_g": -50 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["spool"]["status"], "empty");
+    let (status, done) = call(
+        &app,
+        Method::POST,
+        &other,
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 100 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["spool"]["remaining_weight_g"], 0.0);
+}
+
+#[tokio::test]
 async fn prints_get_more_filaments_by_hand() {
     let pool = test_db().await;
     let app = app(pool).await;
@@ -3674,6 +4193,173 @@ async fn prints_get_more_filaments_by_hand() {
     assert_eq!(status, StatusCode::OK);
     let (status, _) = call(&app, Method::DELETE, &format!("/prints/{id}/slots/1"), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn several_filaments_logged_by_hand_as_one_print() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut ids = Vec::new();
+    for (color, hex, left) in [("Red", "#ff0000", 800.0), ("Blue", "#0000ff", 30.0)] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(color, hex, left)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let (red, blue) = (ids[0].clone(), ids[1].clone());
+    let left = |id: String| {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, &format!("/spools/{id}"), None)
+                .await
+                .1["remaining_weight_g"]
+                .as_f64()
+                .unwrap()
+        }
+    };
+
+    // Two colors, one print, each from its own spool.
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({
+            "name": " Two-tone vase ",
+            "filaments": [
+                { "spool_id": red, "grams": 120.456 },
+                { "spool_id": blue, "grams": 12 }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    assert_eq!(print["name"], "Two-tone vase");
+    let slots = print["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 2);
+    assert_eq!(slots[0]["status"], "logged");
+    assert_eq!(slots[0]["spool_id"], red.as_str());
+    assert_eq!(slots[0]["grams"], 120.46);
+    assert_eq!(slots[0]["filament_type"], "PETG");
+    assert_eq!(slots[1]["spool_id"], blue.as_str());
+    assert_eq!(left(red.clone()).await, 679.54);
+    assert_eq!(left(blue.clone()).await, 18.0);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let print_id = print["id"].as_str().unwrap().to_string();
+
+    // All or nothing: asked to say first, a spool that holds too little
+    // stops the whole print, and names itself.
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({
+            "filaments": [
+                { "spool_id": red, "grams": 50 },
+                { "spool_id": blue, "grams": 40 }
+            ],
+            "allow_empty": false
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["error"]["code"], "would_empty");
+    assert_eq!(refused["spool_id"], blue.as_str());
+    assert_eq!(refused["remaining_g"], 18.0);
+    assert_eq!(left(red.clone()).await, 679.54);
+    assert_eq!(left(blue.clone()).await, 18.0);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // What can't be a print: none, nothing, one spool twice, a spool that
+    // isn't there, or more than a spool ever held. None leaves a trace.
+    let gone = uuid::Uuid::new_v4().to_string();
+    for (filaments, expect) in [
+        (json!([]), StatusCode::BAD_REQUEST),
+        (
+            json!([{ "spool_id": red, "grams": 0 }]),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!([{ "spool_id": red, "grams": -5 }]),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!([{ "spool_id": red, "grams": 5 }, { "spool_id": red, "grams": 5 }]),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!([{ "spool_id": red, "grams": 5 }, { "spool_id": gone, "grams": 5 }]),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!([{ "spool_id": blue, "grams": 5 }, { "spool_id": red, "grams": 99999 }]),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/prints/by-hand",
+            Some(json!({ "filaments": filaments })),
+        )
+        .await;
+        assert_eq!(status, expect, "{filaments}: {body}");
+    }
+    assert_eq!(left(red.clone()).await, 679.54);
+    assert_eq!(left(blue.clone()).await, 18.0);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Said yes to (or not asked, as before): it takes what is there.
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({
+            "filaments": [{ "spool_id": blue, "grams": 40 }],
+            "allow_empty": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    assert_eq!(print["name"], "Untitled print");
+    let (_, after) = call(&app, Method::GET, &format!("/spools/{blue}"), None).await;
+    assert_eq!(after["remaining_weight_g"], 0.0);
+    assert_eq!(after["status"], "empty");
+
+    // Undoing one filament of several from its spool's history gives that
+    // one back and leaves the print, with the filament waiting.
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{red}/weight-events"),
+        None,
+    )
+    .await;
+    let event = history[0]["id"].as_i64().unwrap();
+    assert_eq!(history[0]["print_name"], "Two-tone vase");
+    let (status, undone) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{red}/weight"),
+        Some(json!({ "kind": "correction", "delta_g": 120.46, "undoes": event })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{undone}");
+    assert_eq!(undone["spool"]["remaining_weight_g"], 800.0);
+    let (status, print) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{print}");
+    assert_eq!(print["slots"][0]["status"], "pending");
+    assert_eq!(print["slots"][1]["status"], "logged");
+    // Deleting the print gives back the rest.
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{print_id}"), None).await;
+    assert!(status.is_success());
+    assert_eq!(left(red).await, 800.0);
 }
 
 /// Sends these requests at the same moment, each from its own task.
@@ -6003,6 +6689,88 @@ async fn a_share_reaches_only_its_own_location() {
     assert_eq!(photos.as_array().unwrap().len(), 0);
     let (_, still) = call(&alice, Method::GET, &loose_uri, None).await;
     assert_eq!(still["remaining_weight_g"], 400.0);
+}
+
+#[tokio::test]
+async fn a_viewer_gets_no_prices_and_stats_tell_shared_from_own() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (carol, _) = as_user(&pool, "carol").await;
+    let (_, shelf) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+    )
+    .await;
+    let shelf_id = shelf["id"].as_str().unwrap().to_string();
+    let mut body = new_spool("Black", "000", 800.0);
+    body["location_id"] = json!(shelf_id);
+    body["discounted"] = json!(true);
+    body["discount_note"] = json!("Black Friday");
+    body["vendor"] = json!("the shop");
+    // Two spools in one entry: both count.
+    body["spool_count"] = json!(2);
+    body["initial_weight_g"] = json!(2000);
+    body["remaining_weight_g"] = json!(1800);
+    let (status, spool) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    assert_eq!(spool["purchase_price"], 19.99);
+    let uri = format!("/spools/{}", spool["id"].as_str().unwrap());
+    let shares = format!("/locations/{shelf_id}/shares");
+    for (who, access) in [("bob", "view"), ("carol", "edit")] {
+        let (status, _) = call(
+            &alice,
+            Method::PUT,
+            &shares,
+            Some(json!({ "username": who, "access": access })),
+        )
+        .await;
+        assert!(status.is_success());
+    }
+
+    // Looking only: what Alice paid is not Bob's to see, in the list or alone.
+    let (_, seen) = call(&bob, Method::GET, &uri, None).await;
+    assert_eq!(seen["access"], "view");
+    assert_eq!(seen["owner_username"], "alice");
+    assert!(seen["purchase_price"].is_null(), "{seen}");
+    assert_eq!(seen["discounted"], false);
+    assert!(seen["discount_note"].is_null());
+    assert_eq!(seen["remaining_weight_g"], 1800.0);
+    let (_, list) = call(&bob, Method::GET, "/spools", None).await;
+    assert!(list[0]["purchase_price"].is_null(), "{list}");
+    // Someone who may edit it sends the whole spool back, price included.
+    let (_, seen) = call(&carol, Method::GET, &uri, None).await;
+    assert_eq!(seen["access"], "edit");
+    assert_eq!(seen["purchase_price"], 19.99);
+    assert_eq!(seen["discount_note"], "Black Friday");
+    // And Alice still sees her own.
+    let (_, own) = call(&alice, Method::GET, &uri, None).await;
+    assert_eq!(own["purchase_price"], 19.99);
+
+    // The totals say how much of what Bob sees is someone else's.
+    let (_, stats) = call(&bob, Method::GET, "/stats", None).await;
+    assert_eq!(stats["spools_in_stock"], 2);
+    assert_eq!(stats["shared_spools_in_stock"], 2);
+    assert_eq!(stats["remaining_kg"], 1.8);
+    assert_eq!(stats["shared_remaining_kg"], 1.8);
+    call(
+        &bob,
+        Method::POST,
+        "/spools",
+        Some(new_spool("White", "fff", 500.0)),
+    )
+    .await;
+    let (_, stats) = call(&bob, Method::GET, "/stats", None).await;
+    assert_eq!(stats["spools_in_stock"], 3);
+    assert_eq!(stats["shared_spools_in_stock"], 2);
+    assert_eq!(stats["remaining_kg"], 2.3);
+    assert_eq!(stats["shared_remaining_kg"], 1.8);
+    let (_, stats) = call(&alice, Method::GET, "/stats", None).await;
+    assert_eq!(stats["spools_in_stock"], 2);
+    assert_eq!(stats["shared_spools_in_stock"], 0);
+    assert_eq!(stats["shared_remaining_kg"], 0.0);
 }
 
 /// Several shares at different levels: each spool is judged by the share on

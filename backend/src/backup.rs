@@ -184,6 +184,8 @@ pub const TABLES: &[Table] = &[
             ("mcp_write", Kind::Bool),
             ("electricity_rate", Kind::Dec),
             ("humidity_alert_pct", Kind::Dec),
+            ("quick_deduct_1_g", Kind::Dec),
+            ("quick_deduct_2_g", Kind::Dec),
         ],
     },
     Table {
@@ -411,6 +413,9 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
             ("owner_id", Kind::Uuid),
+            ("nozzle_diameter_mm", Kind::Dec),
+            ("plate_surface", Kind::Text),
+            ("installed", Kind::Bool),
         ],
     },
     Table {

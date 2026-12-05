@@ -16,6 +16,7 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
         r#"
         WITH v AS (
             SELECT s.status, s.remaining_weight_g,
+                   (s.owner_id <> $1) AS shared,
                    (s.status NOT IN ('empty', 'archived')
                     AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock
             FROM spools s
@@ -32,6 +33,10 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
             coalesce(sum(CASE WHEN status NOT IN ('empty', 'archived')
                               THEN remaining_weight_g END), 0)      AS remaining_kg,
             count(CASE WHEN is_low_stock THEN 1 END)                        AS low_stock_count,
+            count(CASE WHEN shared AND status NOT IN ('empty', 'archived')
+                       THEN 1 END)                                          AS shared_spools_in_stock,
+            coalesce(sum(CASE WHEN shared AND status NOT IN ('empty', 'archived')
+                              THEN remaining_weight_g END), 0)      AS shared_remaining_kg,
             (SELECT low_stock_threshold_g FROM user_settings WHERE user_id = $1)
                                                                             AS low_stock_threshold_g
         FROM v
@@ -44,7 +49,8 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
     // the spool in use are still sealed.
     let several = format!(
         r#"
-        SELECT s.remaining_weight_g, s.initial_weight_g, s.spool_count
+        SELECT s.remaining_weight_g, s.initial_weight_g, s.spool_count,
+               (s.owner_id <> $1) AS shared
         FROM spools s
         WHERE {} IS NOT NULL
           AND s.spool_count > 1
@@ -60,8 +66,13 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
         );
         stats.spools_in_stock += extra;
         stats.spools_sealed += extra;
+        if r.shared {
+            stats.shared_spools_in_stock += extra;
+        }
     }
     stats.remaining_kg = (stats.remaining_kg / Decimal::ONE_THOUSAND)
+        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+    stats.shared_remaining_kg = (stats.shared_remaining_kg / Decimal::ONE_THOUSAND)
         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
     Ok(stats)
 }
@@ -74,6 +85,8 @@ struct Several {
     initial_weight_g: Decimal,
     #[sqlx(try_from = "i32")]
     spool_count: u32,
+    /// Someone else's spool, in a location shared with you.
+    shared: bool,
 }
 
 /// Filament one print slot took from a spool, with what's needed to group it.

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Location } from '#lib/api/types.ts';
-import { free, inTreeOrder, locationLabel, placeable, roomNote, withInsides } from './locations.ts';
+import {
+	free,
+	inTreeOrder,
+	locationLabel,
+	placeable,
+	roomFor,
+	roomNote,
+	withInsides
+} from './locations.ts';
 
 const loc = (name: string, access: Location['access'], owner: string | null = null): Location => ({
 	id: name,
@@ -59,5 +67,33 @@ describe('locations', () => {
 		expect(roomNote(box)).toBe(' · 1 free');
 		expect(roomNote({ ...box, spools_here: 5 })).toBe(' · full');
 		expect(roomNote(loc('Shelf', 'owner'))).toBe('');
+	});
+});
+
+describe('roomFor', () => {
+	const at = (capacity: number | null, here: number): Location => ({
+		...loc('L', 'owner'),
+		capacity,
+		spools_here: here
+	});
+
+	it('has room when nothing says how many fit, or they fit', () => {
+		expect(roomFor(at(null, 40))).toBe('room');
+		expect(roomFor(at(8, 7))).toBe('room');
+		expect(roomFor(at(1, 0))).toBe('room');
+		expect(roomFor(at(8, 8), 0)).toBe('room');
+	});
+
+	it('knows a slot for one spool that has one', () => {
+		expect(roomFor(at(1, 1))).toBe('slot_taken');
+		expect(roomFor(at(1, 2))).toBe('slot_taken');
+	});
+
+	it('is over when a shelf would hold more than it says', () => {
+		expect(roomFor(at(8, 8))).toBe('over');
+		expect(roomFor(at(8, 6), 3)).toBe('over');
+		expect(roomFor(at(8, 6), 2)).toBe('room');
+		// Several spools into an empty slot for one.
+		expect(roomFor(at(1, 0), 2)).toBe('over');
 	});
 });

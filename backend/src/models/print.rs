@@ -151,6 +151,30 @@ pub struct AssignSlot {
     /// The grams it used, for a slot that doesn't have them yet (or to
     /// correct a pending one). Alone, it only sets them.
     pub grams: Option<Decimal>,
+    /// `false`: refuse, with the code `would_empty`, when the spool holds
+    /// less than the slot's grams. Left out or `true`: take what's there.
+    #[serde(default)]
+    pub allow_empty: Option<bool>,
+}
+
+/// `POST /api/prints/by-hand`: a print logged without a slicer's file, of
+/// one filament or several.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ByHandPrint {
+    pub name: Option<String>,
+    pub filaments: Vec<ByHandFilament>,
+    /// As for `POST /api/spools/{id}/weight`: `false` refuses, with the code
+    /// `would_empty` and the `spool_id` it is about, when a spool holds less
+    /// than its grams.
+    #[serde(default)]
+    pub allow_empty: Option<bool>,
+}
+
+/// One filament of a print logged by hand: the spool and the grams it gave.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ByHandFilament {
+    pub spool_id: Uuid,
+    pub grams: Decimal,
 }
 
 /// `PUT /api/slicer-profiles`: this slicer preset is this filament.

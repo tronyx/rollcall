@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError } from '#lib/api/client.ts';
+	import { api, ApiError, latestOnly, SUPERSEDED } from '#lib/api/client.ts';
 	import type {
 		Brand,
 		CustomField,
@@ -17,7 +17,11 @@
 		SpoolFilter,
 		SpoolStatus
 	} from '#lib/api/types.ts';
-	import { inTreeOrder, locationLabel } from '#lib/util/locations.ts';
+	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
+	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
+	import MoveDialog from '#lib/components/MoveDialog.svelte';
+	import RefillDialog from '#lib/components/RefillDialog.svelte';
+	import { session } from '#lib/state/session.svelte.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
@@ -75,15 +79,43 @@
 	// Only the spools due for drying, from the banner.
 	let dryOnly = $state(false);
 	const dueForDrying = $derived(spools.filter((s) => s.needs_drying).length);
+	// Whose spools show: all you can see, only yours, or only the ones other
+	// people shared with you. Kept for the visit, like the drying filter.
+	let whose = $state<'' | 'mine' | 'shared'>('');
+	const mineCount = $derived(spools.filter((s) => !s.owner_username).length);
+	const sharedCount = $derived(spools.length - mineCount);
+	$effect(() => {
+		// Nothing shared (any more): the filter has nothing to tell apart.
+		if (sharedCount === 0 && whose !== '') whose = '';
+	});
 	const shown = $derived(
 		sortSpools(
 			spools.filter(
-				(s) => (!hue || colorFamily(s.color_hex) === hue) && (!dryOnly || s.needs_drying)
+				(s) =>
+					(!hue || colorFamily(s.color_hex) === hue) &&
+					(!dryOnly || s.needs_drying) &&
+					(whose === '' || (whose === 'mine') === !s.owner_username)
 			),
 			sort
 		)
 	);
-	const narrowed = $derived(filtering(filter) || !!hue || dryOnly);
+	// Yours first, then each person's who shared some with you, so it is
+	// plain whose a spool is. One group needs no heading.
+	const groups = $derived.by(() => {
+		const mine = shown.filter((s) => !s.owner_username);
+		const owners = [...new Set(shown.map((s) => s.owner_username).filter((o) => o !== null))];
+		const out: { key: string; title: string; spools: Spool[] }[] = [];
+		if (mine.length) out.push({ key: '', title: 'Your spools', spools: mine });
+		for (const o of owners.sort((a, b) => a.localeCompare(b))) {
+			out.push({
+				key: o,
+				title: `Shared with you by ${o}`,
+				spools: shown.filter((s) => s.owner_username === o)
+			});
+		}
+		return out;
+	});
+	const narrowed = $derived(filtering(filter) || !!hue || dryOnly || whose !== '');
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	// Whether the list has loaded at least once: a failed load is not an empty
@@ -108,23 +140,33 @@
 		'users'
 	];
 
+	// Only the newest search counts: a slower answer to what was typed
+	// before must not replace the answer to what is typed now, and the
+	// request it belonged to is dropped.
+	const newestSpools = latestOnly();
+
 	async function loadSpools(f: SpoolFilter) {
 		try {
-			spools = await api.spools(f);
+			const r = await newestSpools((signal) => api.spools(f, { signal }));
+			// A newer load is on its way and finishes the job.
+			if (r === SUPERSEDED) return;
+			spools = r;
 			error = null;
 			loaded = true;
 		} catch (e) {
 			// What was last loaded stays on the page.
 			error = e instanceof ApiError ? e.message : 'Could not load spools.';
-		} finally {
-			loading = false;
 		}
+		loading = false;
 	}
 
 	async function retry() {
 		retrying = true;
-		await loadSpools($state.snapshot(filter) as SpoolFilter);
-		retrying = false;
+		try {
+			await loadSpools($state.snapshot(filter) as SpoolFilter);
+		} finally {
+			retrying = false;
+		}
 		if (!error) {
 			refreshStats();
 			loadLookups().catch(() => {});
@@ -246,6 +288,69 @@
 		}
 	}
 
+	// "Buy again" for a used-up spool, from its card or the reorder list.
+	let refillFor = $state<Spool | null>(null);
+	let refillOpen = $state(false);
+	let reorderBusy = $state<string | null>(null);
+	function buyAgain(s: Spool) {
+		refillFor = s;
+		refillOpen = true;
+	}
+
+	/** From the reorder list: the newest spool of the filament is what's bought again. */
+	async function buyAgainFilament(r: Reorder) {
+		reorderBusy = r.filament_id;
+		error = null;
+		try {
+			const all = await api.spools({ include_empty: true });
+			const of = all
+				.filter((s) => s.filament_id === r.filament_id && s.access === 'owner')
+				.sort((a, b) => b.created_at.localeCompare(a.created_at));
+			if (of.length) buyAgain(of[0]);
+			else error = `There's no spool of ${r.name} left to copy. Add it with "Add spool".`;
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not load that filament.';
+		} finally {
+			reorderBusy = null;
+		}
+	}
+
+	// A print of several filaments, opened from a card.
+	let severalFor = $state<string | null>(null);
+	let severalOpen = $state(false);
+
+	// A batch move into a location that is full: asked about first.
+	let moveAsk = $state<{ to: Location; adding: number } | null>(null);
+	let swapSpool = $state<Spool | null>(null);
+	let swapTo = $state<Location | null>(null);
+	let swapOpen = $state(false);
+
+	function batchMove(v: string) {
+		const to = v === 'none' ? null : v;
+		const l = to ? (locations.find((x) => x.id === to) ?? null) : null;
+		moveAsk = null;
+		if (l) {
+			const coming = pickedSpools.filter((s) => s.location_id !== l.id);
+			const adding = coming.reduce((n, s) => n + Math.max(1, s.spools_left), 0);
+			const room = roomFor(l, adding);
+			// One spool into a taken slot: swap it, or move the other out.
+			if (room === 'slot_taken' && coming.length === 1) {
+				swapSpool = coming[0];
+				swapTo = l;
+				swapOpen = true;
+				return;
+			}
+			if (room !== 'room') {
+				moveAsk = { to: l, adding };
+				return;
+			}
+		}
+		applyBatch(
+			{ action: 'move', location_id: to },
+			l ? `Moved to ${l.name}:` : 'Took out of their location:'
+		);
+	}
+
 	function onChanged(updated: Spool) {
 		spools = spools.map((s) => (s.id === updated.id ? updated : s));
 		refreshStats();
@@ -260,12 +365,28 @@
 		spools = [created, ...spools];
 		refreshStats();
 		loadLookups().catch(() => {});
+		loadReorders();
 	}
+
+	/** Something changed several spools at once: show them as they are now. */
+	function reloadAll() {
+		loadSpools($state.snapshot(filter) as SpoolFilter);
+		refreshStats();
+		loadLookups().catch(() => {});
+		loadReorders();
+	}
+
+	// A viewer who owns nothing isn't told the spools are theirs.
+	const heading = $derived(
+		loaded && sharedCount > 0 && mineCount === 0 && !filtering(filter)
+			? 'Spools shared with you'
+			: 'Your spools'
+	);
 </script>
 
 <svelte:window
 	onkeydown={(e) => {
-		if (typing(e) || addOpen || orderOpen) return;
+		if (typing(e) || addOpen || orderOpen || refillOpen || severalOpen || swapOpen) return;
 		if (e.key === 'n') {
 			e.preventDefault();
 			addOpen = true;
@@ -280,7 +401,7 @@
 </svelte:head>
 
 <div class="mb-4 flex items-center justify-between gap-2">
-	<h1 class="text-xl font-bold tracking-tight">Your spools</h1>
+	<h1 class="text-xl font-bold tracking-tight">{heading}</h1>
 	<div class="flex items-center gap-2">
 		<CameraScanButton
 			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
@@ -328,6 +449,14 @@
 						<span class="text-orange-800/80 dark:text-orange-200/80">
 							{r.spools_left} of {r.reorder_below} left
 						</span>
+						<button
+							type="button"
+							class="tap-pad ml-auto shrink-0 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
+							disabled={reorderBusy !== null}
+							onclick={() => buyAgainFilament(r)}
+						>
+							{reorderBusy === r.filament_id ? 'Opening…' : 'Buy again'}
+						</button>
 					</li>
 				{/each}
 			</ul>
@@ -359,6 +488,24 @@
 			fields={customFields}
 		>
 			{#snippet actions()}
+				{#if sharedCount > 0}
+					<!-- Whose spools: yours, or the ones other people share with you. -->
+					<div class="flex gap-1" role="group" aria-label="Whose spools">
+						{#each [{ v: '', label: 'All' }, { v: 'mine', label: `Yours ${mineCount}` }, { v: 'shared', label: `Shared with you ${sharedCount}` }] as const as o (o.v)}
+							<button
+								type="button"
+								aria-pressed={whose === o.v}
+								onclick={() => (whose = o.v)}
+								class="rounded-lg px-3 py-1 text-xs font-medium whitespace-nowrap ring-1 ring-slate-300 dark:ring-slate-700 {whose ===
+								o.v
+									? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+									: 'text-slate-700 dark:text-slate-200'}"
+							>
+								{o.label}
+							</button>
+						{/each}
+					</div>
+				{/if}
 				{#if spools.length}
 					<button
 						type="button"
@@ -425,46 +572,70 @@
 			{/if}
 		</div>
 	{:else}
-		{#if compact}
-			<div
-				class="mb-[calc(1.5rem+env(safe-area-inset-bottom))] overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 sm:mb-0 dark:bg-slate-900 dark:ring-slate-800"
-			>
-				<!-- Column names, lined up with SpoolRow's columns. Each row already says
-				     what its values are, so a screen reader skips these. -->
-				<div
-					class="flex items-center gap-3 border-b border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-800 dark:text-slate-400"
-					aria-hidden="true"
-				>
-					{#if selecting}<span class="w-5 shrink-0"></span>{/if}
-					<span class="w-6 shrink-0"></span>
-					<span class="min-w-0 flex-1">Spool</span>
-					<span class="hidden w-20 shrink-0 sm:block">Status</span>
-					<span class="hidden w-16 shrink-0 text-right md:block">Length</span>
-					<span class="w-24 shrink-0 text-right">Left</span>
-				</div>
-				<ul class="divide-y divide-slate-100 dark:divide-slate-800">
-					{#each shown as spool (spool.id)}
-						<SpoolRow {spool} {selecting} selected={picked.includes(spool.id)} onSelect={pick} />
-					{/each}
-				</ul>
-			</div>
-		{:else}
-			<!-- On a phone the Add button floats over the bottom corner: the room
-			     below (with the layout's own) lets the last card's buttons clear it. -->
-			<div
-				class="grid grid-cols-1 gap-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:grid-cols-2 sm:pb-0 lg:grid-cols-3"
-			>
-				{#each shown as spool (spool.id)}
-					<SpoolCard
-						{spool}
-						{onChanged}
-						{selecting}
-						selected={picked.includes(spool.id)}
-						onSelect={pick}
-					/>
-				{/each}
-			</div>
-		{/if}
+		<!-- On a phone the Add button floats over the bottom corner: the room
+		     below (with the layout's own) lets the last card's buttons clear it. -->
+		<div class="space-y-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-0">
+			{#each groups as g (g.key)}
+				<section aria-label={g.title}>
+					{#if groups.length > 1 || g.key}
+						<h2
+							class="mb-2 flex items-baseline gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200"
+						>
+							{g.title}
+							<span class="font-normal text-slate-500 tabular-nums dark:text-slate-400">
+								{g.spools.length}
+							</span>
+						</h2>
+					{/if}
+					{#if compact}
+						<div
+							class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
+						>
+							<!-- Column names, lined up with SpoolRow's columns. Each row already says
+							     what its values are, so a screen reader skips these. -->
+							<div
+								class="flex items-center gap-3 border-b border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-800 dark:text-slate-400"
+								aria-hidden="true"
+							>
+								{#if selecting}<span class="w-5 shrink-0"></span>{/if}
+								<span class="w-6 shrink-0"></span>
+								<span class="min-w-0 flex-1">Spool</span>
+								<span class="hidden w-20 shrink-0 sm:block">Status</span>
+								<span class="hidden w-16 shrink-0 text-right md:block">Length</span>
+								<span class="w-24 shrink-0 text-right">Left</span>
+							</div>
+							<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+								{#each g.spools as spool (spool.id)}
+									<SpoolRow
+										{spool}
+										{selecting}
+										selected={picked.includes(spool.id)}
+										onSelect={pick}
+									/>
+								{/each}
+							</ul>
+						</div>
+					{:else}
+						<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+							{#each g.spools as spool (spool.id)}
+								<SpoolCard
+									{spool}
+									{onChanged}
+									{selecting}
+									selected={picked.includes(spool.id)}
+									onSelect={pick}
+									onBuyAgain={buyAgain}
+									onLogSeveral={(s) => {
+										severalFor = s.id;
+										severalOpen = true;
+									}}
+								/>
+							{/each}
+						</div>
+					{/if}
+				</section>
+			{/each}
+		</div>
 	{/if}
 </div>
 
@@ -507,6 +678,39 @@
 			{#if batchNote}
 				<p class="text-sm text-slate-700 dark:text-slate-200" role="alert">{batchNote}</p>
 			{/if}
+			{#if moveAsk}
+				<!-- More than the location says it holds: a word first, then as you say. -->
+				<Notice kind="warning">
+					<p class="mb-2">
+						{moveAsk.to.name} holds {moveAsk.to.capacity} and has {moveAsk.to.spools_here}: {moveAsk.adding ===
+						1
+							? 'this one makes'
+							: `these ${moveAsk.adding} make`}
+						{moveAsk.to.spools_here + moveAsk.adding}.
+					</p>
+					<div class="flex flex-wrap gap-2">
+						<button
+							type="button"
+							disabled={batchBusy}
+							class="rounded-lg bg-orange-700 px-3 py-1.5 font-semibold text-white disabled:opacity-50"
+							onclick={() => {
+								const to = moveAsk!.to;
+								moveAsk = null;
+								applyBatch({ action: 'move', location_id: to.id }, `Moved to ${to.name}:`);
+							}}
+						>
+							Move anyway
+						</button>
+						<button
+							type="button"
+							class="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+							onclick={() => (moveAsk = null)}
+						>
+							Cancel
+						</button>
+					</div>
+				</Notice>
+			{/if}
 			<div class="flex flex-wrap items-center gap-2">
 				<select
 					aria-label="Move the selected spools to"
@@ -515,18 +719,12 @@
 					onchange={(e) => {
 						const v = e.currentTarget.value;
 						e.currentTarget.value = '';
-						if (!v) return;
-						const to = v === 'none' ? null : v;
-						const name = to ? locations.find((l) => l.id === to)?.name : null;
-						applyBatch(
-							{ action: 'move', location_id: to },
-							name ? `Moved to ${name}:` : 'Took out of their location:'
-						);
+						if (v) batchMove(v);
 					}}
 				>
 					<option value="">Move to…</option>
 					{#each inTreeOrder(locations.filter((l) => l.access !== 'view')) as { location: l } (l.id)}
-						<option value={l.id}>{locationLabel(l, locations)}</option>
+						<option value={l.id}>{locationLabel(l, locations)}{roomNote(l)}</option>
 					{/each}
 					<option value="none">No location</option>
 				</select>
@@ -612,5 +810,19 @@
 	{onCreated}
 	{onMerged}
 	onImportOrder={() => (orderOpen = true)}
+	onBuyAgain={buyAgain}
 />
 <OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
+<RefillDialog bind:open={refillOpen} spool={refillFor} {onCreated} onMerged={reloadAll} />
+<LogPrintDialog bind:open={severalOpen} spoolId={severalFor} onLogged={reloadAll} />
+<MoveDialog
+	bind:open={swapOpen}
+	spool={swapSpool}
+	to={swapTo}
+	{locations}
+	onMoved={() => {
+		batchNote = swapTo ? `Moved to ${swapTo.name}.` : null;
+		picked = [];
+		reloadAll();
+	}}
+/>

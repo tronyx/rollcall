@@ -3,7 +3,7 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     gcode,
-    models::{AssignSlot, Print, PrintFilter, SlicerProfile, UpdatePrint},
+    models::{AssignSlot, ByHandPrint, Print, PrintFilter, SlicerProfile, UpdatePrint},
     repo::{activity, prints, projects},
 };
 use axum::{
@@ -33,6 +33,7 @@ const TURN_WAIT: Duration = Duration::from_secs(30);
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/prints", get(list).post(create))
+        .route("/prints/by-hand", post(by_hand))
         .route("/prints/{id}", get(show).put(update).delete(remove))
         .route("/prints/{id}/slots", post(add_slot))
         .route("/prints/{id}/slots/{slot}", put(assign).delete(remove_slot))
@@ -154,6 +155,18 @@ async fn read_gcode(mut body: Body, max: u64) -> AppResult<String> {
     }
     kept.finish()
         .map_err(|e| AppError::TooLarge(format!("That isn't a print Rollcall can read: {e}.")))
+}
+
+/// `POST /api/prints/by-hand`: logs a print without a slicer's file, with
+/// one filament or several, each from its own spool. All or nothing.
+async fn by_hand(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<ByHandPrint>,
+) -> AppResult<(StatusCode, Json<Print>)> {
+    let print = prints::log_several_by_hand(&s.pool, me.id, &body).await?;
+    activity::print(&s.pool, me.id, Some(me.id), &print, "logged by hand").await;
+    Ok((StatusCode::CREATED, Json(print)))
 }
 
 async fn list(

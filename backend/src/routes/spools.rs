@@ -3,8 +3,9 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        BatchAction, BatchFailure, BatchResult, CreateSpool, PhotoOwner, SpoolBatch, SpoolFilter,
-        SpoolView, UpdateSpool, WeightAdjustment, WeightEvent, WeightEventKind,
+        BatchAction, BatchFailure, BatchResult, CreateSpool, MoveSpool, MovedSpools, PhotoOwner,
+        SpoolBatch, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
+        WeightEventKind,
     },
     repo::{
         activity::{self, Action},
@@ -28,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/spools/batch", post(batch))
         .route("/spools/{id}", get(show).put(update).delete(remove))
         .route("/spools/{id}/favorite", put(favorite))
+        .route("/spools/{id}/move", post(move_to))
         .route("/spools/{id}/weight", post(adjust_weight))
         .route("/spools/{id}/weight-events", get(history))
         .route("/spools/{id}/duplicates", get(duplicates))
@@ -163,6 +165,25 @@ async fn favorite(
     Ok(Json(
         spools::set_favorite(&s.pool, me.id, id, body.favorite).await?,
     ))
+}
+
+/// `POST /api/spools/{id}/move`: puts the spool in a location and, when
+/// asked, moves the spools already there out of its way (to where it came
+/// from, or somewhere else) in the same step, all or nothing.
+async fn move_to(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MoveSpool>,
+) -> AppResult<Json<MovedSpools>> {
+    let (moved, befores) = spools::move_spool(&s.pool, me.id, id, body).await?;
+    let afters = std::iter::once(&moved.spool).chain(&moved.moved_out);
+    for (before, after) in befores.iter().zip(afters) {
+        if let Some((action, detail)) = activity::changes(before, after) {
+            activity::spool(&s.pool, Some(me.id), after, action, Some(detail)).await;
+        }
+    }
+    Ok(Json(moved))
 }
 
 /// The most spools one batch changes.

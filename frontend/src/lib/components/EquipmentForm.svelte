@@ -9,7 +9,7 @@
 		Printer
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
-	import { KIND_SUGGESTIONS } from '#lib/util/equipment.ts';
+	import { KIND_SUGGESTIONS, partKind } from '#lib/util/equipment.ts';
 	import { untrack } from 'svelte';
 
 	let {
@@ -44,6 +44,9 @@
 		brand_name: start?.brand_name ?? '',
 		model: start?.model ?? '',
 		printer_id: start?.printer_id ?? untrack(() => printerId),
+		installed: start?.installed ?? false,
+		nozzle_diameter_mm: (start?.nozzle_diameter_mm ?? null) as number | null,
+		plate_surface: start?.plate_surface ?? '',
 		quantity: (start?.quantity ?? 1) as number | null,
 		retired: start?.retired ?? false,
 		acquisition: (start?.acquisition ?? 'bought') as AcquisitionKind,
@@ -58,6 +61,10 @@
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 	let confirmDelete = $state(false);
+
+	// A nozzle has a size and a plate has a surface; other things have neither.
+	const part = $derived(partKind(form));
+	const onPrinter = $derived(printers.find((p) => p.id === form.printer_id) ?? null);
 
 	const blank = (v: string) => (v.trim() === '' ? null : v.trim());
 	const num = (v: number | null | undefined) =>
@@ -77,6 +84,11 @@
 			name: form.name.trim(),
 			brand_name: blank(form.brand_name),
 			printer_id: form.printer_id || null,
+			installed: !!form.printer_id && form.installed,
+			// A field that isn't showing keeps what was saved, so a typo in the kind loses nothing.
+			nozzle_diameter_mm:
+				part === 'nozzle' ? num(form.nozzle_diameter_mm) : (item?.nozzle_diameter_mm ?? null),
+			plate_surface: part === 'plate' ? blank(form.plate_surface) : (item?.plate_surface ?? null),
 			model: blank(form.model),
 			quantity: num(form.quantity) ?? 1,
 			retired: form.retired,
@@ -156,9 +168,9 @@
 		<input type="text" bind:value={form.model} class={input} />
 	</label>
 	<label>
-		<span class={label}>For printer</span>
+		<span class={label}>Printer</span>
 		<select bind:value={form.printer_id} class={input}>
-			<option value="">Any printer</option>
+			<option value="">Any printer, or none</option>
 			{#each printers as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 		</select>
 	</label>
@@ -173,6 +185,69 @@
 			class={input}
 		/>
 	</label>
+	{#if onPrinter}
+		<fieldset class="col-span-2">
+			<legend class={label}>Where is it?</legend>
+			<div class="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+				<label class="tap-pad flex items-center gap-2">
+					<input
+						type="radio"
+						name="installed"
+						class="size-4 accent-orange-600"
+						checked={form.installed}
+						onchange={() => (form.installed = true)}
+					/>
+					On {onPrinter.name} now
+				</label>
+				<label class="tap-pad flex items-center gap-2">
+					<input
+						type="radio"
+						name="installed"
+						class="size-4 accent-orange-600"
+						checked={!form.installed}
+						onchange={() => (form.installed = false)}
+					/>
+					A spare, or just fits it
+				</label>
+			</div>
+		</fieldset>
+	{/if}
+	{#if part === 'nozzle'}
+		<label class="col-span-2 sm:col-span-1">
+			<span class={label}>Nozzle size (mm)</span>
+			<input
+				type="number"
+				inputmode="decimal"
+				min="0.05"
+				max="10"
+				step="0.05"
+				list="nozzle-sizes"
+				placeholder="0.4"
+				bind:value={form.nozzle_diameter_mm}
+				class={input}
+			/>
+			<datalist id="nozzle-sizes">
+				{#each [0.2, 0.4, 0.6, 0.8] as d (d)}<option value={d}></option>{/each}
+			</datalist>
+		</label>
+	{:else if part === 'plate'}
+		<label class="col-span-2 sm:col-span-1">
+			<span class={label}>Plate surface</span>
+			<input
+				type="text"
+				maxlength="80"
+				list="plate-surfaces"
+				placeholder="Textured PEI"
+				bind:value={form.plate_surface}
+				class={input}
+			/>
+			<datalist id="plate-surfaces">
+				{#each ['Textured PEI', 'Smooth PEI', 'Cool plate', 'Engineering plate', 'High temp plate', 'Glass', 'Garolite (G10)'] as v (v)}
+					<option value={v}></option>
+				{/each}
+			</datalist>
+		</label>
+	{/if}
 	<AcquisitionFields
 		bind:acquisition={form.acquisition}
 		bind:date={form.acquired_on}

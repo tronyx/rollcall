@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { applyPrefs } from '#lib/state/prefs.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location } from '#lib/api/types.ts';
@@ -54,8 +55,11 @@
 				humidity_alert_pct:
 					settings.humidity_alert_pct === null || String(settings.humidity_alert_pct).trim() === ''
 						? null
-						: Number(settings.humidity_alert_pct)
+						: Number(settings.humidity_alert_pct),
+				quick_deduct_1_g: Number(settings.quick_deduct_1_g) || null,
+				quick_deduct_2_g: Number(settings.quick_deduct_2_g) || null
 			});
+			applyPrefs(settings);
 			saved = true;
 		} catch (err) {
 			error =
@@ -243,6 +247,31 @@
 								class={input}
 							/>
 						</label>
+						<fieldset class="flex items-end gap-2">
+							<legend class={label}>Quick deduct buttons (g)</legend>
+							<input
+								type="number"
+								inputmode="decimal"
+								min="0.1"
+								max="5000"
+								step="0.1"
+								required
+								aria-label="First quick deduct amount, in grams"
+								bind:value={settings.quick_deduct_1_g}
+								class="{input} w-24"
+							/>
+							<input
+								type="number"
+								inputmode="decimal"
+								min="0.1"
+								max="5000"
+								step="0.1"
+								required
+								aria-label="Second quick deduct amount, in grams"
+								bind:value={settings.quick_deduct_2_g}
+								class="{input} w-24"
+							/>
+						</fieldset>
 						<button
 							type="submit"
 							disabled={saving}
@@ -261,7 +290,9 @@
 						The currency is used for new spools that don't name one, and for electricity. With a
 						rate per kWh and each printer's watts (on the Printers page), prints show what they cost
 						in power. With a humidity limit, a spool whose reading goes over it is told through your
-						notifications; leave it empty for none.
+						notifications; leave it empty for none. The quick deduct buttons are the two amounts on
+						every spool, such as −10g and −50g: set them to what your prints usually take. They are
+						yours alone.
 					</p>
 					{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
 							{error}
