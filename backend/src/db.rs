@@ -734,6 +734,16 @@ impl Db {
         }
     }
 
+    /// The pool's connections now: open, idle among those, and the most
+    /// it opens. For the metrics.
+    pub fn pool_stats(&self) -> (u32, usize, u32) {
+        match self {
+            Db::Pg(p) => (p.size(), p.num_idle(), p.options().get_max_connections()),
+            Db::Sqlite(p) => (p.size(), p.num_idle(), p.options().get_max_connections()),
+            Db::MySql(p) => (p.size(), p.num_idle(), p.options().get_max_connections()),
+        }
+    }
+
     pub async fn begin(&self) -> Result<Tx, sqlx::Error> {
         Ok(match self {
             Db::Pg(p) => Tx::Pg(p.begin().await?),

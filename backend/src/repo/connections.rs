@@ -30,13 +30,19 @@ impl Stored {
     pub fn has_secret(&self) -> bool {
         self.secret.as_deref().is_some_and(|s| !s.is_empty())
     }
+
+    /// With the secret as it was typed (it may be stored encrypted).
+    fn opened(mut self) -> Self {
+        self.secret = crate::secrets::open_opt(self.secret);
+        self
+    }
 }
 
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
                        c.secret, c.enabled";
 
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
-    Ok(pool
+    let rows: Vec<Stored> = pool
         .all(
             q(format!(
                 "SELECT {COLUMNS} FROM printer_connections c \
@@ -44,11 +50,12 @@ pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
             ))
             .bind(me),
         )
-        .await?)
+        .await?;
+    Ok(rows.into_iter().map(Stored::opened).collect())
 }
 
 pub async fn get(pool: &Db, printer_id: Uuid) -> AppResult<Option<Stored>> {
-    Ok(pool
+    let row: Option<Stored> = pool
         .opt(
             q(format!(
                 "SELECT {COLUMNS} FROM printer_connections c \
@@ -56,17 +63,19 @@ pub async fn get(pool: &Db, printer_id: Uuid) -> AppResult<Option<Stored>> {
             ))
             .bind(printer_id),
         )
-        .await?)
+        .await?;
+    Ok(row.map(Stored::opened))
 }
 
 /// Every connection that's turned on, for starting them all.
 pub async fn enabled(pool: &Db) -> AppResult<Vec<Stored>> {
-    Ok(pool
+    let rows: Vec<Stored> = pool
         .all(q(format!(
             "SELECT {COLUMNS} FROM printer_connections c \
              JOIN printers p ON p.id = c.printer_id WHERE c.enabled"
         )))
-        .await?)
+        .await?;
+    Ok(rows.into_iter().map(Stored::opened).collect())
 }
 
 async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
@@ -103,6 +112,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
         .as_ref()
         .is_some_and(|e| e.kind() == Some(input.kind) && e.host.trim().eq_ignore_ascii_case(&host));
     let keeps_secret = same_printer && existing.as_ref().is_some_and(Stored::has_secret);
+    // As it is stored: encrypted when `SECRET_KEY` is set.
+    let secret = crate::secrets::seal_opt(secret);
     match input.kind {
         ConnectionKind::Bambu => {
             if serial.is_none() {

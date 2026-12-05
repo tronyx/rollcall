@@ -25,7 +25,9 @@
 			mqtt_host: i.mqtt_host,
 			mqtt_port: i.mqtt_port,
 			mqtt_username: i.mqtt_username,
-			mqtt_prefix: i.mqtt_prefix
+			mqtt_prefix: i.mqtt_prefix,
+			mqtt_tls: i.mqtt_tls,
+			mqtt_ca: i.mqtt_ca ?? ''
 		};
 		smtpPassword = '';
 		mqttPassword = '';
@@ -35,7 +37,13 @@
 		try {
 			const i = await api.integrations();
 			// Only the status: what's being typed stays.
-			if (saved) saved = { ...saved, mqtt_status: i.mqtt_status };
+			if (saved)
+				saved = {
+					...saved,
+					mqtt_status: i.mqtt_status,
+					secrets_encrypted: i.secrets_encrypted,
+					secrets_unreadable: i.secrets_unreadable
+				};
 			else show(i);
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load these settings.';
@@ -67,6 +75,8 @@
 					...form,
 					smtp_port: form.smtp_port || null,
 					mqtt_port: form.mqtt_port || null,
+					// An empty box takes the saved certificate out.
+					mqtt_ca: form.mqtt_ca ?? '',
 					...(smtpPassword ? { smtp_password: smtpPassword } : {}),
 					...(mqttPassword ? { mqtt_password: mqttPassword } : {})
 				})
@@ -110,6 +120,15 @@
 {/if}
 
 {#if form && saved}
+	{#if saved.secrets_unreadable > 0}
+		<Notice kind="warning" class="mb-3">
+			{saved.secrets_unreadable === 1
+				? 'One saved password or token'
+				: `${saved.secrets_unreadable} saved passwords and tokens`} can't be read, because this server's
+			<code>SECRET_KEY</code> is missing or not the one they were saved with. Start Rollcall with the
+			old key again, or type them in again here, under Notifications, AI and each printer's connection.
+		</Notice>
+	{/if}
 	<form onsubmit={save} class="space-y-5">
 		<fieldset class="grid gap-3 sm:grid-cols-3">
 			<legend class="mb-2 text-sm font-semibold">Mail server (SMTP)</legend>
@@ -137,7 +156,7 @@
 				<select class={input} bind:value={form.smtp_security}>
 					<option value="starttls">STARTTLS</option>
 					<option value="tls">TLS</option>
-					<option value="none">None (local relay)</option>
+					<option value="none">None (not encrypted)</option>
 				</select>
 			</label>
 			<label>
@@ -162,6 +181,12 @@
 					placeholder="Rollcall <rollcall@example.com>"
 				/>
 			</label>
+			{#if form.smtp_security === 'none'}
+				<Notice kind="warning" class="sm:col-span-3">
+					With no security, mail and the password above cross the network as plain text that others
+					on the way can read. Only pick this for a relay on this machine or your own network.
+				</Notice>
+			{/if}
 		</fieldset>
 
 		<fieldset class="grid gap-3 sm:grid-cols-3">
@@ -189,9 +214,45 @@
 						min="1"
 						max="65535"
 						bind:value={form.mqtt_port}
-						placeholder="1883"
+						placeholder={form.mqtt_tls === 'off' ? '1883' : '8883'}
 					/>
 				</label>
+				<label class="sm:col-span-3">
+					<span class={label}>Encryption (TLS)</span>
+					<select class={input} bind:value={form.mqtt_tls}>
+						<option value="off">Off</option>
+						<option value="on">On</option>
+						<option value="insecure">
+							On, without checking the broker's certificate (not safe)
+						</option>
+					</select>
+				</label>
+				{#if form.mqtt_tls === 'off'}
+					<p class="text-xs text-slate-500 dark:text-slate-400 sm:col-span-3">
+						Without encryption the username, password and everything published cross the network as
+						plain text. Fine on one machine or a network you trust.
+					</p>
+				{:else if form.mqtt_tls === 'insecure'}
+					<Notice kind="warning" class="sm:col-span-3">
+						The link is encrypted, but Rollcall takes any certificate, so someone on the network
+						could pose as your broker and read the password. Better: turn checking on and paste the
+						broker's certificate authority below.
+					</Notice>
+				{:else}
+					<label class="sm:col-span-3">
+						<span class={label}>Certificate authority (PEM, optional)</span>
+						<textarea
+							class="{input} font-mono text-xs"
+							rows="4"
+							spellcheck="false"
+							bind:value={form.mqtt_ca}
+							placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+						<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+							Only for a broker with a certificate of your own making. Leave empty for one from a
+							public authority, like Let's Encrypt.
+						</span>
+					</label>
+				{/if}
 				<label>
 					<span class={label}>Username</span>
 					<input class={input} bind:value={form.mqtt_username} autocomplete="off" />
@@ -213,7 +274,8 @@
 				<p class="text-xs text-slate-500 dark:text-slate-400 sm:col-span-3">
 					With the Mosquitto add-on, use your Home Assistant's address, port 1883, and a Home
 					Assistant user. The sensors show up under Settings › Devices › MQTT as “Rollcall” and each
-					account's name.
+					account's name, and turn unavailable while Rollcall is away. Each account can also have
+					humidity sensors and scales read from the broker, under Notifications.
 				</p>
 			{/if}
 		</fieldset>
@@ -230,5 +292,10 @@
 				<span class="text-sm text-emerald-700 dark:text-emerald-400" role="status">{notice}</span>
 			{/if}
 		</div>
+		<p class="text-xs text-slate-500 dark:text-slate-400">
+			{saved.secrets_encrypted
+				? 'The passwords and tokens saved here, for notifications, AI and printers are encrypted in the database with this server’s SECRET_KEY.'
+				: 'The passwords and tokens saved here are kept in the database as they are. Set SECRET_KEY on the server to encrypt them.'}
+		</p>
 	</form>
 {/if}

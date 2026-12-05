@@ -492,6 +492,8 @@ export interface AppSettings {
 	default_currency: string;
 	/** What a kWh costs, in `default_currency`; null leaves power out of costs. */
 	electricity_rate: number | null;
+	/** A spool's humidity reading over this, in percent, is told through your notifications; null tells none. */
+	humidity_alert_pct: number | null;
 }
 
 export type FieldSource =
@@ -835,6 +837,9 @@ export interface BackupSettings {
 	interval_hours: number;
 	keep: number;
 	last_backup_at?: string | null;
+	/** Why the automatic backup has been failing, and since when; null once one works. */
+	last_error?: string | null;
+	last_error_at?: string | null;
 }
 
 export interface BackupFile {
@@ -958,6 +963,19 @@ export type ChannelKind =
 	| 'pushover'
 	| 'gotify';
 
+/** The events a channel picks one by one, besides low stock, prints that wait and drying due. */
+export type NotificationEvent =
+	| 'print_finished'
+	| 'print_failed'
+	| 'printer_offline'
+	| 'printer_error'
+	| 'humidity_high'
+	| 'spool_emptied'
+	| 'drying_finished'
+	| 'backup_failed'
+	| 'backup_ok'
+	| 'update_available';
+
 /** Where notifications go. The token is never sent back. */
 export interface NotificationChannel {
 	id: string;
@@ -965,11 +983,12 @@ export interface NotificationChannel {
 	name: string;
 	/** ntfy: the topic's address; webhook: where to POST; Home Assistant: its address. */
 	url: string | null;
-	/** Email: the address; Home Assistant: the notify service. */
+	/** Email: the address; Home Assistant: the notify service; webhook: `hmac` to sign the body with the token instead of sending it. */
 	target: string | null;
 	on_low_stock: boolean;
 	on_print_pending: boolean;
 	on_drying_due: boolean;
+	events: NotificationEvent[];
 	enabled: boolean;
 	last_sent_at: string | null;
 	last_error: string | null;
@@ -987,6 +1006,8 @@ export interface SaveChannel {
 	on_low_stock: boolean;
 	on_print_pending: boolean;
 	on_drying_due: boolean;
+	/** Left out, a new channel gets the server's defaults and a saved one keeps its own. */
+	events?: NotificationEvent[];
 	enabled: boolean;
 }
 
@@ -1004,18 +1025,59 @@ export interface Integrations {
 	mqtt_username: string | null;
 	mqtt_password_set: boolean;
 	mqtt_prefix: string;
+	/** `on` checks the broker's certificate; `insecure` encrypts without checking. */
+	mqtt_tls: 'off' | 'on' | 'insecure';
+	/** The authority that signed the broker's certificate, as PEM. */
+	mqtt_ca: string | null;
 	/** `off`, `connecting`, `connected`, or `error: …`. */
 	mqtt_status: string;
+	/** Saved secrets are encrypted in the database (`SECRET_KEY` is set). */
+	secrets_encrypted: boolean;
+	/** Saved secrets that can't be read: `SECRET_KEY` is missing or changed. */
+	secrets_unreadable: number;
 }
 
 export type SaveIntegrations = Omit<
 	Integrations,
-	'smtp_password_set' | 'mqtt_password_set' | 'mqtt_status'
+	| 'smtp_password_set'
+	| 'mqtt_password_set'
+	| 'mqtt_status'
+	| 'secrets_encrypted'
+	| 'secrets_unreadable'
 > & {
 	/** Left out keeps the saved one; empty removes it. */
 	smtp_password?: string;
 	mqtt_password?: string;
 };
+
+/** An MQTT topic a sensor of yours is read from. */
+export interface MqttInput {
+	id: string;
+	topic: string;
+	kind: 'humidity' | 'scale';
+	spool_id: string | null;
+	location_id: string | null;
+	/** The spool or location, in words. */
+	target: string | null;
+	last_seen_at: string | null;
+	/** What came of the last message: the reading, or why it wasn't used. */
+	last_result: string | null;
+	created_at: string;
+}
+
+export interface MqttInputs {
+	/** An admin has turned the MQTT broker on. */
+	broker: boolean;
+	inputs: MqttInput[];
+}
+
+export interface SaveMqttInput {
+	topic: string;
+	kind: 'humidity' | 'scale';
+	/** The spool's id or label code. */
+	spool?: string | null;
+	location_id?: string | null;
+}
 
 /** A filament with fewer spools left than you keep. */
 export interface Reorder {

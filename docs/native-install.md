@@ -178,6 +178,7 @@ The `rollcall` command runs Rollcall's own commands with the settings file, as t
 sudo rollcall reset-password USERNAME   # a new password for a locked-out account
 sudo rollcall backup                    # a backup now, in the data folder's backups/
 sudo rollcall restore FILE              # restore a backup; stop the service first
+sudo rollcall restore FILE --without-secrets   # one made with a SECRET_KEY you no longer have
 sudo rollcall --version
 ```
 

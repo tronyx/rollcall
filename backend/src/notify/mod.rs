@@ -4,24 +4,35 @@
 //! told again. It counts as told once a channel has taken it, so an outage
 //! holds it back instead of losing it. Also runs the Home Assistant MQTT
 //! sensors (`homeassistant`).
+//!
+//! Everything told is read from what is true now, so nothing is queued.
+//! Something that happens at a moment (a print finished, a spool was used
+//! up, a backup failed) is "true" for a day (`RECENT`) after it happened:
+//! told once like the rest, and still told after an outage shorter than
+//! that.
 
 pub mod homeassistant;
+pub mod ingest;
 
 use crate::{
+    connect::Connections,
     db::Db,
     error::AppResult,
     events::Events,
-    models::{PrintFilter, SpoolFilter, SpoolView},
+    models::{LinkState, PrintFilter, PrintOutcome, SpoolFilter, SpoolStatus, SpoolView},
     repo::{
+        connections,
         notifications::{self, Channel, ServerRow},
         prints, reorder, spools,
     },
 };
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use serde_json::json;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     hash::{Hash, Hasher},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tokio::{sync::broadcast::error::RecvError, time::Instant};
@@ -34,6 +45,19 @@ const SETTLE: Duration = Duration::from_secs(5);
 /// How long a channel that failed is left alone; doubles with each failure
 /// in a row, up to `SWEEP`. Also how often the ones left alone are looked at.
 const REST: Duration = Duration::from_secs(60);
+
+/// How long something that happened at a moment is still told: a print
+/// that finished, a spool used up, a backup. An outage shorter than this
+/// loses nothing.
+const RECENT: chrono::Duration = chrono::Duration::hours(24);
+/// How long a printer is out of reach before it's told as offline, so a
+/// restart or a short Wi-Fi drop isn't.
+pub const OFFLINE_GRACE: Duration = Duration::from_secs(10 * 60);
+/// A humidity that was told stays told until it's this far under the limit,
+/// so a reading wavering around the limit is one message.
+const HUMIDITY_SLACK: Decimal = Decimal::from_parts(3, 0, 0, false, 0);
+/// The marks for when a spool went to dry (`notifications::marks`).
+const DRYING_MARK: &str = "drying:";
 
 /// A channel that failed, and when to try it again.
 struct Rest {
@@ -63,6 +87,9 @@ const TOPICS: &[&str] = &[
     "filaments",
     "locations",
     "notifications",
+    // Backups, made by hand (`/api/admin/backups`) or by the schedule.
+    "admin",
+    "backups",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,38 +97,140 @@ pub enum Event {
     LowStock,
     Reorder,
     PrintPending,
+    PrintNeedsGrams,
     DryingDue,
+    PrintFinished,
+    PrintFailed,
+    PrinterOffline,
+    PrinterOnline,
+    PrinterError,
+    HumidityHigh,
+    SpoolEmptied,
+    DryingFinished,
+    BackupFailed,
+    BackupOk,
+    UpdateAvailable,
     Test,
 }
 
 impl Event {
-    fn key(self) -> &'static str {
+    /// Every event but the test message, for the docs and the tests.
+    pub const ALL: &[Event] = &[
+        Self::LowStock,
+        Self::Reorder,
+        Self::PrintPending,
+        Self::PrintNeedsGrams,
+        Self::DryingDue,
+        Self::PrintFinished,
+        Self::PrintFailed,
+        Self::PrinterOffline,
+        Self::PrinterOnline,
+        Self::PrinterError,
+        Self::HumidityHigh,
+        Self::SpoolEmptied,
+        Self::DryingFinished,
+        Self::BackupFailed,
+        Self::BackupOk,
+        Self::UpdateAvailable,
+    ];
+
+    /// The name a webhook gets as `event`.
+    pub fn key(self) -> &'static str {
         match self {
             Self::LowStock => "low_stock",
             Self::Reorder => "reorder",
             Self::PrintPending => "print_pending",
+            Self::PrintNeedsGrams => "print_needs_grams",
             Self::DryingDue => "drying_due",
+            Self::PrintFinished => "print_finished",
+            Self::PrintFailed => "print_failed",
+            Self::PrinterOffline => "printer_offline",
+            Self::PrinterOnline => "printer_online",
+            Self::PrinterError => "printer_error",
+            Self::HumidityHigh => "humidity_high",
+            Self::SpoolEmptied => "spool_emptied",
+            Self::DryingFinished => "drying_finished",
+            Self::BackupFailed => "backup_failed",
+            Self::BackupOk => "backup_ok",
+            Self::UpdateAvailable => "update_available",
             Self::Test => "test",
         }
     }
+
     fn wanted(self, c: &Channel) -> bool {
         match self {
             // Running low covers both a spool and a filament to reorder.
             Self::LowStock | Self::Reorder => c.on_low_stock,
-            Self::PrintPending => c.on_print_pending,
+            // A print that waits, for a spool or for its grams.
+            Self::PrintPending | Self::PrintNeedsGrams => c.on_print_pending,
             Self::DryingDue => c.on_drying_due,
+            // Whoever hears a printer went offline hears it's back.
+            Self::PrinterOnline => c.events.iter().any(|e| e == "printer_offline"),
             Self::Test => true,
+            other => c.events.iter().any(|e| e == other.key()),
+        }
+    }
+
+    /// An emoji name for ntfy.
+    fn tag(self) -> &'static str {
+        match self {
+            Self::LowStock | Self::PrinterError | Self::HumidityHigh => "warning",
+            Self::Reorder => "shopping_cart",
+            Self::PrintPending | Self::PrintNeedsGrams => "receipt",
+            Self::DryingDue => "droplet",
+            Self::PrintFinished | Self::BackupOk | Self::DryingFinished => "white_check_mark",
+            Self::PrintFailed | Self::BackupFailed => "x",
+            Self::PrinterOffline => "electric_plug",
+            Self::PrinterOnline => "satellite",
+            Self::SpoolEmptied => "wastebasket",
+            Self::UpdateAvailable => "arrow_up",
+            Self::Test => "wave",
         }
     }
 }
 
-/// One thing to tell: a spool or a print.
+/// One thing to tell: a spool, a print, a printer.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Item {
-    pub id: Uuid,
+    /// What `id` is the id of: `spool`, `filament`, `print`, `printer`,
+    /// `backup` or `update`.
+    pub kind: &'static str,
+    /// None for a backup or an update.
+    pub id: Option<Uuid>,
     pub name: String,
     /// "120 g left".
     pub detail: Option<String>,
+}
+
+fn item(kind: &'static str, id: Uuid, name: impl Into<String>, detail: Option<String>) -> Item {
+    Item {
+        kind,
+        id: Some(id),
+        name: name.into(),
+        detail,
+    }
+}
+
+/// What's true now for an account.
+#[derive(Default)]
+struct Now {
+    /// By event key.
+    events: BTreeMap<String, (Event, Item)>,
+    /// Printers told as offline that are back, by that key.
+    back: Vec<(String, Item)>,
+    /// When something will become true by time alone (a spool is dry, a
+    /// printer has been away long enough), to look again then.
+    due: Option<DateTime<Utc>>,
+}
+
+impl Now {
+    fn put(&mut self, key: String, event: Event, item: Item) {
+        self.events.insert(key, (event, item));
+    }
+
+    fn look_at(&mut self, at: DateTime<Utc>) {
+        self.due = Some(self.due.map_or(at, |d| d.min(at)));
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -148,6 +277,17 @@ pub struct Notifier {
     resting: Mutex<HashMap<Uuid, Rest>>,
     /// One check at a time, so two can't tell the same thing.
     scanning: tokio::sync::Mutex<()>,
+    /// The printer connections, for telling when one is offline.
+    printers: OnceLock<Arc<Connections>>,
+    /// Since when each printer has been out of reach.
+    away: Mutex<HashMap<Uuid, Instant>>,
+    /// How long a printer is out of reach before that's told.
+    offline_grace: Mutex<Duration>,
+    /// When to look at an account again by time alone (`Now::due`).
+    due: Mutex<HashMap<Uuid, DateTime<Utc>>>,
+    /// What the printers of each account looked like at the last look, to
+    /// check the account when it changes.
+    printer_looks: Mutex<HashMap<Uuid, u64>>,
 }
 
 fn spool_name(s: &SpoolView) -> String {
@@ -202,7 +342,18 @@ impl Notifier {
             mqtt_reload: tokio::sync::Notify::new(),
             resting: Mutex::new(HashMap::new()),
             scanning: tokio::sync::Mutex::new(()),
+            printers: OnceLock::new(),
+            away: Mutex::new(HashMap::new()),
+            offline_grace: Mutex::new(OFFLINE_GRACE),
+            due: Mutex::new(HashMap::new()),
+            printer_looks: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Gives it the printer connections, so a printer that goes offline or
+    /// reports an error can be told. Without them those events never fire.
+    pub fn watch_printers(&self, printers: Arc<Connections>) {
+        let _ = self.printers.set(printers);
     }
 
     /// Starts checking for events, and the Home Assistant sensors.
@@ -225,9 +376,13 @@ impl Notifier {
                 tokio::select! {
                     _ = &mut closed => break,
                     _ = sweep.tick() => me.scan_all().await,
-                    // Something is held back for a channel that failed.
+                    // Something is held back for a channel that failed, has
+                    // come due by time, or a printer's state changed.
                     _ = retry.tick() => {
-                        for user in me.rested() {
+                        let mut users = me.rested();
+                        users.extend(me.come_due());
+                        users.extend(me.printers_changed().await);
+                        for user in users {
                             if let Err(e) = me.scan(user).await {
                                 tracing::warn!("notifications: {e}");
                             }
@@ -265,16 +420,107 @@ impl Notifier {
             }
         };
         let owners: HashSet<Uuid> = owners.into_iter().collect();
+        let mut ok = true;
         for owner in owners {
             if let Err(e) = self.scan(owner).await {
                 tracing::warn!("notifications: {e}");
+                ok = false;
             }
+        }
+        crate::metrics::task("notifications", ok);
+    }
+
+    /// Tells a printer as offline after `grace` instead of `OFFLINE_GRACE`.
+    /// For tests, which can't wait ten minutes.
+    #[doc(hidden)]
+    pub fn set_offline_grace(&self, grace: Duration) {
+        if let Ok(mut g) = self.offline_grace.lock() {
+            *g = grace;
         }
     }
 
-    /// What's true now for an account, by event key.
-    async fn current(&self, owner: Uuid) -> AppResult<BTreeMap<String, (Event, Item)>> {
-        let mut now = BTreeMap::new();
+    fn grace(&self) -> Duration {
+        self.offline_grace.lock().map_or(OFFLINE_GRACE, |g| *g)
+    }
+
+    /// How long a printer has been out of reach, noting when it began;
+    /// None when it's reachable or not followed at all.
+    fn away_for(&self, printer: Uuid, state: LinkState) -> Option<Duration> {
+        let mut away = self.away.lock().ok()?;
+        if matches!(state, LinkState::Offline | LinkState::Connecting) {
+            Some(away.entry(printer).or_insert_with(Instant::now).elapsed())
+        } else {
+            away.remove(&printer);
+            None
+        }
+    }
+
+    /// The accounts whose time has come (`Now::due`).
+    fn come_due(&self) -> HashSet<Uuid> {
+        let at = crate::db::now();
+        let Ok(mut due) = self.due.lock() else {
+            return HashSet::new();
+        };
+        let users: HashSet<Uuid> = due
+            .iter()
+            .filter(|(_, t)| **t <= at)
+            .map(|(u, _)| *u)
+            .collect();
+        due.retain(|u, _| !users.contains(u));
+        users
+    }
+
+    /// The accounts with a printer that went out of reach, has been away
+    /// long enough to tell, came back, or reports an error, since the last
+    /// look.
+    async fn printers_changed(&self) -> HashSet<Uuid> {
+        let Some(printers) = self.printers.get() else {
+            return HashSet::new();
+        };
+        let mut rows = match connections::enabled(&self.pool).await {
+            Ok(rows) => rows,
+            Err(e) => {
+                tracing::warn!("notifications: {e}");
+                return HashSet::new();
+            }
+        };
+        rows.sort_by_key(|r| r.printer_id);
+        let mut looks: HashMap<Uuid, std::collections::hash_map::DefaultHasher> = HashMap::new();
+        for r in rows {
+            let live = printers.live(r.printer_id).await;
+            let away = self.away_for(r.printer_id, live.state);
+            (
+                r.printer_id,
+                away.is_some(),
+                away.is_some_and(|a| a >= self.grace()),
+                error_state(&live),
+            )
+                .hash(looks.entry(r.owner_id).or_default());
+        }
+        let looks: HashMap<Uuid, u64> = looks.into_iter().map(|(u, h)| (u, h.finish())).collect();
+        let Ok(mut before) = self.printer_looks.lock() else {
+            return HashSet::new();
+        };
+        let changed = looks
+            .iter()
+            .filter(|(u, look)| before.get(*u) != Some(*look))
+            .map(|(u, _)| *u)
+            // An account whose last printer went: what was told is cleared.
+            .chain(before.keys().filter(|u| !looks.contains_key(*u)).copied())
+            .collect();
+        *before = looks;
+        changed
+    }
+
+    /// What's true now for an account. `since` is how far back things that
+    /// happened at a moment still count; `told` is what was told already.
+    async fn current(
+        &self,
+        owner: Uuid,
+        since: DateTime<Utc>,
+        told: &HashSet<String>,
+    ) -> AppResult<Now> {
+        let mut now = Now::default();
         let mine: Vec<SpoolView> = spools::list_spools(&self.pool, owner, &SpoolFilter::default())
             .await?
             .into_iter()
@@ -282,47 +528,54 @@ impl Notifier {
             .collect();
         for s in &mine {
             if s.is_low_stock {
-                now.insert(
+                now.put(
                     format!("low:{}", s.id),
-                    (
-                        Event::LowStock,
-                        Item {
-                            id: s.id,
-                            name: spool_name(s),
-                            detail: Some(grams(s.remaining_weight_g)),
-                        },
+                    Event::LowStock,
+                    item(
+                        "spool",
+                        s.id,
+                        spool_name(s),
+                        Some(grams(s.remaining_weight_g)),
                     ),
                 );
             }
             if s.needs_drying
                 && let Some(by) = s.dry_by
             {
-                now.insert(
+                now.put(
                     format!("dry:{}:{}", s.id, by.format("%Y-%m-%d")),
-                    (
-                        Event::DryingDue,
-                        Item {
-                            id: s.id,
-                            name: spool_name(s),
-                            detail: None,
-                        },
-                    ),
+                    Event::DryingDue,
+                    item("spool", s.id, spool_name(s), None),
                 );
             }
         }
+        // Used-up spools aren't among the ones listed above.
+        for s in notifications::emptied_spools(&self.pool, owner, since).await? {
+            let product = s.product_name.as_deref().unwrap_or(&s.material_code);
+            let mut name = format!("{} {product} · {}", s.brand_name, s.color_name);
+            if let Some(code) = &s.label_code {
+                name.push_str(&format!(" ({code})"));
+            }
+            now.put(
+                format!("empty:{}", s.id),
+                Event::SpoolEmptied,
+                item("spool", s.id, name, None),
+            );
+        }
+        self.humidity(owner, &mine, told, &mut now).await?;
+        self.drying(owner, &mine, &mut now).await?;
         for r in reorder::list(&self.pool, owner).await? {
-            now.insert(
+            now.put(
                 format!("reorder:{}", r.filament_id),
-                (
-                    Event::Reorder,
-                    Item {
-                        id: r.filament_id,
-                        name: r.name,
-                        detail: Some(format!(
-                            "{} of {} spools left",
-                            r.spools_left, r.reorder_below
-                        )),
-                    },
+                Event::Reorder,
+                item(
+                    "filament",
+                    r.filament_id,
+                    r.name,
+                    Some(format!(
+                        "{} of {} spools left",
+                        r.spools_left, r.reorder_below
+                    )),
                 ),
             );
         }
@@ -338,19 +591,231 @@ impl Notifier {
         )
         .await?;
         for p in waiting {
-            now.insert(
+            // Its file couldn't be read, so it waits for its grams; else for
+            // a spool.
+            let grams = p
+                .slots
+                .iter()
+                .any(|s| s.status == crate::models::PrintSlotStatus::Pending && s.grams.is_none());
+            let event = if grams {
+                Event::PrintNeedsGrams
+            } else {
+                Event::PrintPending
+            };
+            now.put(
                 format!("print:{}", p.id),
-                (
-                    Event::PrintPending,
-                    Item {
-                        id: p.id,
-                        name: p.name,
-                        detail: None,
-                    },
-                ),
+                event,
+                item("print", p.id, p.name, None),
             );
         }
+        for p in notifications::recent_prints(&self.pool, owner, since).await? {
+            let detail = match (&p.printer_name, p.grams.filter(|g| *g > Decimal::ZERO)) {
+                (Some(n), Some(g)) => Some(format!("on {n}, {} g", g.round_dp(0))),
+                (Some(n), None) => Some(format!("on {n}")),
+                (None, Some(g)) => Some(format!("{} g", g.round_dp(0))),
+                (None, None) => None,
+            };
+            let (key, event) = match p.outcome {
+                PrintOutcome::Success => (format!("done:{}", p.id), Event::PrintFinished),
+                PrintOutcome::Failed => (format!("fail:{}", p.id), Event::PrintFailed),
+            };
+            now.put(key, event, item("print", p.id, p.name, detail));
+        }
+        self.printers(owner, told, &mut now).await?;
+        if notifications::is_admin(&self.pool, owner).await? {
+            let b = notifications::backup_state(&self.pool).await?;
+            // Since the first failure after one that worked: failing
+            // every minute is one thing to tell, until one works again.
+            if let Some(t) = b.last_backup_error_at {
+                now.put(
+                    format!("backup_failed:{}", t.timestamp()),
+                    Event::BackupFailed,
+                    Item {
+                        kind: "backup",
+                        id: None,
+                        name: "Automatic backup".into(),
+                        detail: b.last_backup_error.clone(),
+                    },
+                );
+            }
+            if let Some(t) = b.last_backup_at.filter(|t| *t >= since) {
+                now.put(
+                    format!("backup_ok:{}", t.timestamp()),
+                    Event::BackupOk,
+                    Item {
+                        kind: "backup",
+                        id: None,
+                        name: "Backup".into(),
+                        detail: Some(t.format("%Y-%m-%d %H:%M UTC").to_string()),
+                    },
+                );
+            }
+            if let Some(n) = crate::update::status().newer {
+                now.put(
+                    format!("update:{}", n.commit),
+                    Event::UpdateAvailable,
+                    Item {
+                        kind: "update",
+                        id: None,
+                        name: format!("Build {}", n.commit),
+                        detail: Some(if n.changes == 1 {
+                            "1 change".to_string()
+                        } else {
+                            format!("{} changes", n.changes)
+                        }),
+                    },
+                );
+            }
+        }
         Ok(now)
+    }
+
+    /// Spools whose newest humidity reading of the last day is over the
+    /// account's limit.
+    async fn humidity(
+        &self,
+        owner: Uuid,
+        mine: &[SpoolView],
+        told: &HashSet<String>,
+        now: &mut Now,
+    ) -> AppResult<()> {
+        let Some(limit) = notifications::humidity_alert(&self.pool, owner).await? else {
+            return Ok(());
+        };
+        let latest =
+            notifications::latest_humidity(&self.pool, owner, crate::db::now() - RECENT).await?;
+        for s in mine {
+            if matches!(s.status, SpoolStatus::Empty | SpoolStatus::Archived) {
+                continue;
+            }
+            let Some(pct) = latest.get(&s.id) else {
+                continue;
+            };
+            let key = format!("humid:{}", s.id);
+            if *pct > limit || (told.contains(&key) && *pct > limit - HUMIDITY_SLACK) {
+                let pct = pct.normalize();
+                let detail = match &s.location_name {
+                    Some(place) => format!("{pct}% in {place}"),
+                    None => format!("{pct}%"),
+                };
+                now.put(
+                    key,
+                    Event::HumidityHigh,
+                    item("spool", s.id, spool_name(s), Some(detail)),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Spools that have been drying for as long as their filament takes.
+    /// When each went to dry is kept as a mark, made the first time it's
+    /// seen drying.
+    async fn drying(&self, owner: Uuid, mine: &[SpoolView], now: &mut Now) -> AppResult<()> {
+        let at = crate::db::now();
+        let minutes = notifications::drying_minutes(&self.pool, owner).await?;
+        let marks: HashMap<String, DateTime<Utc>> =
+            notifications::marks(&self.pool, owner, DRYING_MARK)
+                .await?
+                .into_iter()
+                .collect();
+        let mut kept: HashSet<String> = HashSet::new();
+        for s in mine.iter().filter(|s| s.status == SpoolStatus::Drying) {
+            let Some(min) = minutes.get(&s.id) else {
+                continue;
+            };
+            let mark = format!("{DRYING_MARK}{}", s.id);
+            let began = match marks.get(&mark) {
+                Some(t) => *t,
+                None => {
+                    // Setting it to dry was the spool's last change, or
+                    // nearly: late at worst, never early.
+                    let t = s.updated_at.min(at);
+                    notifications::mark(&self.pool, owner, &mark, t).await?;
+                    t
+                }
+            };
+            kept.insert(mark);
+            let done = began + chrono::Duration::minutes(*min);
+            if done <= at {
+                let took = if min % 60 == 0 {
+                    format!("{} h", min / 60)
+                } else if *min > 60 {
+                    format!("{} h {} min", min / 60, min % 60)
+                } else {
+                    format!("{min} min")
+                };
+                now.put(
+                    format!("dried:{}", s.id),
+                    Event::DryingFinished,
+                    item("spool", s.id, spool_name(s), Some(format!("{took} are up"))),
+                );
+            } else {
+                now.look_at(done);
+            }
+        }
+        let stale: Vec<String> = marks.into_keys().filter(|k| !kept.contains(k)).collect();
+        notifications::forget(&self.pool, owner, &stale).await?;
+        Ok(())
+    }
+
+    /// Printers out of reach for `OFFLINE_GRACE`, back after that was told,
+    /// or reporting an error.
+    async fn printers(&self, owner: Uuid, told: &HashSet<String>, now: &mut Now) -> AppResult<()> {
+        let Some(printers) = self.printers.get() else {
+            return Ok(());
+        };
+        let rows = connections::list(&self.pool, owner).await?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let names = notifications::printer_names(&self.pool, owner).await?;
+        for r in rows.into_iter().filter(|r| r.enabled) {
+            let live = printers.live(r.printer_id).await;
+            let name = names
+                .get(&r.printer_id)
+                .cloned()
+                .unwrap_or_else(|| "Printer".into());
+            let key = format!("offline:{}", r.printer_id);
+            match self.away_for(r.printer_id, live.state) {
+                // Once told it stays told until the printer is back, also
+                // across a restart, when the count starts again.
+                Some(away) if away >= self.grace() || told.contains(&key) => now.put(
+                    key,
+                    Event::PrinterOffline,
+                    item("printer", r.printer_id, name.as_str(), live.message.clone()),
+                ),
+                Some(away) => now.look_at(
+                    crate::db::now()
+                        + chrono::Duration::from_std(self.grace().saturating_sub(away))
+                            .unwrap_or_default()
+                        + chrono::Duration::seconds(1),
+                ),
+                None if live.state == LinkState::Online && told.contains(&key) => now
+                    .back
+                    .push((key, item("printer", r.printer_id, name.as_str(), None))),
+                None => {}
+            }
+            if live.state == LinkState::Online
+                && let Some(state) = error_state(&live)
+            {
+                let what = if state == "ATTENTION" {
+                    "It needs you at the printer"
+                } else {
+                    "It reports an error"
+                };
+                let detail = match live.job.as_deref().filter(|j| !j.is_empty()) {
+                    Some(job) => format!("{what}, on {job}"),
+                    None => what.to_string(),
+                };
+                now.put(
+                    format!("perr:{}:{state}", r.printer_id),
+                    Event::PrinterError,
+                    item("printer", r.printer_id, name, Some(detail)),
+                );
+            }
+        }
+        Ok(())
     }
 
     /// Whether a channel failed a moment ago and is being left alone.
@@ -421,20 +886,39 @@ impl Notifier {
             self.wake(owner, &HashSet::new());
             return Ok(());
         }
-        let now = self.current(owner).await?;
+        // Things that happened at a moment count for a day, but not from
+        // before the account had anywhere to be told.
+        let first = channels.iter().map(|c| c.created_at).min();
+        let since = first
+            .unwrap_or_else(crate::db::now)
+            .max(crate::db::now() - RECENT);
         let told: HashSet<String> = notifications::told(&self.pool, owner)
             .await?
             .into_iter()
+            .filter(|k| !k.starts_with(DRYING_MARK))
             .collect();
+        let now = self.current(owner, since, &told).await?;
+        if let Ok(mut due) = self.due.lock() {
+            match now.due {
+                Some(at) => due.insert(owner, at),
+                None => due.remove(&owner),
+            };
+        }
         let gone: Vec<String> = told
             .iter()
-            .filter(|k| !now.contains_key(*k))
+            .filter(|k| !now.events.contains_key(*k) && !now.back.iter().any(|(b, _)| b == *k))
             .cloned()
             .collect();
         notifications::forget(&self.pool, owner, &gone).await?;
         let mut by_event: BTreeMap<Event, (Vec<String>, Vec<Item>)> = BTreeMap::new();
-        for (key, (event, item)) in now.iter().filter(|(k, _)| !told.contains(*k)) {
+        for (key, (event, item)) in now.events.iter().filter(|(k, _)| !told.contains(*k)) {
             let (keys, items) = by_event.entry(*event).or_default();
+            keys.push(key.clone());
+            items.push(item.clone());
+        }
+        // A printer that's back: its "offline" is forgotten once that's told.
+        for (key, item) in &now.back {
+            let (keys, items) = by_event.entry(Event::PrinterOnline).or_default();
             keys.push(key.clone());
             items.push(item.clone());
         }
@@ -455,6 +939,7 @@ impl Notifier {
             let mut delivered = wanted.is_empty();
             for c in wanted.iter().filter(|c| awake.contains(&c.id)) {
                 let result = self.send(c, &msg).await;
+                crate::metrics::notification(&c.kind, result.is_ok());
                 tried.insert(c.id);
                 match &result {
                     Ok(()) => delivered = true,
@@ -469,7 +954,9 @@ impl Notifier {
                     tracing::warn!("notifications: {e}");
                 }
             }
-            if delivered {
+            if delivered && event == Event::PrinterOnline {
+                notifications::forget(&self.pool, owner, &keys).await?;
+            } else if delivered {
                 notifications::remember(&self.pool, owner, &keys).await?;
             } else {
                 held.extend(wanted.iter().map(|c| c.id));
@@ -491,6 +978,7 @@ impl Notifier {
             path: "/settings#notifications".into(),
         };
         let result = self.send(c, &msg).await;
+        crate::metrics::notification(&c.kind, result.is_ok());
         if result.is_ok() {
             // It works again: what was held back for it goes on the next check.
             self.went(c, true);
@@ -526,31 +1014,28 @@ impl Notifier {
                 let mut r = http
                     .post(c.url.as_deref().unwrap_or_default())
                     .header("Title", msg.title.as_str())
-                    .header(
-                        "Tags",
-                        match msg.event {
-                            Event::LowStock => "warning",
-                            Event::Reorder => "shopping_cart",
-                            Event::PrintPending => "receipt",
-                            Event::DryingDue => "droplet",
-                            Event::Test => "wave",
-                        },
-                    )
+                    .header("Tags", msg.event.tag())
                     .body(body);
                 if let Some(l) = &link {
                     r = r.header("Click", l.as_str());
                 }
                 r
             }
-            "webhook" => http
-                .post(c.url.as_deref().unwrap_or_default())
-                .json(&json!({
-                    "event": msg.event.key(),
-                    "title": msg.title,
-                    "message": body,
-                    "items": msg.items,
-                    "url": link,
-                })),
+            "webhook" => {
+                let payload = webhook_payload(msg, &body, link.as_deref());
+                let bytes = payload.to_string().into_bytes();
+                let mut r = http
+                    .post(c.url.as_deref().unwrap_or_default())
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .header("X-Rollcall-Event", msg.event.key());
+                // Signed with the secret, which then isn't sent.
+                if signs(c)
+                    && let Some(secret) = c.token.as_deref().filter(|t| !t.is_empty())
+                {
+                    r = r.header("X-Rollcall-Signature", signature(secret, &bytes));
+                }
+                r.body(bytes)
+            }
             "home_assistant" => {
                 let base = c.url.as_deref().unwrap_or_default().trim_end_matches('/');
                 let service = c.target.as_deref().unwrap_or("notify");
@@ -639,7 +1124,7 @@ impl Notifier {
             other => return Err(format!("unknown kind {other}")),
         };
         // The others carry their token in the address or the body.
-        let bearer = matches!(c.kind.as_str(), "ntfy" | "webhook" | "home_assistant");
+        let bearer = matches!(c.kind.as_str(), "ntfy" | "webhook" | "home_assistant") && !signs(c);
         let req = match c.token.as_deref().filter(|t| bearer && !t.is_empty()) {
             Some(t) => req.bearer_auth(t),
             None => req,
@@ -694,47 +1179,171 @@ impl Notifier {
     }
 }
 
-fn message(event: Event, items: Vec<Item>) -> Message {
+/// Whether a webhook signs its body with the secret instead of sending it.
+fn signs(c: &Channel) -> bool {
+    c.kind == "webhook" && c.target.as_deref() == Some("hmac")
+}
+
+/// What a webhook is sent.
+pub fn webhook_payload(msg: &Message, body: &str, link: Option<&str>) -> serde_json::Value {
+    json!({
+        "event": msg.event.key(),
+        "title": msg.title,
+        "message": body,
+        "items": msg.items,
+        "url": link,
+        "sent_at": crate::db::now(),
+    })
+}
+
+/// `sha256=` and the HMAC-SHA256 of `body` with `secret`, in hex: what a
+/// signed webhook carries as `X-Rollcall-Signature`.
+pub fn signature(secret: &str, body: &[u8]) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
+    format!(
+        "sha256={}",
+        crate::secrets::hex(ring::hmac::sign(&key, body).as_ref())
+    )
+}
+
+/// The printer's own state when it's one that needs someone: Klipper's
+/// `error`, PrusaLink's `ERROR` and `ATTENTION`.
+fn error_state(live: &crate::models::Live) -> Option<&'static str> {
+    match live.print_state.as_deref()?.to_ascii_uppercase().as_str() {
+        "ERROR" => Some("ERROR"),
+        "ATTENTION" => Some("ATTENTION"),
+        _ => None,
+    }
+}
+
+/// The message for an event and the things it's about.
+pub fn message(event: Event, items: Vec<Item>) -> Message {
     let n = items.len();
+    let one = n == 1;
     let (title, path) = match event {
         Event::LowStock => (
-            if n == 1 {
+            if one {
                 "A spool is running low".to_string()
             } else {
                 format!("{n} spools are running low")
             },
-            "/?low_stock=1".to_string(),
+            "/?low_stock=1",
         ),
         Event::Reorder => (
-            if n == 1 {
+            if one {
                 "Time to reorder a filament".to_string()
             } else {
                 format!("Time to reorder {n} filaments")
             },
-            "/".to_string(),
+            "/",
         ),
         Event::PrintPending => (
-            if n == 1 {
+            if one {
                 "A print needs a spool picked".to_string()
             } else {
                 format!("{n} prints need a spool picked")
             },
-            "/prints?pending".to_string(),
+            "/prints?pending",
+        ),
+        Event::PrintNeedsGrams => (
+            if one {
+                "A print needs its grams entered".to_string()
+            } else {
+                format!("{n} prints need their grams entered")
+            },
+            "/prints?pending",
         ),
         Event::DryingDue => (
-            if n == 1 {
+            if one {
                 "A spool is due for drying".to_string()
             } else {
                 format!("{n} spools are due for drying")
             },
-            "/".to_string(),
+            "/",
         ),
-        Event::Test => ("Rollcall test".to_string(), "/".to_string()),
+        Event::PrintFinished => (
+            if one {
+                "A print finished".to_string()
+            } else {
+                format!("{n} prints finished")
+            },
+            "/prints",
+        ),
+        Event::PrintFailed => (
+            if one {
+                "A print failed or was stopped".to_string()
+            } else {
+                format!("{n} prints failed or were stopped")
+            },
+            "/prints",
+        ),
+        Event::PrinterOffline => (
+            if one {
+                "A printer is offline".to_string()
+            } else {
+                format!("{n} printers are offline")
+            },
+            "/equipment",
+        ),
+        Event::PrinterOnline => (
+            if one {
+                "A printer is back online".to_string()
+            } else {
+                format!("{n} printers are back online")
+            },
+            "/equipment",
+        ),
+        Event::PrinterError => (
+            if one {
+                "A printer needs attention".to_string()
+            } else {
+                format!("{n} printers need attention")
+            },
+            "/equipment",
+        ),
+        Event::HumidityHigh => (
+            if one {
+                "Humidity is high for a spool".to_string()
+            } else {
+                format!("Humidity is high for {n} spools")
+            },
+            "/",
+        ),
+        Event::SpoolEmptied => (
+            if one {
+                "A spool is used up".to_string()
+            } else {
+                format!("{n} spools are used up")
+            },
+            "/",
+        ),
+        Event::DryingFinished => (
+            if one {
+                "A spool has finished drying".to_string()
+            } else {
+                format!("{n} spools have finished drying")
+            },
+            "/",
+        ),
+        Event::BackupFailed => (
+            "The automatic backup failed".to_string(),
+            "/settings#backups",
+        ),
+        Event::BackupOk => ("A backup was made".to_string(), "/settings#backups"),
+        Event::UpdateAvailable => ("A newer Rollcall is out".to_string(), "/settings"),
+        Event::Test => ("Rollcall test".to_string(), "/"),
     };
-    // One spool or print: open it.
+    // One spool: open it.
     let path = match (event, items.as_slice()) {
-        (Event::LowStock | Event::DryingDue, [one]) => format!("/spools/{}", one.id),
-        _ => path,
+        (
+            Event::LowStock
+            | Event::DryingDue
+            | Event::HumidityHigh
+            | Event::SpoolEmptied
+            | Event::DryingFinished,
+            [Item { id: Some(id), .. }],
+        ) => format!("/spools/{id}"),
+        _ => path.to_string(),
     };
     Message {
         event,

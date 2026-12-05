@@ -109,6 +109,20 @@ impl Connections {
         }
     }
 
+    /// Puts a printer in a state without connecting to it. For tests of
+    /// what follows a printer's state (notifications, metrics).
+    #[doc(hidden)]
+    pub async fn pretend(&self, printer_id: Uuid, live: Live) {
+        self.stop(printer_id).await;
+        self.running.lock().await.insert(
+            printer_id,
+            Running {
+                task: tokio::spawn(async {}),
+                live: Arc::new(RwLock::new(live)),
+            },
+        );
+    }
+
     /// Leaves a printer offline with the reason, without connecting.
     async fn park(&self, printer_id: Uuid, live: Arc<RwLock<Live>>, message: &str) {
         {

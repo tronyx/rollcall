@@ -102,7 +102,9 @@ pub fn spawn(enabled: bool, events: &crate::events::Events) {
         };
         tokio::time::sleep(FIRST).await;
         loop {
-            match check(&http, commit, branch).await {
+            let checked = check(&http, commit, branch).await;
+            crate::metrics::task("update_check", checked.is_ok());
+            match checked {
                 Ok(newer) => {
                     if let Some(n) = &newer {
                         tracing::info!("a newer Rollcall is out: {} changes", n.changes);

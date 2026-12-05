@@ -267,6 +267,10 @@ The latest reading shows a tag: **Dry** under 20%, **OK** up to 40%, and **Humid
 
 ![Humidity readings with a trend line](images/humidity.png)
 
+To hear about damp filament, set **Humidity alert above (%)** under **Settings › General**, and tick **Humidity over your limit** on a [notification](#-notifications) channel. You're told once when a spool's latest reading (from the last day) is over the limit, and again only after it has dropped three points under it and risen back.
+
+A sensor can also write the readings by itself, over MQTT. See [sensors over MQTT](#-sensors-over-mqtt).
+
 ## 📷 Photos
 
 Add your own photos to a spool, to a filament, or to a piece of equipment or an accessory. Select **+ Add photos** and pick one or more JPEG, PNG, WebP, GIF, or AVIF images, up to 20 MB each. On a phone, you can take the photo right away. If the admin set a [storage limit](#-accounts-and-signing-in), a photo that doesn't fit in what the spool's owner has left is refused.
@@ -434,7 +438,27 @@ The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, h
 
 ## 🔔 Notifications
 
-Under **Settings › Notifications**, add where Rollcall should tell you about a spool running low, a filament to reorder, a print that needs a spool picked, or an open spool due for drying. Each is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true. If nothing could be delivered (the server was down, say), Rollcall keeps the notification and tries again, a minute later at first and then less often, up to every 15 minutes; a **Send test** that arrives sends what's waiting straight away. With several places set up, one that's down misses what another has delivered.
+Under **Settings › Notifications**, add where Rollcall should tell you things, and tick what each place is told under **Tell me about**:
+
+| Event | When you're told | On for a new channel |
+| --- | --- | --- |
+| **Low stock, and filaments to reorder** | A spool goes under your low-stock weight, or a filament has fewer spools left than you keep | Yes |
+| **Prints that need a spool or grams** | A print waits for you to pick its spool, or to enter how much it used | Yes |
+| **Drying due** | An open spool is due for drying | Yes |
+| **Print finished** | A print finished | No |
+| **Print failed or stopped** | A print failed, or was cancelled | Yes |
+| **Printer offline, and back** | A connected printer has been out of reach for ten minutes (so turning it off and on isn't told), and when it answers again | Yes |
+| **Printer error** | A Klipper printer reports an error, or a Prusa printer reports one or waits for you | Yes |
+| **Humidity over your limit** | A spool's humidity reading is over the limit you set under **Settings › General** (see [humidity](#-humidity)) | Yes |
+| **Spool used up** | A spool becomes empty | No |
+| **Drying finished** | A spool with the status **Drying** has been in for its filament's drying time (or its material's) | No |
+| **Automatic backup failed** | The scheduled backup failed. Told once, until a backup works again (admins only) | Yes |
+| **Backup made** | A backup was made (admins only) | No |
+| **Newer Rollcall is out** | The update check found a newer build (admins only) | No |
+
+The channels you already had keep what they were told about, and admins' channels also get **Automatic backup failed**. Tick the rest yourself.
+
+Each thing is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true, and about prints and backups from the moment you added the channel. If nothing could be delivered (the server was down, say), Rollcall keeps the notification and tries again, a minute later at first and then less often, up to every 15 minutes; a **Send test** that arrives sends what's waiting straight away. With several places set up, one that's down misses what another has delivered.
 
 | Send with | What to give it |
 | --- | --- |
@@ -446,17 +470,30 @@ Under **Settings › Notifications**, add where Rollcall should tell you about a
 | Telegram | A bot token from @BotFather and the chat id (or `@channel`) to send to |
 | Pushover | An application's API token and your user key |
 | [Gotify](https://gotify.net/) | The server's address and an application token |
-| Webhook | An address to `POST` to, and an optional bearer token. It gets `{"event", "title", "message", "items": [{"id", "name", "detail"}], "url"}`, where `event` is `low_stock`, `reorder`, `print_pending`, `drying_due` or `test` |
+| Webhook | An address to `POST` to, and an optional secret, sent as a bearer token or used to sign the body. It gets JSON with `event`, `title`, `message`, `items` and `url`, for n8n, Node-RED, Home Assistant or your own script. [Webhooks](metrics-and-webhooks.md#-webhooks) shows the body for each event and how to check the signature |
 
 Set `PUBLIC_URL` (see [configuration](configuration.md)) and each notification links to its spool or page.
 
 ## 🏠 Home Assistant sensors
 
-An admin can have Rollcall publish sensors to an MQTT broker, under **Settings › Email and Home Assistant**: the broker's host, port (1883 by default), username and password, and the discovery prefix (`homeassistant`). With Home Assistant's Mosquitto add-on, that's Home Assistant's own address and a Home Assistant user. The status next to the switch says whether it's connected.
+An admin can have Rollcall publish sensors to an MQTT broker, under **Settings › Email and Home Assistant**: the broker's host, port, username and password, and the discovery prefix (`homeassistant`). With Home Assistant's Mosquitto add-on, that's Home Assistant's own address and a Home Assistant user. The status next to the switch says whether it's connected.
+
+**Encryption (TLS)** is off by default, which suits a broker on the same machine or a network you trust: the password and everything published cross the network as plain text. Turn it **On** for a broker that offers TLS (port 8883 by default, 1883 without). For a broker with a certificate of your own making, paste the **Certificate authority** that signed it, as PEM. **On, without checking the broker's certificate** encrypts but takes any certificate, so someone on the network could pose as the broker; use it only when you can't get the authority's certificate.
 
 Each account becomes a device, **Rollcall** and the account's name, with sensors for its spools, kilograms left, low spools, prints needing a spool, and spools due for drying. Each open spool gets a sensor with its grams left, and its brand, material, color, location and drying state as attributes. A spool's sensor goes away when it's no longer open. They update a few seconds after a change, and every five minutes.
 
 The values are also on plain MQTT topics: `rollcall/<account id>/state` and `rollcall/<account id>/spool/<spool id>`, as JSON.
+
+Rollcall says whether it's there on `rollcall/status`: `online` while connected, and `offline` when it stops or drops off the network (the broker says so for it). The sensors in Home Assistant turn unavailable while it's away, and are announced again each time it connects, so they come back after Home Assistant or the broker restarts.
+
+### 📥 Sensors over MQTT
+
+With the broker set up, each account can have its own sensors read from it, under **Settings › Notifications › Sensors over MQTT**. Select **+ Add**, pick what it is, and give the exact topic the sensor publishes to (no `#` or `+`):
+
+- A **Humidity sensor** sits **In a location**, like a dry box, or **With one spool**. Each message becomes a [humidity reading](#-humidity) for that spool, or for every spool kept in the location. The message is a number in percent, or JSON with `humidity` (and `temperature`), as Zigbee2MQTT, ESPHome and Tasmota send. A reading is kept when it differs from the last by a point or more, or after half an hour.
+- A **Scale** weighs a spool like [a scale that reads NFC tags](#%EF%B8%8F-a-scale-that-reads-nfc-tags) does. The message is the weight in grams with the spool on it, or JSON with `weight_g`. Pick the spool, or leave it open and have the JSON name it with `spool` (its label code) or `tag_uid`.
+
+The list shows when each topic was last heard, and what Rollcall made of the message. The message formats are listed under [MQTT](metrics-and-webhooks.md#-mqtt).
 
 ## 📍 Locations and status
 
@@ -563,17 +600,17 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 
 ![The settings page](images/settings.png)
 
-- **General**: the weight under which a spool counts as low stock (200 g by default), and the currency for new spools that don't name one.
+- **General**: the weight under which a spool counts as low stock (200 g by default), the currency for new spools that don't name one, and the humidity over which you're told about a spool.
 - **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](#-ai-assistants).
-- **Notifications**: where to hear about low stock, prints needing a spool, and drying. See [notifications](#-notifications).
+- **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](#-sensors-over-mqtt). See [notifications](#-notifications).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
 - **Accounts** (admins only): turn registration on or off, set the [storage for each account](#-accounts-and-signing-in), and manage accounts.
 - **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
-- **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors).
-- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. See [Docker](docker.md#-backups).
+- **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors). With **None** as the mail server's security, mail and its password cross the network unencrypted; pick it only for a relay on the same machine or your own network. The page also says whether saved passwords and tokens are [encrypted](configuration.md#-saved-passwords-and-tokens).
+- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When the automatic backup fails, the page says why, and admins can be [told](#-notifications). See [Docker](docker.md#-backups).
 
 ## 🧩 Custom fields
 
@@ -677,14 +714,14 @@ The main endpoints are:
 | `GET`, `POST /api/admin/backups` | List the backups and their schedule, or make one now (admins only) |
 | `PUT /api/admin/backups/settings` | Change the schedule: `enabled`, `interval_hours`, `keep` |
 | `GET`, `DELETE /api/admin/backups/{name}` | Download or delete a backup |
-| `POST /api/admin/backups/{name}/restore` | Replace everything with a saved backup |
+| `POST /api/admin/backups/{name}/restore` | Replace everything with a saved backup. `409` when its saved secrets were encrypted with another `SECRET_KEY`; `?without_secrets=true` restores without them |
 | `POST /api/admin/restore` | The same, with the backup zip as the request body |
 | `GET /api/brands`, `GET /api/materials` | Lookup lists |
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
 | `POST /api/locations/batch` | Add `count` locations (at most 100) named "`name` 1", "`name` 2" and so on, from `start` (1 by default), otherwise like `POST /api/locations`; names you have are skipped |
 | `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |
 | `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers, with `power_w` (watts while printing) |
-| `GET`, `PUT /api/settings` | Low-stock threshold, default currency and `electricity_rate` (per kWh; null leaves power out) |
+| `GET`, `PUT /api/settings` | Low-stock threshold, default currency, `electricity_rate` (per kWh; null leaves power out) and `humidity_alert_pct` (0 to 100; null tells about no humidity). A `PUT` sets all four, so send back the ones you don't change |
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories. Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
@@ -696,9 +733,11 @@ The main endpoints are:
 | `GET /api/stats` | Dashboard numbers |
 | `POST /api/mcp` | The MCP server for AI assistants (Streamable HTTP, JSON-RPC). `GET`, `PUT /api/mcp/settings` with `{ "write" }` turns changes on or off |
 | `POST /api/spools/scale` | A scale's reading: `{ "spool", "tag_uid", "weight_g" }`. See [a scale](#%EF%B8%8F-a-scale-that-reads-nfc-tags) |
-| `GET`, `POST /api/notifications/channels`; `PUT`, `DELETE /api/notifications/channels/{id}`; `POST .../{id}/test` | Where your notifications go. The token is never sent back; `token_set` says there is one |
-| `GET`, `PUT /api/admin/integrations` | The mail server and MQTT broker (admins) |
+| `GET`, `POST /api/notifications/channels`; `PUT`, `DELETE /api/notifications/channels/{id}`; `POST .../{id}/test` | Where your notifications go. The token is never sent back; `token_set` says there is one. `events` lists what it's told besides `on_low_stock`, `on_print_pending` and `on_drying_due`: any of `print_finished`, `print_failed`, `printer_offline`, `printer_error`, `humidity_high`, `spool_emptied`, `drying_finished`, `backup_failed`, `backup_ok`, `update_available`. Left out, a new channel gets the defaults and a saved one keeps its own. A webhook with `"target": "hmac"` signs its body |
+| `GET`, `POST /api/mqtt-inputs`; `DELETE /api/mqtt-inputs/{id}` | The MQTT topics your sensors are read from: `{ "topic", "kind": "humidity" or "scale", "spool", "location_id" }`. The list comes as `{ "broker", "inputs" }`, where `broker` says whether the server has one |
+| `GET`, `PUT /api/admin/integrations` | The mail server and MQTT broker (admins), with `mqtt_tls` (`off`, `on` or `insecure`) and `mqtt_ca` (PEM; empty removes it). `secrets_encrypted` and `secrets_unreadable` say how saved secrets are kept |
 | `GET /api/stats/usage?months=12&tz=-300` | What your prints used over the last 1 to 120 months: totals, by month, material, brand, printer and project. `tz` is how many minutes your clock is ahead of UTC (`-300` for New York in winter, `60` for Berlin), from `-840` to `840`; months are that clock's months, and UTC months without it |
 | `GET`, `POST /api/projects`; `GET`, `PUT`, `DELETE /api/projects/{id}` | Your projects: `{ "name", "notes", "archived" }`, with their print count, grams, costs, `hours` and `power_cost`. `GET /api/prints?project_id=` lists a project's prints |
 | `GET`, `PUT /api/projects/{id}/filaments` | What a project plans to use: `PUT` replaces it with `[{ "filament_id", "grams" }]`; each comes back with `used_g`, `in_stock_g` and `short_g` |
 | `GET /api/health` | Health check: `{"status":"ok"}`, or `503` with `{"status":"unavailable", "error": …}` when the database doesn't answer within 2 seconds. No sign-in needed |
+| `GET /metrics` | [Prometheus metrics](metrics-and-webhooks.md#-metrics), with the `METRICS_TOKEN` as bearer token. Not under `/api` |

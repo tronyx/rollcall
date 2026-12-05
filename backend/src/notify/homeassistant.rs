@@ -1,14 +1,23 @@
 //! Home Assistant sensors over MQTT, with MQTT discovery: each account is a
 //! device with its spool count, kilograms left, low spools, prints waiting
 //! for a spool and spools due for drying, plus a sensor for each open spool.
+//!
+//! The connection can be TLS (`mqtt_tls`). Rollcall says it's `online` on
+//! `rollcall/status`, which every sensor names as its availability topic,
+//! and leaves `offline` there as its last will, so the sensors show as
+//! unavailable instead of holding their last value when Rollcall or the
+//! link is down. Discovery is published again on every connection.
+//!
+//! The same connection listens to the topics accounts have set up for
+//! humidity sensors and scales (`ingest`).
 
-use super::Notifier;
+use super::{Notifier, ingest};
 use crate::{
-    connect::mqtt::{Client, Packet},
+    connect::mqtt::{Client, Packet, Will},
     db::q,
     events::{Change, Events},
     models::{PrintFilter, SpoolFilter, SpoolStatus, SpoolView},
-    repo::{notifications, prints, spools, stats},
+    repo::{mqtt_inputs, notifications, prints, spools, stats},
 };
 use serde_json::{Value, json};
 use std::{
@@ -27,11 +36,79 @@ use uuid::Uuid;
 const REFRESH: Duration = Duration::from_secs(5 * 60);
 const SETTLE: Duration = Duration::from_secs(3);
 const RETRY: Duration = Duration::from_secs(30);
+/// Where Rollcall says whether it's there: `online`, or `offline` (also
+/// its last will).
+pub const STATUS_TOPIC: &str = "rollcall/status";
+
+/// A connection to the broker, plain or TLS.
+pub trait Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Io for T {}
+
+/// The port a broker listens on unless told: 8883 over TLS, else 1883.
+pub fn default_port(tls: &str) -> u16 {
+    if tls == "off" { 1883 } else { 8883 }
+}
+
+/// How the broker's certificate is checked: against `ca` when one is
+/// given, else the usual authorities; `insecure` checks nothing.
+fn tls_config(mode: &str, ca: Option<&str>) -> io::Result<Arc<rustls::ClientConfig>> {
+    if mode == "insecure" {
+        return Ok(crate::connect::tls::printer_config());
+    }
+    let mut roots = rustls::RootCertStore::empty();
+    match ca.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(pem) => {
+            for cert in notifications::pem_certs(pem).map_err(io::Error::other)? {
+                roots.add(cert).map_err(|e| {
+                    io::Error::other(format!("the broker's CA certificate can't be used: {e}"))
+                })?;
+            }
+        }
+        None => roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
+    }
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(io::Error::other)?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    Ok(Arc::new(config))
+}
+
+/// Opens the connection the settings describe.
+async fn open(host: &str, port: u16, s: &notifications::ServerRow) -> io::Result<Box<dyn Io>> {
+    let tcp = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((host, port)))
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "couldn't reach the broker"))??;
+    if s.mqtt_tls == "off" {
+        return Ok(Box::new(tcp));
+    }
+    let config = tls_config(&s.mqtt_tls, s.mqtt_ca.as_deref())?;
+    let tls = tokio::time::timeout(
+        Duration::from_secs(10),
+        crate::connect::tls::wrap(&config, host, tcp),
+    )
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "the broker didn't finish TLS"))?
+    .map_err(|e| {
+        io::Error::other(format!(
+            "TLS to the broker failed ({e}). Check the port, and that its certificate is for \
+             this host name and signed by an authority Rollcall knows (or paste its CA)"
+        ))
+    })?;
+    Ok(Box::new(tls))
+}
 
 /// Runs until the server shuts down.
 pub fn spawn(n: Arc<Notifier>, events: &Events) {
     let mut rx = events.subscribe();
+    let events_ = events.clone();
     events.spawn(async move {
+        let events = events_;
+        // Outlives a connection, so a reconnect doesn't note every
+        // sensor's retained reading again.
+        let mut kept = ingest::Kept::default();
         loop {
             let settings = match notifications::server(n.pool()).await {
                 Ok(s) => s,
@@ -48,8 +125,11 @@ pub fn spawn(n: Arc<Notifier>, events: &Events) {
                 continue;
             }
             n.set_mqtt_status("connecting");
-            let port = settings.mqtt_port.unwrap_or(1883) as u16;
-            let ended = run(&n, &mut rx, &host, port, &settings).await;
+            let port = settings
+                .mqtt_port
+                .map_or_else(|| default_port(&settings.mqtt_tls), |p| p as u16);
+            let ended = run(&n, &mut rx, &events, &mut kept, &host, port, &settings).await;
+            crate::metrics::task("mqtt", ended.is_ok());
             let reload = match ended {
                 Ok(()) => true,
                 Err(e) => {
@@ -79,23 +159,39 @@ pub fn spawn(n: Arc<Notifier>, events: &Events) {
 async fn run(
     n: &Notifier,
     rx: &mut Receiver<Arc<Change>>,
+    events: &Events,
+    kept: &mut ingest::Kept,
     host: &str,
     port: u16,
     s: &notifications::ServerRow,
 ) -> io::Result<()> {
-    let stream = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((host, port)))
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "couldn't reach the broker"))??;
+    let stream = open(host, port, s).await?;
     let id = format!("rollcall-{}", &Uuid::new_v4().simple().to_string()[..8]);
-    let mut client = Client::connect(
-        stream,
-        &id,
-        s.mqtt_username.as_deref().unwrap_or(""),
-        s.mqtt_password.as_deref().unwrap_or(""),
-        60,
+    let mut client = tokio::time::timeout(
+        Duration::from_secs(15),
+        Client::connect_with_will(
+            stream,
+            &id,
+            s.mqtt_username.as_deref().unwrap_or(""),
+            s.mqtt_password.as_deref().unwrap_or(""),
+            60,
+            Some(Will {
+                topic: STATUS_TOPIC,
+                payload: b"offline",
+                retain: true,
+            }),
+        ),
     )
-    .await?;
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "the broker didn't answer"))??;
     n.set_mqtt_status("connected");
+    client.publish_retained(STATUS_TOPIC, b"online").await?;
+    // The topics accounts listen to for their sensors.
+    let inputs = mqtt_inputs::all(n.pool()).await.map_err(io::Error::other)?;
+    let topics: HashSet<&str> = inputs.iter().map(|i| i.topic.as_str()).collect();
+    for topic in topics {
+        client.subscribe(topic).await?;
+    }
     let mut publisher = Publisher {
         prefix: s.mqtt_prefix.clone(),
         spools: HashMap::new(),
@@ -130,7 +226,12 @@ async fn run(
         match step {
             Step::Ping => client.ping().await?,
             Step::Refresh => publisher.publish_all(n, &mut client).await?,
-            Step::Reload => return Ok(()),
+            Step::Reload => {
+                // Leaving on purpose: say so, since no will follows a goodbye.
+                let _ = client.publish_retained(STATUS_TOPIC, b"offline").await;
+                let _ = client.disconnect().await;
+                return Ok(());
+            }
             Step::Changed => {
                 flush.get_or_insert(Instant::now() + SETTLE);
             }
@@ -138,10 +239,39 @@ async fn run(
                 flush = None;
                 publisher.publish_all(n, &mut client).await?;
             }
+            // Reading also notices a dropped connection.
             Step::Read(packet) => {
-                // Nothing is subscribed; reading notices a dropped connection.
-                packet?;
+                if let Packet::Publish { topic, payload } = packet? {
+                    heard(n, events, kept, &inputs, &topic, &payload).await;
+                }
             }
+        }
+    }
+}
+
+/// A message on a topic an account listens to.
+async fn heard(
+    n: &Notifier,
+    events: &Events,
+    kept: &mut ingest::Kept,
+    inputs: &[mqtt_inputs::MqttInput],
+    topic: &str,
+    payload: &[u8],
+) {
+    for input in inputs.iter().filter(|i| i.topic == topic) {
+        let (said, changed) = ingest::take(n.pool(), kept, input, payload).await;
+        if let Err(e) = mqtt_inputs::heard(n.pool(), input.id, &said).await {
+            tracing::warn!("MQTT topic {topic}: {e}");
+        }
+        if let Some(owner) = changed {
+            let users = crate::events::audience(n.pool(), owner)
+                .await
+                .unwrap_or_else(|_| vec![owner]);
+            events.send(Change {
+                topic: "spools".into(),
+                client: None,
+                users,
+            });
         }
     }
 }
@@ -270,6 +400,7 @@ impl Publisher {
                     "value_template": format!("{{{{ value_json.{key} }}}}"),
                     "state_class": "measurement",
                     "icon": icon,
+                    "availability_topic": STATUS_TOPIC,
                     "device": dev,
                 });
                 if let Some(u) = unit {
@@ -323,6 +454,7 @@ impl Publisher {
                     "device_class": "weight",
                     "state_class": "measurement",
                     "icon": "mdi:printer-3d-nozzle",
+                    "availability_topic": STATUS_TOPIC,
                     "device": dev,
                 });
                 c.publish_retained(

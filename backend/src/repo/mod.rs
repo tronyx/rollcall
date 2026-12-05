@@ -15,6 +15,8 @@ pub mod humidity;
 pub mod labels;
 pub mod library;
 pub mod lookups;
+pub mod metrics;
+pub mod mqtt_inputs;
 pub mod notifications;
 pub mod photos;
 pub mod power;

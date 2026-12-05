@@ -135,6 +135,8 @@ pub fn api_at(state: AppState, site: Site) -> Router {
         .layer(middleware::from_fn(crate::site::own_pages_only))
         .layer(middleware::map_response(api_response))
         .layer(Extension(Arc::new(site)))
+        // Outermost, so every answer is counted, refusals too.
+        .layer(middleware::from_fn(crate::metrics::track))
         .with_state(state)
 }
 
@@ -328,7 +330,17 @@ fn panicked(panic: Box<dyn Any + Send + 'static>) -> Response {
 
 /// The API under `/api` and the web interface, both under `BASE_PATH`.
 pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
-    let mut app = Router::new().nest("/api", api_at(state, Site::from_config(config)));
+    let metrics = state.clone();
+    let mut app = Router::new()
+        .nest("/api", api_at(state, Site::from_config(config)))
+        // For Prometheus; 404 unless `METRICS_TOKEN` is set.
+        .route(
+            "/metrics",
+            get(move |headers: HeaderMap| {
+                let state = metrics.clone();
+                async move { crate::metrics::serve(&state, &headers).await }
+            }),
+        );
 
     // Serve the built SvelteKit app, falling back to index.html for client
     // routes. Nothing under /api is one of those, however it is spelled

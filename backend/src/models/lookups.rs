@@ -181,4 +181,9 @@ pub struct AppSettings {
     #[sqlx(try_from = "crate::db::OptDec")]
     #[serde(default)]
     pub electricity_rate: Option<Decimal>,
+    /// A spool's humidity reading over this, in percent, is told through
+    /// your notifications; None tells none.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    #[serde(default)]
+    pub humidity_alert_pct: Option<Decimal>,
 }
