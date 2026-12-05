@@ -58,13 +58,23 @@ pub async fn create(
                     .bind(created.0.id),
             )
             .await?;
-        let older = waiting.into_iter().filter_map(|(id, n)| {
-            (n.to_lowercase() == name.to_lowercase() || (temp_name(&n) && temp_name(name)))
-                .then_some(id)
-        });
-        for id in older {
-            pool.run(q("DELETE FROM prints WHERE id = $1").bind(id))
-                .await?;
+        let older: Vec<Uuid> = waiting
+            .into_iter()
+            .filter_map(|(id, n)| {
+                (n.to_lowercase() == name.to_lowercase() || (temp_name(&n) && temp_name(name)))
+                    .then_some(id)
+            })
+            .collect();
+        if !older.is_empty() {
+            let marks: Vec<String> = (1..=older.len()).map(|i| format!("${i}")).collect();
+            let mut delete = q(format!(
+                "DELETE FROM prints WHERE id IN ({})",
+                marks.join(", ")
+            ));
+            for id in older {
+                delete = delete.bind(id);
+            }
+            pool.run(delete).await?;
         }
     }
     Ok(created)

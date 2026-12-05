@@ -6,7 +6,7 @@ use crate::{
     models::{ConnectionKind, PrinterSlot, SaveConnection, SpoolStatus, trim_opt},
     repo::spools,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 /// A connection as stored, secret included. Never sent to a browser.
@@ -228,6 +228,59 @@ pub async fn slots(pool: &Db, printer_id: Uuid) -> AppResult<Vec<PrinterSlot>> {
         .await?)
 }
 
+/// The spools in the slots of all your printers, by printer, in one read.
+pub async fn all_slots(pool: &Db, me: Uuid) -> AppResult<HashMap<Uuid, Vec<PrinterSlot>>> {
+    let rows: Vec<(Uuid, i16, Uuid)> = pool
+        .all(
+            q(r#"
+            SELECT ps.printer_id, ps.slot, ps.spool_id FROM printer_slots ps
+            JOIN printers p ON p.id = ps.printer_id
+            WHERE p.owner_id = $1 ORDER BY ps.printer_id, ps.slot
+            "#)
+            .bind(me),
+        )
+        .await?;
+    let mut out: HashMap<Uuid, Vec<PrinterSlot>> = HashMap::new();
+    for (printer_id, slot, spool_id) in rows {
+        out.entry(printer_id)
+            .or_default()
+            .push(PrinterSlot { slot, spool_id });
+    }
+    Ok(out)
+}
+
+/// The spool each of these RFID tags is linked to, among the ones `owner`
+/// may change: their own first, then the one changed last. One read for
+/// all the tags a printer reports. The keys are lowercase, since MySQL
+/// compares tags without regard to case.
+async fn tagged_spools(
+    pool: &Db,
+    owner: Uuid,
+    tags: &[(i16, String)],
+) -> AppResult<HashMap<String, Uuid>> {
+    if tags.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let marks: Vec<String> = (0..tags.len()).map(|i| format!("${}", i + 2)).collect();
+    let mut query = q(format!(
+        "SELECT s.printer_tag, s.id FROM spools s \
+         WHERE s.printer_tag IN ({}) AND {} IN ('owner', 'edit') \
+         ORDER BY (s.owner_id = $1) DESC, s.updated_at DESC",
+        marks.join(", "),
+        super::spool_access("s.owner_id", "s.location_id", "$1")
+    ))
+    .bind(owner);
+    for (_, tag) in tags {
+        query = query.bind(tag);
+    }
+    let rows: Vec<(String, Uuid)> = pool.all(query).await?;
+    let mut out = HashMap::new();
+    for (tag, spool) in rows {
+        out.entry(tag.to_lowercase()).or_insert(spool);
+    }
+    Ok(out)
+}
+
 /// Puts a spool in one of the printer's slots, or empties it, by hand. An
 /// entry of several spools can sit in as many slots as it has spools, on any
 /// of your printers. A single spool moves: it leaves the slot it was in.
@@ -384,6 +437,7 @@ pub async fn match_tags(
     let mut changed = false;
     let mut cleared = BTreeMap::new();
     let mut current = slots(pool, printer_id).await?;
+    let mut tagged = tagged_spools(pool, owner, tags).await?;
     for (slot, tag) in tags {
         let picked = current.iter().find(|s| s.slot == *slot).map(|s| s.spool_id);
         let prev = before.get(slot).filter(|p| p.tag == *tag);
@@ -397,18 +451,7 @@ pub async fn match_tags(
         let linked: Option<Uuid> = if repicked {
             None
         } else {
-            pool.column(
-                q(format!(
-                    "SELECT s.id FROM spools s WHERE s.printer_tag = $1 AND {} IN ('owner', 'edit') \
-                     ORDER BY (s.owner_id = $2) DESC, s.updated_at DESC LIMIT 1",
-                    super::spool_access("s.owner_id", "s.location_id", "$2")
-                ))
-                .bind(tag)
-                .bind(owner),
-            )
-            .await?
-            .into_iter()
-            .next()
+            tagged.get(&tag.to_lowercase()).copied()
         };
         match (linked, picked) {
             (Some(spool), p) if p != Some(spool) => {
@@ -421,6 +464,8 @@ pub async fn match_tags(
                     .await?;
                 if repicked || has.is_none() {
                     link_tag(pool, owner, spool, tag).await?;
+                    // The links changed: read them again for the slots left.
+                    tagged = tagged_spools(pool, owner, tags).await?;
                 } else {
                     // The picked spool has its own tag, so another spool
                     // was loaded: the slot needs picking again.
