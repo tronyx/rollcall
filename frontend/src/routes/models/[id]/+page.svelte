@@ -516,7 +516,7 @@
 						<label class="mb-2 block">
 							<span class="sr-only">Read it from</span>
 							<select
-								class="w-full rounded-lg border-0 bg-white py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+								class="w-full rounded-lg border-0 bg-white px-3 py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
 								bind:value={sourceIndex}
 							>
 								{#each sources as src, i (i)}
