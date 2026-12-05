@@ -352,6 +352,56 @@ async fn spool_lifecycle() {
         .map(|e| e["kind"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, ["print", "weigh_in", "quick_adjust", "initial"]);
+
+    // Coming out of the dryer sets when it was last dried.
+    let other = second["id"].as_str().unwrap().to_string();
+    let put = |status: &'static str, dried: Value| {
+        let (app, uri) = (app.clone(), format!("/spools/{other}"));
+        let body = json!({
+            "filament_id": second["filament_id"], "status": status, "initial_weight_g": 1000,
+            "currency": "USD", "last_dried_at": dried
+        });
+        async move { call(&app, Method::PUT, &uri, Some(body)).await.1 }
+    };
+    let time = |v: &Value| {
+        let text = v["last_dried_at"].as_str().unwrap_or_else(|| panic!("{v}"));
+        chrono::DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    };
+    let started = chrono::Utc::now() - chrono::Duration::seconds(1);
+    let drying = put("drying", Value::Null).await;
+    assert_eq!(drying["status"], "drying");
+    assert!(drying["last_dried_at"].is_null(), "{drying}");
+    let dried = put("active", Value::Null).await;
+    assert_eq!(dried["status"], "active");
+    assert!(time(&dried) >= started, "{dried}");
+
+    // A time given with the change is kept as given.
+    put("drying", dried["last_dried_at"].clone()).await;
+    let given = put("active", json!("2026-01-02T03:04:00Z")).await;
+    assert_eq!(time(&given).to_rfc3339(), "2026-01-02T03:04:00+00:00");
+
+    // Changing several at once does the same.
+    for status in ["drying", "active"] {
+        let (code, done) = call(
+            &app,
+            Method::POST,
+            "/spools/batch",
+            Some(json!({ "ids": [other], "action": "status", "status": status })),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{done}");
+        assert_eq!(done["changed"], 1, "{done}");
+    }
+    let (_, batched) = call(&app, Method::GET, &format!("/spools/{other}"), None).await;
+    assert!(time(&batched) >= started, "{batched}");
+
+    // A time set while it was drying is the one that stays.
+    put("drying", batched["last_dried_at"].clone()).await;
+    let later = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+    let set = put("drying", json!(later)).await;
+    let out = put("active", set["last_dried_at"].clone()).await;
+    assert_eq!(time(&out), time(&set));
+    assert!(time(&out) > chrono::Utc::now(), "{out}");
 }
 
 #[tokio::test]

@@ -7,6 +7,7 @@ use crate::{
         WeightAdjustment, WeightEvent, WeightEventKind, trim_opt,
     },
 };
+use chrono::{DateTime, Utc};
 use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 use uuid::Uuid;
 
@@ -439,6 +440,18 @@ async fn apply_update(tx: &mut Tx, id: Uuid, input: UpdateSpool) -> AppResult<()
         SpoolStatus::Empty => SpoolStatus::Active,
         other => other,
     };
+    // Coming out of the dryer is when it was last dried, unless the update
+    // says when itself, or the time was already set while it was drying.
+    let mut last_dried_at = input.last_dried_at;
+    if cur.status == SpoolStatus::Drying && status != SpoolStatus::Drying {
+        let (stored,): (Option<DateTime<Utc>>,) = tx
+            .one(q("SELECT last_dried_at FROM spools WHERE id = $1").bind(id))
+            .await?;
+        let began = super::activity::status_since(tx, id, SpoolStatus::Drying).await?;
+        if stamp_dried(stored, input.last_dried_at, began) {
+            last_dried_at = Some(at);
+        }
+    }
     tx.run(
         q(r#"
         UPDATE spools SET
@@ -479,7 +492,7 @@ async fn apply_update(tx: &mut Tx, id: Uuid, input: UpdateSpool) -> AppResult<()
         .bind(input.purchase_date)
         .bind(trim_opt(input.vendor))
         .bind(trim_opt(input.lot_number))
-        .bind(input.last_dried_at)
+        .bind(last_dried_at)
         .bind(trim_opt(input.notes))
         .bind(input.acquisition)
         .bind(input.discounted)
@@ -511,7 +524,22 @@ async fn apply_update(tx: &mut Tx, id: Uuid, input: UpdateSpool) -> AppResult<()
     Ok(())
 }
 
-/// Forgets the printer RFID tag linked to a spool.
+/// Whether a spool leaving the dryer gets "last dried" set to now. Not when
+/// the update gives another time than the one `stored` (compared to the
+/// minute, which is all the edit form sends), and not when the stored time
+/// was set after the drying `began`, as far as the activity feed knows.
+fn stamp_dried(
+    stored: Option<DateTime<Utc>>,
+    sent: Option<DateTime<Utc>>,
+    began: Option<DateTime<Utc>>,
+) -> bool {
+    let minute = |t: Option<DateTime<Utc>>| t.map(|t| t.timestamp().div_euclid(60));
+    if minute(sent) != minute(stored) {
+        return false;
+    }
+    !matches!((stored, began), (Some(dried), Some(began)) if dried > began)
+}
+
 /// Stars a spool, or takes its star off.
 pub async fn set_favorite(pool: &Db, me: Uuid, id: Uuid, favorite: bool) -> AppResult<SpoolView> {
     require_edit(pool, me, id).await?;
@@ -1427,6 +1455,25 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn leaving_the_dryer_sets_last_dried() {
+        let at = |h: u32| {
+            Some(chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, 1, h, 30, 20).unwrap())
+        };
+        // Never dried, or dried before this drying began: now is the time.
+        assert!(stamp_dried(None, None, None));
+        assert!(stamp_dried(at(8), at(8), at(10)));
+        assert!(stamp_dried(at(8), at(8), None));
+        // The edit form sends the stored time back without its seconds.
+        let to_the_minute = at(8).map(|t| t - chrono::Duration::seconds(20));
+        assert!(stamp_dried(at(8), to_the_minute, at(10)));
+        // The update names another time, or clears it: that's kept.
+        assert!(!stamp_dried(at(8), at(12), at(10)));
+        assert!(!stamp_dried(at(8), None, at(10)));
+        // Set while it was drying: kept.
+        assert!(!stamp_dried(at(11), at(11), at(10)));
     }
 
     #[test]
