@@ -20,6 +20,7 @@
 	import { shareImage, spoolCard } from '#lib/util/shareCard.ts';
 	import FavoriteButton from '#lib/components/FavoriteButton.svelte';
 	import FilamentEditForm from '#lib/components/FilamentEditForm.svelte';
+	import { finishLabel } from '#lib/util/finish.ts';
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
@@ -441,11 +442,7 @@
 			<!-- Summary and weight -->
 			<section class={card}>
 				<header class="flex items-start gap-4">
-					<ColorSwatch
-						hex={spool.color_hex}
-						secondary={spool.color_hex_secondary}
-						label="{spool.color_name} swatch"
-					/>
+					<ColorSwatch of={spool} label="{spool.color_name} swatch" />
 					<div class="min-w-0 flex-1">
 						<div class="flex flex-wrap items-center gap-2">
 							<h1 class="text-xl font-bold tracking-tight">{spool.color_name}</h1>
@@ -983,6 +980,28 @@
 						/>
 					{:else}
 						<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+							<dt class="text-slate-500 dark:text-slate-400">
+								{filament.color_hexes.length > 1 ? 'Colors' : 'Color'}
+							</dt>
+							<dd class="flex flex-wrap items-center gap-x-3 gap-y-1">
+								{#each filament.color_hexes as c, i (i)}
+									<span class="inline-flex items-center gap-1">
+										<ColorSwatch hex={c} size="xs" />
+										<span class="font-mono text-xs">{c}</span>
+									</span>
+								{:else}
+									—
+								{/each}
+								{#if filament.color_hexes.length > 1}
+									<span class="text-slate-500 dark:text-slate-400">
+										{filament.multi_color === 'gradient'
+											? 'changing along the spool'
+											: 'side by side'}
+									</span>
+								{/if}
+							</dd>
+							<dt class="text-slate-500 dark:text-slate-400">Finish</dt>
+							<dd>{finishLabel(filament.finish) || '—'}</dd>
 							<dt class="text-slate-500 dark:text-slate-400">Nozzle</dt>
 							<dd>{range(filament.nozzle_temp_min_c, filament.nozzle_temp_max_c, '°C') ?? '—'}</dd>
 							<dt class="text-slate-500 dark:text-slate-400">Bed</dt>
