@@ -79,6 +79,8 @@ webpki-roots = "1"
 
 [dev-dependencies]
 rust_decimal_macros = "1"
+# A paused clock, for the tests of waits between connection tries.
+tokio = { version = "1", features = ["test-util"] }
 # A simulated Bambu Lab printer's TLS certificate in tests.
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 
