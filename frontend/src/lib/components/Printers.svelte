@@ -175,10 +175,10 @@
 	</form>
 {/snippet}
 
-<div class="mb-1 flex items-center justify-between">
+<div class="mb-1 flex flex-wrap items-center justify-between gap-2">
 	<h2 class="font-semibold">Printers</h2>
 	{#if editingId !== 'new'}
-		<button type="button" class={link} onclick={startAdd}>+ Add printer</button>
+		<button type="button" class="btn-add" onclick={startAdd}>+ Add printer</button>
 	{/if}
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
@@ -202,7 +202,7 @@
 				onclick={() => (selected = '')}
 			>
 				<p class="font-medium">All printers</p>
-				<p class="text-xs text-slate-500 dark:text-slate-400">
+				<p class="text-xs text-slate-600 dark:text-slate-400">
 					Every item, for any printer or none
 				</p>
 			</button>
@@ -225,7 +225,9 @@
 						<p class="font-medium">
 							{p.name}
 							<span
-								class="ml-1 rounded-full px-2 py-0.5 text-xs font-medium {linked[p.id] === 'online'
+								class="ml-1 inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {linked[
+									p.id
+								] === 'online'
 									? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
 									: linked[p.id]
 										? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
@@ -241,7 +243,7 @@
 							</span>
 							{#if p.is_default}
 								<span
-									class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
+									class="ml-1 inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
 								>
 									default
 								</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -13,7 +14,7 @@
 	} from '#lib/api/types.ts';
 	import { sortByName, spoolChoices } from '#lib/util/prints.ts';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
-	import { contrastText } from '#lib/util/format.ts';
+	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 
 	let {
 		printer,
@@ -349,11 +350,8 @@
 			{#each trays as t (t.slot)}
 				{@const current = connection.slots.find((s) => s.slot === t.slot)?.spool_id}
 				<li class="flex flex-wrap items-center gap-3 py-2 text-sm">
-					<span
-						class="flex h-7 min-w-14 items-center justify-center rounded-md px-1.5 text-xs font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
-						style:background-color={t.color_hex ?? 'transparent'}
-						style:color={t.color_hex ? contrastText(t.color_hex) : undefined}
-					>
+					<span class="flex min-w-16 items-center gap-1.5 text-xs font-semibold">
+						<ColorSwatch hex={t.color_hex} size="sm" />
 						{t.filament_type ?? '—'}
 					</span>
 					<span class="w-32 shrink-0">
@@ -366,7 +364,8 @@
 								class="block text-xs text-slate-500 dark:text-slate-400"
 								title="This spool has an RFID tag. Pick its spool once, and Rollcall puts it in the right slot by itself after that."
 							>
-								🏷️ {current && spools.find((s) => s.id === current)?.printer_tag === t.tag
+								<MenuIcon name="tag" class="mr-0.5 inline size-3 align-[-1px]" />{current &&
+								spools.find((s) => s.id === current)?.printer_tag === t.tag
 									? 'Matched by RFID'
 									: 'RFID: pick once'}
 							</span>

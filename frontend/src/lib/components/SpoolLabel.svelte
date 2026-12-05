@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Filament, Spool } from '#lib/api/types.ts';
+	import ColorSwatch from './ColorSwatch.svelte';
 	import { qrPath } from '#lib/util/label.ts';
 	import { fieldText, TEXT_MM, type LabelDesign } from '#lib/util/labelDesign.ts';
 
@@ -25,13 +26,6 @@
 	);
 	const footer = $derived(
 		design.footer ? fieldText({ field: design.footer }, spool, filament) : ''
-	);
-	const swatch = $derived(
-		!spool.color_hex
-			? 'repeating-conic-gradient(#cbd5e1 0 25%, #fff 0 50%) 50% / 2mm 2mm'
-			: spool.color_hex_secondary
-				? `linear-gradient(135deg, ${spool.color_hex} 50%, ${spool.color_hex_secondary} 50%)`
-				: spool.color_hex
 	);
 </script>
 
@@ -75,13 +69,13 @@
 		{#if design.swatch || footer}
 			<div class="flex items-center justify-between gap-1">
 				{#if design.swatch}
-					<span
-						class="shrink-0 rounded-full border border-black"
-						style:width="{3.2 * unit}mm"
-						style:height="{3.2 * unit}mm"
-						style:background={swatch}
-						style:print-color-adjust="exact"
-					></span>
+					<ColorSwatch
+						hex={spool.color_hex}
+						secondary={spool.color_hex_secondary}
+						size="custom"
+						surface="paper"
+						style="width: {3.2 * unit}mm; height: {3.2 * unit}mm; --sw-check: 2mm"
+					/>
 				{/if}
 				{#if footer}<span class="ml-auto truncate font-mono font-bold">{footer}</span>{/if}
 			</div>

@@ -23,9 +23,11 @@
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import CameraScanButton from '#lib/components/CameraScanButton.svelte';
+	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
 	import SpoolRow from '#lib/components/SpoolRow.svelte';
 	import StatTiles from '#lib/components/StatTiles.svelte';
+	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { typing } from '#lib/util/shortcuts.ts';
 	import { onMount, untrack } from 'svelte';
@@ -84,6 +86,10 @@
 	const narrowed = $derived(filtering(filter) || !!hue || dryOnly);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	// Whether the list has loaded at least once: a failed load is not an empty
+	// inventory, so the first-run invitation waits for a real answer.
+	let loaded = $state(false);
+	let retrying = $state(false);
 	let addOpen = $state(false);
 	let orderOpen = $state(false);
 	let pendingPrints = $state(0);
@@ -106,10 +112,22 @@
 		try {
 			spools = await api.spools(f);
 			error = null;
+			loaded = true;
 		} catch (e) {
+			// What was last loaded stays on the page.
 			error = e instanceof ApiError ? e.message : 'Could not load spools.';
 		} finally {
 			loading = false;
+		}
+	}
+
+	async function retry() {
+		retrying = true;
+		await loadSpools($state.snapshot(filter) as SpoolFilter);
+		retrying = false;
+		if (!error) {
+			refreshStats();
+			loadLookups().catch(() => {});
 		}
 	}
 
@@ -299,11 +317,7 @@
 			<ul class="mt-2 space-y-1">
 				{#each reorders as r (r.filament_id)}
 					<li class="flex items-center gap-2">
-						<span
-							class="size-3 shrink-0 rounded-full ring-1 ring-orange-300 dark:ring-orange-800"
-							style:background-color={r.color_hex ?? 'transparent'}
-							aria-hidden="true"
-						></span>
+						<ColorSwatch hex={r.color_hex} size="xs" />
 						{#if r.spool_id}
 							<a href={resolve('/spools/[id]', { id: r.spool_id })} class="hover:underline">
 								{r.name}
@@ -338,7 +352,7 @@
 			bind:hue
 			bind:compact
 			{hues}
-			count={loading ? null : shown.length}
+			count={loading || (error && !shown.length) ? null : shown.length}
 			{brands}
 			{materials}
 			{locations}
@@ -363,12 +377,29 @@
 
 	{#if error}
 		<Notice kind="error">
-			{error}
+			<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+				<p>
+					{error}
+					{loaded && spools.length
+						? 'Showing what was loaded last.'
+						: "Your spools aren't shown until it loads."}
+				</p>
+				<button
+					type="button"
+					onclick={retry}
+					disabled={retrying}
+					class="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 ring-1 ring-orange-300 hover:bg-orange-100 disabled:opacity-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-orange-800 dark:hover:bg-slate-800"
+				>
+					{retrying ? 'Trying…' : 'Retry'}
+				</button>
+			</div>
 		</Notice>
 	{/if}
 
 	{#if loading}
-		<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading spools…</p>
+		<ListSkeleton label="Loading spools…" />
+	{:else if error && !shown.length}
+		<!-- Nothing to show, and no telling yet whether there are spools. -->
 	{:else if shown.length === 0}
 		<div
 			class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-slate-700"
@@ -395,15 +426,34 @@
 		</div>
 	{:else}
 		{#if compact}
-			<ul
-				class="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800"
+			<div
+				class="mb-[calc(1.5rem+env(safe-area-inset-bottom))] overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 sm:mb-0 dark:bg-slate-900 dark:ring-slate-800"
 			>
-				{#each shown as spool (spool.id)}
-					<SpoolRow {spool} {selecting} selected={picked.includes(spool.id)} onSelect={pick} />
-				{/each}
-			</ul>
+				<!-- Column names, lined up with SpoolRow's columns. Each row already says
+				     what its values are, so a screen reader skips these. -->
+				<div
+					class="flex items-center gap-3 border-b border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-800 dark:text-slate-400"
+					aria-hidden="true"
+				>
+					{#if selecting}<span class="w-5 shrink-0"></span>{/if}
+					<span class="w-6 shrink-0"></span>
+					<span class="min-w-0 flex-1">Spool</span>
+					<span class="hidden w-20 shrink-0 sm:block">Status</span>
+					<span class="hidden w-16 shrink-0 text-right md:block">Length</span>
+					<span class="w-24 shrink-0 text-right">Left</span>
+				</div>
+				<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+					{#each shown as spool (spool.id)}
+						<SpoolRow {spool} {selecting} selected={picked.includes(spool.id)} onSelect={pick} />
+					{/each}
+				</ul>
+			</div>
 		{:else}
-			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+			<!-- On a phone the Add button floats over the bottom corner: the room
+			     below (with the layout's own) lets the last card's buttons clear it. -->
+			<div
+				class="grid grid-cols-1 gap-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:grid-cols-2 sm:pb-0 lg:grid-cols-3"
+			>
 				{#each shown as spool (spool.id)}
 					<SpoolCard
 						{spool}
@@ -543,11 +593,12 @@
 	<div class="h-40" aria-hidden="true"></div>
 {/if}
 
-<!-- Thumb-reachable add button on phones; the layout leaves room below the last card. -->
+<!-- Thumb-reachable add button on phones, above the cards and their stars but
+     under menus, dialogs and toasts. The list leaves room below the last card. -->
 <button
 	type="button"
 	onclick={() => (addOpen = true)}
-	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] rounded-full bg-orange-700 px-5 py-3.5 font-semibold text-white shadow-lg sm:hidden"
+	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 rounded-full bg-orange-700 px-5 py-3.5 font-semibold text-white shadow-lg hover:bg-orange-800 sm:hidden"
 	class:hidden={selecting}
 	aria-label="Add spool"
 >

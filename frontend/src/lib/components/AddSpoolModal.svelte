@@ -160,12 +160,21 @@
 		reset();
 	}
 
-	/** Guessed fields get an amber "check this" hint; values from structured data don't. */
+	/**
+	 * Guessed fields get an amber "check this" hint; values from structured data
+	 * don't. A field the page didn't have is only marked as a problem (red) when
+	 * the spool can't be saved without it; the rest get a quiet "not found".
+	 */
+	type Hint = 'missing' | 'optional' | 'check' | null;
 	const GUESSY: FieldSource[] = ['url', 'derived', 'page_text', 'llm', 'title'];
-	function hint(field: keyof ParseDraft): 'missing' | 'check' | null {
+	const REQUIRED: (keyof ParseDraft)[] = ['brand_name', 'material_code', 'color_name'];
+	function hint(field: keyof ParseDraft): Hint {
 		if (!parsed) return null;
 		const src = parsed.sources[field];
-		if (!src) return parsed.missing.includes(field) ? 'missing' : null;
+		if (!src) {
+			if (!parsed.missing.includes(field)) return null;
+			return REQUIRED.includes(field) ? 'missing' : 'optional';
+		}
 		return GUESSY.includes(src) ? 'check' : null;
 	}
 
@@ -322,8 +331,8 @@
 
 	const input =
 		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const ringFor = (h: 'missing' | 'check' | null) =>
-		h === 'missing' ? '!ring-red-400' : h === 'check' ? '!ring-amber-400' : '';
+	const ringFor = (h: Hint) =>
+		h === 'missing' ? '!ring-red-500' : h === 'check' ? '!ring-amber-500' : '';
 	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
@@ -334,9 +343,12 @@
 	</Notice>
 {/snippet}
 
-{#snippet hintBadge(h: 'missing' | 'check' | null)}
-	{#if h === 'missing'}<span class="ml-1 text-red-600 dark:text-red-400">not found</span>{/if}
-	{#if h === 'check'}<span class="ml-1 text-amber-600">check</span>{/if}
+{#snippet hintBadge(h: Hint)}
+	{#if h === 'missing'}<span class="ml-1 text-red-700 dark:text-red-400">not found</span>{/if}
+	{#if h === 'optional'}<span class="ml-1 font-normal text-slate-500 dark:text-slate-400">
+			not found, optional
+		</span>{/if}
+	{#if h === 'check'}<span class="ml-1 text-amber-700 dark:text-amber-400">check</span>{/if}
 {/snippet}
 
 {#snippet rangeField(
@@ -356,7 +368,7 @@
 				aria-label="{title} minimum"
 				bind:value={form[minKey] as number | null}
 			/>
-			<span class="mt-1 text-slate-400">–</span>
+			<span class="mt-1 text-slate-500 dark:text-slate-400" aria-hidden="true">–</span>
 			<input
 				type="number"
 				inputmode="numeric"
@@ -473,6 +485,8 @@
 						<img
 							src={form.image_url}
 							alt=""
+							width="64"
+							height="64"
 							class="size-16 shrink-0 rounded-lg object-cover"
 							referrerpolicy="no-referrer"
 						/>
@@ -486,7 +500,7 @@
 						>
 							{parsed.complete
 								? 'All key details found. Give them a quick look.'
-								: `${essentialsMissing} key details weren't found. They're marked below.`}
+								: `${essentialsMissing} key ${essentialsMissing === 1 ? "detail wasn't" : "details weren't"} found. ${essentialsMissing === 1 ? "It's" : "They're"} marked below; fill in what you know.`}
 						</p>
 					</div>
 				</div>

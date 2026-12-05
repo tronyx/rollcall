@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { resolve } from '$app/paths';
@@ -223,9 +224,9 @@
 			type="button"
 			onclick={() => window.print()}
 			disabled={!chosen.length || !baseOk}
-			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50"
+			class="inline-flex items-center gap-1.5 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50"
 		>
-			🖨️ Print {chosen.length}
+			<MenuIcon name="printer" class="size-4" />Print {chosen.length}
 			{chosen.length === 1 ? 'label' : 'labels'}
 		</button>
 	</header>
@@ -250,9 +251,9 @@
 					<button
 						type="button"
 						onclick={startDesign}
-						class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+						class="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
 					>
-						✏️ {template ? 'Edit' : 'Design your own'}
+						<MenuIcon name="pencil" class="size-4" />{template ? 'Edit' : 'Design your own'}
 					</button>
 				{/if}
 			</div>
@@ -430,7 +431,7 @@
 					{#each shown as s (s.id)}
 						<li>
 							<label
-								class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
+								class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50 pointer-coarse:py-3 dark:hover:bg-slate-800"
 							>
 								<input
 									type="checkbox"

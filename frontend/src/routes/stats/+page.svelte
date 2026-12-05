@@ -135,7 +135,7 @@
 	<h1 class="text-xl font-bold tracking-tight">Stats</h1>
 	<a
 		href={resolve('/activity')}
-		class="text-sm font-semibold text-orange-700 sm:hidden dark:text-orange-400"
+		class="tap-pad text-sm font-semibold text-orange-700 sm:hidden dark:text-orange-400"
 	>
 		Activity →
 	</a>
@@ -225,7 +225,7 @@
 					<div class="mt-0.5 {muted}">Over {t.hours} h</div>
 				{:else}
 					<div class="mt-0.5 {muted}">
-						<a href={resolve('/settings')} class="underline">Set a rate per kWh</a> and your printers'
+						<a href={resolve('/settings')} class="tap-pad underline">Set a rate per kWh</a> and your printers'
 						watts to see it
 					</div>
 				{/if}
@@ -244,10 +244,12 @@
 				<h2 class="font-semibold">Filament by month</h2>
 				<div class="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
 					<span class="flex items-center gap-1.5">
-						<span class="size-2.5 rounded-sm bg-orange-600 dark:bg-orange-500"></span> Printed
+						<span class="size-3 rounded-sm bg-orange-600 dark:bg-orange-500" aria-hidden="true"
+						></span> Printed
 					</span>
 					<span class="flex items-center gap-1.5">
-						<span class="size-2.5 rounded-sm bg-slate-400 dark:bg-slate-500"></span> Failed
+						<span class="hatch size-3 rounded-sm bg-slate-500 dark:bg-slate-400" aria-hidden="true"
+						></span> Failed (striped)
 					</span>
 				</div>
 			</div>
@@ -266,7 +268,7 @@
 					{@const ok = m.grams - m.failed_grams}
 					<button
 						type="button"
-						class="group flex h-full min-w-0 flex-1 flex-col justify-end rounded-t focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+						class="group flex h-full min-w-0 flex-1 flex-col justify-end rounded-t"
 						aria-label="{monthLabel(m.month, true)}: {grams(m.grams)}, {grams(
 							m.failed_grams
 						)} failed"
@@ -277,7 +279,7 @@
 					>
 						{#if m.failed_grams}
 							<span
-								class="block w-full rounded-t bg-slate-400 group-hover:opacity-80 dark:bg-slate-500 {ok
+								class="hatch block w-full rounded-t bg-slate-500 group-hover:opacity-80 dark:bg-slate-400 {ok
 									? 'mb-0.5'
 									: ''}"
 								style="height: {(m.failed_grams / top) * 100}%"
@@ -302,7 +304,7 @@
 				{/each}
 			</div>
 			<details class="mt-3 text-sm">
-				<summary class="cursor-pointer {muted}">Show as a table</summary>
+				<summary class="tap-pad cursor-pointer {muted}">Show as a table</summary>
 				<table class="mt-2 w-full text-left tabular-nums">
 					<thead class={muted}>
 						<tr>

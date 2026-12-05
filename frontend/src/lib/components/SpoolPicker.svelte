@@ -3,6 +3,7 @@
 	// brand, material, color, label or location match every word typed.
 	import type { Spool } from '#lib/api/types.ts';
 	import { grams } from '#lib/util/format.ts';
+	import ColorSwatch from './ColorSwatch.svelte';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import { searchSpools } from '#lib/util/spoolSearch.ts';
 
@@ -148,10 +149,11 @@
 					onpointermove={() => (active = i)}
 				>
 					{#if o.spool}
-						<span
-							class="size-3.5 shrink-0 rounded-full ring-1 ring-black/15 dark:ring-white/30"
-							style:background={o.spool.color_hex ?? 'transparent'}
-						></span>
+						<ColorSwatch
+							hex={o.spool.color_hex}
+							secondary={o.spool.color_hex_secondary}
+							size="xs"
+						/>
 						<span class="min-w-0 flex-1 truncate">
 							{spoolLabel(o.spool)}{o.spool.is_abrasive ? ' (abrasive)' : ''}
 						</span>

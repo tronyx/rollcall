@@ -57,4 +57,4 @@
 		NFC tag
 	</button>
 {/if}
-{#if status}<NfcToast text={status} onclose={close} />{/if}
+{#if supported}<NfcToast text={status} onclose={close} />{/if}

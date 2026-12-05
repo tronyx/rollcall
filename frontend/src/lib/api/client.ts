@@ -1,5 +1,6 @@
 import { asset } from '$app/paths';
 import { newClientId } from '#lib/util/live.ts';
+import { errorMessage } from '#lib/util/apiError.ts';
 import type {
 	AdminSettings,
 	AiSettings,
@@ -131,7 +132,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 		throw new ApiError(
 			res.status,
 			data?.error?.code ?? 'unknown',
-			data?.error?.message ?? `Request failed (${res.status})`,
+			errorMessage(res.status, data?.error?.code, data?.error?.message),
 			data && typeof data === 'object' ? data : null
 		);
 	}

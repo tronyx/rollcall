@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { ndefReader, nfcError, nfcSupported } from '#lib/util/nfc.ts';
 	import { OPENSPOOL_MIME, openSpoolBytes, type OpenSpoolTag } from '#lib/util/openspool.ts';
 	import NfcToast from './NfcToast.svelte';
@@ -89,7 +90,7 @@
 			aria-expanded={choosing}
 			aria-haspopup="menu"
 		>
-			<span aria-hidden="true">📶</span> Write NFC tag
+			<MenuIcon name="nfc" class="mr-1 inline size-4 align-[-3px]" />Write NFC tag
 		</button>
 		{#if choosing}
 			<div
@@ -123,4 +124,4 @@
 		{/if}
 	</span>
 {/if}
-{#if status}<NfcToast text={status} onclose={close} />{/if}
+{#if supported}<NfcToast text={status} onclose={close} />{/if}

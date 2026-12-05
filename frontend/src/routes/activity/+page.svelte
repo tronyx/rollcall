@@ -1,4 +1,6 @@
 <script lang="ts">
+	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
+	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -74,17 +76,22 @@
 		printed: 'logged the print',
 		unprinted: 'deleted the print'
 	};
-	const dots: Record<Activity['action'], string> = {
-		added: 'bg-emerald-500',
-		changed: 'bg-sky-500',
-		moved: 'bg-violet-500',
-		weight: 'bg-amber-500',
-		deleted: 'bg-red-500',
-		merged: 'bg-sky-500',
-		split: 'bg-sky-500',
-		printed: 'bg-orange-500',
-		unprinted: 'bg-red-500'
+	// What kind of change it was, as an icon as well as a color.
+	const green = 'text-emerald-700 dark:text-emerald-400';
+	const blue = 'text-sky-700 dark:text-sky-400';
+	const red = 'text-red-700 dark:text-red-400';
+	const marks: Record<Activity['action'], { icon: IconName; tint: string }> = {
+		added: { icon: 'plus', tint: green },
+		changed: { icon: 'pencil', tint: blue },
+		moved: { icon: 'move', tint: 'text-violet-700 dark:text-violet-400' },
+		weight: { icon: 'scale', tint: 'text-amber-700 dark:text-amber-400' },
+		deleted: { icon: 'trash', tint: red },
+		merged: { icon: 'merge', tint: blue },
+		split: { icon: 'split', tint: blue },
+		printed: { icon: 'printer', tint: 'text-orange-700 dark:text-orange-400' },
+		unprinted: { icon: 'trash', tint: red }
 	};
+	const otherMark = { icon: 'clock' as IconName, tint: 'text-slate-500 dark:text-slate-400' };
 	function actor(a: Activity): string {
 		if (a.by_me) return 'You';
 		if (a.actor_username) return a.actor_username;
@@ -127,7 +134,7 @@
 {/if}
 
 {#if loading}
-	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading activity…</p>
+	<ListSkeleton rows count={5} label="Loading activity…" />
 {:else if shown.length === 0}
 	<div
 		class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-slate-700"
@@ -150,11 +157,9 @@
 					class="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800"
 				>
 					{#each d.items as a (a.id)}
+						{@const mark = marks[a.action] ?? otherMark}
 						<li class="flex gap-3 px-4 py-3 text-sm">
-							<span
-								class="mt-1.5 size-2 shrink-0 rounded-full {dots[a.action] ?? 'bg-slate-400'}"
-								aria-hidden="true"
-							></span>
+							<MenuIcon name={mark.icon} class="mt-0.5 size-4 shrink-0 {mark.tint}" />
 							<div class="min-w-0 flex-1">
 								<p>
 									<span class="font-semibold">{actor(a)}</span>
@@ -162,14 +167,14 @@
 									{#if a.spool_id}
 										<a
 											href={resolve('/spools/[id]', { id: a.spool_id })}
-											class="font-medium text-orange-800 hover:underline dark:text-orange-300"
+											class="tap-pad font-medium text-orange-800 hover:underline dark:text-orange-300"
 										>
 											{a.subject}
 										</a>
 									{:else if a.print_id}
 										<a
 											href={resolve('/prints')}
-											class="font-medium text-orange-800 hover:underline dark:text-orange-300"
+											class="tap-pad font-medium text-orange-800 hover:underline dark:text-orange-300"
 										>
 											{a.subject}
 										</a>

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
+	import NotFound from '#lib/components/NotFound.svelte';
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -25,6 +27,7 @@
 	import NfcMoveButton from '#lib/components/NfcMoveButton.svelte';
 	import { openSpoolTag } from '#lib/util/openspool.ts';
 	import { spoolUpdate } from '#lib/util/spoolUpdate.ts';
+	import { webLink } from '#lib/util/links.ts';
 	import { autofocus } from '#lib/actions/focus.ts';
 	import { typing } from '#lib/util/shortcuts.ts';
 	import { inTreeOrder, locationLabel, roomNote } from '#lib/util/locations.ts';
@@ -63,6 +66,8 @@
 	let keep = $state<number | null>(null);
 	let keepSaved = $state(false);
 	let loadError = $state<string | null>(null);
+	// No spool at this address: deleted, or a link that was never one.
+	let notFound = $state(false);
 
 	const canEdit = $derived(spool?.access !== 'view');
 	const isOwner = $derived(spool?.access === 'owner');
@@ -111,6 +116,7 @@
 	/** `quiet` keeps what's shown until the new data is in, for live updates. */
 	async function load(spoolId: string, quiet = false) {
 		loadError = null;
+		notFound = false;
 		if (!quiet) detailsLoaded = false;
 		try {
 			const s = await api.spool(spoolId);
@@ -152,12 +158,11 @@
 			keep = f.reorder_below;
 			detailsLoaded = true;
 		} catch (e) {
-			loadError =
-				e instanceof ApiError && e.status === 404
-					? 'This spool no longer exists.'
-					: e instanceof ApiError
-						? e.message
-						: 'Could not load this spool.';
+			// 404: it's gone. 400: the address isn't a spool's at all.
+			if (e instanceof ApiError && (e.status === 404 || e.status === 400)) {
+				notFound = true;
+				spool = null;
+			} else loadError = e instanceof ApiError ? e.message : 'Could not load this spool.';
 		}
 	}
 
@@ -368,7 +373,9 @@
 </script>
 
 <svelte:head>
-	<title>{spool ? `${spool.color_name} · ${spool.brand_name}` : 'Spool'} · Rollcall</title>
+	<title>
+		{spool ? `${spool.color_name} · ${spool.brand_name}` : notFound ? 'Spool not found' : 'Spool'} · Rollcall
+	</title>
 </svelte:head>
 
 <!-- Escape closes the weigh, print or set form. -->
@@ -402,7 +409,12 @@
 				})}
 				class={navButton}
 			/>
-			<a href="{resolve('/labels')}?ids={spool.id}" class={navButton}>🏷️ Print label</a>
+			<a
+				href="{resolve('/labels')}?ids={spool.id}"
+				class="{navButton} inline-flex items-center gap-1.5"
+			>
+				<MenuIcon name="tag" class="size-4" />Print label
+			</a>
 			<button type="button" class={navButton} onclick={share} disabled={sharing}>
 				{sharing ? 'Making image…' : 'Share image'}
 			</button>
@@ -410,15 +422,22 @@
 	{/if}
 </div>
 
-{#if loadError}
+{#if notFound}
+	<NotFound title="This spool isn't here">
+		It may have been deleted, or the link may be old or mistyped.
+	</NotFound>
+{:else if loadError}
 	<Notice kind="error">
 		{loadError}
 	</Notice>
 {:else if !spool}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading spool…</p>
 {:else}
+	<!-- Two columns with room for them, ending at about the same height. On a
+	     phone the columns come apart into one list, kept in reading order by
+	     `order`: the spool and its history, its details, then the extras. -->
 	<div class="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-		<div class="space-y-4">
+		<div class="max-lg:contents lg:space-y-4">
 			<!-- Summary and weight -->
 			<section class={card}>
 				<header class="flex items-start gap-4">
@@ -465,7 +484,10 @@
 								: ''} · {spool.diameter_mm} mm
 						</p>
 						<p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
-							{#if spool.location_name && !canEdit}<span>📍 {spool.location_name}</span>{/if}
+							{#if spool.location_name && !canEdit}<span class="inline-flex items-center gap-1">
+									<MenuIcon name="pin" class="size-3.5" /><span class="sr-only">Location:</span>
+									{spool.location_name}
+								</span>{/if}
 							{#if spool.owner_username}<span>
 									{spool.owner_username}'s spool{spool.access === 'view'
 										? ', shared with you to view'
@@ -511,12 +533,12 @@
 				<div class="mt-4 flex flex-wrap gap-2" class:hidden={!canEdit}>
 					<button
 						type="button"
-						class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-800 disabled:opacity-40 active:scale-95"
+						class="inline-flex items-center gap-1.5 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-800 disabled:opacity-40 active:scale-95"
 						disabled={busy}
 						aria-expanded={mode === 'weigh'}
 						onclick={() => openMode('weigh')}
 					>
-						⚖️ Weigh
+						<MenuIcon name="scale" class="size-4" />Weigh
 					</button>
 					<button
 						type="button"
@@ -632,7 +654,7 @@
 					</p>{/if}
 				{#if canEdit}
 					<div
-						class="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800"
+						class="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800"
 					>
 						<label>
 							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -654,7 +676,7 @@
 						</label>
 						<label>
 							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
-								📍 Location
+								Location
 							</span>
 							<select
 								class="{input} mt-1"
@@ -717,7 +739,7 @@
 										class="font-semibold {ev.delta_g < 0
 											? 'text-red-600 dark:text-red-400'
 											: ev.delta_g > 0
-												? 'text-emerald-600 dark:text-emerald-400'
+												? 'text-emerald-700 dark:text-emerald-400'
 												: ''}"
 									>
 										{signedGrams(ev.delta_g)}
@@ -755,11 +777,34 @@
 					{/if}
 				{/if}
 			</section>
+
+			<CustomFieldsSection bind:spool card="{card} max-lg:order-2" readonly={!canEdit} />
+
+			<HumiditySection spoolId={spool.id} card="{card} max-lg:order-2" readonly={!canEdit} />
+
+			<PhotosSection
+				owner={{ spool_id: spool.id }}
+				title="Photos of this spool"
+				hint="The label, the box, how it printed."
+				card="{card} max-lg:order-2"
+				readonly={!canEdit}
+			/>
+			{#if filament}
+				<PhotosSection
+					owner={{ filament_id: filament.id }}
+					title="Filament photos"
+					hint={sharedCount !== null && sharedCount > 1
+						? `Shared by all ${sharedCount} spools of this filament.`
+						: 'Shared by every spool of this filament.'}
+					card="{card} max-lg:order-2"
+					readonly={!isOwner}
+				/>
+			{/if}
 		</div>
 
-		<div class="space-y-4">
+		<div class="max-lg:contents lg:space-y-4">
 			<!-- This spool -->
-			<section class={card}>
+			<section class="{card} max-lg:order-1">
 				<div class="mb-2 flex items-center justify-between">
 					<h2 class="font-semibold">This spool</h2>
 					{#if editing !== 'spool' && canEdit}
@@ -809,7 +854,10 @@
 								<span
 									class="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
 								>
-									🏷️ {spool.discount_note ?? 'Discounted'}
+									<MenuIcon
+										name="tag"
+										class="mr-0.5 inline size-3 align-[-1px]"
+									/>{spool.discount_note ?? 'Discounted'}
 								</span>
 							{/if}
 						</dd>
@@ -884,7 +932,7 @@
 			</section>
 
 			{#if siblings.length > 0}
-				<section class={card}>
+				<section class="{card} max-lg:order-1">
 					<h2 class="mb-2 font-semibold">
 						{justSplit ? 'Taken out of' : 'More of this filament'}
 					</h2>
@@ -911,7 +959,7 @@
 
 			<!-- Filament -->
 			{#if filament}
-				<section class={card}>
+				<section class="{card} max-lg:order-1">
 					<div class="mb-2 flex items-center justify-between">
 						<h2 class="font-semibold">Filament</h2>
 						{#if editing !== 'filament' && isOwner}
@@ -1004,16 +1052,22 @@
 								</dd>
 							{/if}
 							{#if filament.source_url}
+								{@const product = webLink(filament.source_url)}
 								<dt class="text-slate-500 dark:text-slate-400">Product page</dt>
 								<dd class="truncate">
-									<a
-										href={filament.source_url}
-										target="_blank"
-										rel="noopener noreferrer"
-										class="text-orange-700 hover:underline dark:text-orange-400"
-									>
-										{new URL(filament.source_url).hostname}
-									</a>
+									{#if product}
+										<a
+											href={product.href}
+											target="_blank"
+											rel="noopener noreferrer"
+											class="tap-pad text-orange-700 hover:underline dark:text-orange-400"
+										>
+											{product.host}
+										</a>
+									{:else}
+										<!-- Not a web address: shown as it is, never as a link. -->
+										<span title={filament.source_url}>{filament.source_url}</span>
+									{/if}
 								</dd>
 							{/if}
 						</dl>
@@ -1027,34 +1081,11 @@
 			{/if}
 
 			{#if filament}
-				<TunedSettingsSection {filament} {card} readonly={!isOwner} />
-			{/if}
-
-			<CustomFieldsSection bind:spool {card} readonly={!canEdit} />
-
-			<HumiditySection spoolId={spool.id} {card} readonly={!canEdit} />
-
-			<PhotosSection
-				owner={{ spool_id: spool.id }}
-				title="Photos of this spool"
-				hint="The label, the box, how it printed."
-				{card}
-				readonly={!canEdit}
-			/>
-			{#if filament}
-				<PhotosSection
-					owner={{ filament_id: filament.id }}
-					title="Filament photos"
-					hint={sharedCount !== null && sharedCount > 1
-						? `Shared by all ${sharedCount} spools of this filament.`
-						: 'Shared by every spool of this filament.'}
-					{card}
-					readonly={!isOwner}
-				/>
+				<TunedSettingsSection {filament} card="{card} max-lg:order-1" readonly={!isOwner} />
 			{/if}
 
 			<!-- Delete -->
-			<section class={card} class:hidden={!isOwner}>
+			<section class="{card} max-lg:order-3" class:hidden={!isOwner}>
 				{#if confirmDelete}
 					<p class="text-sm">
 						Delete this {spool.spool_count > 1 ? `entry (${spool.spool_count} spools)` : 'spool'} and

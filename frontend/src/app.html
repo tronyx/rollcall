@@ -23,9 +23,15 @@
 				var dark =
 					mode === 'dark' ||
 					(mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-				if (theme && theme !== 'rollcall') root.dataset.theme = theme;
+				// Only a theme app.css has (src/lib/theme.ts lists them).
+				if (/^(bambu|prusa|snapmaker|elegoo|creality|anycubic)$/.test(theme))
+					root.dataset.theme = theme;
 				if (dark) root.classList.add('dark');
 				root.style.colorScheme = dark ? 'dark' : 'light';
+				// The browser's bar, light or dark to match; theme.ts then reads
+				// the theme's exact color from the page.
+				var bar = document.querySelector('meta[name="theme-color"]');
+				if (bar) bar.content = dark ? '#020618' : '#f8fafc';
 			})();
 		</script>
 		%sveltekit.head%

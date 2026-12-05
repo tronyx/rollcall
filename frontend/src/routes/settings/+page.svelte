@@ -175,7 +175,7 @@
 											name={sec.icon}
 											class="size-[1.125rem] shrink-0 {sec.id === active
 												? ''
-												: 'text-slate-400 dark:text-slate-500'}"
+												: 'text-slate-500 dark:text-slate-400'}"
 										/>
 										{sec.label}
 									</a>
