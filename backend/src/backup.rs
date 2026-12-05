@@ -40,6 +40,37 @@ pub struct Table {
     pub columns: &'static [(&'static str, Kind)],
 }
 
+/// What the schema has that a backup leaves out on purpose, as `(table,
+/// column)`, with `*` for a whole table. A test compares this and
+/// [`TABLES`] with the live schema on every database, so a table or column
+/// a migration adds must go in one or the other.
+pub const NOT_BACKED_UP: &[(&str, &str)] = &[
+    // Sign-ins: everyone signs in again after a restore.
+    ("sessions", "*"),
+    // The migrations' own record; a restore goes into a migrated database.
+    ("_sqlx_migrations", "*"),
+    // Links a slicer fetches a model file from, good for a few minutes.
+    ("model_file_links", "*"),
+    // The one row's key: a restore updates the row that is there.
+    ("app_settings", "id"),
+    // When this server last made a backup, which the backup can't say.
+    ("app_settings", "last_backup_at"),
+    // Saved secrets stay out of backup files; they are entered again after
+    // a restore into another database.
+    ("app_settings", "ai_api_key"),
+    ("app_settings", "smtp_password"),
+    ("app_settings", "mqtt_password"),
+    ("notification_channels", "token"),
+    ("printer_connections", "secret"),
+    // How a channel's last message went.
+    ("notification_channels", "last_sent_at"),
+    ("notification_channels", "last_error"),
+    // The print a printer is on right now, and whether it was logged.
+    ("printer_connections", "job_key"),
+    ("printer_connections", "job_logged"),
+    ("printer_connections", "job_started_at"),
+];
+
 /// The tables a backup holds, parents before children. Sessions are left
 /// out, so everyone signs in again after a restore. `app_settings` has one
 /// row, which a restore updates.
@@ -675,9 +706,11 @@ fn unhex(s: &str) -> Result<Vec<u8>> {
 // Making a backup
 // -----------------------------------------------------------------------------
 
-/// Reads every table in one transaction, so the copy is consistent.
+/// Reads every table in one transaction that sees them all as of one
+/// moment ([`Db::begin_snapshot`]), so the copy is consistent: a print
+/// logged while the backup runs is in it whole or not at all.
 async fn read_tables(db: &Db) -> Result<Data> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_snapshot().await?;
     let mut tables = BTreeMap::new();
     for t in TABLES {
         let cols: Vec<&str> = t.columns.iter().map(|(c, _)| *c).collect();

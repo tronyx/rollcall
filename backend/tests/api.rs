@@ -4310,6 +4310,125 @@ async fn backup_and_restore() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup reads every table as of one moment: what's written while it
+/// reads isn't in one table and missing from another.
+#[tokio::test]
+async fn a_backup_reads_one_moment() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let mut snapshot = pool.begin_snapshot().await.unwrap();
+    // Its first read, where every database has settled on the moment.
+    let users: i64 = snapshot
+        .scalar(q("SELECT count(*) FROM users"))
+        .await
+        .unwrap();
+    assert_eq!(users, 1);
+
+    // A spool added meanwhile, with its filament and its first weight event.
+    let (status, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Black", "#000000", 1000.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    for table in ["filaments", "spools", "spool_weight_events"] {
+        let count = q(format!("SELECT count(*) FROM {table}"));
+        let then: i64 = snapshot.scalar(count.clone()).await.unwrap();
+        assert_eq!(then, 0, "{table} as the backup sees it");
+        let now: i64 = pool.scalar(count).await.unwrap();
+        assert_eq!(now, 1, "{table} as it is");
+    }
+    drop(snapshot);
+
+    // And a whole backup made after it has all three.
+    let (uploads, dir) = (test_upload_dir(), test_upload_dir());
+    let file = rollcall::backup::create(&pool, &uploads, &dir)
+        .await
+        .unwrap();
+    assert!(file.size_bytes > 0);
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Every table and column of the live schema is in a backup, or is left
+/// out on purpose (`backup::NOT_BACKED_UP`), so a column added by a
+/// migration can't go missing from backups unnoticed. And the lists name
+/// nothing the schema doesn't have.
+#[tokio::test]
+async fn backups_cover_the_schema() {
+    use rollcall::backup::{NOT_BACKED_UP, TABLES};
+    use rollcall::db::{Backend, q};
+    use std::collections::BTreeSet;
+    let pool = test_db().await;
+    // The tables (not views) of this database and their columns. MySQL's
+    // generated columns, which only back its indexes, hold no data.
+    let sql = match pool.backend() {
+        Backend::Postgres => {
+            "SELECT c.table_name::text, c.column_name::text FROM information_schema.columns c \
+             JOIN information_schema.tables t \
+               ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
+             WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE'"
+        }
+        Backend::MySql => {
+            "SELECT CAST(c.table_name AS CHAR), CAST(c.column_name AS CHAR) \
+             FROM information_schema.columns c \
+             JOIN information_schema.tables t \
+               ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
+             WHERE c.table_schema = database() AND t.table_type = 'BASE TABLE' \
+               AND coalesce(c.generation_expression, '') = ''"
+        }
+        Backend::Sqlite => {
+            "SELECT m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
+             WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite!_%' ESCAPE '!'"
+        }
+    };
+    let live: Vec<(String, String)> = pool.all(q(sql)).await.unwrap();
+    let live: BTreeSet<(String, String)> = live
+        .into_iter()
+        .map(|(t, c)| (t.to_lowercase(), c.to_lowercase()))
+        .collect();
+    assert!(live.len() > 100, "{live:?}");
+
+    let listed: BTreeSet<(String, String)> = TABLES
+        .iter()
+        .flat_map(|t| t.columns.iter().map(|(c, _)| (t.name.into(), (*c).into())))
+        .collect();
+    // A whole table left out is `(table, "*")`; else one column of a table.
+    let left_out = |table: &str, column: &str| {
+        NOT_BACKED_UP
+            .iter()
+            .any(|(t, c)| *t == table && (*c == "*" || *c == column))
+    };
+
+    let missing: Vec<_> = live
+        .iter()
+        .filter(|(t, c)| !listed.contains(&(t.clone(), c.clone())) && !left_out(t, c))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "in the schema but not in backups: add them to TABLES in backup.rs, or to \
+         NOT_BACKED_UP with the reason: {missing:?}"
+    );
+    let gone: Vec<_> = listed.iter().filter(|x| !live.contains(*x)).collect();
+    assert!(gone.is_empty(), "in TABLES but not in the schema: {gone:?}");
+    for (table, column) in NOT_BACKED_UP {
+        let real = live
+            .iter()
+            .any(|(t, c)| t == table && (*column == "*" || c == column));
+        assert!(
+            real,
+            "NOT_BACKED_UP names {table}.{column}, which isn't there"
+        );
+        let both = listed
+            .iter()
+            .any(|(t, c)| t == table && (*column == "*" || c == column));
+        assert!(!both, "{table}.{column} is in TABLES and in NOT_BACKED_UP");
+    }
+}
+
 /// Only the newest backups are kept.
 #[tokio::test]
 async fn backups_are_pruned() {
