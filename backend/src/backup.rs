@@ -145,6 +145,7 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("registration_enabled", Kind::Bool),
             ("local_network_for_all", Kind::Bool),
+            ("storage_quota_mb", Kind::I32),
             ("backup_enabled", Kind::Bool),
             ("backup_interval_hours", Kind::I32),
             ("backup_keep", Kind::I32),
@@ -479,6 +480,8 @@ pub const TABLES: &[Table] = &[
             ("duration_s", Kind::I32),
             ("model_id", Kind::Uuid),
             ("awaiting_print", Kind::Bool),
+            ("started_at", Kind::Time),
+            ("finished_at", Kind::Time),
         ],
     },
     Table {

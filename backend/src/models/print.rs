@@ -12,7 +12,13 @@ pub struct Print {
     pub name: String,
     pub slicer: Option<String>,
     pub printer_preset: Option<String>,
+    /// When the record was made: the slice uploaded, or the print logged.
     pub created_at: DateTime<Utc>,
+    /// When it started printing, if a connected printer was seen running it.
+    pub started_at: Option<DateTime<Utc>>,
+    /// When it finished, or was marked printed. None while it waits to be
+    /// printed. Prints are listed, and counted into months, by this.
+    pub finished_at: Option<DateTime<Utc>>,
     /// Sliced but not printed yet: it takes no filament until a connected
     /// printer reports it or it's marked printed, and goes after 7 days.
     pub awaiting_print: bool,
@@ -46,7 +52,7 @@ pub struct UpdatePrint {
 }
 
 /// A field that was sent, even as null, as `Some`.
-fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+pub(super) fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,

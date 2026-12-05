@@ -18,7 +18,7 @@
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
-	import { costs, dateTime, dayOf, duration, grams, money } from '#lib/util/format.ts';
+	import { costs, dateTime, dayOf, duration, grams, money, printedAt } from '#lib/util/format.ts';
 	import {
 		checkStock,
 		isSliced,
@@ -88,7 +88,7 @@
 		return s.charAt(0).toLowerCase() + s.slice(1);
 	}
 	function sourceLabel(src: (typeof sources)[number]): string {
-		if (src.kind === 'print') return `Its last print, ${dayOf(src.print.created_at)}`;
+		if (src.kind === 'print') return `Its last print, ${dayOf(printedAt(src.print))}`;
 		const name = slicedFiles > 1 ? `${src.file.original_name}: ` : '';
 		const unsliced = isSliced(src.file) ? '' : ', not sliced';
 		if (src.plate != null) return `${name}Plate ${src.plate}${unsliced}`;
@@ -699,7 +699,7 @@
 						{#each prints as p (p.id)}
 							<li class="flex flex-wrap justify-between gap-x-3">
 								<span>
-									{dateTime(p.created_at)}{p.project_name ? ` · ${p.project_name}` : ''}
+									{dateTime(printedAt(p))}{p.project_name ? ` · ${p.project_name}` : ''}
 									{#if p.outcome === 'failed'}<span
 											class="font-semibold text-red-700 dark:text-red-300"
 										>

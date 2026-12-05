@@ -395,7 +395,12 @@ export const api = {
 	mcpSettings: () => request<{ write: boolean }>('GET', '/mcp/settings'),
 	saveMcpSettings: (body: { write: boolean }) =>
 		request<{ write: boolean }>('PUT', '/mcp/settings', body),
-	usage: (months = 12) => request<UsageStats>('GET', `/stats/usage${toQuery({ months })}`),
+	/** Months are the months on this device's clock: `tz` is its minutes ahead of UTC. */
+	usage: (months = 12) =>
+		request<UsageStats>(
+			'GET',
+			`/stats/usage${toQuery({ months, tz: -new Date().getTimezoneOffset() })}`
+		),
 	/** G-code, or just its comment lines (see `gcodeSummary`). */
 	/** Logs a print from G-code you've printed, taking its filament now. */
 	logPrint: (name: string, gcode: string) =>

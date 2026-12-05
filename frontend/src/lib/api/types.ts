@@ -630,7 +630,12 @@ export interface Print {
 	name: string;
 	slicer: string | null;
 	printer_preset: string | null;
+	/** When it was logged or sliced. This never moves. */
 	created_at: string;
+	/** When the printer started it, when that is known. */
+	started_at: string | null;
+	/** When it finished or was marked printed; null while it waits to be printed. */
+	finished_at: string | null;
 	/**
 	 * Sliced but not printed yet: it takes no filament until a connected
 	 * printer reports it or it's marked printed, and goes after 7 days.

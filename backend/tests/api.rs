@@ -2585,6 +2585,16 @@ async fn slices_wait_until_printed() {
     assert_eq!(done["slots"][0]["status"], "logged", "{done}");
     assert_eq!(done["slots"][0]["spool_id"], spool_id.as_str());
     assert_eq!(weight().await, start - 55.0);
+    // When it was sliced stays; when it was printed is kept beside it.
+    assert_eq!(second["finished_at"], Value::Null, "{second}");
+    assert_eq!(done["created_at"], second["created_at"], "{done}");
+    assert!(done["finished_at"].is_string(), "{done}");
+    assert!(
+        done["finished_at"].as_str().unwrap() >= done["created_at"].as_str().unwrap(),
+        "{done}"
+    );
+    // Nothing measured how long it ran, so there is no start to show.
+    assert_eq!(done["started_at"], Value::Null, "{done}");
     // Only once.
     let (status, _) = call(&app, Method::POST, &format!("/prints/{id}/printed"), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -3398,6 +3408,57 @@ async fn send(
 fn cookie(headers: &HeaderMap) -> (header::HeaderName, String) {
     let set = headers[header::SET_COOKIE].to_str().unwrap();
     (header::COOKIE, set.split(';').next().unwrap().to_string())
+}
+
+/// The same G-code arriving several times at the same moment (a slicer
+/// running its script twice, a retry racing the first try) is one print,
+/// and its filament is taken once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_same_upload_at_once_is_one_print() {
+    const AT_ONCE: usize = 6;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut body = new_spool("Red", "#ff0000", 900.0);
+    body["status"] = json!("active");
+    let (_, red) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({ "name": "Red PETG (Rollcall)", "filament_id": red["filament_id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "25")]);
+    let start = Arc::new(tokio::sync::Barrier::new(AT_ONCE));
+    let tasks: Vec<_> = (0..AT_ONCE)
+        .map(|_| {
+            let (app, start, gcode) = (app.clone(), start.clone(), gcode.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                post_gcode(&app, "Clip.gcode", &gcode).await
+            })
+        })
+        .collect();
+    let mut ids = std::collections::HashSet::new();
+    let mut created = 0;
+    for t in tasks {
+        let (status, print) = t.await.unwrap();
+        assert!(
+            status == StatusCode::CREATED || status == StatusCode::OK,
+            "{status}: {print}"
+        );
+        created += usize::from(status == StatusCode::CREATED);
+        ids.insert(print["id"].as_str().unwrap().to_string());
+    }
+    assert_eq!(created, 1);
+    assert_eq!(ids.len(), 1, "{ids:?}");
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(s["remaining_weight_g"], 875.0, "{s}");
 }
 
 #[tokio::test]
@@ -8684,6 +8745,40 @@ async fn projects_failed_prints_and_usage() {
     let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
     assert_eq!(theirs["totals"]["prints"], 0);
     assert_eq!(theirs["months"].as_array().unwrap().len(), 12);
+
+    // A month is a month on the reader's clock, which the page sends as
+    // minutes ahead of UTC. Half past midnight UTC on the first is this
+    // month in UTC and still last month an hour to the west.
+    use chrono::Datelike;
+    let now = chrono::Utc::now();
+    let first = now
+        .date_naive()
+        .with_day(1)
+        .unwrap()
+        .and_hms_opt(0, 30, 0)
+        .unwrap()
+        .and_utc();
+    pool.run(rollcall::db::q("UPDATE prints SET finished_at = $1").bind(first))
+        .await
+        .unwrap();
+    let (_, utc) = call(&app, Method::GET, "/stats/usage?months=3", None).await;
+    assert_eq!(utc["months"][2]["grams"], 62.5, "{utc}");
+    let (_, same) = call(&app, Method::GET, "/stats/usage?months=3&tz=0", None).await;
+    assert_eq!(same["months"], utc["months"]);
+    let (status, west) = call(&app, Method::GET, "/stats/usage?months=3&tz=-60", None).await;
+    assert_eq!(status, StatusCode::OK, "{west}");
+    // In the first hour of a UTC month, "this month" out west is last month too.
+    let wests_month = (now - chrono::Duration::hours(1)).month();
+    let at = if wests_month == now.month() { 1 } else { 2 };
+    assert_eq!(west["months"][at]["grams"], 62.5, "{west}");
+    assert_eq!(west["totals"]["grams"], 62.5, "{west}");
+    let (_, east) = call(&app, Method::GET, "/stats/usage?months=3&tz=600", None).await;
+    assert_eq!(east["months"][2]["grams"], 62.5, "{east}");
+    for bad in ["841", "-900", "east"] {
+        let uri = format!("/stats/usage?tz={bad}");
+        let (status, body) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
 
     // Renaming and archiving; deleting keeps the prints.
     let (status, renamed) = call(

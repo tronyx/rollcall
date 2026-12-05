@@ -44,6 +44,7 @@ pub async fn create(
         PrintOutcome::Success,
         "Logged from the slicer",
         !printed,
+        None,
     )
     .await?;
     if created.1 && !printed {
@@ -169,18 +170,23 @@ pub async fn printed(
         Some((printer_id, _)) => super::connections::job_seconds(pool, printer_id).await?,
         None => None,
     };
+    // It finished now. A printer that Rollcall saw start it says when that
+    // was; marked printed by hand, the start isn't known. When the slice
+    // was made (`created_at`) stays as it is.
+    let finished_at = now();
+    let started_at = seconds.map(|s| finished_at - chrono::Duration::seconds(s));
     // Only one caller gets to confirm it: a printer's report and a tap on
     // Printed it at the same moment mustn't both take the filament.
     let confirmed = pool
         .run(
             q(r#"
-        UPDATE prints SET awaiting_print = false, created_at = $2,
+        UPDATE prints SET awaiting_print = false, finished_at = $2, started_at = $7,
                printer_id = coalesce($3, printer_id), fingerprint = coalesce($4, fingerprint),
                outcome = $5, duration_s = coalesce($6, duration_s)
         WHERE id = $1 AND awaiting_print
         "#)
             .bind(id)
-            .bind(now())
+            .bind(finished_at)
             .bind(printer.map(|(p, _)| p))
             .bind(printer.map(|(p, job)| format!("printer:{p}:{job}")))
             .bind(if finished {
@@ -188,7 +194,8 @@ pub async fn printed(
             } else {
                 PrintOutcome::Failed
             })
-            .bind(seconds.and_then(|d| i32::try_from(d).ok())),
+            .bind(seconds.and_then(|d| i32::try_from(d).ok()))
+            .bind(started_at),
         )
         .await?;
     if confirmed == 0 {
@@ -275,10 +282,12 @@ pub async fn create_from_printer(
     // How long it really ran beats the slicer's estimate, unless a finished
     // print took under half of it: Rollcall only saw it partway through.
     let mut sliced = sliced.clone();
+    let mut ran = None;
     if let Some(s) = super::connections::job_seconds(pool, printer_id).await?
         && !(finished && sliced.duration_s.is_some_and(|e| s * 2 < e))
     {
         sliced.duration_s = Some(s);
+        ran = Some(s);
     }
     let created = insert(
         pool,
@@ -291,6 +300,7 @@ pub async fn create_from_printer(
         outcome,
         "Logged from the printer",
         false,
+        ran,
     )
     .await?;
     if created.1 {
@@ -323,35 +333,49 @@ async fn insert(
     outcome: PrintOutcome,
     note: &str,
     awaiting: bool,
+    // How long a printer was seen running it, when it was.
+    ran_s: Option<i64>,
 ) -> AppResult<(Print, bool)> {
     if sliced.slots.is_empty() {
         return Err(AppError::BadRequest(
             "no filament use found; send G-code from OrcaSlicer or Bambu Studio".into(),
         ));
     }
-    let existing: Option<Uuid> = pool
+    let mut tx = pool.begin().await?;
+    // One at a time for each account: the same upload arriving twice at
+    // the same moment (a slicer script run twice, a retry) would otherwise
+    // find no earlier copy both times, and be logged twice.
+    super::settings::lock_account(&mut tx, me).await?;
+    let at = now();
+    let existing: Option<Uuid> = tx
         .scalar_opt(
-            q(r#"
-        SELECT id FROM prints
-        WHERE owner_id = $3 AND fingerprint = $1 AND created_at > $2
-        ORDER BY created_at DESC LIMIT 1
-        "#)
+            q(format!(
+                "SELECT id FROM prints p \
+                 WHERE p.owner_id = $3 AND p.fingerprint = $1 AND {PRINTED_AT} > $2 \
+                 ORDER BY {PRINTED_AT} DESC LIMIT 1"
+            ))
             .bind(&fingerprint)
-            .bind(now() - chrono::Duration::minutes(DUPLICATE_MINUTES))
+            .bind(at - chrono::Duration::minutes(DUPLICATE_MINUTES))
             .bind(me),
         )
         .await?;
     if let Some(id) = existing {
+        drop(tx);
         return Ok((get(pool, me, id).await?, false));
     }
 
-    let mut tx = pool.begin().await?;
     let id = new_id();
+    // A print that isn't waiting to be printed finished now.
+    let finished_at = (!awaiting).then_some(at);
+    let started_at = finished_at
+        .zip(ran_s)
+        .map(|(end, s)| end - chrono::Duration::seconds(s));
     tx.run(
         q(r#"
         INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at,
-                            printer_id, outcome, duration_s, awaiting_print)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                            printer_id, outcome, duration_s, awaiting_print, started_at,
+                            finished_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         "#)
         .bind(id)
         .bind(name)
@@ -359,11 +383,13 @@ async fn insert(
         .bind(&sliced.printer)
         .bind(&fingerprint)
         .bind(me)
-        .bind(now())
+        .bind(at)
         .bind(printer_id)
         .bind(outcome)
         .bind(sliced.duration_s.and_then(|d| i32::try_from(d).ok()))
-        .bind(awaiting),
+        .bind(awaiting)
+        .bind(started_at)
+        .bind(finished_at),
     )
     .await?;
     for s in &sliced.slots {
@@ -431,6 +457,7 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
         PrintOutcome::Success,
         "Printed again",
         false,
+        None,
     )
     .await?;
     pool.run(
@@ -442,6 +469,12 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
     .await?;
     get(pool, me, new.id).await
 }
+
+/// When a print was printed, for putting prints in order and telling
+/// recent ones: when it finished, or for a slice still waiting (and a
+/// record from a backup made before prints had a finish time) when it was
+/// made. For the `prints` table as `p`.
+pub(crate) const PRINTED_AT: &str = "coalesce(p.finished_at, p.created_at)";
 
 fn fingerprint(name: &str, p: &SlicedPrint) -> String {
     let slots: Vec<String> = p
@@ -837,10 +870,11 @@ pub async fn create_needing_grams(
     // last day is this print too.
     let recent: Vec<String> = pool
         .column(
-            q(
-                "SELECT name FROM prints WHERE owner_id = $1 AND printer_id IS NULL \
-               AND NOT awaiting_print AND fingerprint NOT LIKE 'by-hand:%' AND created_at > $2",
-            )
+            q(format!(
+                "SELECT p.name FROM prints p WHERE p.owner_id = $1 AND p.printer_id IS NULL \
+                 AND NOT p.awaiting_print AND p.fingerprint NOT LIKE 'by-hand:%' \
+                 AND {PRINTED_AT} > $2"
+            ))
             .bind(me)
             .bind(now() - chrono::Duration::hours(24)),
         )
@@ -854,26 +888,28 @@ pub async fn create_needing_grams(
         trays.to_vec()
     };
     let seconds = super::connections::job_seconds(pool, printer_id).await?;
+    let at = now();
     let mut tx = pool.begin().await?;
     let id = new_id();
     tx.run(
         q(r#"
         INSERT INTO prints (id, name, fingerprint, owner_id, created_at, printer_id, outcome,
-                            duration_s)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                            duration_s, started_at, finished_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $5)
         "#)
         .bind(id)
         .bind(name)
         .bind(&fingerprint)
         .bind(me)
-        .bind(now())
+        .bind(at)
         .bind(printer_id)
         .bind(if finished {
             PrintOutcome::Success
         } else {
             PrintOutcome::Failed
         })
-        .bind(seconds.and_then(|d| i32::try_from(d).ok())),
+        .bind(seconds.and_then(|d| i32::try_from(d).ok()))
+        .bind(seconds.map(|s| at - chrono::Duration::seconds(s))),
     )
     .await?;
     for (i, t) in trays.iter().enumerate() {
@@ -1024,8 +1060,8 @@ pub async fn log_by_hand(
     let mut tx = pool.begin().await?;
     tx.run(
         q(r#"
-        INSERT INTO prints (id, name, fingerprint, owner_id, created_at)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO prints (id, name, fingerprint, owner_id, created_at, finished_at)
+        VALUES ($1, $2, $3, $4, $5, $5)
         "#)
         .bind(id)
         .bind(name)
@@ -1221,6 +1257,8 @@ struct PrintRow {
     slicer: Option<String>,
     printer_preset: Option<String>,
     created_at: chrono::DateTime<chrono::Utc>,
+    started_at: Option<chrono::DateTime<chrono::Utc>>,
+    finished_at: Option<chrono::DateTime<chrono::Utc>>,
     printer_id: Option<Uuid>,
     printer_name: Option<String>,
     project_id: Option<Uuid>,
@@ -1272,8 +1310,10 @@ async fn load(
 ) -> AppResult<Vec<Print>> {
     let prints: Vec<PrintRow> = pool
         .all(
-            q(r#"
-        SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.printer_id,
+            q(format!(
+                r#"
+        SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.started_at,
+               p.finished_at, p.printer_id,
                pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
                md.name AS model_name, p.outcome, p.duration_s, pr.power_w, p.awaiting_print
         FROM prints p
@@ -1286,9 +1326,10 @@ async fn load(
           AND (NOT $2 OR (NOT p.awaiting_print
                           AND EXISTS (SELECT 1 FROM print_slots ps
                                       WHERE ps.print_id = p.id AND ps.status = 'pending')))
-        ORDER BY p.created_at DESC, p.id DESC
+        ORDER BY {PRINTED_AT} DESC, p.id DESC
         LIMIT $3
-        "#)
+        "#
+            ))
             .bind(id)
             .bind(pending)
             .bind(limit)
@@ -1380,6 +1421,8 @@ async fn load(
             slicer: p.slicer,
             printer_preset: p.printer_preset,
             created_at: p.created_at,
+            started_at: p.started_at,
+            finished_at: p.finished_at,
             awaiting_print: p.awaiting_print,
             printer_id: p.printer_id,
             printer_name: p.printer_name,

@@ -10,7 +10,7 @@
 	import type { LibraryModel, Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ProjectPlan from '#lib/components/ProjectPlan.svelte';
-	import { costs, dateTime, duration, grams, money } from '#lib/util/format.ts';
+	import { costs, dateTime, duration, grams, money, printedAt } from '#lib/util/format.ts';
 	import { replaceState } from '$app/navigation';
 	import {
 		gcodeSummary,
@@ -617,7 +617,7 @@
 							{/if}
 						</h2>
 						<p class="text-xs text-slate-500 dark:text-slate-400">
-							{dateTime(p.created_at)}
+							{dateTime(printedAt(p))}
 							{#if p.printer_name}· from {p.printer_name}{/if}
 							{#if p.slicer}· {p.slicer}{/if}
 							{#if p.printer_preset}· {p.printer_preset}{/if}
