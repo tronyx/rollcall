@@ -70,7 +70,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 
 ### Running it
 
-- **Accounts**: each account has its own inventory. The first account is the admin, who decides whether people can register. API tokens let scripts sign in.
+- **Accounts**: each account has its own inventory. The first account is the admin, who decides whether people can register and what each account may do: admin, member, or view only. API tokens let scripts sign in, each limited to reading, to reading and writing, or to everything its account can do, and with a last day if you want one.
 - **Backups**: scheduled and on-demand, of everything including photos and uploaded models, restorable on any supported database.
 - **One container, or none**: one image for `amd64` and `arm64`, or a service on Linux or FreeBSD [without Docker](docs/native-install.md). Serve it under a sub-path, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
 - **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](docs/configuration.md#%EF%B8%8F-the-database).

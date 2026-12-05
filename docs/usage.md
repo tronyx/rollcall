@@ -8,7 +8,8 @@ Rollcall asks you to sign in before it shows anything.
 
 - **The first account is the admin.** On a new install, or the first time you open Rollcall after updating to a version with sign-in, the login page asks you to create the admin account. Do it right away, before anyone else on your network can.
 - **Registration is off by default.** The admin can turn on **Let people create their own accounts** in **Settings › Accounts**. While it's off, the login page has no sign-up, and only the admin can add accounts.
-- **The admin manages accounts** in **Settings › Accounts**: add one, make another account an admin, reset a password, or remove an account. There's always at least one admin, and you can't remove your own account.
+- **The admin manages accounts** in **Settings › Accounts**: add one, pick its role, reset a password, or remove an account. There's always at least one admin, and you can't remove your own account.
+- **Roles**: every account is an **Admin**, a **Member** or **View only**, and an admin picks which next to the account's name. An admin does everything, including accounts, backups and the server's settings. A member has its own inventory and what others share with it; an account that registers itself is a member. A [view-only account](#-view-only-accounts) looks and changes nothing. The last admin can't be made anything else.
 - **Your account** in **Settings** changes your password (which signs out your other devices and revokes your API tokens) and signs you out.
 - **Who is signed in**: your username shows at the right of the bar on every page. Select it for **Your account** and **Sign out**. On a phone, both are under **More**, below **Signed in as**.
 - **Local network addresses**: **Let everyone connect to addresses on the local network**, in **Settings › Accounts**, is on by default, so anyone can connect a printer or send notifications to a server at home. Turned off, only admins can use local addresses for printer connections and notification channels (ntfy, Home Assistant, Gotify, webhooks); everyone else can use public addresses only, and their channels and printers already set up for local addresses stop. Turn it off if you open registration to people you don't know, since otherwise they can make Rollcall connect to devices on your network. Addresses on the machine Rollcall runs on (`localhost`, `127.0.0.1`) and link-local addresses are for admins only, whichever way this is set.
@@ -16,7 +17,7 @@ Rollcall asks you to sign in before it shows anything.
 - **Too many tries**: after 10 failed sign-ins from one address in 15 minutes, or 10 new accounts in an hour, Rollcall answers "Too many…" until the time is up.
 - **Updates**: when a newer build of the image or download you run is out (a release on `latest`, a preview on `develop`), admins see a note at the top of each page with the number of changes and a link to them. **Dismiss** hides it until the next one. Turn the check off with `UPDATE_CHECK=false` (see [configuration](configuration.md)).
 - **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages: none, a model on your own server (such as Ollama), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
-- **API tokens**, also in **Settings › Your account**, let scripts sign in as you. Rollcall shows a new token once, so copy it then. A token can do anything your account can, so delete the ones you don't use. Scripts send it as `Authorization: Bearer <token>`. Changing or resetting the account's password revokes all of its tokens, so make new ones after.
+- **API tokens**, also in **Settings › Your account**, let scripts sign in as you. Rollcall shows a new token once, so copy it then. Scripts send it as `Authorization: Bearer <token>`. Changing or resetting the account's password revokes all of its tokens, so make new ones after. See [API tokens](#-api-tokens) for what a token may do and how long it lasts.
 - **Forgot your password?** Ask the admin to reset it. If you're the only admin, run this in the container to get a new random password:
 
   ```bash
@@ -24,6 +25,33 @@ Rollcall asks you to sign in before it shows anything.
   ```
 
 A sign-in lasts 30 days from the last time you used it, and 90 days at most; after that you sign in again. On an HTTPS page the sign-in cookie is marked secure. After 10 wrong passwords from one address, or 30 for one account, in 15 minutes, signing in waits (see [troubleshooting](troubleshooting.md#-too-many-failed-sign-ins)).
+
+### 👀 View-only accounts
+
+A view-only account is for someone who should see your filament and never change it: a housemate, a friend picking a color, a wall display, a dashboard. Add one in **Settings › Accounts** with the role **View only**, or change an account to it.
+
+- It sees what a member would: its own inventory (which stays empty, as it can't add to it) and what others share with it. To show it yours, open **Settings › Locations**, then **Share all your locations at once**, and enter its username. That shares every location you have now; a location you add later isn't shared until you share it, and spools with no location stay yours alone. **Stop sharing all** undoes it.
+- It changes nothing. The pages leave out the buttons that add, edit, move, weigh, log and delete, a **View only** chip sits in the bar on every page, and **Settings** has only what it can use. If a change is tried anyway, Rollcall says the account is view only.
+- It can still sign in and out, change its own password, and make its own [API tokens](#-api-tokens), which only read.
+- The server enforces this, not just the pages: every request from a view-only account that would change something is refused, whether it comes from the web interface, an API token, a scale or an AI assistant. A location shared with it to edit is still only viewed.
+
+Prints, printers, equipment, models and stats belong to each account and aren't shared, so a view-only account sees those pages empty.
+
+### 🔑 API tokens
+
+Under **Settings › Your account**, **API tokens** makes a token for a script, a scale, a dashboard or an AI assistant. Pick what it can do and how long it lasts:
+
+| It can | What that means | For |
+| --- | --- | --- |
+| **Read and write** (`write`) | Everything a member can do, and nothing that needs an admin: no backups, accounts or server settings, even when the token is an admin's | The [slicer script](#-prints-from-your-slicer), a [scale](#%EF%B8%8F-a-scale-that-reads-nfc-tags), an AI assistant that may change things |
+| **Read only** (`read`) | Looks, and changes nothing | A dashboard, Home Assistant sensors, an AI assistant that should only look |
+| **Full access** (`full`) | Whatever your account can do, admin features included | A script that downloads backups |
+
+- New tokens are **Read and write** and **Never expire** unless you pick otherwise. **It lasts** can be 7, 30 or 90 days or a year; after its last day the token is refused with a message that says it has expired, and the list marks it **Expired** until you delete it.
+- A token never does more than its account. A view-only account's tokens only read, and when an account's role changes, its tokens follow.
+- The list shows what each token can do, when it was last used (to within a few minutes) and when it expires.
+- **Tokens from before 0.2.0** keep working exactly as they did, which is **Full access** with no expiry. To narrow one, make a new token with the access it needs, put it where the old one was (the slicer's `--token`, the scale, the assistant), and delete the old one. A token's access can't be changed after it is made.
+- A token can't make a token with more access than it has itself.
 
 ## 🎨 Themes
 
@@ -47,6 +75,8 @@ On the dashboard, your own spools come first under **Your spools**, and each per
 A spool you can only view says **View only** on its card and page instead of offering buttons that wouldn't work. It also doesn't show what its owner paid: the price, the discount and what the filament left is worth are for the owner and for people who can edit (the API leaves `purchase_price` and `discount_note` empty for a view-only spool).
 
 Shared spools show the owner's name on the card. Only the owner can delete a spool, edit its filament or tuned settings, or take it out of the shared location. Someone with edit access can move a spool only between your locations that they can edit. A location shared with you is listed under **Shared with you**, where you can **Leave** it.
+
+To share everything in one step, open **Share all your locations at once** under the list in **Settings › Locations**, enter a username and pick the access. It shares each location you have now, the same as sharing them one by one, and **Stop sharing all** takes them all back. This is how a [view-only account](#-view-only-accounts) gets to see a whole inventory.
 
 When an admin removes an account, its whole inventory is removed with it.
 
@@ -141,7 +171,7 @@ curl -X POST https://rollcall.example.com/api/spools/scale \
 - `spool` is what the tag holds: an OpenSpool tag's JSON (or just its `rollcall_id`), a link tag's address, or the spool's label code.
 - `tag_uid` is the tag's serial number. Send it with `spool` once, and Rollcall remembers it, so after that a reader that only sees serial numbers can send `tag_uid` alone.
 - The same reading again, within a gram, logs nothing, so the scale can send every few seconds. The answer has the spool and `changed`.
-- Make an API token under **Settings › Your account** for the scale.
+- Make an [API token](#-api-tokens) under **Settings › Your account** for the scale. It needs **Read and write**, which is what a new token gets.
 
 ## 🛒 How you got a spool
 
@@ -407,7 +437,7 @@ Things to know:
 ### Set up the slicer script once
 
 1. On the **Prints** page, open **Log prints from your slicer with a script** and download `rollcall-print.py`. It needs Python 3 and nothing else.
-2. Create an [API token](#-accounts-and-signing-in) under **Settings › Your account**, and copy it.
+2. Create an [API token](#-api-tokens) under **Settings › Your account**, and copy it. Leave it on **Read and write**: the script adds prints, so a read-only token is refused.
 3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the script's path and your token. For example:
 
    ```text
@@ -631,9 +661,11 @@ Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistan
 claude mcp add --transport http rollcall https://rollcall.example.com/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-It signs in with an [API token](#-accounts-and-signing-in), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations.
+It signs in with an [API token](#-api-tokens), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations.
 
 Changing things is off until you tick **Allow changes** there. Then it can also log a print against a spool, set what's left on a spool, and pick the spool for a print that's waiting. Those changes show in the spool's history like any other.
+
+The token decides too. An assistant with a **Read only** token only looks, whatever **Allow changes** says, and so does one signed in to a [view-only account](#-view-only-accounts): the tools that change things aren't offered to it, and a call to one is refused. Give an assistant a **Read only** token unless you want it to change things.
 
 ## ⚙️ Settings
 
@@ -643,12 +675,12 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 
 - **General**: the weight under which a spool counts as low stock (200 g by default), the currency for new spools that don't name one, the humidity over which you're told about a spool, and the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own).
 - **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
-- **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
+- **Your account**: change your password, sign out, and manage [API tokens](#-api-tokens). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](#-ai-assistants).
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](#-sensors-over-mqtt). See [notifications](#-notifications).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
-- **Accounts** (admins only): turn registration on or off, set the [storage for each account](#-accounts-and-signing-in), and manage accounts.
+- **Accounts** (admins only): turn registration on or off, set the [storage for each account](#-accounts-and-signing-in), and manage accounts and their [roles](#-accounts-and-signing-in).
 - **Materials** (admins only): the materials every account picks from, and what new filaments of each start with. Add one, rename it, or remove one that no filament uses. See [the spool page](#-the-spool-page).
 - **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
 - **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors). With **None** as the mail server's security, mail and its password cross the network unencrypted; pick it only for a relay on the same machine or your own network. The page also says whether saved passwords and tokens are [encrypted](configuration.md#-saved-passwords-and-tokens).
@@ -712,9 +744,9 @@ Open pages keep up by themselves. When you change something in another tab or on
 
 ## 🔌 API
 
-The web interface uses a JSON API under `/api`. Scripts send an API token as `Authorization: Bearer <token>` (see [accounts](#-accounts-and-signing-in)); with a token, a request works from anywhere. A browser page on another site can't change anything with your sign-in (see [requests from other sites](configuration.md#-requests-from-other-sites)).
+The web interface uses a JSON API under `/api`. Scripts send an [API token](#-api-tokens) as `Authorization: Bearer <token>`; with a token, a request works from anywhere. What a request may do depends on the account's role and the token's scope: a `read` token and a view-only account only make `GET` requests (and MCP calls that look), and only an admin's session or `full` token reaches the admin-only endpoints. A browser page on another site can't change anything with your sign-in (see [requests from other sites](configuration.md#-requests-from-other-sites)).
 
-An error comes back with its HTTP status and `{"error": {"code": "...", "message": "..."}}`. The codes are `bad_request` (400, also for a malformed id in the address), `unauthorized` (401), `forbidden` (403), `not_found` (404, also for an `/api` address that doesn't exist), `method_not_allowed` (405), `conflict` (409), `payload_too_large` (413), `unsupported_media_type` (415), `validation_failed` (422), `too_many_requests` (429, with `Retry-After`), `internal` (500) and `unavailable` (503).
+An error comes back with its HTTP status and `{"error": {"code": "...", "message": "..."}}`. The codes are `bad_request` (400, also for a malformed id in the address), `unauthorized` (401, also for an API token that has expired), `forbidden` (403), `view_only` (403, a change from a view-only account), `token_scope` (403, something the API token's scope doesn't allow), `not_found` (404, also for an `/api` address that doesn't exist), `method_not_allowed` (405), `conflict` (409), `payload_too_large` (413), `unsupported_media_type` (415), `validation_failed` (422), `too_many_requests` (429, with `Retry-After`), `internal` (500) and `unavailable` (503).
 
 Every response has an `X-Request-Id` header, and the server's log lines for that request carry the same id, so one failed request can be found in the log. Send your own `X-Request-Id` (up to 64 letters, digits, `-`, `_` or `.`), as a reverse proxy can, and Rollcall uses that one.
 
@@ -752,9 +784,10 @@ The main endpoints are:
 | `POST /api/orders/parse` | Read the filament in a pasted order email: `{ "text": … }` returns `items`, each with `line`, `brand_name`, `material_code`, `color_name`, `color_hex`, `finish`, `weight_g`, `diameter_mm`, `quantity`, `unit_price` and `currency`. Saves nothing |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |
-| `PUT /api/account/password`; `GET`, `POST /api/account/tokens`; `DELETE /api/account/tokens/{id}` | Your password and API tokens |
+| `PUT /api/account/password`; `GET`, `POST /api/account/tokens`; `DELETE /api/account/tokens/{id}` | Your password and API tokens. A new token takes `{ "name", "scope": "read", "write" (the default) or "full", "expires_in_days": 1 to 3650 (left out, it doesn't expire) }`. Tokens list `scope`, `last_used_at`, `expires_at` and `expired` |
 | `GET`, `PUT /api/locations/{id}/shares`; `DELETE /api/locations/{id}/shares/{user_id}` | Who your location is shared with; share it, change the access, or stop sharing |
-| `GET`, `POST /api/users`; `PUT`, `DELETE /api/users/{id}`; `PUT /api/users/{id}/password` | Accounts (admins only) |
+| `PUT /api/locations/shares`; `DELETE /api/locations/shares/{user}` | Share every location you own with an account at once: `{ "username", "access": "view" (the default) or "edit" }` returns `{ "locations": n }`. The `DELETE` stops sharing all of them with an account, named by its id or username |
+| `GET`, `POST /api/users`; `PUT`, `DELETE /api/users/{id}`; `PUT /api/users/{id}/password` | Accounts (admins only). An account has `role` (`admin`, `member` or `viewer`) and `is_admin`, which is true for an admin. `POST` takes an optional `role` (`member` when left out); `PUT` takes `{ "role" }`, or `{ "is_admin" }` as before 0.2.0, where `false` takes admin away and leaves a viewer a viewer |
 | `GET`, `PUT /api/admin/settings` | Whether registration is open, whether non-admins can use local network addresses, and the megabytes each account may upload (`registration_enabled`, `local_network_for_all`, `storage_quota_mb`, where `null` is no limit; admins only). A `PUT` changes only the ones it names |
 | `GET /api/storage` | The room your photos and uploaded model files take: `used_bytes`, and `quota_bytes` (`null` with no limit). An upload that doesn't fit answers `413` |
 | `GET /api/update` | Whether a newer build is out: `commit`, `channel`, `checking`, `checked_at`, and `newer` with its `commit`, `changes`, `published_at` and `url` (admins only) |
