@@ -1029,7 +1029,7 @@ async fn serves_frontend_with_spa_fallback() {
 #[tokio::test]
 async fn edit_filament() {
     let pool = test_db().await;
-    let app = app(pool).await;
+    let app = app(pool.clone()).await;
     let (status, spool) = call(
         &app,
         Method::POST,
@@ -1080,8 +1080,66 @@ async fn edit_filament() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let mut bad = edit.clone();
     bad["nozzle_temp_min_c"] = json!(260);
-    let (status, _) = call(&app, Method::PUT, &uri, Some(bad)).await;
+    let (status, body) = call(&app, Method::PUT, &uri, Some(bad)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // In Rollcall's words, not the database's: no table, column or
+    // constraint names, and nothing of what was sent.
+    assert_eq!(body["error"]["code"], "validation_failed");
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(message.ends_with("Rollcall accepts."), "{message}");
+    for raw in [
+        "filaments",
+        "nozzle_temp",
+        "_ck",
+        "constraint",
+        "CHECK",
+        "260",
+    ] {
+        assert!(!message.contains(raw), "{message}");
+    }
+
+    // The product link is shown as a link, so it has to be a web address.
+    for link in [
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "example.com/pla",
+        "https://",
+    ] {
+        let mut bad = edit.clone();
+        bad["source_url"] = json!(link);
+        let (status, body) = call(&app, Method::PUT, &uri, Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{link}: {body}");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("http://"),
+            "{body}"
+        );
+        let mut new = new_spool("Pink", "#ff00ff", 500.0);
+        new["filament"]["source_url"] = json!(link);
+        let (status, body) = call(&app, Method::POST, "/spools", Some(new)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{link}: {body}");
+    }
+    let mut good = edit.clone();
+    good["source_url"] = json!(" https://example.com/pla?color=charcoal ");
+    let (status, f) = call(&app, Method::PUT, &uri, Some(good)).await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    assert_eq!(f["source_url"], "https://example.com/pla?color=charcoal");
+    // One saved before this was checked still reads, and can be fixed.
+    pool.run(rollcall::db::q(
+        "UPDATE filaments SET source_url = 'javascript:alert(1)'",
+    ))
+    .await
+    .unwrap();
+    let (status, f) = call(&app, Method::GET, &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(f["source_url"], "javascript:alert(1)");
+    let (status, list) = call(&app, Method::GET, "/spools", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let (status, f) = call(&app, Method::PUT, &uri, Some(edit.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    assert!(f["source_url"].is_null());
     let (status, _) = call(
         &app,
         Method::PUT,

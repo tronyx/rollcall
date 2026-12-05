@@ -75,6 +75,7 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
     if input.color_name.is_empty() {
         return Err(AppError::BadRequest("color_name is required".into()));
     }
+    input.check()?;
     let brand_id = upsert_brand(tx, &input.brand_name).await?;
     let material_id = material_id_by_code(tx, &input.material_code).await?;
 
@@ -195,6 +196,7 @@ pub async fn update_filament(
     if input.color_name.is_empty() {
         return Err(AppError::BadRequest("color_name is required".into()));
     }
+    input.check()?;
     require_owner(pool, me, id).await?;
     let mut tx = pool.begin().await?;
     let brand_id = upsert_brand(&mut tx, &input.brand_name).await?;
