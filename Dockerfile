@@ -1,8 +1,13 @@
 # Builds one image with the API server and the compiled frontend.
 # Build from the repo root: docker build -t rollcall .
+#
+# Each base image is pinned to a digest next to its tag, since a tag can be
+# moved to other contents. The digest is what's used; the tag says which
+# image it is, and Dependabot raises the digest to that tag's newest image
+# every week (see .github/dependabot.yml).
 
 # ---- Frontend ----
-FROM node:26-trixie-slim AS frontend
+FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +17,7 @@ ENV ROLLCALL_BUILD_BASE=/__rollcall_base__
 RUN npm run build
 
 # ---- Backend ----
-FROM rust:1-trixie AS backend
+FROM rust:1-trixie@sha256:81a87d0b3d296888fc77f27fa8cd09a17b211a77f029254cbd6e67d148ec4539 AS backend
 # Set by BuildKit; keeps each platform's build folder apart.
 ARG TARGETPLATFORM
 WORKDIR /src/backend
@@ -29,9 +34,9 @@ RUN --mount=type=cache,id=rollcall-cargo-registry,target=/usr/local/cargo/regist
     cargo build --release --locked && cp target/release/rollcall /usr/local/bin/rollcall
 
 # ---- Runtime ----
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 # The upgrade picks up Debian security fixes released since the base image was
-# published, so each weekly rebuild ships them.
+# published, so each weekly rebuild ships them, whatever the pinned digest.
 RUN apt-get update \
  && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends ca-certificates \
