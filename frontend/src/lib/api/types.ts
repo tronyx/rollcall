@@ -231,6 +231,7 @@ export interface CreateSpool {
 	acquisition?: AcquisitionKind;
 	discounted?: boolean;
 	discount_note?: string | null;
+	lot_number?: string | null;
 	notes?: string | null;
 }
 
@@ -242,6 +243,34 @@ export interface WeightAdjustment {
 	note?: string;
 	/** For a correction that undoes an event: its id. Undoing a print's event puts the print back too. */
 	undoes?: number;
+	/**
+	 * `false`: refuse (409 `would_empty`, with `remaining_g`) a deduction of
+	 * more than is left, or a weigh-in at or under the empty spool's weight.
+	 * `true`: the person was asked and meant it.
+	 */
+	allow_empty?: boolean;
+}
+
+/** `POST /api/prints/by-hand`: a print of one filament or several, without a slicer's file. */
+export interface ByHandPrint {
+	name?: string;
+	filaments: { spool_id: string; grams: number }[];
+	/** As for a weight change; a refusal names the `spool_id` it is about. */
+	allow_empty?: boolean;
+}
+
+/** `POST /api/spools/{id}/move`. */
+export interface MoveSpool {
+	location_id: string | null;
+	/** What the spools already there do: stay, go where this one came from, or go to `occupants_to`. */
+	occupants?: 'leave' | 'swap' | 'move';
+	occupants_to?: string | null;
+}
+
+/** What a move did: the spool, and the ones that made room for it. */
+export interface MovedSpools {
+	spool: Spool;
+	moved_out: Spool[];
 }
 
 export interface WeightEvent {
@@ -270,6 +299,10 @@ export interface InventoryStats {
 	remaining_kg: number;
 	low_stock_count: number;
 	low_stock_threshold_g: number;
+	/** Of `spools_in_stock`, the ones that are someone else's, shared with you. */
+	shared_spools_in_stock: number;
+	/** Of `remaining_kg`, what is on those. */
+	shared_remaining_kg: number;
 }
 
 export interface Brand {
@@ -492,6 +525,9 @@ export interface AppSettings {
 	default_currency: string;
 	/** What a kWh costs, in `default_currency`; null leaves power out of costs. */
 	electricity_rate: number | null;
+	/** The grams the two quick-deduct buttons take. Left out of an update, they stay. */
+	quick_deduct_1_g?: number | null;
+	quick_deduct_2_g?: number | null;
 }
 
 export type FieldSource =
@@ -571,6 +607,12 @@ export interface Equipment {
 	discounted: boolean;
 	discount_note: string | null;
 	notes: string | null;
+	/** A nozzle's (or hotend's) diameter. */
+	nozzle_diameter_mm: number | null;
+	/** A build plate's surface, like "Textured PEI". */
+	plate_surface: string | null;
+	/** With a printer: on it now (true), or a spare or alternative for it (false). */
+	installed: boolean;
 	created_at: string;
 	updated_at: string;
 	/** The first photo, shown on the card. */
@@ -594,6 +636,10 @@ export interface SaveEquipment {
 	discounted: boolean;
 	discount_note: string | null;
 	notes: string | null;
+	nozzle_diameter_mm?: number | null;
+	plate_surface?: string | null;
+	/** On the printer now, rather than a spare for it. Needs `printer_id`. */
+	installed?: boolean;
 }
 
 export interface EquipmentFilter {
@@ -770,6 +816,8 @@ export interface AssignSlot {
 	remember?: boolean;
 	/** The grams it used, for a slot without them. Alone, it only sets them. */
 	grams?: number;
+	/** `false`: refuse (409 `would_empty`) when the spool holds less than the slot's grams. */
+	allow_empty?: boolean;
 }
 
 export interface SlicerProfile {
