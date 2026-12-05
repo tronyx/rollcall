@@ -903,9 +903,11 @@ export interface CatalogStatus {
 }
 
 export interface CatalogSearch {
+	/** False when the catalog is turned off on the server: nothing to search. */
+	enabled: boolean;
 	results: CatalogEntry[];
-	/** The first source that loaded. */
-	status: CatalogStatus;
+	/** The first source that loaded; null when the catalog is off. */
+	status: CatalogStatus | null;
 	/** Every source that loaded. */
 	sources: CatalogStatus[];
 }

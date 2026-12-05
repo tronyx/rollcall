@@ -26,9 +26,14 @@
 	// Loads the catalog on the server while you type, and hides the search
 	// where it's turned off.
 	onMount(() => {
-		api.catalog('', 1).catch((e) => {
-			if (e instanceof ApiError && e.status === 404) off = true;
-		});
+		api
+			.catalog('', 1)
+			.then((r) => {
+				if (!r.enabled) off = true;
+			})
+			.catch(() => {
+				// Couldn't ask: the search stays, and says what's wrong when used.
+			});
 	});
 
 	// Search as you type, waiting for a pause.
@@ -50,12 +55,12 @@
 		try {
 			const r = await api.catalog(query, 20);
 			if (mine !== seq) return;
+			if (!r.enabled) off = true;
 			results = r.results;
 			sources = r.sources.map((s) => s.source);
 			searched = true;
 		} catch (e) {
 			if (mine !== seq) return;
-			if (e instanceof ApiError && e.status === 404) off = true;
 			error = e instanceof ApiError ? e.message : 'Could not search the catalog.';
 		} finally {
 			if (mine === seq) searching = false;

@@ -648,7 +648,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `PUT /api/filaments/{id}/reorder`; `GET /api/reorder` | Keep at least `{ "reorder_below": n }` spools of a filament (`null` turns it off); the filaments with fewer left |
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
 | `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
-| `GET /api/catalog?q=` | Search the community filament catalog |
+| `GET /api/catalog?q=` | Search the community filament catalog. The answer has `enabled`, which is `false` (with no results) when the catalog is turned off |
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |

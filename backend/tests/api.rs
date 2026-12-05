@@ -5031,6 +5031,29 @@ async fn filament_catalog() {
     let long = "x".repeat(201);
     let (status, _) = call(&app, Method::GET, &format!("/catalog?q={long}"), None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(r["enabled"], true);
+
+    // Turned off, it says so with a normal answer rather than an error, so
+    // the page that asks on every load leaves nothing in the console.
+    let mut off = state(test_db().await);
+    off.catalog = Arc::new(
+        rollcall::catalog::Catalog::new(rollcall::config::CatalogConfig {
+            urls: Vec::new(),
+            cache: test_upload_dir().join("catalog.json.gz"),
+            spoolmandb_urls: Vec::new(),
+            spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+        })
+        .unwrap(),
+    );
+    let app = signed_in(off).await;
+    for uri in ["/catalog?limit=1", "/catalog?q=galaxy%20black"] {
+        let (status, r) = call(&app, Method::GET, uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        assert_eq!(
+            r,
+            json!({ "enabled": false, "results": [], "status": null, "sources": [] })
+        );
+    }
 }
 
 /// A download is kept, so the catalog works when no address answers.
