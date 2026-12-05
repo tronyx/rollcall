@@ -7791,7 +7791,7 @@ async fn taking_one_spool_out() {
     // and the three are still together with their history as it was.
     let refused = json!({
         "filament_id": four["filament_id"], "status": "active", "initial_weight_g": 3000,
-        "tare_weight_g": -5, "currency": "USD", "spool_count": 3
+        "tare_weight_g": 255, "currency": "U$D", "spool_count": 3
     });
     let (status, body) = call(&app, Method::PUT, &format!("/spools/{id}"), Some(refused)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
