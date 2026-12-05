@@ -128,11 +128,20 @@ fn from_slice_info(xml: &str, plate: Option<u32>, profiles: &[String]) -> Sliced
         })
         .collect();
     slots.sort_by_key(|s| s.slot);
+    // The slicer's estimate, in seconds.
+    let duration_s = TAG
+        .find_iter(body)
+        .map(|m| m.as_str())
+        .find(|t| t.starts_with("<metadata") && attr(t, "key").as_deref() == Some("prediction"))
+        .and_then(|t| attr(t, "value"))
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|s| *s > 0.0)
+        .map(|s| s.round() as i64);
     SlicedPrint {
         slicer: client.map(|v| format!("BambuStudio {v}")),
         printer: None,
         slots,
-        duration_s: None,
+        duration_s,
     }
 }
 
@@ -363,6 +372,7 @@ mod tests {
   </plate>
   <plate>
     <metadata key="index" value="2"/>
+    <metadata key="prediction" value="6301"/>
     <filament id="1" tray_info_idx="GFA00" type="PLA" color="#FFFFFF" used_m="0.5" used_g="1.50" />
     <filament id="3" tray_info_idx="GFG00" type="PETG" color="#FF0000" used_m="2" used_g="6.25" />
   </plate>
@@ -406,6 +416,9 @@ mod tests {
         ]);
         let p = parse(&file, Some(2)).unwrap();
         assert_eq!(p.slicer.as_deref(), Some("BambuStudio 02.04.00.70"));
+        // The slicer's time estimate, for the plate that has one.
+        assert_eq!(p.duration_s, Some(6301));
+        assert_eq!(parse(&file, Some(1)).unwrap().duration_s, None);
         let s: Vec<_> = p
             .slots
             .iter()

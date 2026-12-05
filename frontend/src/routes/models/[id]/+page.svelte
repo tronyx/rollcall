@@ -10,6 +10,7 @@
 		ModelFacets,
 		ModelFile,
 		Print,
+		Printer,
 		Spool
 	} from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -17,8 +18,15 @@
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
-	import { costs, dateTime, dayOf, grams, money } from '#lib/util/format.ts';
-	import { checkStock, isSliced, needsOf, needsSources, totalCost } from '#lib/util/modelNeeds.ts';
+	import { costs, dateTime, dayOf, duration, grams, money } from '#lib/util/format.ts';
+	import {
+		checkStock,
+		isSliced,
+		needsOf,
+		needsSources,
+		powerOf,
+		totalCost
+	} from '#lib/util/modelNeeds.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import {
 		COMMON_LICENSES,
@@ -56,6 +64,23 @@
 	const needsTotal = $derived(totalCost(needs));
 	/** Grams and cost are known: it's from a sliced 3MF or a print. */
 	const needsGrams = $derived(needs.every((n) => n.grams != null));
+	let printers = $state<Printer[]>([]);
+	let ratePerKwh = $state<number | null>(null);
+	let currency = $state<string | null>(null);
+	/** Electricity for the source: the slicer's time (or the print's) at the printer's watts. */
+	/** The printer whose watts count, chosen here ('' for the print's own or the default). */
+	let powerPrinter = $state('');
+	const power = $derived(
+		source && needsGrams ? powerOf(source, printers, ratePerKwh, powerPrinter || null) : null
+	);
+	/** Filament and electricity together, per currency. */
+	const allCosts = $derived.by(() => {
+		const out: Record<string, number> = { ...needsTotal };
+		if (power?.cost != null && currency) {
+			out[currency] = Math.round(((out[currency] ?? 0) + power.cost) * 100) / 100;
+		}
+		return out;
+	});
 	const previewable = $derived(model?.files.filter((f) => canPreview(f.format)).length ?? 0);
 	const slicedFiles = $derived(model?.files.filter((f) => f.plates.length).length ?? 0);
 	/** `The sliced 3MF` as `the sliced 3MF`. */
@@ -97,6 +122,15 @@
 		try {
 			[model, prints] = await Promise.all([api.model(id), api.prints({ model_id: id, limit: 20 })]);
 			spools = await api.spools().catch(() => spools);
+			const [ps, settings] = await Promise.all([
+				api.printers().catch(() => printers),
+				api.settings().catch(() => null)
+			]);
+			printers = ps;
+			if (settings) {
+				ratePerKwh = settings.electricity_rate;
+				currency = settings.default_currency;
+			}
 			error = null;
 			autoPicture();
 		} catch (e) {
@@ -582,22 +616,65 @@
 							</li>
 						{/each}
 					</ul>
-					<p
-						class="mt-2 flex justify-between gap-2 border-t border-slate-200 pt-2 font-medium dark:border-slate-800"
-					>
-						<span>
-							{needs.every((n) => n.stock === 'yes')
-								? 'You have everything for it'
-								: `Missing ${needs.filter((n) => n.stock !== 'yes').length} of ${needs.length}`}
-						</span>
-						{#if needsGrams}
-							<span class="tabular-nums">
-								{grams(needs.reduce((g, n) => g + (n.grams ?? 0), 0))}{costs(needsTotal)
-									? ` · ${needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}${costs(needsTotal)}`
-									: ''}
-							</span>
-						{/if}
+					<p class="mt-2 border-t border-slate-200 pt-2 font-medium dark:border-slate-800">
+						{needs.every((n) => n.stock === 'yes')
+							? 'You have everything for it'
+							: `Missing ${needs.filter((n) => n.stock !== 'yes').length} of ${needs.length}`}
 					</p>
+					{#if power && printers.filter((p) => p.power_w).length > 1}
+						<label class="mt-2 flex items-center justify-between gap-2 text-xs">
+							<span class="text-slate-600 dark:text-slate-300">Power for printer</span>
+							<select
+								bind:value={powerPrinter}
+								class="min-w-0 rounded-lg border-0 bg-white px-3 py-1 text-xs shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+							>
+								<option value="">
+									{source?.kind === 'print' ? 'The one it printed on' : 'Default printer'}
+								</option>
+								{#each printers.filter((p) => p.power_w) as p (p.id)}
+									<option value={p.id}>{p.name} ({p.power_w} W)</option>
+								{/each}
+							</select>
+						</label>
+					{/if}
+					{#if needsGrams || power}
+						<dl class="mt-1 space-y-0.5 tabular-nums">
+							{#if needsGrams}
+								<div class="flex justify-between gap-2">
+									<dt class="text-slate-600 dark:text-slate-300">Filament</dt>
+									<dd>
+										{grams(needs.reduce((g, n) => g + (n.grams ?? 0), 0))}{costs(needsTotal)
+											? ` · ${needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}${costs(needsTotal)}`
+											: ''}
+									</dd>
+								</div>
+							{/if}
+							{#if power}
+								<div class="flex justify-between gap-2">
+									<dt class="text-slate-600 dark:text-slate-300">Electricity</dt>
+									<dd>
+										{power.kwh != null ? `${power.kwh} kWh over ` : ''}{duration(
+											power.seconds
+										)}{power.cost != null && currency ? ` · ${money(power.cost, currency)}` : ''}
+									</dd>
+								</div>
+							{/if}
+							{#if costs(allCosts) && power?.cost != null && costs(needsTotal)}
+								<div class="flex justify-between gap-2 font-medium">
+									<dt>Total</dt>
+									<dd>
+										{needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}{costs(allCosts)}
+									</dd>
+								</div>
+							{/if}
+						</dl>
+					{/if}
+					{#if power && power.cost == null}
+						<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+							Set your default printer’s watts and a rate per kWh in
+							<a href={resolve('/settings')} class="underline">Settings</a> for the electricity cost.
+						</p>
+					{/if}
 					{#if !needsGrams}
 						<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
 							This 3MF wasn’t sliced, so it says which filaments it’s set to print with but not how
