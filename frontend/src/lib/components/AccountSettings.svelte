@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyText } from '#lib/util/clipboard.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -11,7 +12,7 @@
 	let tokens = $state<ApiToken[]>([]);
 	let tokenName = $state('');
 	let created = $state<NewApiToken | null>(null);
-	let copied = $state(false);
+	let copied = $state<'yes' | 'no' | null>(null);
 	let confirmToken = $state<string | null>(null);
 
 	let current = $state('');
@@ -57,7 +58,7 @@
 			created = await api.createToken(tokenName.trim());
 			tokens = [...tokens, created];
 			tokenName = '';
-			copied = false;
+			copied = null;
 		} catch (err) {
 			error = message(err, 'Could not create the token.');
 		} finally {
@@ -82,8 +83,7 @@
 
 	async function copy() {
 		if (!created) return;
-		await navigator.clipboard?.writeText(created.secret);
-		copied = true;
+		copied = (await copyText(created.secret)) ? 'yes' : 'no';
 	}
 
 	async function signOut() {
@@ -155,11 +155,13 @@
 				<p>Copy the token for <strong>{created.name}</strong> now. It won't be shown again.</p>
 				<div class="flex gap-2">
 					<code
-						class="min-w-0 flex-1 overflow-x-auto rounded bg-white px-2 py-1 text-xs whitespace-nowrap dark:bg-slate-900"
+						class="min-w-0 flex-1 overflow-x-auto rounded bg-white px-2 py-1 text-xs whitespace-nowrap select-all dark:bg-slate-900"
 					>
 						{created.secret}
 					</code>
-					<button type="button" class={button} onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+					<button type="button" class={button} onclick={copy}>
+						{copied === 'yes' ? 'Copied' : copied === 'no' ? 'Select it to copy' : 'Copy'}
+					</button>
 				</div>
 			</div>
 		{/if}
