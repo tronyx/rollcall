@@ -730,6 +730,143 @@ async fn validation_errors() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// A request the API turns away before a handler sees it (a malformed id,
+/// a bad query value, broken JSON, an unknown path) gets the same JSON error
+/// shape as everything else, without repeating what was sent.
+#[tokio::test]
+async fn refused_requests_answer_in_the_json_error_shape() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let raw = |method: Method,
+               uri: &'static str,
+               content_type: Option<&'static str>,
+               body: &'static str| {
+        let app = app.clone();
+        async move {
+            let mut req = Request::builder().method(method).uri(uri);
+            if let Some(t) = content_type {
+                req = req.header("content-type", t);
+            }
+            let resp = app
+                .oneshot(req.body(Body::from(body)).unwrap())
+                .await
+                .unwrap();
+            let status = resp.status();
+            let headers = resp.headers().clone();
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            let text = String::from_utf8_lossy(&bytes).to_string();
+            let json: Value = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| panic!("{uri} didn't answer in JSON: {text}"));
+            (status, headers, json, text)
+        }
+    };
+    let json = Some("application/json");
+    for (method, uri, content_type, body, status, code) in [
+        (
+            Method::GET,
+            "/spools/not-a-uuid%3Cscript%3E",
+            None,
+            "",
+            400,
+            "bad_request",
+        ),
+        (Method::DELETE, "/spools/123", None, "", 400, "bad_request"),
+        (
+            Method::PUT,
+            "/spools/zzz/favorite",
+            json,
+            r#"{"favorite":true}"#,
+            400,
+            "bad_request",
+        ),
+        (
+            Method::GET,
+            "/spools/00000000-0000-0000-0000-000000000000/weight-events?limit=lots",
+            None,
+            "",
+            400,
+            "bad_request",
+        ),
+        (
+            Method::POST,
+            "/locations",
+            json,
+            r#"{"name": "#,
+            400,
+            "bad_request",
+        ),
+        (
+            Method::POST,
+            "/locations",
+            json,
+            r#"{"name": 7}"#,
+            422,
+            "validation_failed",
+        ),
+        (
+            Method::POST,
+            "/locations",
+            Some("text/plain"),
+            r#"{"name":"x"}"#,
+            415,
+            "unsupported_media_type",
+        ),
+        (
+            Method::PATCH,
+            "/locations",
+            json,
+            "{}",
+            405,
+            "method_not_allowed",
+        ),
+        (Method::GET, "/does-not-exist", None, "", 404, "not_found"),
+        (Method::POST, "/spools/x/y/z", json, "{}", 404, "not_found"),
+    ] {
+        let (got, headers, answer, text) = raw(method.clone(), uri, content_type, body).await;
+        assert_eq!(got.as_u16(), status, "{method} {uri}: {text}");
+        assert_eq!(answer["error"]["code"], code, "{method} {uri}: {text}");
+        assert!(answer["error"]["message"].is_string(), "{text}");
+        assert!(
+            headers[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("application/json"),
+            "{method} {uri}"
+        );
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store", "{method} {uri}");
+        for internal in [
+            "Uuid",
+            "UUID",
+            "not-a-uuid",
+            "script",
+            "lots",
+            "target type",
+            "axum",
+        ] {
+            assert!(
+                !text.contains(internal),
+                "{method} {uri} repeats {internal:?}: {text}"
+            );
+        }
+    }
+    // A JSON body that doesn't fit still says what is wrong with it.
+    let (_, _, answer, _) = raw(Method::POST, "/locations", json, r#"{"name": 7}"#).await;
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("A value in the request is missing or the wrong kind"),
+        "{message}"
+    );
+
+    // Answers that worked aren't kept by browsers or proxies either.
+    let req = Request::builder()
+        .uri("/spools")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
+}
+
 /// The built frontend is served from STATIC_DIR, and any other path that
 /// isn't a file gets index.html with 200, so links to client routes work.
 /// With BASE_PATH set, everything moves under it, and the placeholder the
@@ -752,6 +889,7 @@ async fn serves_frontend_with_spa_fallback() {
             bind_addr: String::new(),
             static_dir: Some(dir.clone()),
             cors_origin: None,
+            trusted_proxies: Default::default(),
             base_path: base.to_string(),
             public_url: None,
             update_check: false,
@@ -811,6 +949,64 @@ async fn serves_frontend_with_spa_fallback() {
         let resp = app.clone().oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 
+        // Pages say which browser features they use; other files don't need to.
+        for (uri, expected) in [
+            (format!("{base}/"), true),
+            (format!("{base}/prints"), true),
+            (format!("{base}/_app/app.js"), false),
+            (format!("{base}/api/health"), false),
+        ] {
+            let req = Request::builder().uri(&uri).body(Body::empty()).unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            let policy = resp.headers().get("permissions-policy");
+            assert_eq!(policy.is_some(), expected, "{uri}");
+            if let Some(policy) = policy {
+                assert_eq!(
+                    policy,
+                    "camera=(self), microphone=(), geolocation=(), payment=()"
+                );
+            }
+        }
+
+        // An API path that doesn't exist is the API's 404, not the app's
+        // page with a 200; the app's own routes still get the page.
+        for uri in [
+            format!("{base}/api/does-not-exist"),
+            format!("{base}/api/spools/x/y/z"),
+            format!("{base}/api/"),
+            format!("{base}/api"),
+        ] {
+            let (status, _, body) = send(&app, Method::GET, &uri, None, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+            assert_eq!(body["error"]["code"], "not_found", "{uri}: {body}");
+        }
+        let req = Request::builder()
+            .uri(format!("{base}/apiary"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(
+            resp.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        // The API isn't kept by browsers or proxies; the app's files say
+        // for themselves.
+        let req = Request::builder()
+            .uri(format!("{base}/api/health"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
+        let req = Request::builder()
+            .uri(format!("{base}/"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-cache");
+
         let (status, body) = call(&app, Method::GET, &format!("{base}/api/health?x=1"), None).await;
         assert_eq!(status, StatusCode::OK, "{base}");
         assert_eq!(body["status"], "ok");
@@ -833,7 +1029,7 @@ async fn serves_frontend_with_spa_fallback() {
 #[tokio::test]
 async fn edit_filament() {
     let pool = test_db().await;
-    let app = app(pool).await;
+    let app = app(pool.clone()).await;
     let (status, spool) = call(
         &app,
         Method::POST,
@@ -884,8 +1080,66 @@ async fn edit_filament() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let mut bad = edit.clone();
     bad["nozzle_temp_min_c"] = json!(260);
-    let (status, _) = call(&app, Method::PUT, &uri, Some(bad)).await;
+    let (status, body) = call(&app, Method::PUT, &uri, Some(bad)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // In Rollcall's words, not the database's: no table, column or
+    // constraint names, and nothing of what was sent.
+    assert_eq!(body["error"]["code"], "validation_failed");
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(message.ends_with("Rollcall accepts."), "{message}");
+    for raw in [
+        "filaments",
+        "nozzle_temp",
+        "_ck",
+        "constraint",
+        "CHECK",
+        "260",
+    ] {
+        assert!(!message.contains(raw), "{message}");
+    }
+
+    // The product link is shown as a link, so it has to be a web address.
+    for link in [
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "example.com/pla",
+        "https://",
+    ] {
+        let mut bad = edit.clone();
+        bad["source_url"] = json!(link);
+        let (status, body) = call(&app, Method::PUT, &uri, Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{link}: {body}");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("http://"),
+            "{body}"
+        );
+        let mut new = new_spool("Pink", "#ff00ff", 500.0);
+        new["filament"]["source_url"] = json!(link);
+        let (status, body) = call(&app, Method::POST, "/spools", Some(new)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{link}: {body}");
+    }
+    let mut good = edit.clone();
+    good["source_url"] = json!(" https://example.com/pla?color=charcoal ");
+    let (status, f) = call(&app, Method::PUT, &uri, Some(good)).await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    assert_eq!(f["source_url"], "https://example.com/pla?color=charcoal");
+    // One saved before this was checked still reads, and can be fixed.
+    pool.run(rollcall::db::q(
+        "UPDATE filaments SET source_url = 'javascript:alert(1)'",
+    ))
+    .await
+    .unwrap();
+    let (status, f) = call(&app, Method::GET, &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(f["source_url"], "javascript:alert(1)");
+    let (status, list) = call(&app, Method::GET, "/spools", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let (status, f) = call(&app, Method::PUT, &uri, Some(edit.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{f}");
+    assert!(f["source_url"].is_null());
     let (status, _) = call(
         &app,
         Method::PUT,
@@ -1070,6 +1324,17 @@ async fn exports_filaments_for_hueforge() {
     );
     assert!(
         lines[2].starts_with("Bambu Lab,PETG,#FFFFFF,White,5,,,,,FALSE,"),
+        "{csv}"
+    );
+
+    // A name a spreadsheet would run as a formula is written as text.
+    let mut risky = new_spool("=1+1", "#123456", 500.0);
+    risky["filament"]["brand_name"] = json!("@brand");
+    risky["filament"]["td_value"] = json!(2);
+    call(&app, Method::POST, "/spools", Some(risky)).await;
+    let (_, csv) = get_text(&app, "/filaments/hueforge.csv").await;
+    assert!(
+        csv.contains("\n'@brand,PETG,#123456,'=1+1,2,,,,,TRUE,"),
         "{csv}"
     );
 }
@@ -1972,6 +2237,8 @@ async fn photos() {
     let h = resp.headers();
     assert_eq!(h["content-type"], "image/png");
     assert_eq!(h["x-content-type-options"], "nosniff");
+    // A photo never changes, so it keeps its own caching, unlike the API's JSON.
+    assert_eq!(h["cache-control"], "private, max-age=31536000, immutable");
     assert!(
         h["content-security-policy"]
             .to_str()
@@ -3126,7 +3393,8 @@ async fn sign_in_attempts_are_limited() {
         rollcall::ratelimit::LOGIN_FAILURES as usize,
         "{statuses:?}"
     );
-    // Counted per address: a client behind the local proxy isn't held up.
+    // The address is the connection's: a header naming another one changes
+    // nothing unless it comes from a trusted proxy.
     let req = Request::builder()
         .method(Method::POST)
         .uri("/auth/login")
@@ -3135,7 +3403,630 @@ async fn sign_in_attempts_are_limited() {
         .body(Body::from(creds("correct horse").unwrap().to_string()))
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+/// A request as it arrives from the address `peer`, with extra headers. A
+/// body that is JSON goes as JSON, any other text as it is.
+async fn send_from(
+    app: &Router,
+    peer: &str,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+    headers: &[(&str, &str)],
+) -> (StatusCode, HeaderMap, Value) {
+    let peer: std::net::IpAddr = peer.parse().unwrap();
+    let mut req = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    let body = match body {
+        None => Body::empty(),
+        Some(Value::String(text)) => Body::from(text),
+        Some(json) => {
+            req = req.header("content-type", "application/json");
+            Body::from(json.to_string())
+        }
+    };
+    let mut req = req.body(body).unwrap();
+    req.extensions_mut()
+        .insert(axum::extract::ConnectInfo(std::net::SocketAddr::new(
+            peer, 40000,
+        )));
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, headers, json)
+}
+
+/// The API as served behind a reverse proxy at 172.18.0.2 that is named in
+/// TRUSTED_PROXIES.
+fn behind_proxy(pool: Db) -> Router {
+    let trusted = rollcall::site::TrustedProxies::parse(Some("172.18.0.0/16")).unwrap();
+    routes::api_at(
+        state(pool),
+        rollcall::site::Site::new(trusted, None, None, ""),
+    )
+}
+
+const PROXY: &str = "172.18.0.2";
+
+/// `X-Forwarded-For` and `X-Forwarded-Proto` count only from a proxy in
+/// TRUSTED_PROXIES. From anyone else they are something the client made up.
+#[tokio::test]
+async fn forwarded_headers_need_a_trusted_proxy() {
+    let app = behind_proxy(test_db().await);
+    let creds = |p: &str| Some(json!({ "username": "chris", "password": p }));
+    let (status, h, _) = send_from(
+        &app,
+        PROXY,
+        Method::POST,
+        "/auth/register",
+        creds("correct horse"),
+        &[
+            ("x-forwarded-for", "203.0.113.7"),
+            ("x-forwarded-proto", "https"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let set = h[header::SET_COOKIE].to_str().unwrap();
+    assert!(set.contains("; Secure"), "the proxy says https: {set}");
+    assert!(set.contains("Path=/;"), "{set}");
+
+    // Through the proxy, each client is counted by the address the proxy saw.
+    let via_proxy = |password: &'static str, client: &'static str| {
+        let app = app.clone();
+        async move {
+            // The client can put anything in front; the proxy adds the truth.
+            let forwarded = format!("10.9.9.9, {client}");
+            send_from(
+                &app,
+                PROXY,
+                Method::POST,
+                "/auth/login",
+                creds(password),
+                &[("x-forwarded-for", &forwarded)],
+            )
+            .await
+        }
+    };
+    for _ in 0..rollcall::ratelimit::LOGIN_FAILURES {
+        let (status, _, _) = via_proxy("wrong password", "203.0.113.7").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _, _) = via_proxy("correct horse", "203.0.113.7").await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let (status, h, _) = via_proxy("correct horse", "203.0.113.8").await;
+    assert_eq!(status, StatusCode::OK, "another client isn't held up");
+    let set = h[header::SET_COOKIE].to_str().unwrap();
+    assert!(!set.contains("Secure"), "nothing said https: {set}");
+
+    // Straight to Rollcall, past the proxy: a new made-up address for every
+    // try buys nothing, and neither does claiming https.
+    let direct = "192.168.1.50";
+    for n in 0..rollcall::ratelimit::LOGIN_FAILURES {
+        let made_up = format!("198.51.100.{n}");
+        let (status, _, _) = send_from(
+            &app,
+            direct,
+            Method::POST,
+            "/auth/login",
+            creds("wrong password"),
+            &[("x-forwarded-for", &made_up), ("x-real-ip", &made_up)],
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "try {n}");
+    }
+    let (status, _, _) = send_from(
+        &app,
+        direct,
+        Method::POST,
+        "/auth/login",
+        creds("correct horse"),
+        &[("x-forwarded-for", "198.51.100.200")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    // Nor can it use up someone else's tries.
+    let (status, _, _) = send_from(
+        &app,
+        "192.168.1.51",
+        Method::POST,
+        "/auth/login",
+        creds("wrong password"),
+        &[("x-forwarded-for", "203.0.113.8")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, h, _) = send_from(
+        &app,
+        "192.168.1.52",
+        Method::POST,
+        "/auth/login",
+        creds("correct horse"),
+        &[("x-forwarded-proto", "https")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let set = h[header::SET_COOKIE].to_str().unwrap();
+    assert!(!set.contains("Secure"), "not from the proxy: {set}");
+
+    // A browser on an https page says so itself, whatever is in between.
+    let (status, h, _) = send_from(
+        &app,
+        "192.168.1.53",
+        Method::POST,
+        "/auth/login",
+        creds("correct horse"),
+        &[
+            ("origin", "https://rollcall.example.com"),
+            ("host", "rollcall.example.com"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let set = h[header::SET_COOKIE].to_str().unwrap();
+    assert!(set.contains("; Secure"), "{set}");
+}
+
+/// Failed sign-ins are counted per account too, so a new address for every
+/// guess doesn't give unlimited guesses. The account's owner still gets in
+/// from where they have signed in before.
+#[tokio::test]
+async fn one_account_cannot_be_guessed_from_many_addresses() {
+    let app = behind_proxy(test_db().await);
+    let creds = |u: &str, p: &str| Some(json!({ "username": u, "password": p }));
+    for name in ["chris", "sam"] {
+        let app = with_registration(&app, name).await;
+        assert_eq!(app, StatusCode::CREATED, "{name}");
+    }
+    let login = |user: &'static str, password: &'static str, client: String| {
+        let app = app.clone();
+        async move {
+            send_from(
+                &app,
+                PROXY,
+                Method::POST,
+                "/auth/login",
+                creds(user, password),
+                &[("x-forwarded-for", &client)],
+            )
+            .await
+        }
+    };
+    let home = "198.51.100.20".to_string();
+    let (status, _, _) = login("chris", "correct horse", home.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+
+    for n in 0..rollcall::ratelimit::USERNAME_FAILURES {
+        let (status, _, _) = login("Chris", "wrong password", format!("203.0.113.{n}")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "guess {n}");
+    }
+    // The next guess is turned away unchecked, even if it is right.
+    let (status, h, body) = login("chris", "correct horse", "192.0.2.77".into()).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(body["error"]["code"], "too_many_requests");
+    assert!(h.contains_key(header::RETRY_AFTER));
+    // Another account is not held up, and Chris still gets in from home.
+    let (status, _, _) = login("sam", "correct horse", "192.0.2.77".into()).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = login("chris", "correct horse", home).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// Registers `name` through the proxy; the first account turns registration
+/// on for the next.
+async fn with_registration(app: &Router, name: &str) -> StatusCode {
+    let (status, h, _) = send_from(
+        app,
+        PROXY,
+        Method::POST,
+        "/auth/register",
+        Some(json!({ "username": name, "password": "correct horse" })),
+        &[("x-forwarded-for", "198.51.100.1")],
+    )
+    .await;
+    if status == StatusCode::CREATED && name == "chris" {
+        let (name, value) = cookie(&h);
+        let (on, _, _) = send_from(
+            app,
+            PROXY,
+            Method::PUT,
+            "/admin/settings",
+            Some(json!({ "registration_enabled": true })),
+            &[(name.as_str(), &value)],
+        )
+        .await;
+        assert_eq!(on, StatusCode::OK);
+    }
+    status
+}
+
+/// A page on another site (or another port or subdomain of this one) can't
+/// make a signed-in browser change anything, even through the raw-body
+/// routes that need no JSON content type. Rollcall's own pages, API tokens
+/// and scripts are untouched.
+#[tokio::test]
+async fn writes_from_another_sites_page_are_refused() {
+    let pool = test_db().await;
+    let app = routes::api(state(pool));
+    let host = ("host", "192.168.1.5:5757");
+    let own = ("origin", "http://192.168.1.5:5757");
+    let (status, h, _) = send_from(
+        &app,
+        "192.168.1.9",
+        Method::POST,
+        "/auth/register",
+        Some(json!({ "username": "chris", "password": "correct horse" })),
+        &[host, own],
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "a browser on a plain-HTTP install"
+    );
+    let (_, session) = cookie(&h);
+    let session = ("cookie", session.as_str());
+    let csv = "brand,material,color,initial_weight_g\nPolymaker,PLA,Teal,1000\n";
+
+    // What another app on the same host, a sibling subdomain or a stranger's
+    // page could make the browser send.
+    let pages: [&[(&str, &str)]; 5] = [
+        &[("origin", "http://192.168.1.5:8096")],
+        &[
+            ("origin", "http://evil.example"),
+            ("sec-fetch-site", "same-site"),
+        ],
+        &[
+            ("origin", "http://evil.example"),
+            ("sec-fetch-site", "cross-site"),
+        ],
+        &[("sec-fetch-site", "cross-site")],
+        &[("origin", "null")],
+    ];
+    for page in pages {
+        for (method, uri, body) in [
+            (Method::POST, "/admin/restore", json!("not a backup")),
+            (Method::POST, "/spools/import", json!(csv)),
+            (
+                Method::POST,
+                "/prints?name=benchy.gcode",
+                json!("; filament used [g] = 12.5\n"),
+            ),
+            (Method::POST, "/admin/backups", Value::Null),
+            (Method::POST, "/locations", json!({ "name": "Shelf" })),
+            (
+                Method::DELETE,
+                "/account/tokens/00000000-0000-0000-0000-000000000000",
+                Value::Null,
+            ),
+            (Method::POST, "/auth/logout", Value::Null),
+        ] {
+            let mut headers = vec![host, session, ("content-type", "text/plain")];
+            headers.extend_from_slice(page);
+            let body = (!body.is_null()).then_some(body);
+            let (status, _, answer) =
+                send_from(&app, "192.168.1.9", method.clone(), uri, body, &headers).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{method} {uri} {page:?}: {answer}"
+            );
+            assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
+        }
+        // Reading is not refused: the browser keeps the answer from the page.
+        let mut headers = vec![host, session];
+        headers.extend_from_slice(page);
+        let (status, _, _) =
+            send_from(&app, "192.168.1.9", Method::GET, "/spools", None, &headers).await;
+        assert_eq!(status, StatusCode::OK, "{page:?}");
+    }
+    let (_, _, me) = send_from(
+        &app,
+        "192.168.1.9",
+        Method::GET,
+        "/auth/status",
+        None,
+        &[session],
+    )
+    .await;
+    assert_eq!(me["user"]["username"], "chris", "still signed in");
+    let (_, _, spools) = send_from(
+        &app,
+        "192.168.1.9",
+        Method::GET,
+        "/spools",
+        None,
+        &[session],
+    )
+    .await;
+    assert_eq!(spools.as_array().unwrap().len(), 0, "nothing was imported");
+    let (_, _, prints) = send_from(
+        &app,
+        "192.168.1.9",
+        Method::GET,
+        "/prints",
+        None,
+        &[session],
+    )
+    .await;
+    assert_eq!(prints.as_array().unwrap().len(), 0, "{prints}");
+
+    // Rollcall's own pages: with Origin alone (plain HTTP), with the
+    // browser's verdict (HTTPS and localhost), behind a proxy that changes
+    // Host, and from a browser too old to send either.
+    let pages: [&[(&str, &str)]; 4] = [
+        &[host, own],
+        &[host, own, ("sec-fetch-site", "same-origin")],
+        &[
+            ("host", "rollcall:8080"),
+            ("origin", "https://rollcall.example.com"),
+            ("sec-fetch-site", "same-origin"),
+        ],
+        &[host],
+    ];
+    for (n, page) in pages.into_iter().enumerate() {
+        let mut headers = vec![session];
+        headers.extend_from_slice(page);
+        let (status, _, answer) = send_from(
+            &app,
+            "192.168.1.9",
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": format!("Shelf {n}") })),
+            &headers,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{page:?}: {answer}");
+    }
+    let mut headers = vec![host, own, session, ("content-type", "text/csv")];
+    let (status, _, answer) = send_from(
+        &app,
+        "192.168.1.9",
+        Method::POST,
+        "/spools/import",
+        Some(json!(csv)),
+        &headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+
+    // An API token is not something a browser sends by itself, so the
+    // slicer script, an MCP client or the scale work from anywhere.
+    headers.truncate(3);
+    let (status, _, token) = send_from(
+        &app,
+        "192.168.1.9",
+        Method::POST,
+        "/account/tokens",
+        Some(json!({ "name": "Slicer" })),
+        &headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{token}");
+    let bearer = format!("Bearer {}", token["secret"].as_str().unwrap());
+    for extra in [
+        vec![],
+        vec![
+            ("origin", "http://evil.example"),
+            ("sec-fetch-site", "cross-site"),
+        ],
+    ] {
+        let mut headers = vec![("authorization", bearer.as_str())];
+        headers.extend(extra);
+        let (status, _, answer) = send_from(
+            &app,
+            "203.0.113.50",
+            Method::POST,
+            "/prints?name=benchy.gcode",
+            Some(json!("; filament used [g] = 12.5\n")),
+            &headers,
+        )
+        .await;
+        assert!(status.is_success(), "{headers:?}: {status} {answer}");
+    }
+    // Anything else in Authorization doesn't stand in for a token.
+    let (status, _, _) = send_from(
+        &app,
+        "192.168.1.9",
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Basic" })),
+        &[
+            host,
+            session,
+            ("authorization", "Basic Y2hyaXM6eA=="),
+            ("origin", "http://evil.example"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+/// With PUBLIC_URL and CORS_ORIGIN set, pages at those addresses are
+/// Rollcall's own wherever the request seems to arrive.
+#[tokio::test]
+async fn the_public_address_is_always_rollcalls_own() {
+    let pool = test_db().await;
+    let site = rollcall::site::Site::new(
+        Default::default(),
+        Some("https://example.com/rollcall"),
+        Some("http://localhost:5173"),
+        "/rollcall",
+    );
+    let app = routes::api_at(state(pool), site);
+    let old_browser = [("host", "rollcall:8080"), ("origin", "https://example.com")];
+    let (status, h, _) = send_from(
+        &app,
+        "172.18.0.2",
+        Method::POST,
+        "/auth/register",
+        Some(json!({ "username": "chris", "password": "correct horse" })),
+        &old_browser,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    // The cookie stays under the base path, and one from before that is dropped.
+    let set: Vec<&str> = h
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert_eq!(set.len(), 2, "{set:?}");
+    assert!(
+        set[0].contains("Path=/rollcall;") && set[0].contains("; Secure"),
+        "{set:?}"
+    );
+    assert!(set[0].contains("Max-Age=2592000"), "{set:?}");
+    assert!(
+        set[1].starts_with("rollcall_session=;") && set[1].contains("Path=/;"),
+        "{set:?}"
+    );
+    assert!(set[1].contains("Max-Age=0"), "{set:?}");
+    let (_, session) = cookie(&h);
+    let session = ("cookie", session.as_str());
+
+    for (page, expected) in [
+        (vec![("origin", "https://example.com")], StatusCode::CREATED),
+        (
+            vec![
+                ("origin", "http://localhost:5173"),
+                ("sec-fetch-site", "same-site"),
+            ],
+            StatusCode::CREATED,
+        ),
+        (
+            vec![("origin", "https://example.org")],
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            vec![("origin", "http://example.com")],
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let mut headers = vec![("host", "rollcall:8080"), session];
+        headers.extend(page.clone());
+        let (status, _, answer) = send_from(
+            &app,
+            "172.18.0.2",
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": format!("{page:?}") })),
+            &headers,
+        )
+        .await;
+        assert_eq!(status, expected, "{page:?}: {answer}");
+    }
+    // With an https public address, a client that says nothing gets a
+    // Secure cookie; signing out clears both paths as well.
+    let (status, h, _) = send_from(
+        &app,
+        "172.18.0.2",
+        Method::POST,
+        "/auth/login",
+        Some(json!({ "username": "chris", "password": "correct horse" })),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(h[header::SET_COOKIE].to_str().unwrap().contains("; Secure"));
+    let (status, h, _) = send_from(
+        &app,
+        "172.18.0.2",
+        Method::POST,
+        "/auth/logout",
+        None,
+        &[session],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let cleared: Vec<&str> = h
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert_eq!(cleared.len(), 2, "{cleared:?}");
+    assert!(
+        cleared.iter().all(|c| c.contains("Max-Age=0")),
+        "{cleared:?}"
+    );
+}
+
+/// A session slides forward while it is used, but ends 90 days after
+/// signing in whatever happens.
+#[tokio::test]
+async fn sessions_end_ninety_days_after_signing_in() {
+    use chrono::{DateTime, Duration, Utc};
+    let pool = test_db().await;
+    let app = routes::api(state(pool.clone()));
+    let (status, h, _) = send(
+        &app,
+        Method::POST,
+        "/auth/register",
+        Some(json!({ "username": "chris", "password": "correct horse" })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let session = cookie(&h);
+    let age = |days: i64, expires_in: Duration| {
+        let pool = pool.clone();
+        async move {
+            let now = rollcall::db::now();
+            pool.run(
+                rollcall::db::q("UPDATE sessions SET created_at = $1, expires_at = $2")
+                    .bind(now - Duration::days(days))
+                    .bind(now + expires_in),
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let expires_at = || {
+        let pool = pool.clone();
+        async move {
+            let at: DateTime<Utc> = pool
+                .scalar(rollcall::db::q("SELECT expires_at FROM sessions"))
+                .await
+                .unwrap();
+            at
+        }
+    };
+
+    // In use after 60 days: slid forward the usual 30.
+    age(60, Duration::hours(2)).await;
+    let (status, _, _) = send(&app, Method::GET, "/spools", None, Some(session.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let left = expires_at().await - Utc::now();
+    assert!(
+        left > Duration::days(29) && left <= Duration::days(30),
+        "{left}"
+    );
+
+    // After 89 days there is only a day left to slide into.
+    age(89, Duration::hours(2)).await;
+    let (status, _, _) = send(&app, Method::GET, "/spools", None, Some(session.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let left = expires_at().await - Utc::now();
+    assert!(
+        left > Duration::hours(23) && left <= Duration::days(1),
+        "{left}"
+    );
+
+    // After 90 it is over, even if its expiry said otherwise, and it's gone.
+    age(90, Duration::days(20)).await;
+    let (status, _, _) = send(&app, Method::GET, "/spools", None, Some(session.clone())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let left: i64 = pool
+        .scalar(rollcall::db::q("SELECT count(*) FROM sessions"))
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[tokio::test]
@@ -3157,6 +4048,99 @@ async fn local_network_addresses_for_non_admins() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{local}");
+
+    // The machine Rollcall runs on and link-local addresses (where cloud
+    // metadata lives) are an admin's only, whatever that setting says.
+    let (_, printer) = call(
+        &sam,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Voron" })),
+    )
+    .await;
+    let connection = format!("/printers/{}/connection", printer["id"].as_str().unwrap());
+    let moonraker =
+        |host: &str| Some(json!({ "kind": "moonraker", "host": host, "enabled": false }));
+    for own in [
+        "http://127.0.0.1:8080/x",
+        "http://localhost/x",
+        "http://[::1]:8080/x",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[fe80::1]/x",
+        "http://0.0.0.0:8080/x",
+        "http://[::ffff:127.0.0.1]/x",
+        "http://2130706433/x",
+    ] {
+        let (status, body) = call(&sam, Method::POST, "/notifications/channels", ntfy(own)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{own}: {body}");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Only an admin"),
+            "{own}: {body}"
+        );
+        let id = local["id"].as_str().unwrap();
+        let (status, _) = call(
+            &sam,
+            Method::PUT,
+            &format!("/notifications/channels/{id}"),
+            ntfy(own),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{own}");
+    }
+    for own in [
+        "127.0.0.1",
+        "localhost:7125",
+        "::1",
+        "169.254.169.254",
+        "[fe80::1]:7125",
+    ] {
+        let (status, body) = call(&sam, Method::PUT, &connection, moonraker(own)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{own}: {body}");
+    }
+    let (status, body) = call(&sam, Method::PUT, &connection, moonraker("192.168.1.50")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(
+        &admin,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("http://127.0.0.1:8080/x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "admins can: {body}");
+    // One saved before this was refused doesn't send either.
+    let own = rollcall::db::new_id();
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO notification_channels \
+                 (id, owner_id, kind, name, url, on_low_stock, on_print_pending, \
+                  on_drying_due, enabled, created_at) \
+             SELECT $1, owner_id, 'webhook', 'Old', 'http://127.0.0.1:9/hook', \
+                    on_low_stock, on_print_pending, on_drying_due, enabled, created_at \
+             FROM notification_channels WHERE id = $2",
+        )
+        .bind(own)
+        .bind(local["id"].as_str().unwrap().parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    let (status, body) = call(
+        &sam,
+        Method::POST,
+        &format!("/notifications/channels/{own}/test"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("only an admin"),
+        "{body}"
+    );
 
     // Turned off, only for that: registration stays as it was.
     let (status, settings) = call(
@@ -3708,6 +4692,267 @@ async fn separate_inventories_and_shared_locations() {
     assert_eq!(list.as_array().unwrap().len(), 1);
 }
 
+/// A share on one location says nothing about the owner's other spools:
+/// with an edit share on the dry box, a spool on the unshared shelf can be
+/// neither read nor changed.
+#[tokio::test]
+async fn a_share_reaches_only_its_own_location() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let mut places = Vec::new();
+    for name in ["Dry box", "Shelf"] {
+        let (status, l) = call(
+            &alice,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{l}");
+        places.push(l["id"].as_str().unwrap().to_string());
+    }
+    let (dry_box, shelf) = (&places[0], &places[1]);
+    let mut body = new_spool("Black", "000", 570.0);
+    body["location_id"] = json!(shelf);
+    body["label_code"] = json!("PRIVATE-1");
+    let (status, private) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{private}");
+    let private_id = private["id"].as_str().unwrap().to_string();
+    let uri = format!("/spools/{private_id}");
+    // One with no location at all, and one Bob may really use.
+    let (_, loose) = call(
+        &alice,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Grey", "888", 400.0)),
+    )
+    .await;
+    let loose_uri = format!("/spools/{}", loose["id"].as_str().unwrap());
+    let mut body = new_spool("White", "fff", 900.0);
+    body["location_id"] = json!(dry_box);
+    let (_, lent) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    let lent_uri = format!("/spools/{}", lent["id"].as_str().unwrap());
+    let (_, field) = call(
+        &alice,
+        Method::POST,
+        "/custom-fields",
+        Some(json!({ "name": "Shelf row", "kind": "text" })),
+    )
+    .await;
+    let field_id = field["id"].as_str().unwrap().to_string();
+
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{dry_box}/shares"),
+        Some(json!({ "username": "bob", "access": "edit" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // The share works where it was given.
+    let deduct = json!({ "kind": "quick_adjust", "delta_g": -1 });
+    let (status, change) = call(
+        &bob,
+        Method::POST,
+        &format!("{lent_uri}/weight"),
+        Some(deduct.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{change}");
+    let (_, list) = call(&bob, Method::GET, "/spools", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+
+    // Everything else of Alice's is not there for Bob: reads first.
+    for path in [
+        uri.clone(),
+        format!("{uri}/weight-events"),
+        format!("{uri}/humidity"),
+        format!("{uri}/duplicates"),
+        format!("/photos?spool_id={private_id}"),
+        loose_uri.clone(),
+    ] {
+        let (status, body) = call(&bob, Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "GET {path}: {body}");
+    }
+
+    // ... then every way of changing a spool.
+    let mut edit = private.clone();
+    edit["notes"] = json!("Bob was here");
+    let writes = [
+        (Method::POST, format!("{uri}/weight"), Some(deduct.clone())),
+        (
+            Method::POST,
+            format!("{uri}/weight"),
+            Some(json!({ "kind": "print", "delta_g": -5, "print_name": "Benchy" })),
+        ),
+        (
+            Method::POST,
+            format!("{uri}/weight"),
+            Some(json!({ "kind": "weigh_in", "gross_reading_g": 300 })),
+        ),
+        (Method::PUT, uri.clone(), Some(edit)),
+        (
+            Method::PUT,
+            format!("{uri}/favorite"),
+            Some(json!({ "favorite": true })),
+        ),
+        (
+            Method::POST,
+            format!("{uri}/humidity"),
+            Some(json!({ "humidity_pct": 30 })),
+        ),
+        (
+            Method::PUT,
+            format!("{uri}/custom"),
+            Some(json!({ field_id.as_str(): "B2" })),
+        ),
+        (Method::POST, format!("{uri}/split"), None),
+        (
+            Method::POST,
+            format!("{uri}/merge"),
+            Some(json!({ "spool_ids": [loose["id"]] })),
+        ),
+        (Method::DELETE, format!("{uri}/printer-tag"), None),
+        (
+            Method::POST,
+            "/spools/scale".to_string(),
+            Some(json!({ "spool": private_id, "weight_g": 300 })),
+        ),
+        (
+            Method::POST,
+            "/spools/scale".to_string(),
+            Some(json!({ "spool": "PRIVATE-1", "weight_g": 300 })),
+        ),
+        (Method::DELETE, uri.clone(), None),
+        (
+            Method::POST,
+            format!("{loose_uri}/weight"),
+            Some(deduct.clone()),
+        ),
+        (Method::DELETE, loose_uri.clone(), None),
+    ];
+    for (method, path, body) in writes {
+        let (status, answer) = call(&bob, method.clone(), &path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");
+    }
+    let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR fake png body";
+    let (status, answer) =
+        upload(&bob, &[("spool_id", &private_id)], Some(("mine.png", png))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    let (status, answer) = call(
+        &bob,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": [private_id], "action": "favorite", "favorite": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["changed"], 0, "{answer}");
+
+    // Nothing moved: same weight, no history, no star, no notes, no photo.
+    let (status, now) = call(&alice, Method::GET, &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(now["remaining_weight_g"], 570.0);
+    assert_eq!(now["favorite"], false);
+    assert_eq!(now["updated_at"], private["updated_at"]);
+    assert!(now["notes"].is_null(), "{now}");
+    let (_, events) = call(&alice, Method::GET, &format!("{uri}/weight-events"), None).await;
+    assert!(
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["kind"] == "initial"),
+        "{events}"
+    );
+    let (_, readings) = call(&alice, Method::GET, &format!("{uri}/humidity"), None).await;
+    assert_eq!(readings.as_array().unwrap().len(), 0);
+    let (_, photos) = call(
+        &alice,
+        Method::GET,
+        &format!("/photos?spool_id={private_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(photos.as_array().unwrap().len(), 0);
+    let (_, still) = call(&alice, Method::GET, &loose_uri, None).await;
+    assert_eq!(still["remaining_weight_g"], 400.0);
+}
+
+/// Several shares at different levels: each spool is judged by the share on
+/// its own location, whichever was made first.
+#[tokio::test]
+async fn each_share_keeps_its_own_level() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (carol, _) = as_user(&pool, "carol").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let deduct = json!({ "kind": "quick_adjust", "delta_g": -10 });
+
+    // In both orders: view then edit from Alice, edit then view from Carol.
+    for (owner, levels) in [(&alice, ["view", "edit"]), (&carol, ["edit", "view"])] {
+        let mut spools = Vec::new();
+        for (i, level) in levels.iter().enumerate() {
+            let (_, place) = call(
+                owner,
+                Method::POST,
+                "/locations",
+                Some(json!({ "name": format!("Box {i}") })),
+            )
+            .await;
+            let place_id = place["id"].as_str().unwrap();
+            let mut body = new_spool("Black", "000", 800.0);
+            body["location_id"] = json!(place_id);
+            let (status, spool) = call(owner, Method::POST, "/spools", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{spool}");
+            let (status, _) = call(
+                owner,
+                Method::PUT,
+                &format!("/locations/{place_id}/shares"),
+                Some(json!({ "username": "bob", "access": level })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            spools.push((format!("/spools/{}", spool["id"].as_str().unwrap()), *level));
+        }
+        for (uri, level) in spools {
+            let (status, seen) = call(&bob, Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{seen}");
+            assert_eq!(seen["access"], level);
+            let (status, change) = call(
+                &bob,
+                Method::POST,
+                &format!("{uri}/weight"),
+                Some(deduct.clone()),
+            )
+            .await;
+            let (status_fav, _) = call(
+                &bob,
+                Method::PUT,
+                &format!("{uri}/favorite"),
+                Some(json!({ "favorite": true })),
+            )
+            .await;
+            let (_, after) = call(owner, Method::GET, &uri, None).await;
+            if level == "edit" {
+                assert_eq!(status, StatusCode::OK, "{change}");
+                assert_eq!(status_fav, StatusCode::OK);
+                assert_eq!(after["remaining_weight_g"], 790.0);
+                assert_eq!(after["favorite"], true);
+            } else {
+                assert_eq!(status, StatusCode::FORBIDDEN, "{change}");
+                assert_eq!(status_fav, StatusCode::FORBIDDEN);
+                assert_eq!(after["remaining_weight_g"], 800.0);
+                assert_eq!(after["favorite"], false);
+            }
+        }
+    }
+    let (_, list) = call(&bob, Method::GET, "/spools", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
+}
+
 /// SQLite keeps NUMERIC values as floating point; the numbers the API shows
 /// must still round like PostgreSQL's NUMERIC on every backend.
 #[tokio::test]
@@ -4226,6 +5471,42 @@ async fn spools_csv_import_and_export() {
     let mut b: Vec<&str> = lines[1..].to_vec();
     b.sort();
     assert_eq!(a, b);
+
+    // Text a spreadsheet would run as a formula is written with a ' in
+    // front, and reads back as it was. Numbers aren't touched.
+    let mut risky = new_spool("-Blue-", "#0000ff", 250.5);
+    risky["filament"]["brand_name"] = json!("=Evil Corp");
+    risky["filament"]["product_name"] = json!("+PLA");
+    risky["vendor"] = json!("@shop");
+    risky["discounted"] = json!(true);
+    risky["discount_note"] = json!("-20% Black Friday");
+    risky["notes"] = json!("=HYPERLINK(A1)");
+    risky["lot_number"] = json!("'=kept");
+    let (status, made) = call(&app, Method::POST, "/spools", Some(risky)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (_, csv) = get_text(&app, "/spools/export.csv").await;
+    let line = csv.lines().find(|l| l.contains("Evil Corp")).unwrap();
+    assert_eq!(
+        line,
+        ",'=Evil Corp,PETG,'+PLA,'-Blue-,#0000FF,1.75,sealed,,1,1000,250.5,250,false,19.99,USD,,\
+         '@shop,bought,true,'-20% Black Friday,''=kept,'=HYPERLINK(A1)"
+    );
+    let only = format!("{}\n{line}\n", csv.lines().next().unwrap());
+    let (status, body) = post_text(&app, "/spools/import", &only).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, list) = call(&app, Method::GET, "/spools?q=evil", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 2, "{list:?}");
+    for s in list {
+        assert_eq!(s["brand_name"], "=Evil Corp");
+        assert_eq!(s["product_name"], "+PLA");
+        assert_eq!(s["color_name"], "-Blue-");
+        assert_eq!(s["vendor"], "@shop");
+        assert_eq!(s["discount_note"], "-20% Black Friday");
+        assert_eq!(s["lot_number"], "'=kept");
+        assert_eq!(s["notes"], "=HYPERLINK(A1)");
+        assert_eq!(s["remaining_weight_g"], 250.5);
+    }
 }
 
 /// Custom fields: define them, set values on spools, filter by them, and
@@ -6051,6 +7332,43 @@ async fn prints_from_a_klipper_printer() {
     let (_, body) =
         save(json!({"kind": "moonraker", "host": "voron.local", "enabled": false})).await;
     assert_eq!(body["has_secret"], false);
+
+    // Nor is it sent to a new address: changing the address drops the key
+    // unless it is entered again with it.
+    let (_, body) = save(
+        json!({"kind": "moonraker", "host": "voron.local", "secret": "k",
+        "enabled": false}),
+    )
+    .await;
+    assert_eq!(body["has_secret"], true);
+    let (_, body) =
+        save(json!({"kind": "moonraker", "host": " VORON.local ", "enabled": false})).await;
+    assert_eq!(
+        body["has_secret"], true,
+        "the same address, written differently"
+    );
+    let (_, body) =
+        save(json!({"kind": "moonraker", "host": "elsewhere.example", "enabled": false})).await;
+    assert_eq!(body["host"], "elsewhere.example");
+    assert_eq!(body["has_secret"], false, "{body}");
+    let (_, body) = save(
+        json!({"kind": "moonraker", "host": "voron.local:7125", "secret": "k2",
+        "enabled": false}),
+    )
+    .await;
+    assert_eq!(body["has_secret"], true);
+    // A printer that needs its secret says so when the address changes.
+    let (_, body) = save(
+        json!({"kind": "prusalink", "host": "mk4.local", "secret": "pw",
+        "enabled": false}),
+    )
+    .await;
+    assert_eq!(body["has_secret"], true);
+    let (status, body) =
+        save(json!({"kind": "prusalink", "host": "10.0.0.9", "enabled": false})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (_, body) = save(json!({"kind": "prusalink", "host": "mk4.local", "enabled": false})).await;
+    assert_eq!(body["has_secret"], true, "refused, so nothing changed");
 }
 
 /// A Prusa printer's PrusaLink, behind HTTP Digest sign-in.

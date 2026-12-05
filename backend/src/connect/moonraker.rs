@@ -171,10 +171,13 @@ pub struct Client {
 
 impl Client {
     pub fn new(target: Target) -> Self {
-        Self {
-            http: super::http::client(target.public_only),
-            target,
-        }
+        Self::with_http(target.clone(), super::http::client(target.public_only))
+    }
+
+    /// With a client made for how far the printer's owner may connect
+    /// (see `http::client_within`).
+    pub fn with_http(target: Target, http: reqwest::Client) -> Self {
+        Self { http, target }
     }
 
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<reqwest::Response, Error> {

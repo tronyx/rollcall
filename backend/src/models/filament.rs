@@ -106,6 +106,24 @@ impl NewFilament {
     }
 }
 
+impl NewFilament {
+    /// Refuses a product link that isn't a web address. The page shows it
+    /// as a link, so `javascript:` and the like have no business there.
+    pub fn check(&self) -> crate::error::AppResult<()> {
+        match self.source_url.as_deref() {
+            Some(link) if !is_web_link(link) => Err(crate::error::AppError::BadRequest(
+                "the product link must be a web address starting with http:// or https://".into(),
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Whether `link` is an `http://` or `https://` address a browser can open.
+pub(crate) fn is_web_link(link: &str) -> bool {
+    url::Url::parse(link).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+}
+
 pub(crate) fn trim_opt(v: Option<String>) -> Option<String> {
     v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
@@ -125,7 +143,34 @@ pub fn normalize_hex(input: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_hex;
+    use super::{is_web_link, normalize_hex};
+
+    #[test]
+    fn web_links() {
+        for ok in [
+            "https://example.com/pla?color=red#top",
+            "http://shop.example/item",
+            "HTTPS://EXAMPLE.COM",
+            "http://192.168.1.5:8080/x",
+        ] {
+            assert!(is_web_link(ok), "{ok}");
+        }
+        for bad in [
+            "javascript:alert(1)",
+            "JavaScript://example.com/%0aalert(1)",
+            "data:text/html,<script>alert(1)</script>",
+            "file:///etc/passwd",
+            "ftp://example.com/x",
+            "example.com/pla",
+            "//example.com/pla",
+            "https://",
+            "http:",
+            "not a link",
+            "",
+        ] {
+            assert!(!is_web_link(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn hex_normalization() {

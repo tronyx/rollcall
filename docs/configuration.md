@@ -15,10 +15,11 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `BACKUP_DIR` | `backups` (`/app/data/backups` in the image) | Where backups are saved. See [Docker](docker.md#-backups) |
 | `UPLOAD_DIR` | `uploads` (`/app/uploads` in the image) | Where uploaded photos and model files are saved. Created if it's missing |
 | `LIBRARY_DIR` | `library` (`/app/library` in the image) | A folder of your model files that **Scan library folder** on the Models page reads. Rollcall never changes it, so it can be mounted read-only. See [the model library](usage.md#-model-library) |
-| `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site |
+| `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site. Its pages may also change things with your sign-in (see [requests from other sites](#-requests-from-other-sites)) |
+| `TRUSTED_PROXIES` | unset | The addresses of your reverse proxy: addresses or ranges separated by commas, such as `127.0.0.1` or `172.18.0.0/16`. Rollcall believes `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto` and `X-Forwarded-Host` only from these. Unset, it believes them from no one and goes by the connection itself. See [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy) |
 | `BASE_PATH` | unset | Serve Rollcall under a sub-path, such as `/rollcall`. See [a sub-path](#-a-sub-path) |
 | `FRAME_ANCESTORS` | `'self'` | Which pages may show Rollcall in a frame, as a [CSP `frame-ancestors`](https://developer.mozilla.org/docs/Web/HTTP/Headers/Content-Security-Policy/frame-ancestors) list separated by spaces. To put Rollcall on a Home Assistant dashboard, add its address: `'self' https://ha.example.com`. `'none'` allows no frames at all. See [security headers](#%EF%B8%8F-security-headers) |
-| `PUBLIC_URL` | unset | The address people open Rollcall at, such as `https://rollcall.example.com` (with the sub-path, if any). Notifications link to the spool or page they're about when it's set |
+| `PUBLIC_URL` | unset | The address people open Rollcall at, such as `https://rollcall.example.com` (with the sub-path, if any). Notifications link to the spool or page they're about when it's set, and Rollcall knows that pages at this address are its own (see [requests from other sites](#-requests-from-other-sites)) |
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | `rollcall=info,tower_http=info` in the image | Log levels |
@@ -37,7 +38,26 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 
 Every response has `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a `Content-Security-Policy` with `frame-ancestors` from `FRAME_ANCESTORS`, so other sites can't put Rollcall in a frame to trick you into clicking (clickjacking). The web interface's pages also allow only Rollcall's own scripts. Images can come from anywhere, since product photos come from the shops' sites.
 
+Pages also send `Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=()`: Rollcall uses the camera to scan barcodes and nothing else that asks for permission. Writing NFC tags isn't affected.
+
+Everything under `/api` is sent with `Cache-Control: no-store`, so browsers and proxies don't keep your inventory. Photos and model files, which never change under the same address, say for themselves how long they can be kept.
+
 HTTPS, and `Strict-Transport-Security`, are your reverse proxy's job; see [reverse proxy](reverse-proxy.md).
+
+## 🚧 Requests from other sites
+
+A page on another site, or another app on the same server at a different port, can't use your sign-in to change anything. Rollcall refuses a request that changes something (anything but `GET`, `HEAD` and `OPTIONS`) with a `403` when the browser says another site's page sent it:
+
+- `Sec-Fetch-Site` is `cross-site` or `same-site`, or
+- there's no `Sec-Fetch-Site` (browsers send it only on HTTPS and `localhost` pages) and `Origin` isn't the host the request was sent to.
+
+Requests with an API token (`Authorization: Bearer ...`) are never refused this way, and neither are requests with neither header, so the slicer script, MCP clients, a scale and `curl` work as before.
+
+Rollcall's own pages always pass when the browser sends `Sec-Fetch-Site: same-origin`, or when `Origin` matches the request's `Host`. That covers a plain `http://` address on your network and the reverse proxy setups in [reverse proxy](reverse-proxy.md). If your proxy changes `Host` and you open Rollcall over plain HTTP, or with an older browser, set `PUBLIC_URL` to the address you open Rollcall at, or list the proxy in `TRUSTED_PROXIES` and have it send `X-Forwarded-Host`. `CORS_ORIGIN` is allowed too.
+
+## 🌍 Outgoing connections and proxies
+
+Where Rollcall has to be sure which address it connects to, it connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`, because a proxy would look the name up itself. That is the link parser (unless `SCRAPER_ALLOW_PRIVATE_HOSTS=true`), and the notification channels and printer connections of accounts that aren't admins. Admins' notification channels, the filament catalog, the update check and the AI step still use a proxy from the environment.
 
 ## 🗄️ The database
 
@@ -63,9 +83,12 @@ To serve Rollcall at `https://example.com/rollcall/` instead of its own host nam
 location /rollcall/ {
     proxy_pass http://rollcall:8080;
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
+
+Set `TRUSTED_PROXIES` to the proxy's address as well, so Rollcall believes those headers (see [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy)). The sign-in cookie is kept to the sub-path, so it isn't sent to whatever else `example.com` serves.
 
 QR labels, API tokens and the slicer script use the full address, such as `--url https://example.com/rollcall`. The image works with any `BASE_PATH`. A frontend you build yourself needs `ROLLCALL_BUILD_BASE=/__rollcall_base__` set for `npm run build`, or its links point at `/`.
 

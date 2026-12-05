@@ -6,13 +6,14 @@ use crate::{
     error::{AppError, AppResult},
     models::User,
     repo::accounts,
+    site::Caller,
 };
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{HeaderMap, HeaderValue, header, request::Parts},
+    http::{HeaderMap, HeaderName, HeaderValue, header, request::Parts},
     middleware::Next,
-    response::Response,
+    response::{AppendHeaders, Response},
 };
 use chrono::{DateTime, Duration, Utc};
 use rand_core::{OsRng, RngCore};
@@ -23,6 +24,8 @@ use tokio::sync::Semaphore;
 pub const SESSION_COOKIE: &str = "rollcall_session";
 /// A session lasts this long after it was last used.
 pub const SESSION_DAYS: i64 = 30;
+/// However much it is used, a session ends this long after signing in.
+pub const SESSION_MAX_DAYS: i64 = 90;
 /// API tokens start with this, so they're easy to recognize.
 pub const TOKEN_PREFIX: &str = "rc_";
 
@@ -140,7 +143,9 @@ pub fn session_token(headers: &HeaderMap) -> Option<&str> {
         .map(|(_, v)| v)
 }
 
-fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+/// The API token a request carries. When there is one, the session cookie
+/// isn't looked at.
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
         .to_str()
@@ -149,29 +154,36 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .map(str::trim)
 }
 
-/// Behind an HTTPS reverse proxy the cookie is marked Secure.
-fn is_https(headers: &HeaderMap) -> bool {
-    headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.eq_ignore_ascii_case("https"))
-}
-
-pub fn session_cookie(token: &str, headers: &HeaderMap) -> HeaderValue {
-    let secure = if is_https(headers) { "; Secure" } else { "" };
-    let max_age = SESSION_DAYS * 24 * 60 * 60;
-    HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
-    ))
-    .expect("cookie is ASCII")
-}
-
-pub fn clear_cookie(headers: &HeaderMap) -> HeaderValue {
-    let secure = if is_https(headers) { "; Secure" } else { "" };
-    HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure}"
-    ))
-    .expect("cookie is ASCII")
+/// The `Set-Cookie` headers that start a session (`Some(token)`) or end it.
+///
+/// The cookie is kept to Rollcall's own path (`BASE_PATH`), and marked
+/// `Secure` when the page is on HTTPS (see [`crate::site::Site::is_https`]).
+/// Under a base path, a cookie from before it was kept to that path is
+/// cleared as well, so it can't shadow the new one.
+pub fn session_cookies(
+    token: Option<&str>,
+    caller: &Caller,
+) -> AppendHeaders<Vec<(HeaderName, HeaderValue)>> {
+    let secure = if caller.https { "; Secure" } else { "" };
+    let cookie = |value: &str, path: &str, max_age: i64| {
+        let text = format!(
+            "{SESSION_COOKIE}={value}; Path={path}; HttpOnly; SameSite=Lax; \
+             Max-Age={max_age}{secure}"
+        );
+        (
+            header::SET_COOKIE,
+            HeaderValue::from_str(&text).expect("cookie is ASCII"),
+        )
+    };
+    let path = caller.cookie_path.as_str();
+    let mut cookies = vec![match token {
+        Some(token) => cookie(token, path, SESSION_DAYS * 24 * 60 * 60),
+        None => cookie("", path, 0),
+    }];
+    if path != "/" {
+        cookies.push(cookie("", "/", 0));
+    }
+    AppendHeaders(cookies)
 }
 
 /// The signed-in account from a session cookie or an API token.
