@@ -1283,7 +1283,7 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             } else {
                 format!("{n} printers are offline")
             },
-            "/settings",
+            "/equipment",
         ),
         Event::PrinterOnline => (
             if one {
@@ -1291,7 +1291,7 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             } else {
                 format!("{n} printers are back online")
             },
-            "/settings",
+            "/equipment",
         ),
         Event::PrinterError => (
             if one {
@@ -1299,7 +1299,7 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             } else {
                 format!("{n} printers need attention")
             },
-            "/settings",
+            "/equipment",
         ),
         Event::HumidityHigh => (
             if one {
