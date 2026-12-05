@@ -47,8 +47,8 @@ RUN apt-get update \
  && mkdir -p /app/uploads /app/data /app/library \
  && chown 10001:10001 /app/uploads /app/data
 COPY --from=backend /usr/local/bin/rollcall /usr/local/lib/rollcall/rollcall
-# `rollcall` runs the server, and `docker exec ... rollcall reset-password`,
-# as PUID:PGID. See docker/rollcall.sh.
+# `rollcall` runs the server, `docker exec ... rollcall reset-password` and
+# the health check below as PUID:PGID. See docker/rollcall.sh.
 COPY --chmod=755 docker/rollcall.sh /usr/local/bin/rollcall
 COPY --from=frontend /src/frontend/build /app/static
 ENV BIND_ADDR=0.0.0.0:8080 \
@@ -63,10 +63,16 @@ ENV BIND_ADDR=0.0.0.0:8080 \
 # (sqlite:///app/data/rollcall.db). Mount volumes here so they outlive the container.
 VOLUME /app/uploads /app/data
 # Starts as root only to hand the folders above to PUID:PGID (10001 unless
-# you set them), then drops root before Rollcall starts.
+# you set them), then drops root before Rollcall starts. That is why there is
+# no USER here: with one, PUID and PGID couldn't work, and a folder mounted
+# from the host with another owner couldn't be fixed. To never start as root,
+# run it with a user of your own (docker run --user, or `user:` in Compose)
+# and volumes that user already owns; see docs/installation.md.
 EXPOSE 8080
-# Asks the server's /api/health (at BIND_ADDR and BASE_PATH). Runs the binary
-# itself, not docker/rollcall.sh, so it doesn't touch the folders' owners.
+# Asks the server's /api/health (at BIND_ADDR and BASE_PATH). Docker starts a
+# health check as the container's user, so as root unless you set one; going
+# through docker/rollcall.sh drops it to PUID:PGID like the server. For
+# `health` the script leaves the folders' owners alone.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD ["/usr/local/lib/rollcall/rollcall", "health"]
+    CMD ["/usr/local/bin/rollcall", "health"]
 CMD ["rollcall"]
