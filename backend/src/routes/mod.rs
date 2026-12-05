@@ -125,7 +125,7 @@ pub fn api_at(state: AppState, site: Site) -> Router {
             crate::auth::require_user,
         ));
     Router::new()
-        .route("/health", get(|| async { Json(json!({ "status": "ok" })) }))
+        .route("/health", get(health))
         .merge(auth::public_routes())
         .merge(library::public_routes())
         .merge(protected)
@@ -135,7 +135,35 @@ pub fn api_at(state: AppState, site: Site) -> Router {
         .layer(middleware::from_fn(crate::site::own_pages_only))
         .layer(middleware::map_response(api_response))
         .layer(Extension(Arc::new(site)))
+        // Outermost, so every answer is counted, refusals too.
+        .layer(middleware::from_fn(crate::metrics::track))
         .with_state(state)
+}
+
+/// `GET /api/health`: 200 when the server is up and the database answers,
+/// 503 when it doesn't. For Docker's HEALTHCHECK and uptime monitors; it
+/// says nothing else.
+async fn health(axum::extract::State(s): axum::extract::State<AppState>) -> Response {
+    let asked = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        s.pool
+            .scalar::<i64>(crate::db::q("SELECT count(*) FROM app_settings")),
+    )
+    .await;
+    match asked {
+        Ok(Ok(_)) => Json(json!({ "status": "ok" })).into_response(),
+        other => {
+            match other {
+                Ok(Err(e)) => tracing::warn!("health: the database doesn't answer: {e}"),
+                _ => tracing::warn!("health: the database didn't answer in time"),
+            }
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "status": "unavailable" })),
+            )
+                .into_response()
+        }
+    }
 }
 
 /// `/api/...` paths that don't exist get the API's 404, not the web app.
@@ -250,7 +278,17 @@ fn panicked(panic: Box<dyn Any + Send + 'static>) -> Response {
 
 /// The API under `/api` and the web interface, both under `BASE_PATH`.
 pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
-    let mut app = Router::new().nest("/api", api_at(state, Site::from_config(config)));
+    let metrics = state.clone();
+    let mut app = Router::new()
+        .nest("/api", api_at(state, Site::from_config(config)))
+        // For Prometheus; 404 unless `METRICS_TOKEN` is set.
+        .route(
+            "/metrics",
+            get(move |headers: HeaderMap| {
+                let state = metrics.clone();
+                async move { crate::metrics::serve(&state, &headers).await }
+            }),
+        );
 
     // Serve the built SvelteKit app, falling back to index.html for client
     // routes. Nothing under /api is one of those, however it is spelled
