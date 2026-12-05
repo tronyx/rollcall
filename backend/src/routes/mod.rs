@@ -43,20 +43,34 @@ mod stats;
 mod tuned;
 mod update;
 
-/// Refuses a local network `target` (a printer address or channel URL) for
-/// a non-admin while an admin has turned that off.
+/// Refuses a `target` (a printer address or channel URL) a non-admin may
+/// not use: one on the machine Rollcall runs on or a link-local address,
+/// always, and any local network address while an admin has turned those
+/// off.
 pub(crate) async fn check_target(
     s: &AppState,
     me: &crate::models::User,
     target: Option<&str>,
 ) -> crate::error::AppResult<()> {
+    use crate::net::Reach;
     let Some(target) = target.map(str::trim).filter(|t| !t.is_empty()) else {
         return Ok(());
     };
-    if me.is_admin || crate::repo::accounts::local_network_for_all(&s.pool).await? {
+    if me.is_admin {
         return Ok(());
     }
-    if crate::net::reaches_local_network(target).await {
+    if Reach::Network.refuses_target(target).await {
+        return Err(crate::error::AppError::Forbidden(
+            "Only an admin can use an address on the machine Rollcall runs on (like \
+             localhost or 127.0.0.1) or a link-local address. Use the device's address on \
+             your network, or ask an admin."
+                .into(),
+        ));
+    }
+    if crate::repo::accounts::local_network_for_all(&s.pool).await? {
+        return Ok(());
+    }
+    if Reach::Public.refuses_target(target).await {
         return Err(crate::error::AppError::Forbidden(
             "An admin has turned off local network addresses for non-admins. Use a public \
              address, or ask an admin."

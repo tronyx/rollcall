@@ -21,6 +21,7 @@ use crate::{
     events::{self, Change, Events},
     gcode::SlicedPrint,
     models::ConnectionKind,
+    net::Reach,
     repo::{connections, connections::Stored, prints},
 };
 use rust_decimal::Decimal;
@@ -108,55 +109,72 @@ impl Connections {
         }
     }
 
+    /// Leaves a printer offline with the reason, without connecting.
+    async fn park(&self, printer_id: Uuid, live: Arc<RwLock<Live>>, message: &str) {
+        {
+            let mut l = live.write().await;
+            l.state = LinkState::Offline;
+            l.message = Some(message.into());
+        }
+        self.running.lock().await.insert(
+            printer_id,
+            Running {
+                task: tokio::spawn(async {}),
+                live,
+            },
+        );
+    }
+
     async fn start(self: &Arc<Self>, row: Stored) {
         let live = Arc::new(RwLock::new(Live {
             state: LinkState::Connecting,
             ..Default::default()
         }));
-        let local_ok = connections_local_ok(&self.pool, row.owner_id).await;
-        if !local_ok && crate::net::reaches_local_network(&row.host).await {
+        // Where the owner's account may connect. A non-admin's printer is
+        // never on the machine Rollcall runs on, and only on the local
+        // network while an admin leaves that on.
+        let Some(reach) = owner_reach(&self.pool, row.owner_id).await else {
+            let message = "Rollcall couldn't check whether this account may connect to this \
+                           address. Save the connection again, or restart Rollcall.";
+            return self.park(row.printer_id, live, message).await;
+        };
+        if reach.refuses_target(&row.host).await {
             tracing::info!(
-                "printer {}: not connecting to {}, local network addresses are off for non-admins",
+                "printer {}: not connecting to {}: {}",
                 row.printer_id,
-                row.host
+                row.host,
+                reach.why()
             );
-            {
-                let mut l = live.write().await;
-                l.state = LinkState::Offline;
-                l.message =
-                    Some("An admin has turned off local network addresses for non-admins.".into());
-            }
-            self.running.lock().await.insert(
-                row.printer_id,
-                Running {
-                    task: tokio::spawn(async {}),
-                    live,
-                },
-            );
-            return;
+            let message = match reach {
+                Reach::Public => "An admin has turned off local network addresses for non-admins.",
+                _ => {
+                    "Only an admin can connect to an address on the machine Rollcall runs on \
+                     (like localhost) or a link-local address."
+                }
+            };
+            return self.park(row.printer_id, live, message).await;
         }
-        let public_only = !local_ok;
         let task = match row.kind() {
             Some(ConnectionKind::Bambu) => tokio::spawn(run_bambu(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
-                public_only,
+                reach,
             )),
             Some(ConnectionKind::Moonraker) => tokio::spawn(run_moonraker(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
-                public_only,
+                reach,
             )),
             Some(ConnectionKind::PrusaLink) => tokio::spawn(run_prusalink(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
-                public_only,
+                reach,
             )),
             None => return,
         };
@@ -167,15 +185,23 @@ impl Connections {
     }
 }
 
-/// Whether the printer's owner may connect to local network addresses. When
-/// that can't be read, the connection is tried as before.
-async fn connections_local_ok(pool: &Db, owner: Uuid) -> bool {
-    crate::repo::accounts::may_reach_local_network(pool, owner)
-        .await
-        .unwrap_or_else(|e| {
-            tracing::warn!("printer connections: {e}");
-            true
-        })
+/// How far the printer's owner may connect. A database error is tried
+/// again a moment later; if it still can't be read, `None`, and the
+/// connection isn't started: guessing would let a non-admin's printer
+/// address reach somewhere it may not.
+async fn owner_reach(pool: &Db, owner: Uuid) -> Option<Reach> {
+    for attempt in 1..=3u64 {
+        match crate::repo::accounts::reach(pool, owner).await {
+            Ok(reach) => return Some(reach),
+            Err(e) => {
+                tracing::warn!("printer connections: reading the owner's access: {e}");
+                if attempt < 3 {
+                    tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
+                }
+            }
+        }
+    }
+    None
 }
 
 /// A plain reason a connection failed.
@@ -294,22 +320,16 @@ async fn needing_grams(
     }
 }
 
-/// `public_only`: the owner may not reach local network addresses, so
-/// every connection checks where it goes.
-async fn run_bambu(
-    pool: Db,
-    events: Events,
-    row: Stored,
-    live: Arc<RwLock<Live>>,
-    public_only: bool,
-) {
+/// `reach`: how far the owner may connect. Short of an admin's, every
+/// connection checks where it goes.
+async fn run_bambu(pool: Db, events: Events, row: Stored, live: Arc<RwLock<Live>>, reach: Reach) {
     let target = bambu::Target {
         host: row.host.clone(),
         serial: row.serial.clone().unwrap_or_default(),
         access_code: row.secret.clone().unwrap_or_default(),
         mqtt_port: bambu::MQTT_PORT,
         ftps_port: bambu::FTPS_PORT,
-        public_only,
+        public_only: reach == Reach::Public,
     };
     follow_bambu(pool, events, row.printer_id, row.owner_id, target, live).await
 }
@@ -564,22 +584,32 @@ async fn finish(
     Ok(true)
 }
 
-/// `public_only`: the owner may not reach local network addresses, so
-/// every connection checks where it goes.
+/// `reach`: how far the owner may connect. Short of an admin's, every
+/// connection checks where it goes.
 async fn run_moonraker(
     pool: Db,
     events: Events,
     row: Stored,
     live: Arc<RwLock<Live>>,
-    public_only: bool,
+    reach: Reach,
 ) {
     let target = moonraker::Target {
         base: moonraker::base_url(&row.host),
         api_key: row.secret.clone().filter(|k| !k.is_empty()),
         every: Duration::from_secs(5),
-        public_only,
+        public_only: reach == Reach::Public,
     };
-    follow_moonraker(pool, events, row.printer_id, row.owner_id, target, live).await
+    let client = moonraker::Client::with_http(target.clone(), http::client_within(reach));
+    follow_moonraker_with(
+        pool,
+        events,
+        row.printer_id,
+        row.owner_id,
+        client,
+        target,
+        live,
+    )
+    .await
 }
 
 /// A plain reason Moonraker can't be followed.
@@ -611,6 +641,18 @@ pub async fn follow_moonraker(
     live: Arc<RwLock<Live>>,
 ) {
     let client = moonraker::Client::new(target.clone());
+    follow_moonraker_with(pool, events, printer_id, owner, client, target, live).await
+}
+
+async fn follow_moonraker_with(
+    pool: Db,
+    events: Events,
+    printer_id: Uuid,
+    owner: Uuid,
+    client: moonraker::Client,
+    target: moonraker::Target,
+    live: Arc<RwLock<Live>>,
+) {
     let mut wait = Duration::from_secs(5);
     loop {
         live.write().await.state = LinkState::Connecting;
@@ -794,23 +836,33 @@ async fn log_on_tools(
     Ok(true)
 }
 
-/// `public_only`: the owner may not reach local network addresses, so
-/// every connection checks where it goes.
+/// `reach`: how far the owner may connect. Short of an admin's, every
+/// connection checks where it goes.
 async fn run_prusalink(
     pool: Db,
     events: Events,
     row: Stored,
     live: Arc<RwLock<Live>>,
-    public_only: bool,
+    reach: Reach,
 ) {
     let target = prusalink::Target {
         base: http::base_url(&row.host, None),
         username: row.username.clone().filter(|u| !u.is_empty()),
         secret: row.secret.clone().filter(|k| !k.is_empty()),
         every: Duration::from_secs(5),
-        public_only,
+        public_only: reach == Reach::Public,
     };
-    follow_prusalink(pool, events, row.printer_id, row.owner_id, target, live).await
+    let client = prusalink::Client::with_http(target.clone(), http::client_within(reach));
+    follow_prusalink_with(
+        pool,
+        events,
+        row.printer_id,
+        row.owner_id,
+        client,
+        target,
+        live,
+    )
+    .await
 }
 
 /// A plain reason PrusaLink can't be followed.
@@ -842,7 +894,20 @@ pub async fn follow_prusalink(
     target: prusalink::Target,
     live: Arc<RwLock<Live>>,
 ) {
-    let client = Arc::new(prusalink::Client::new(target.clone()));
+    let client = prusalink::Client::new(target.clone());
+    follow_prusalink_with(pool, events, printer_id, owner, client, target, live).await
+}
+
+async fn follow_prusalink_with(
+    pool: Db,
+    events: Events,
+    printer_id: Uuid,
+    owner: Uuid,
+    client: prusalink::Client,
+    target: prusalink::Target,
+    live: Arc<RwLock<Live>>,
+) {
+    let client = Arc::new(client);
     // The print file's grams, read when the job started.
     let fetched: Arc<Mutex<Option<(String, SlicedPrint)>>> = Arc::default();
     let mut wait = Duration::from_secs(5);
@@ -1032,6 +1097,19 @@ async fn end_prusalink_job(
 mod tests {
     use super::*;
     use crate::gcode::SlotUsage;
+
+    /// When the owner's access can't be read, nothing is assumed.
+    #[tokio::test]
+    async fn an_unreadable_owner_is_not_given_the_local_network() {
+        let file = std::env::temp_dir().join(format!("rc-reach-{}.db", crate::db::new_id()));
+        // No tables: every query fails, as with a database that went away.
+        let pool = crate::db::connect(&format!("sqlite://{}", file.display()))
+            .await
+            .unwrap();
+        assert_eq!(owner_reach(&pool, crate::db::new_id()).await, None);
+        pool.close().await;
+        std::fs::remove_file(file).ok();
+    }
 
     #[test]
     fn a_stopped_print_uses_its_share() {

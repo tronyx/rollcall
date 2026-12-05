@@ -271,8 +271,14 @@ pub struct Client {
 
 impl Client {
     pub fn new(target: Target) -> Self {
+        Self::with_http(target.clone(), http::client(target.public_only))
+    }
+
+    /// With a client made for how far the printer's owner may connect
+    /// (see `http::client_within`).
+    pub fn with_http(target: Target, http: reqwest::Client) -> Self {
         Self {
-            http: http::client(target.public_only),
+            http,
             target,
             challenge: Mutex::new(None),
         }

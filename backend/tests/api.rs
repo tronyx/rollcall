@@ -3980,6 +3980,99 @@ async fn local_network_addresses_for_non_admins() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{local}");
 
+    // The machine Rollcall runs on and link-local addresses (where cloud
+    // metadata lives) are an admin's only, whatever that setting says.
+    let (_, printer) = call(
+        &sam,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Voron" })),
+    )
+    .await;
+    let connection = format!("/printers/{}/connection", printer["id"].as_str().unwrap());
+    let moonraker =
+        |host: &str| Some(json!({ "kind": "moonraker", "host": host, "enabled": false }));
+    for own in [
+        "http://127.0.0.1:8080/x",
+        "http://localhost/x",
+        "http://[::1]:8080/x",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[fe80::1]/x",
+        "http://0.0.0.0:8080/x",
+        "http://[::ffff:127.0.0.1]/x",
+        "http://2130706433/x",
+    ] {
+        let (status, body) = call(&sam, Method::POST, "/notifications/channels", ntfy(own)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{own}: {body}");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Only an admin"),
+            "{own}: {body}"
+        );
+        let id = local["id"].as_str().unwrap();
+        let (status, _) = call(
+            &sam,
+            Method::PUT,
+            &format!("/notifications/channels/{id}"),
+            ntfy(own),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{own}");
+    }
+    for own in [
+        "127.0.0.1",
+        "localhost:7125",
+        "::1",
+        "169.254.169.254",
+        "[fe80::1]:7125",
+    ] {
+        let (status, body) = call(&sam, Method::PUT, &connection, moonraker(own)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{own}: {body}");
+    }
+    let (status, body) = call(&sam, Method::PUT, &connection, moonraker("192.168.1.50")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(
+        &admin,
+        Method::POST,
+        "/notifications/channels",
+        ntfy("http://127.0.0.1:8080/x"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "admins can: {body}");
+    // One saved before this was refused doesn't send either.
+    let own = rollcall::db::new_id();
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO notification_channels \
+                 (id, owner_id, kind, name, url, on_low_stock, on_print_pending, \
+                  on_drying_due, enabled, created_at) \
+             SELECT $1, owner_id, 'webhook', 'Old', 'http://127.0.0.1:9/hook', \
+                    on_low_stock, on_print_pending, on_drying_due, enabled, created_at \
+             FROM notification_channels WHERE id = $2",
+        )
+        .bind(own)
+        .bind(local["id"].as_str().unwrap().parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    let (status, body) = call(
+        &sam,
+        Method::POST,
+        &format!("/notifications/channels/{own}/test"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("only an admin"),
+        "{body}"
+    );
+
     // Turned off, only for that: registration stays as it was.
     let (status, settings) = call(
         &admin,

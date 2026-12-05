@@ -108,6 +108,9 @@ pub use crate::net::LOCAL_OFF;
 pub struct Notifier {
     pool: Db,
     http: reqwest::Client,
+    /// For channels of non-admins: never reaches the machine Rollcall runs
+    /// on or a link-local address, by name or by redirect.
+    network_http: reqwest::Client,
     /// For channels of non-admins while local network addresses are off for
     /// them: refuses names with a local address, and redirects to one.
     public_http: reqwest::Client,
@@ -139,9 +142,19 @@ impl Notifier {
                 .timeout(Duration::from_secs(30))
                 .build()
                 .expect("an HTTP client"),
+            network_http: crate::net::Reach::Network
+                .client(
+                    reqwest::Client::builder()
+                        .connect_timeout(Duration::from_secs(10))
+                        .timeout(Duration::from_secs(30)),
+                )
+                .build()
+                .expect("an HTTP client"),
             public_http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(30))
+                // A proxy from the environment would look names up itself.
+                .no_proxy()
                 .dns_resolver(Arc::new(crate::net::PublicOnly))
                 .redirect(reqwest::redirect::Policy::custom(|attempt| {
                     if attempt.previous().len() >= 10 {
@@ -353,19 +366,18 @@ impl Notifier {
     async fn send(&self, c: &Channel, msg: &Message) -> Result<(), String> {
         let body = msg.body();
         let link = self.link(&msg.path);
-        let local_ok = crate::repo::accounts::may_reach_local_network(&self.pool, c.owner_id)
+        let reach = crate::repo::accounts::reach(&self.pool, c.owner_id)
             .await
             .map_err(|e| e.to_string())?;
-        if !local_ok
-            && let Some(url) = c.url.as_deref().filter(|u| !u.trim().is_empty())
-            && crate::net::reaches_local_network(url).await
+        if let Some(url) = c.url.as_deref().filter(|u| !u.trim().is_empty())
+            && reach.refuses_target(url).await
         {
-            return Err(LOCAL_OFF.into());
+            return Err(reach.why().into());
         }
-        let http = if local_ok {
-            &self.http
-        } else {
-            &self.public_http
+        let http = match reach {
+            crate::net::Reach::Anywhere => &self.http,
+            crate::net::Reach::Network => &self.network_http,
+            crate::net::Reach::Public => &self.public_http,
         };
         let req = match c.kind.as_str() {
             "ntfy" => {
@@ -496,7 +508,8 @@ impl Notifier {
             } else if e.is_connect() {
                 "couldn't connect to it".to_string()
             } else {
-                e.to_string()
+                // Without the address: Telegram's has the bot token in it.
+                e.without_url().to_string()
             }
         })?;
         let status = res.status();
