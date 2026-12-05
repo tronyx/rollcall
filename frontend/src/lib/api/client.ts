@@ -50,6 +50,9 @@ import type {
 	SaveChannel,
 	Integrations,
 	SaveIntegrations,
+	MqttInput,
+	MqttInputs,
+	SaveMqttInput,
 	PrintOutcome,
 	Reorder,
 	Project,
@@ -193,9 +196,18 @@ export const api = {
 	createBackup: () => request<BackupFile>('POST', '/admin/backups'),
 	deleteBackup: (name: string) =>
 		request<void>('DELETE', `/admin/backups/${encodeURIComponent(name)}`),
-	restoreBackup: (name: string) =>
-		request<Restored>('POST', `/admin/backups/${encodeURIComponent(name)}/restore`),
-	restoreUpload: (file: Blob) => request<Restored>('POST', '/admin/restore', file),
+	/** `withoutSecrets` restores a backup whose saved secrets this server's `SECRET_KEY` can't read, leaving them out. */
+	restoreBackup: (name: string, withoutSecrets = false) =>
+		request<Restored>(
+			'POST',
+			`/admin/backups/${encodeURIComponent(name)}/restore${withoutSecrets ? '?without_secrets=true' : ''}`
+		),
+	restoreUpload: (file: Blob, withoutSecrets = false) =>
+		request<Restored>(
+			'POST',
+			`/admin/restore${withoutSecrets ? '?without_secrets=true' : ''}`,
+			file
+		),
 	/** Where the browser downloads a backup from. */
 	backupUrl: (name: string) => serverUrl(`/api/admin/backups/${encodeURIComponent(name)}`),
 	stats: () => request<InventoryStats>('GET', '/stats'),
@@ -389,6 +401,9 @@ export const api = {
 	deleteChannel: (id: string) => request<void>('DELETE', `/notifications/channels/${id}`),
 	testChannel: (id: string) =>
 		request<NotificationChannel>('POST', `/notifications/channels/${id}/test`),
+	mqttInputs: () => request<MqttInputs>('GET', '/mqtt-inputs'),
+	createMqttInput: (body: SaveMqttInput) => request<MqttInput>('POST', '/mqtt-inputs', body),
+	deleteMqttInput: (id: string) => request<void>('DELETE', `/mqtt-inputs/${id}`),
 	integrations: () => request<Integrations>('GET', '/admin/integrations'),
 	saveIntegrations: (body: SaveIntegrations) =>
 		request<Integrations>('PUT', '/admin/integrations', body),

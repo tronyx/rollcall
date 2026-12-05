@@ -17,6 +17,7 @@
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
+	import MqttSensorsSettings from '#lib/components/MqttSensorsSettings.svelte';
 	import { onMount } from 'svelte';
 
 	let settings = $state<AppSettings | null>(null);
@@ -48,13 +49,18 @@
 				electricity_rate:
 					settings.electricity_rate === null || String(settings.electricity_rate).trim() === ''
 						? null
-						: Number(settings.electricity_rate)
+						: Number(settings.electricity_rate),
+				// An empty field tells about no humidity.
+				humidity_alert_pct:
+					settings.humidity_alert_pct === null || String(settings.humidity_alert_pct).trim() === ''
+						? null
+						: Number(settings.humidity_alert_pct)
 			});
 			saved = true;
 		} catch (err) {
 			error =
 				err instanceof ApiError && err.status === 422
-					? 'Use a threshold of 0 or more, a three-letter currency code such as USD, and an electricity rate of 0 or more.'
+					? 'Use a threshold of 0 or more, a three-letter currency code such as USD, an electricity rate of 0 or more, and a humidity limit from 0 to 100.'
 					: err instanceof ApiError
 						? err.message
 						: 'Could not save.';
@@ -224,6 +230,19 @@
 								class={input}
 							/>
 						</label>
+						<label class="w-48">
+							<span class={label}>Humidity alert above (%)</span>
+							<input
+								type="number"
+								inputmode="decimal"
+								min="0"
+								max="100"
+								step="1"
+								placeholder="Off"
+								bind:value={settings.humidity_alert_pct}
+								class={input}
+							/>
+						</label>
 						<button
 							type="submit"
 							disabled={saving}
@@ -241,7 +260,8 @@
 					<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
 						The currency is used for new spools that don't name one, and for electricity. With a
 						rate per kWh and each printer's watts (on the Printers page), prints show what they cost
-						in power.
+						in power. With a humidity limit, a spool whose reading goes over it is told through your
+						notifications; leave it empty for none.
 					</p>
 					{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
 							{error}
@@ -255,6 +275,7 @@
 				<section class={card}><AccountSettings /></section>
 			{:else if active === 'notifications'}
 				<section class={card}><NotificationsSettings /></section>
+				<section class="{card} mt-4"><MqttSensorsSettings {locations} /></section>
 			{:else if active === 'assistants'}
 				<section class={card}><AssistantsSettings /></section>
 			{:else if active === 'custom-fields'}
