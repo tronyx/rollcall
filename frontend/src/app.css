@@ -7,6 +7,20 @@
 	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
+/* Names for what a color is for, the same in light and dark, so new code can
+   say `bg-card ring-1 ring-line` and skip the `dark:` pair. Three surfaces
+   (the page, a card on it, something raised on a card such as a field) and
+   three lines (between rows, around a card, around a control). The values are
+   further down, with the themes. */
+@theme inline {
+	--color-page: var(--surface-page);
+	--color-card: var(--surface-card);
+	--color-raised: var(--surface-raised);
+	--color-line-soft: var(--line-soft);
+	--color-line: var(--line);
+	--color-line-strong: var(--line-strong);
+}
+
 /* A hand over everything you can click (Tailwind 4 leaves buttons with the
    arrow), and the arrow back when it's turned off. */
 @layer base {
@@ -74,7 +88,7 @@ textarea {
 		opacity: 1;
 	}
 	:where(.dark) & {
-		--tw-ring-color: color-mix(in oklab, var(--color-slate-500) 75%, var(--color-slate-400));
+		--tw-ring-color: var(--line-strong);
 		&:focus {
 			--tw-ring-color: var(--color-orange-400);
 		}
@@ -404,4 +418,216 @@ textarea {
 	--accent: #7b4fd6;
 	--hue: 295;
 	--dark-fill: 100%;
+}
+
+/* What each surface and line is, on light pages: as the pages have always
+   used them. */
+:root {
+	--surface-page: var(--color-slate-50);
+	--surface-card: #fff;
+	--surface-raised: var(--color-slate-100);
+	--line-soft: var(--color-slate-100);
+	--line: var(--color-slate-200);
+	--line-strong: var(--color-slate-300);
+}
+
+/* Dark pages, in every theme: greys with only a breath of the theme's hue
+   (Rollcall's own is neutral, not navy), and three surfaces a step apart so a
+   card stands off the page and a field off its card. After the themes above,
+   so it wins over their greys. */
+.dark {
+	--h: var(--hue, 258);
+	--color-slate-50: oklch(98.4% 0.003 var(--h));
+	--color-slate-100: oklch(96.5% 0.004 var(--h));
+	--color-slate-200: oklch(92.5% 0.006 var(--h));
+	--color-slate-300: oklch(86.5% 0.01 var(--h));
+	--color-slate-400: oklch(75% 0.014 var(--h));
+	--color-slate-500: oklch(64% 0.016 var(--h));
+	--color-slate-600: oklch(53% 0.016 var(--h));
+	/* Something pressed or pointed at on a raised surface. */
+	--color-slate-700: oklch(34.5% 0.015 var(--h));
+	/* Raised: fields, chips, the track of a bar, a row pointed at. */
+	--color-slate-800: oklch(27.5% 0.014 var(--h));
+	/* Cards and dialogs. */
+	--color-slate-900: oklch(20.5% 0.012 var(--h));
+	/* The page. */
+	--color-slate-950: oklch(14% 0.01 var(--h));
+
+	--surface-page: var(--color-slate-950);
+	--surface-card: var(--color-slate-900);
+	--surface-raised: var(--color-slate-800);
+	/* Between rows: quiet, but lighter than a raised surface so it shows on one. */
+	--line-soft: oklch(32.5% 0.014 var(--h));
+	/* Around a card. */
+	--line: oklch(48.5% 0.015 var(--h));
+	/* Around a control, such as a button or a field: 3:1 against the card and
+	   against a raised surface. */
+	--line-strong: oklch(57% 0.016 var(--h));
+}
+
+/* The pages write their dark lines with the same grey steps as their dark
+   surfaces (`dark:ring-slate-800` around a card, `dark:bg-slate-800` in a
+   field), so a step can't be both a surface you can tell from its neighbor and
+   a line you can see. Here the line utilities get the line colors instead.
+   Each selector is exactly Tailwind's own, so these replace the plain utility
+   and still give way to a state such as `dark:focus:ring-orange-400`. */
+@layer utilities {
+	.dark\:ring-slate-800:where(.dark, .dark *) {
+		--tw-ring-color: var(--line);
+	}
+	.dark\:border-slate-800:where(.dark, .dark *) {
+		border-color: var(--line-soft);
+	}
+	:where(.dark\:divide-slate-800:where(.dark, .dark *) > :not(:last-child)) {
+		border-color: var(--line-soft);
+	}
+	:where(.dark\:divide-slate-700:where(.dark, .dark *) > :not(:last-child)) {
+		border-color: var(--line-soft);
+	}
+	.dark\:ring-slate-700:where(.dark, .dark *),
+	.dark\:ring-slate-600:where(.dark, .dark *) {
+		--tw-ring-color: var(--line-strong);
+	}
+	.dark\:border-slate-700:where(.dark, .dark *),
+	.dark\:border-slate-600:where(.dark, .dark *) {
+		border-color: var(--line-strong);
+	}
+	.dark\:file\:ring-slate-700:where(.dark, .dark *)::file-selector-button {
+		--tw-ring-color: var(--line-strong);
+	}
+
+	/* Raised things on dark pages: a shadow can't be seen against a dark page
+	   unless it is deep, and a dialog gets an edge as well. */
+	:where(.dark) :is(.shadow-lg, .shadow-xl, .shadow-2xl) {
+		--tw-shadow-color: rgb(0 0 0 / 0.55);
+	}
+	:where(.dark) dialog {
+		--tw-ring-shadow: 0 0 0 1px var(--line);
+	}
+}
+
+/* The main button on a card that isn't the page's one accent button, such as
+   Log print on each spool: dark on light pages; on dark pages a raised grey
+   with an edge, not white, so a row of them doesn't outshine the accent. */
+@utility btn-strong {
+	background-color: var(--color-slate-900);
+	color: #fff;
+	--tw-ring-color: var(--color-slate-900);
+	&:where(.dark, .dark *) {
+		background-color: var(--color-slate-700);
+		color: var(--color-slate-50);
+		--tw-ring-color: var(--line-strong);
+	}
+}
+
+/* Workshop mode (Settings › Appearance, `data-contrast="high"` on <html>): for
+   the phone or tablet at the printer, in bright light, with dusty hands or
+   gloves. Everything a size larger, controls tall enough to hit, text and
+   lines at full strength, and nothing that waits for a pointer to hover.
+   Works with every theme, light and dark. */
+html[data-contrast='high'] {
+	/* On screens only: a printed label or page keeps its sizes. */
+	@media screen {
+		font-size: 112.5%;
+	}
+	--a: var(--accent, oklch(70.5% 0.213 47.6));
+	--h: var(--hue, 258);
+
+	& :focus-visible {
+		outline-width: 3px;
+	}
+	& :is(input, select, textarea):focus-visible {
+		outline-offset: 0;
+	}
+	/* Tall and wide enough for a gloved thumb, with any pointer. */
+	&
+		:is(
+			button,
+			select,
+			input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'])
+		):not(.sr-only) {
+		min-height: 3rem;
+	}
+	& button {
+		min-width: 3rem;
+	}
+	& :is(input[type='checkbox'], input[type='radio']):not(.sr-only) {
+		width: 1.375rem;
+		height: 1.375rem;
+	}
+	/* The small print, such as a field's label or what's left on a spool. */
+	& .text-xs {
+		font-size: 0.8125rem;
+	}
+	/* A link looks like one without pointing at it. */
+	& .hover\:underline {
+		text-decoration-line: underline;
+		text-underline-offset: 0.15em;
+	}
+	/* Dimmed things, such as a used-up spool, stay readable. */
+	& .opacity-60 {
+		opacity: 0.85;
+	}
+	/* How much is left, readable from where the printer is. */
+	& [role='progressbar'] {
+		height: 0.75rem;
+	}
+}
+
+html[data-contrast='high']:not(.dark) {
+	--color-slate-50: #fff;
+	--color-slate-100: oklch(95% 0.005 var(--h));
+	--color-slate-200: oklch(90% 0.008 var(--h));
+	--color-slate-300: oklch(80% 0.012 var(--h));
+	--color-slate-400: oklch(50% 0.02 var(--h));
+	--color-slate-500: oklch(38% 0.02 var(--h));
+	--color-slate-600: oklch(30% 0.02 var(--h));
+	--color-slate-700: oklch(22% 0.02 var(--h));
+	--color-slate-800: oklch(17% 0.015 var(--h));
+	--color-slate-900: oklch(12% 0.012 var(--h));
+	--color-orange-600: color-mix(in oklab, var(--a) 76%, black);
+	--color-orange-700: color-mix(in oklab, var(--a) 66%, black);
+	--color-orange-800: color-mix(in oklab, var(--a) 54%, black);
+	--line-soft: oklch(72% 0.012 var(--h));
+	--line: oklch(52% 0.02 var(--h));
+	--line-strong: oklch(40% 0.02 var(--h));
+}
+
+html.dark[data-contrast='high'] {
+	--color-slate-300: oklch(93% 0.006 var(--h));
+	--color-slate-400: oklch(87% 0.008 var(--h));
+	--color-slate-500: oklch(76% 0.01 var(--h));
+	--color-slate-600: oklch(66% 0.012 var(--h));
+	--color-slate-700: oklch(31% 0.01 var(--h));
+	--color-slate-800: oklch(23% 0.008 var(--h));
+	--color-slate-900: oklch(12.5% 0.006 var(--h));
+	--color-slate-950: #000;
+	--color-orange-300: color-mix(in oklab, var(--a) 36%, white);
+	--color-orange-400: color-mix(in oklab, var(--a) 48%, white);
+	--line-soft: oklch(42% 0.012 var(--h));
+	--line: oklch(60% 0.012 var(--h));
+	--line-strong: oklch(74% 0.012 var(--h));
+}
+
+/* On light pages the same step is a line here and a fill there too
+   (`ring-slate-200` around a card, `bg-slate-200` in a badge), so workshop
+   mode gives the line utilities the line colors, as dark pages do above. */
+@layer utilities {
+	:where([data-contrast='high']:not(.dark)) {
+		& :is(.ring-slate-200, .ring-slate-100) {
+			--tw-ring-color: var(--line);
+		}
+		& :is(.ring-slate-300, .ring-slate-400) {
+			--tw-ring-color: var(--line-strong);
+		}
+		& :is(.border-slate-100, .border-slate-200) {
+			border-color: var(--line-soft);
+		}
+		& :is(.border-slate-300, .border-slate-400) {
+			border-color: var(--line-strong);
+		}
+		& :where(:is(.divide-slate-100, .divide-slate-200) > :not(:last-child)) {
+			border-color: var(--line-soft);
+		}
+	}
 }
