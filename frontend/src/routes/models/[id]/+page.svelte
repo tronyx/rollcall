@@ -8,13 +8,17 @@
 		LibraryModelDetail,
 		ModelFacets,
 		ModelFile,
-		Print
+		Print,
+		Spool
 	} from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { dateTime, dayOf, grams } from '#lib/util/format.ts';
+	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import { costs, dateTime, dayOf, grams, money } from '#lib/util/format.ts';
+	import { checkStock, needsOf, needsSources, totalCost } from '#lib/util/modelNeeds.ts';
+	import { spoolLabel } from '#lib/util/prints.ts';
 	import {
 		COMMON_LICENSES,
 		MODEL_ACCEPT,
@@ -32,6 +36,30 @@
 	const id = $derived(page.params.id ?? '');
 	let model = $state<LibraryModelDetail | null>(null);
 	let prints = $state<Print[]>([]);
+	let spools = $state<Spool[]>([]);
+
+	/** Where "What it takes" reads from: each sliced 3MF (all plates or one), then the last print. */
+	const sources = $derived(
+		model
+			? needsSources(model.files, prints).flatMap((src) =>
+					src.kind === 'plates' && src.file.plates.length > 1
+						? [src, ...src.file.plates.map((p) => ({ ...src, plate: p.plate }))]
+						: [src]
+				)
+			: []
+	);
+	let sourceIndex = $state(0);
+	const source = $derived(sources[Math.min(sourceIndex, sources.length - 1)] ?? null);
+	const needs = $derived(source ? checkStock(needsOf(source), spools) : []);
+	const needsTotal = $derived(totalCost(needs));
+	const previewable = $derived(model?.files.filter((f) => canPreview(f.format)).length ?? 0);
+	const slicedFiles = $derived(model?.files.filter((f) => f.plates.length).length ?? 0);
+	function sourceLabel(src: (typeof sources)[number]): string {
+		if (src.kind === 'print') return `Its last print, ${dayOf(src.print.created_at)}`;
+		const name = slicedFiles > 1 ? `${src.file.original_name}: ` : '';
+		if (src.plate != null) return `${name}Plate ${src.plate}`;
+		return `${name}${src.file.plates.length > 1 ? 'All plates' : 'The sliced 3MF'}`;
+	}
 
 	/** Hands a file to a slicer through a short-lived link it can fetch. */
 	let opening = $state<string | null>(null);
@@ -58,6 +86,7 @@
 	async function load() {
 		try {
 			[model, prints] = await Promise.all([api.model(id), api.prints({ model_id: id, limit: 20 })]);
+			spools = await api.spools().catch(() => spools);
 			error = null;
 			autoPicture();
 		} catch (e) {
@@ -69,7 +98,7 @@
 
 	onMount(() => {
 		load();
-		return onLiveChange(['models', 'model-files'], load);
+		return onLiveChange(['models', 'model-files', 'spools'], load);
 	});
 
 	// A model without a picture gets one drawn from its first file.
@@ -357,15 +386,14 @@
 								/>
 							{:else}
 								<div class="flex gap-3">
-									{#if canPreview(f.format)}
-										<button
-											type="button"
-											class={link}
-											aria-pressed={shown?.id === f.id}
-											onclick={() => (shownId = f.id)}
-										>
-											{shown?.id === f.id ? 'Showing' : 'Show'}
-										</button>
+									{#if canPreview(f.format) && previewable > 1}
+										{#if shown?.id === f.id}
+											<span class="text-slate-500 dark:text-slate-400">In the 3D view</span>
+										{:else}
+											<button type="button" class={link} onclick={() => (shownId = f.id)}>
+												Show in 3D
+											</button>
+										{/if}
 									{/if}
 									<a href={serverUrl(`${f.url}?download=true`)} class={link} download>Download</a>
 									<button
@@ -477,6 +505,91 @@
 					{/if}
 				</section>
 			{/if}
+
+			<section class="{card} text-sm" aria-labelledby="needs-title">
+				<h2 id="needs-title" class="mb-2 font-semibold">What it takes</h2>
+				{#if !source}
+					<p class="text-slate-600 dark:text-slate-300">
+						Add a 3MF saved from Bambu Studio or OrcaSlicer after slicing, or print it once, and
+						this shows the filament it needs, what that costs and whether you have it.
+					</p>
+				{:else}
+					{#if sources.length > 1}
+						<label class="mb-2 block">
+							<span class="sr-only">Read it from</span>
+							<select
+								class="w-full rounded-lg border-0 bg-white py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+								bind:value={sourceIndex}
+							>
+								{#each sources as src, i (i)}
+									<option value={i}>{sourceLabel(src)}</option>
+								{/each}
+							</select>
+						</label>
+					{:else}
+						<p class="mb-2 text-xs text-slate-500 dark:text-slate-400">
+							From {sourceLabel(source).toLowerCase()}
+						</p>
+					{/if}
+					<ul class="divide-y divide-slate-200 dark:divide-slate-800">
+						{#each needs as n, i (i)}
+							<li class="flex items-start gap-3 py-2">
+								<ColorSwatch hex={n.color_hex} size="sm" label={n.filament_type ?? 'Filament'} />
+								<div class="min-w-0 flex-1">
+									<p class="flex justify-between gap-2">
+										<span class="font-medium">{n.filament_type ?? 'Filament'}</span>
+										<span class="tabular-nums">{grams(n.grams)}</span>
+									</p>
+									{#if n.stock === 'yes'}
+										<a
+											href={resolve('/spools/[id]', { id: n.spools[0].id })}
+											class="block truncate text-emerald-700 hover:underline dark:text-emerald-400"
+										>
+											✓ {spoolLabel(n.spools[0])}, {grams(n.spools[0].remaining_weight_g)} left{n
+												.spools.length > 1
+												? ` (+${n.spools.length - 1} more)`
+												: ''}
+										</a>
+									{:else if n.stock === 'short'}
+										<p class="text-amber-700 dark:text-amber-300">
+											Only {grams(n.have)} left in this color
+										</p>
+									{:else}
+										<p class="text-red-700 dark:text-red-300">None in stock in this color</p>
+									{/if}
+									{#if n.cost}
+										<p class="text-xs text-slate-500 dark:text-slate-400">
+											{n.cost.estimate ? '≈ ' : ''}{money(n.cost.amount, n.cost.currency)}{n.cost
+												.estimate
+												? `, from your ${n.filament_type ?? ''} prices`
+												: ''}
+										</p>
+									{/if}
+								</div>
+							</li>
+						{/each}
+					</ul>
+					<p
+						class="mt-2 flex justify-between gap-2 border-t border-slate-200 pt-2 font-medium dark:border-slate-800"
+					>
+						<span>
+							{needs.every((n) => n.stock === 'yes')
+								? 'You have everything for it'
+								: `Missing ${needs.filter((n) => n.stock !== 'yes').length} of ${needs.length}`}
+						</span>
+						<span class="tabular-nums">
+							{grams(needs.reduce((g, n) => g + n.grams, 0))}{costs(needsTotal)
+								? ` · ${needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}${costs(needsTotal)}`
+								: ''}
+						</span>
+					</p>
+					{#if needs.some((n) => !n.cost)}
+						<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+							Spools without a price leave their filament out of the cost.
+						</p>
+					{/if}
+				{/if}
+			</section>
 
 			{#if prints.length}
 				<section class={card} aria-labelledby="prints-title">
