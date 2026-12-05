@@ -96,11 +96,13 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
     let username = trim_opt(input.username);
     let secret = trim_opt(input.secret);
     let existing = get(pool, printer_id).await?;
-    // A secret saved for another kind of printer doesn't carry over.
-    let same_kind = existing
+    // A secret belongs to one printer at one address: it doesn't carry over
+    // to another kind of printer, and it isn't sent to a new address. Either
+    // change needs the secret entered again.
+    let same_printer = existing
         .as_ref()
-        .is_some_and(|e| e.kind() == Some(input.kind));
-    let keeps_secret = same_kind && existing.as_ref().is_some_and(Stored::has_secret);
+        .is_some_and(|e| e.kind() == Some(input.kind) && e.host.trim().eq_ignore_ascii_case(&host));
+    let keeps_secret = same_printer && existing.as_ref().is_some_and(Stored::has_secret);
     match input.kind {
         ConnectionKind::Bambu => {
             if serial.is_none() {
@@ -141,7 +143,7 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
             .bind(&secret)
             .bind(input.enabled)
             .bind(now())
-            .bind(same_kind),
+            .bind(same_printer),
         )
         .await?;
     } else {

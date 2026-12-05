@@ -7227,6 +7227,43 @@ async fn prints_from_a_klipper_printer() {
     let (_, body) =
         save(json!({"kind": "moonraker", "host": "voron.local", "enabled": false})).await;
     assert_eq!(body["has_secret"], false);
+
+    // Nor is it sent to a new address: changing the address drops the key
+    // unless it is entered again with it.
+    let (_, body) = save(
+        json!({"kind": "moonraker", "host": "voron.local", "secret": "k",
+        "enabled": false}),
+    )
+    .await;
+    assert_eq!(body["has_secret"], true);
+    let (_, body) =
+        save(json!({"kind": "moonraker", "host": " VORON.local ", "enabled": false})).await;
+    assert_eq!(
+        body["has_secret"], true,
+        "the same address, written differently"
+    );
+    let (_, body) =
+        save(json!({"kind": "moonraker", "host": "elsewhere.example", "enabled": false})).await;
+    assert_eq!(body["host"], "elsewhere.example");
+    assert_eq!(body["has_secret"], false, "{body}");
+    let (_, body) = save(
+        json!({"kind": "moonraker", "host": "voron.local:7125", "secret": "k2",
+        "enabled": false}),
+    )
+    .await;
+    assert_eq!(body["has_secret"], true);
+    // A printer that needs its secret says so when the address changes.
+    let (_, body) = save(
+        json!({"kind": "prusalink", "host": "mk4.local", "secret": "pw",
+        "enabled": false}),
+    )
+    .await;
+    assert_eq!(body["has_secret"], true);
+    let (status, body) =
+        save(json!({"kind": "prusalink", "host": "10.0.0.9", "enabled": false})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (_, body) = save(json!({"kind": "prusalink", "host": "mk4.local", "enabled": false})).await;
+    assert_eq!(body["has_secret"], true, "refused, so nothing changed");
 }
 
 /// A Prusa printer's PrusaLink, behind HTTP Digest sign-in.
