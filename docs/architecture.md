@@ -82,7 +82,10 @@ rollcall/
 │   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
 │   │   ├── mcp.rs               # MCP server for AI assistants (POST /api/mcp); changes only when the account allows them
 │   │   ├── notify/              # notifications (ntfy, webhook, email, Home Assistant), checked after changes and every 15 minutes
-│   │   │   └── homeassistant.rs # Home Assistant sensors over MQTT, with discovery
+│   │   │   ├── homeassistant.rs # Home Assistant sensors over MQTT, with discovery, availability and TLS
+│   │   │   └── ingest.rs        # humidity and scale readings that arrive on MQTT topics
+│   │   ├── secrets.rs           # encrypts saved passwords and tokens with SECRET_KEY (ChaCha20-Poly1305)
+│   │   ├── metrics.rs           # Prometheus text at GET /metrics, behind METRICS_TOKEN
 │   │   ├── routes/              # one module per resource
 │   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH
 │   │   │   ├── spools.rs        # CRUD, weight changes, duplicates and merging, CSV

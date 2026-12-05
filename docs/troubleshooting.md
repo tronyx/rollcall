@@ -95,6 +95,20 @@ The printer card on **Printers and equipment** says why:
 - **PrusaLink is too old**: Rollcall uses PrusaLink's `/api/v1` API. Update the printer's firmware, or PrusaLink on a Raspberry Pi.
 - **Couldn't find the filament used**: the print file doesn't say how much filament it needs. Slice it with PrusaSlicer.
 
+## 🔑 "Saved passwords and tokens can't be read"
+
+Rollcall encrypts the passwords and tokens it saves for printers, notifications, AI, mail and MQTT when [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) is set. If the key is missing or was changed, they can't be read: printers stop connecting and notifications fail, and **Settings › Email and Home Assistant** says how many are affected. Start Rollcall with the key they were saved with again (check that `SECRET_KEY` or `SECRET_KEY_FILE` still reaches the container), or enter each one again.
+
+To change the key on purpose, set the new one as `SECRET_KEY` and the old one as `SECRET_KEY_OLD` for one start.
+
+## 💾 "This backup holds saved secrets encrypted with a SECRET_KEY that isn't the one this server has"
+
+The backup was made on a server with another `SECRET_KEY`. Set that key and restore again, or restore without the secrets and enter them again afterwards: **Restore without the saved secrets** under **Settings › Backups**, or `rollcall restore FILE --without-secrets`.
+
+## 📨 The MQTT broker won't connect with encryption on
+
+The status next to the switch under **Settings › Email and Home Assistant** gives the reason. A certificate error means the broker's certificate isn't from a public authority: paste the authority that signed it under **Certificate authority**, and use the host name the certificate was made for. Check the port too: brokers usually listen for TLS on 8883 and without it on 1883.
+
 ## 🔄 Pages don't update by themselves
 
 Live updates come over one long-lived request to `/api/events`. A reverse proxy that buffers responses or closes idle requests stops them. Rollcall sends `X-Accel-Buffering: no`, which nginx honors, and a keep-alive every 15 seconds. For other proxies, turn off response buffering for `/api/events` and allow requests to stay open for at least a minute. [Reverse proxy](reverse-proxy.md) has working setups for the common ones. Pages still show changes when you reload them.
