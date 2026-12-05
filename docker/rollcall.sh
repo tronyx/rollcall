@@ -3,6 +3,10 @@
 # is the image's default, it first gives that user the data and upload
 # folders, then drops root for good. Started as another user (docker run
 # --user), it runs Rollcall as that user and changes nothing.
+#
+# The image's HEALTHCHECK comes through here as well (`rollcall health`):
+# Docker starts it as the container's user, root by default, and it has no
+# need for root either. It runs every 30 seconds, so it skips the folders.
 set -eu
 
 if [ "$(id -u)" = 0 ]; then
@@ -18,11 +22,13 @@ if [ "$(id -u)" = 0 ]; then
 		echo "PUID and PGID can't be 0: Rollcall doesn't run as root" >&2
 		exit 1
 	fi
-	for dir in "${UPLOAD_DIR:-/app/uploads}" /app/data; do
-		mkdir -p "$dir"
-		# Only files someone else owns, so restarts stay quick.
-		find "$dir" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +
-	done
+	if [ "${1:-}" != health ]; then
+		for dir in "${UPLOAD_DIR:-/app/uploads}" /app/data; do
+			mkdir -p "$dir"
+			# Only files someone else owns, so restarts stay quick.
+			find "$dir" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +
+		done
+	fi
 	exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
 		/usr/local/lib/rollcall/rollcall "$@"
 fi

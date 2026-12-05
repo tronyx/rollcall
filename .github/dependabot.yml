@@ -14,13 +14,18 @@ updates:
       actions:
         patterns: ["*"]
 
-  # The base images in the Dockerfile. Weekly, since a security fix that's
-  # only in a new base image can't reach the image any other way.
+  # The base images in the Dockerfile, which pins each to a digest next to its
+  # tag. Weekly, and in one pull request, since a fix that's only in a new
+  # base image (a newer Rust or Node.js, say) can't reach the build any other
+  # way.
   - package-ecosystem: docker
     directory: /
     target-branch: develop
     schedule:
       interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
 
   # The backend's crates. Minor and patch updates are grouped into one pull
   # request; a new major version gets its own, since it can need code changes.
