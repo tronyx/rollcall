@@ -10,6 +10,7 @@
 	import type { LibraryModel, Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ProjectPlan from '#lib/components/ProjectPlan.svelte';
+	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
 	import { costs, dateTime, duration, grams, money } from '#lib/util/format.ts';
 	import { replaceState } from '$app/navigation';
 	import {
@@ -53,6 +54,7 @@
 	let minutes = $state<number | null>(null);
 
 	let fileInput = $state<HTMLInputElement>();
+	let loggingByHand = $state(false);
 	let uploading = $state(false);
 	let notice = $state<string | null>(null);
 
@@ -143,17 +145,18 @@
 		if (!name) return;
 		busy = p.id;
 		error = null;
+		let created: Project | undefined;
 		try {
-			const created = await api.createProject({ name });
+			created = await api.createProject({ name });
 			projects = [created, ...projects];
 			naming = null;
 			newName = '';
-			busy = null;
-			await setPrint(p, { project_id: created.id });
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not add the project.';
+		} finally {
 			busy = null;
 		}
+		if (created) await setPrint(p, { project_id: created.id });
 	}
 
 	async function saveProject(changes: { name?: string; archived?: boolean }) {
@@ -335,6 +338,22 @@
 		}
 	}
 
+	/** A print logged by hand goes to the top, and the spools it took from are read again. */
+	async function loggedByHand(p: Print) {
+		prints = [p, ...prints.filter((x) => x.id !== p.id)];
+		const taken = p.slots.reduce((g, s) => g + (s.grams ?? 0), 0);
+		notice = `Logged ${p.name} and took ${grams(taken)}.`;
+		spools = await api.spools().catch(() => spools);
+	}
+
+	/** The spool a waiting slot would take from, when it holds less than the slot used. */
+	function short(p: Print, s: PrintSlot): Spool | null {
+		const g = gramsOf(p, s);
+		const id = picked[key(p, s)] ?? spoolChoices(s, spools)[0]?.id;
+		const spool = spools.find((x) => x.id === id);
+		return spool && g != null && g > spool.remaining_weight_g ? spool : null;
+	}
+
 	async function copy() {
 		copied = (await copyText(scriptLine)) ? 'yes' : 'no';
 		setTimeout(() => (copied = null), 3000);
@@ -353,14 +372,23 @@
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-xl font-bold tracking-tight">Prints</h1>
-	<button
-		type="button"
-		onclick={() => fileInput?.click()}
-		disabled={uploading}
-		class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50"
-	>
-		{uploading ? 'Reading…' : '+ Add from G-code'}
-	</button>
+	<div class="flex flex-wrap gap-2">
+		<button
+			type="button"
+			onclick={() => (loggingByHand = true)}
+			class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800"
+		>
+			Log by hand
+		</button>
+		<button
+			type="button"
+			onclick={() => fileInput?.click()}
+			disabled={uploading}
+			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50"
+		>
+			{uploading ? 'Reading…' : '+ Add from G-code'}
+		</button>
+	</div>
 	<input
 		bind:this={fileInput}
 		type="file"
@@ -798,6 +826,13 @@
 										</label>
 									{/if}
 									{#if choices.length}
+										{@const low = short(p, s)}
+										{#if low}
+											<p class="text-xs text-amber-700 dark:text-amber-400" role="status">
+												That's more than this spool has left ({grams(low.remaining_weight_g)}).
+												Taking it marks the spool as used up.
+											</p>
+										{/if}
 										<div class="flex flex-wrap gap-2">
 											<SpoolPicker
 												class="w-full basis-full"
@@ -1058,3 +1093,5 @@
 		{/each}
 	</ul>
 {/if}
+
+<LogPrintDialog bind:open={loggingByHand} onLogged={loggedByHand} />

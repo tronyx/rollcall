@@ -11,10 +11,22 @@
 	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
 	import ScanListener from '#lib/components/ScanListener.svelte';
 	import ScanDialog from '#lib/components/ScanDialog.svelte';
+	import SlowNotice from '#lib/components/SlowNotice.svelte';
+	import { loadPrefs } from '#lib/state/prefs.svelte.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import { apply, followDevice, savedMode, savedTheme } from '#lib/theme.ts';
 	import { onMount } from 'svelte';
 
 	let { children } = $props();
+
+	// The account's own settings that every page uses, such as the amounts
+	// on the quick-deduct buttons: loaded once someone is signed in, and
+	// again when they change in another tab.
+	$effect(() => {
+		if (!session.user) return;
+		loadPrefs();
+		return onLiveChange(['settings'], loadPrefs);
+	});
 
 	let checked = $state(false);
 	let loadError = $state<string | null>(null);
@@ -48,6 +60,7 @@
 	});
 </script>
 
+<SlowNotice />
 <div
 	class={wall
 		? 'min-h-dvh'
