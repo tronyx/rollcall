@@ -19,6 +19,7 @@
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session } from '#lib/state/session.svelte.ts';
 	import MqttSensorsSettings from '#lib/components/MqttSensorsSettings.svelte';
+	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
 	import { onMount } from 'svelte';
 
 	let settings = $state<AppSettings | null>(null);
@@ -289,15 +290,16 @@
 					<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
 						The currency is used for new spools that don't name one, and for electricity. With a
 						rate per kWh and each printer's watts (on the Printers page), prints show what they cost
-						in power. With a humidity limit, a spool whose reading goes over it is told through your
-						notifications; leave it empty for none. The quick deduct buttons are the two amounts on
-						every spool, such as −10g and −50g: set them to what your prints usually take. They are
-						yours alone.
+						in power. With a humidity limit, a spool or place whose reading goes over it is told
+						through your notifications; leave it empty for none. The quick deduct buttons are the
+						two amounts on every spool, such as −10g and −50g: set them to what your prints usually
+						take. They are yours alone.
 					</p>
 					{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
 							{error}
 						</p>{/if}
 				</section>
+				<section class="{card} mt-4"><ReorderSettings /></section>
 			{:else if active === 'appearance'}
 				<section class={card}><AppearanceSettings /></section>
 			{:else if active === 'locations'}

@@ -45,7 +45,14 @@ export const EVENT_CHOICES: EventChoice[] = [
 		label: 'Drying finished',
 		short: 'drying done',
 		byDefault: false,
-		hint: 'When a spool set to Drying has been in for its filament’s drying time.'
+		hint: 'When a drying session’s time is up, or a spool set to Drying has been in for its filament’s drying time.'
+	},
+	{
+		key: 'maintenance_due',
+		label: 'Nozzle, plate or other item due for replacement',
+		short: 'items due for replacement',
+		byDefault: true,
+		hint: 'When an item on a printer passes the “replace after” limit you gave it on the Equipment page.'
 	},
 	{
 		key: 'backup_failed',

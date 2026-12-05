@@ -570,6 +570,8 @@ export interface TunedSettings extends TunedValues {
 	/** Null for the settings that apply to any printer. */
 	printer_id: string | null;
 	printer_name: string | null;
+	/** The nozzle size these were dialed in with; null for any size. */
+	nozzle_diameter_mm: number | null;
 	notes: string | null;
 	verified_at: string | null;
 	updated_at: string;
@@ -577,6 +579,8 @@ export interface TunedSettings extends TunedValues {
 
 export interface SaveTunedSettings extends TunedValues {
 	printer_id: string | null;
+	/** Null or left out for any nozzle size. */
+	nozzle_diameter_mm?: number | null;
 	notes: string | null;
 	verified: boolean;
 }
@@ -633,9 +637,13 @@ export interface ParseResult {
 	warnings: string[];
 }
 
+/** A reading for a spool, or for a location and so the spools kept there. */
 export interface HumidityReading {
 	id: string;
-	spool_id: string;
+	spool_id: string | null;
+	location_id: string | null;
+	/** The location's name, for a reading that belongs to one. */
+	location_name: string | null;
 	measured_at: string;
 	humidity_pct: number;
 	temperature_c: number | null;
@@ -1089,6 +1097,7 @@ export type NotificationEvent =
 	| 'humidity_high'
 	| 'spool_emptied'
 	| 'drying_finished'
+	| 'maintenance_due'
 	| 'backup_failed'
 	| 'backup_ok'
 	| 'update_available';
@@ -1196,15 +1205,133 @@ export interface SaveMqttInput {
 	location_id?: string | null;
 }
 
-/** A filament with fewer spools left than you keep. */
+/** A filament to buy again: fewer spools left than you keep, or used up soon. */
 export interface Reorder {
 	filament_id: string;
 	name: string;
 	color_hex: string | null;
 	spools_left: number;
-	reorder_below: number;
+	/** Null when it's on the list only for running out. */
+	reorder_below: number | null;
 	/** One of its spools, for opening its page. */
 	spool_id: string | null;
+	/** `count`: fewer spools than you keep. `days`: runs out soon at the pace it's used. */
+	reasons: ('count' | 'days')[];
+	/** The same in words: "1 of 2 spools left", "about 9 days left at 32 g a day". */
+	reason: string;
+	grams_left: number;
+	grams_per_day: number | null;
+	days_left: number | null;
+}
+
+/** How long a filament you have been using lasts. */
+export interface StockForecast {
+	filament_id: string;
+	name: string;
+	material_code: string;
+	color_hex: string | null;
+	spools_left: number;
+	grams_left: number;
+	grams_per_day: number;
+	days_left: number;
+	/** You said not to suggest it when it runs out. */
+	skipped: boolean;
+}
+
+/** How long everything of one material lasts, all colours and brands together. */
+export interface MaterialForecast {
+	material_code: string;
+	filaments: number;
+	grams_left: number;
+	grams_per_day: number;
+	days_left: number;
+	due: boolean;
+}
+
+export interface ReorderOutlook {
+	/** Filaments running out within this many days are on the reorder list; 0 lists none by their pace. */
+	days_ahead: number;
+	filaments: StockForecast[];
+	materials: MaterialForecast[];
+}
+
+/** How humid a location is: its newest reading and the ones before it. */
+export interface LocationHumidity {
+	location_id: string;
+	humidity_pct: number;
+	temperature_c: number | null;
+	measured_at: string;
+	/** Oldest first. */
+	trend: number[];
+}
+
+/** One stay of an item on a printer. */
+export interface WearPeriod {
+	printer_id: string;
+	printer_name: string;
+	installed_at: string;
+	removed_at: string | null;
+}
+
+/** What an item has been through while it was on a printer. */
+export interface Wear {
+	equipment_id: string;
+	installed_since: string | null;
+	/** The counters start here: when it was last replaced. */
+	reset_at: string | null;
+	prints: number;
+	hours: number;
+	grams: number;
+	abrasive_grams: number;
+	replace_after_hours: number | null;
+	replace_after_g: number | null;
+	replace_after_abrasive_g: number | null;
+	due: boolean;
+	due_reason: string | null;
+	periods: WearPeriod[];
+}
+
+export interface SaveWear {
+	replace_after_hours: number | null;
+	replace_after_g: number | null;
+	replace_after_abrasive_g: number | null;
+	/** Since when it has been on its printer; left out, the date stays. */
+	installed_since?: string | null;
+}
+
+/** One spool's stay in the dryer. */
+export interface DryingSession {
+	id: string;
+	spool_id: string;
+	spool_name: string;
+	/** The same for spools that went in together. */
+	batch_id: string;
+	dryer_id: string | null;
+	dryer_name: string | null;
+	temperature_c: number | null;
+	planned_min: number | null;
+	started_at: string;
+	ended_at: string | null;
+	/** `timer` when the planned time ran out, `hand` when someone ended it. */
+	ended_by: 'timer' | 'hand' | null;
+	note: string | null;
+	/** When the planned time is up. */
+	ends_at: string | null;
+}
+
+export interface StartDrying {
+	spool_ids: string[];
+	/** Left out, each spool's filament says. */
+	temperature_c?: number | null;
+	planned_min?: number | null;
+	dryer_id?: string | null;
+	note?: string | null;
+}
+
+export interface SpoolDrying {
+	sessions: DryingSession[];
+	/** What the spool's filament (or its material) says about drying it. */
+	suggested: { temperature_c: number | null; planned_min: number | null };
 }
 
 /** Whether a newer Rollcall build is out (admins only). */
