@@ -13,7 +13,8 @@ pub async fn get_settings(pool: &Db, me: Uuid) -> AppResult<AppSettings> {
     Ok(pool
         .one(
             q(
-                "SELECT low_stock_threshold_g, default_currency, electricity_rate \
+                "SELECT low_stock_threshold_g, default_currency, electricity_rate, \
+                        humidity_alert_pct \
                FROM user_settings WHERE user_id = $1",
             )
             .bind(me),
@@ -33,17 +34,27 @@ pub async fn update_settings(
             "the electricity rate can't be negative".into(),
         ));
     }
+    input.humidity_alert_pct = input.humidity_alert_pct.map(|p| p.round_dp(1));
+    if input
+        .humidity_alert_pct
+        .is_some_and(|p| p < Decimal::ZERO || p > Decimal::ONE_HUNDRED)
+    {
+        return Err(AppError::BadRequest(
+            "the humidity to be told about is 0 to 100 percent".into(),
+        ));
+    }
     pool.run(
         q(r#"
         UPDATE user_settings SET low_stock_threshold_g = $2, default_currency = $3, updated_at = $4,
-                                 electricity_rate = $5
+                                 electricity_rate = $5, humidity_alert_pct = $6
         WHERE user_id = $1
         "#)
         .bind(me)
         .bind(input.low_stock_threshold_g)
         .bind(input.default_currency.trim().to_uppercase())
         .bind(now())
-        .bind(input.electricity_rate),
+        .bind(input.electricity_rate)
+        .bind(input.humidity_alert_pct),
     )
     .await?;
     get_settings(pool, me).await
