@@ -429,7 +429,7 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 - **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer. It counts as printed, so it takes its filament straight away.
 - **Log by hand** logs a print without a file: a name and a row for each filament, with its spool and grams. A multi-color print is one entry with all its filaments.
 - When a waiting filament is more than its spool has left, the Prints page says so before you take it. What the slicer or the printer measured is taken as it is, and the spool is marked used up.
-- Spool pickers show each spool's material, color, location and grams left, with the likeliest first. Two spools of the same color also show when each was added.
+- Spool pickers show each spool's material, color, location and grams left, with the likeliest first. Two spools that would otherwise read the same also show when each was added.
 
 ### 📁 Projects and failed prints
 
