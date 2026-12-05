@@ -6,6 +6,16 @@
 
 Check `DATABASE_URL`, including its start (`postgres://`, `mysql://`, `mariadb://` or `sqlite://`). In Docker Compose the host is the service name (`db`), not `localhost`. The server tries to connect once when it starts and exits if the database isn't ready, so start the database first, or use `restart: unless-stopped` and the `depends_on` health check from [Installation](installation.md#-with-docker-compose).
 
+## 🔑 "reading DATABASE_URL_FILE" and "Permission denied"
+
+Rollcall reads the file as the user it runs as: UID and GID 10001 in the image, or your `PUID` and `PGID`. A Compose secret that comes from a file keeps that file's owner and permissions, so the file itself has to let that user read it. Give it to Rollcall's group, then restart:
+
+```bash
+sudo chgrp 10001 database_url.txt
+chmod 640 database_url.txt
+docker compose restart rollcall
+```
+
 ## 📂 PostgreSQL 18 won't start with an old volume
 
 A volume made by PostgreSQL 17 or older, mounted at `/var/lib/postgresql/data`, does not work with PostgreSQL 18. Mount the volume at `/var/lib/postgresql`. To keep old data, dump it with the old version (`pg_dump`) and restore it into the new one.
