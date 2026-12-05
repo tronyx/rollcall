@@ -23,29 +23,58 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 
 ## ✨ Features
 
-- 📦 **Inventory**: brand, material, color swatch, weights, spool or refill, how you got it (bought or gifted, when, where from, price, and any discount), storage location (dry box, AMS slot), and status (sealed, active, drying, empty, archived).
-- 🔢 **Several spools, one entry**: track `2 × 1 kg` of the same filament as one entry with the combined weight left. Rollcall spots duplicate entries and merges them.
-- ⚖️ **Quick weight updates**: `−10g`, `−50g`, and **Log print** buttons on every spool, with undo, and scale weigh-ins on the spool page. Every change is logged.
-- 📚 **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), over 20,000 colors together, when you add a spool, and the form fills itself in.
-- 🏷️ **QR labels**: print a label for one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens that spool's page.
-- 📶 **NFC tags**: write a spool to an NFC sticker in the [OpenSpool](https://openspool.io/) format for your printer's OpenSpool reader, or as a link any phone opens with a tap.
-- 🧩 **Custom fields**: add your own fields to spools, such as the dryer you use, and filter by them.
-- 🔄 **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
-- 💾 **Backups**: scheduled and on-demand backups of everything, restorable on any supported database, plus CSV export and import of your spools.
-- 🎯 **Tuned settings**: save the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, next to the maker's values, and export them as OrcaSlicer or Bambu Studio filament presets.
-- 💧 **Humidity log**: record hygrometer readings for each spool, with a dry, OK, or humid tag and a trend line.
-- 🧰 **Printers and equipment**: add your printers, then the nozzles, AMS units, dryers, build plates, tools, and spares for each one, with brand, quantity, and how you got them, filtered by brand and printer.
-- 📷 **Photos**: add your own photos to spools, filaments, equipment, and accessories, with captions.
-- 🧾 **Print logging**: Rollcall connects to Bambu Lab, Klipper (Moonraker) and Prusa (PrusaLink) printers on your network and takes each print's filament off the spool in the slot or on the tool it used, even for a print stopped partway. For other printers, OrcaSlicer and Bambu Studio send each print's filament use through a small script.
-- 🧊 **Model library**: keep your STL, 3MF, OBJ and STEP files with a 3D view, pictures, designer, license, tags and parts, from uploads or a folder Rollcall scans, with search, duplicate finding and one-click ZIP downloads.
-- 🧵 **Spool page**: the full weight history, and editing of the spool and its filament.
-- 🔐 **Accounts**: each account has its own inventory, and you can share a location with other accounts to view, or to edit and add spools. Sign in with a username and password. The first account is the admin, who decides whether people can register and manages the others. API tokens let scripts, such as the print logger, sign in.
-- ⚙️ **Settings**: your locations, the low-stock threshold, and the default currency.
-- 🔗 **Link parser**: reads Shopify stores, schema.org data, Amazon pages, spec tables, and the page text. A blocked page still gives you a partly filled form. An optional AI step fills the remaining gaps: a free model on your own server (such as Ollama) or Claude with your API key, picked in Settings. See [Link parser](docs/link-parser.md).
-- 🖨️ **Print profiles**: the manufacturer's temperature ranges stored with each filament, and the HueForge TD value.
-- 📊 **Dashboard**: spool count, kilograms left, low-stock alerts (under 200 g by default), and search and filters by material, brand, color, and location.
-- 🐳 **One container, or none**: the server and the web interface in one image for `amd64` and `arm64`, or installed as a service on Linux or FreeBSD [without Docker](docs/native-install.md). Serve it under a sub-path such as `/rollcall`, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
-- 🗄️ **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](docs/configuration.md#%EF%B8%8F-the-database).
+### Your inventory
+
+- **Spools**: brand, material, color, weights, spool or refill, location, status (sealed, active, drying, empty, archived), how you got it (bought or gifted, when, where from, price, discount), photos, notes and your own custom fields.
+- **Several spools, one entry**: `3 × 1 kg` of the same filament is one entry with the combined weight left. **Take one out** gives a spool its own entry when you open or dry it, and duplicates are spotted and merged.
+- **Weights**: `−10g`, `−50g`, **Log print**, scale weigh-ins and **Set remaining**, with undo and the full history. Empty spool weights for common brands and your reusable spools are built in, and metres left come from the density.
+- **Dashboard**: card or list view, search, filters by material, brand, color, location and your fields, starred spools, low-stock and reorder alerts, and bulk changes to many spools at once.
+- **Locations**: dry boxes, shelves and AMS slots, nested inside each other with how many spools each holds. Add many at once, and share one with other accounts to view or edit.
+- **Drying and humidity**: each material says how long an open spool stays dry, and a spool past it gets a **needs drying** tag. Log hygrometer readings with a trend line.
+- **Filament details**: the maker's temperatures, abrasive materials flagged against printers without a hardened nozzle, the HueForge TD value, and colors from your stock that go with a spool.
+
+### Adding spools
+
+- **Paste a link**: Rollcall reads the product page (Shopify stores, schema.org data, Amazon pages, spec tables) and fills in the form. An optional AI step, a model on your own server or Claude, fills the gaps. See [Link parser](docs/link-parser.md).
+- **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), over 20,000 colors together.
+- **Order emails**: paste an order confirmation and add everything in it at once, with quantities and prices.
+- **Barcodes**: a USB or Bluetooth scanner, or a phone's camera, links a box's barcode to its filament once and finds it after that.
+- **Spreadsheets**: import and export your spools as CSV, and export a HueForge filament library.
+
+### Labels and tags
+
+- **QR labels**: one spool or a whole sheet, for label printers or paper, in the standard design or your own from the label designer. Scanning one opens the spool.
+- **NFC tags**: write a spool to a sticker in the [OpenSpool](https://openspool.io/) format for a printer's reader, or as a link a phone opens with a tap. A tag on a location shows what's there and moves a spool into it.
+
+### Printing
+
+- **Prints from your printers**: Rollcall connects to Bambu Lab (over MQTT, with AMS RFID tags), Klipper (Moonraker) and Prusa (PrusaLink) printers on your network and logs each print from the spool in the slot it used. A print whose file the printer doesn't share waits for you to enter its grams.
+- **Prints from your slicer**: OrcaSlicer and Bambu Studio send each print's grams through a small script, and Rollcall remembers which spool each slicer preset means, per color.
+- **The Prints page**: pick spools, add or remove filaments, mark failed prints, print again, and group prints into projects with planned filament and how much you're short.
+- **Costs**: what each print cost in filament and in power, from your spools' prices, each printer's watts and your electricity rate.
+- **Tuned settings**: the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, exported as OrcaSlicer or Bambu Studio presets.
+- **Printers and equipment**: your printers, and the nozzles, AMS units, dryers, build plates, tools and spares for each, plus a full-screen wall view of the printers and their spools.
+
+### Models
+
+- **Model library**: STL, 3MF, OBJ and STEP files with a 3D view, pictures, designer, license, tags and parts, from uploads or a folder Rollcall scans, with search, duplicate finding and ZIP downloads.
+- **Ready to print**: a model's page lists the filament it needs from its sliced 3MF, whether you have each one in stock, and what it costs, and opens the file in Bambu Studio or OrcaSlicer. Prints link to their model by name.
+
+### Keeping track
+
+- **Stats**: prints, filament used, cost and failed-print waste by month, material, brand, printer and project, and a share image of your stock.
+- **Activity**: who added, changed, moved, weighed or printed with what.
+- **Notifications**: low stock, prints waiting for a spool and spools due for drying, through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a webhook.
+- **Home Assistant and AI assistants**: sensors over MQTT with discovery, a scale endpoint, and an MCP server so an assistant such as Claude can answer questions about your inventory.
+- **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
+
+### Running it
+
+- **Accounts**: each account has its own inventory. The first account is the admin, who decides whether people can register. API tokens let scripts sign in.
+- **Backups**: scheduled and on-demand, of everything including photos and uploaded models, restorable on any supported database.
+- **One container, or none**: one image for `amd64` and `arm64`, or a service on Linux or FreeBSD [without Docker](docs/native-install.md). Serve it under a sub-path, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
+- **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](docs/configuration.md#%EF%B8%8F-the-database).
+- **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, and keyboard shortcuts (`?` lists them).
 
 ## 🚀 Quick start
 
