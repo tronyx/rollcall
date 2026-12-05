@@ -418,7 +418,7 @@ Under each print, pick a project for it, or **+ New project…** to start one. P
 
 ### ⚡ Power costs
 
-Give each printer its **Power while printing (W)** on the Printers page, and **Electricity per kWh** under **Settings › General** (in your default currency, up to five decimal places as on your bill, such as 0.10263). Each print then shows how long it ran and what that cost in power, next to its filament cost, and projects and the Stats page add it up. A print from the slicer uses the default printer's watts.
+Give each printer its **Power while printing (W)** on the Printers page, and **Electricity per kWh** under **Settings › General** (in your default currency, up to five decimal places as on your bill, such as 0.10263). Each print then shows how long it ran and what that cost in power next to its filament cost, with the two added up as its total, and projects and the Stats page add it up. A print from the slicer uses the default printer's watts.
 
 The time comes from the printer when it's connected and Rollcall saw the print start, and otherwise from the slicer's estimate in the G-code (OrcaSlicer, PrusaSlicer and Bambu Studio write one; update `rollcall-print.py` to send it). **Add time** or **Change time** on a print sets it by hand.
 
@@ -428,7 +428,7 @@ A project shows **Planned filament** when you pick it. **+ Plan a filament** add
 
 ## 📊 Stats
 
-The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. Cost comes from each spool's purchase price, so spools without one add grams but no cost. With power costs set up, the cost adds the electricity and the hours printed. A print waiting for a spool counts once you pick it.
+The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
 
 ## 🔔 Notifications
 
