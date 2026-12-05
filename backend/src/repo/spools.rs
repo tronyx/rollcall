@@ -20,10 +20,15 @@ async fn query_spools(
     id: Option<Uuid>,
     f: &SpoolFilter,
 ) -> AppResult<Vec<SpoolView>> {
-    let pattern = f.q.as_deref().and_then(contains_pattern);
+    let terms = search_terms(f.q.as_deref());
     let color = f.color.as_deref().and_then(contains_pattern);
-    let access = spool_access("s.owner_id", "s.location_id", "$11");
-    let (custom_sql, custom_binds) = super::custom::filter_sql(pool, me, &f.fields, 12).await?;
+    let access = spool_access("s.owner_id", "s.location_id", "$10");
+    // The search words are $11 onwards, then the custom field filters.
+    let search_sql: String = (0..terms.len())
+        .map(|i| term_sql(&format!("${}", 11 + i), "$10"))
+        .collect();
+    let (custom_sql, custom_binds) =
+        super::custom::filter_sql(pool, me, &f.fields, 11 + terms.len()).await?;
     let sql = format!(
         r#"
         SELECT
@@ -43,7 +48,7 @@ async fn query_spools(
             l.id AS location_id, l.name AS location_name,
             l.kind AS location_kind,
             {access} AS access,
-            CASE WHEN s.owner_id = $11 THEN NULL ELSE u.username END AS owner_username,
+            CASE WHEN s.owner_id = $10 THEN NULL ELSE u.username END AS owner_username,
             s.owner_id,
             coalesce(f.is_abrasive, m.is_abrasive) AS is_abrasive,
             m.dry_after_days,
@@ -54,6 +59,8 @@ async fn query_spools(
         JOIN brands b         ON b.id = f.brand_id
         JOIN materials m      ON m.id = f.material_id
         LEFT JOIN locations l ON l.id = s.location_id
+        LEFT JOIN locations lp  ON lp.id = l.parent_id
+        LEFT JOIN locations lpp ON lpp.id = lp.parent_id
         JOIN user_settings st ON st.user_id = s.owner_id
         WHERE {access} IS NOT NULL
           AND ($1 IS NULL OR s.id = $1)
@@ -67,13 +74,7 @@ async fn query_spools(
                           AND s.remaining_weight_g < st.low_stock_threshold_g))
           AND ($9 OR $1 IS NOT NULL OR $6 IS NOT NULL
                OR s.status NOT IN ('empty', 'archived'))
-          AND ($10 IS NULL
-               OR {brand_like}
-               OR {color_like10}
-               OR {product_like}
-               OR {code_like}
-               OR {label_like}
-               OR {notes_like})
+          {search_sql}
           {custom_sql}
         ORDER BY
             CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
@@ -81,12 +82,6 @@ async fn query_spools(
             lower(b.name), m.code, lower(f.color_name), s.created_at
         "#,
         color_like = ilike("f.color_name", "$7"),
-        brand_like = ilike("b.name", "$10"),
-        color_like10 = ilike("f.color_name", "$10"),
-        product_like = ilike("coalesce(f.product_name, '')", "$10"),
-        code_like = ilike("m.code", "$10"),
-        label_like = ilike("coalesce(s.label_code, '')", "$10"),
-        notes_like = ilike("coalesce(s.notes, '')", "$10"),
     );
     let mut query = q(sql)
         .bind(id)
@@ -98,8 +93,10 @@ async fn query_spools(
         .bind(color)
         .bind(f.low_stock)
         .bind(f.include_empty)
-        .bind(pattern)
         .bind(me);
+    for term in terms {
+        query = query.bind(term);
+    }
     for (field, value) in custom_binds {
         query = query.bind(field).bind(value);
     }
@@ -124,6 +121,47 @@ async fn query_spools(
             s
         })
         .collect())
+}
+
+/// The most words of a search that count. Each adds a condition over every
+/// searched column, and nobody types more to find a spool.
+const MAX_SEARCH_TERMS: usize = 8;
+
+/// A search as `LIKE` patterns, one for each word: a spool matches when
+/// every word is somewhere in it, in any order ("red petg", "bambu red").
+fn search_terms(q: Option<&str>) -> Vec<String> {
+    q.unwrap_or_default()
+        .split_whitespace()
+        .filter_map(contains_pattern)
+        .take(MAX_SEARCH_TERMS)
+        .collect()
+}
+
+/// The condition for one search word, bound as `term`: it is in the brand,
+/// material (code or name), color, product, label code, lot number, notes
+/// or location. For the account's own spools (`me`) the two locations
+/// above count too ("garage" finds what's in a box on a shelf there); for
+/// shared ones they don't, since those may not be shared with the account.
+fn term_sql(term: &str, me: &str) -> String {
+    let any = |columns: &[&str]| -> String {
+        let likes: Vec<String> = columns.iter().map(|c| ilike(c, term)).collect();
+        likes.join(" OR ")
+    };
+    format!(
+        " AND ({} OR (s.owner_id = {me} AND ({})))",
+        any(&[
+            "b.name",
+            "m.code",
+            "m.display_name",
+            "f.color_name",
+            "coalesce(f.product_name, '')",
+            "coalesce(s.label_code, '')",
+            "coalesce(s.lot_number, '')",
+            "coalesce(s.notes, '')",
+            "coalesce(l.name, '')",
+        ]),
+        any(&["coalesce(lp.name, '')", "coalesce(lpp.name, '')"]),
+    )
 }
 
 /// When an open spool is due for drying: its material's days after it was
@@ -1454,6 +1492,23 @@ mod tests {
                 None
             )
             .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_search_is_split_into_words() {
+        assert_eq!(search_terms(Some("  Red   PETG ")), ["%red%", "%petg%"]);
+        assert_eq!(search_terms(Some("50%_off!")), ["%50!%!_off!!%"]);
+        assert!(search_terms(Some("   ")).is_empty());
+        assert!(search_terms(None).is_empty());
+        let many = "a b c d e f g h i j k";
+        assert_eq!(search_terms(Some(many)).len(), MAX_SEARCH_TERMS);
+        // Each word gets its own placeholder, and parents count for `me` only.
+        let sql = term_sql("$12", "$10");
+        assert!(sql.contains("lower(b.name) LIKE $12 ESCAPE '!'"), "{sql}");
+        assert!(
+            sql.contains("s.owner_id = $10 AND (lower(coalesce(lp.name, ''))"),
+            "{sql}"
         );
     }
 

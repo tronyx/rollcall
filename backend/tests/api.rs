@@ -728,6 +728,76 @@ async fn filters_and_search() {
     // Wildcards in user input are literal.
     let (_, r) = call(&app, Method::GET, "/spools?q=%25", None).await;
     assert_eq!(count(&r), 0);
+
+    // A search of several words finds the spools that have every word
+    // somewhere, in any order: brand, material, color, product, label code,
+    // lot number, notes or location.
+    let (_, garage) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Garage", "kind": "other" })),
+    )
+    .await;
+    let (status, bin) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Bin 7", "kind": "dry_box", "parent_id": garage["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{bin}");
+    let mut body = new_spool("Sky Blue", "#3090FF", 700.0);
+    body["location_id"] = bin["id"].clone();
+    body["filament"]["brand_name"] = json!("Polymaker");
+    body["filament"]["material_code"] = json!("ASA");
+    body["filament"]["product_name"] = json!("PolyLite");
+    body["lot_number"] = json!("LOT-77");
+    body["notes"] = json!("50%_off at the fair");
+    let (status, blue) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{blue}");
+    let found = |q: &'static str| {
+        let app = app.clone();
+        async move {
+            let (status, r) = call(&app, Method::GET, &format!("/spools?q={q}"), None).await;
+            assert_eq!(status, StatusCode::OK, "{q}: {r}");
+            let mut colors: Vec<String> = r
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["color_name"].as_str().unwrap().to_string())
+                .collect();
+            colors.sort();
+            colors
+        }
+    };
+    assert_eq!(found("red%20petg").await, ["Red"]);
+    assert_eq!(found("PETG%20%20red").await, ["Red"]);
+    assert_eq!(found("bambu%20red").await, ["Red"]);
+    assert_eq!(found("bambu+lab+hf").await, ["Jade White", "Red"]);
+    assert_eq!(found("blue%20asa%20polymaker").await, ["Sky Blue"]);
+    assert_eq!(found("red%20asa").await, [""; 0]);
+    // One word still works as before.
+    assert_eq!(found("bambu").await, ["Jade White", "Red"]);
+    // A location's name, and for your own spools the ones it is inside.
+    assert_eq!(found("ams").await, ["Jade White"]);
+    assert_eq!(found("slot%20jade").await, ["Jade White"]);
+    assert_eq!(found("ams%20red").await, [""; 0]);
+    assert_eq!(found("bin").await, ["Sky Blue"]);
+    assert_eq!(found("garage").await, ["Sky Blue"]);
+    assert_eq!(found("garage%20blue").await, ["Sky Blue"]);
+    assert_eq!(found("garage%20red").await, [""; 0]);
+    // Lot number and notes, with % and _ taken as typed.
+    assert_eq!(found("lot-77").await, ["Sky Blue"]);
+    assert_eq!(found("50%25_off").await, ["Sky Blue"]);
+    assert_eq!(found("%25%20fair").await, ["Sky Blue"]);
+    assert_eq!(found("5_%25").await, [""; 0]);
+    assert_eq!(found("50%25%25off").await, [""; 0]);
+    assert_eq!(found("_").await, ["Sky Blue"]);
+    // It combines with the other filters.
+    let (_, r) = call(&app, Method::GET, "/spools?q=bambu%20hf&material=pla", None).await;
+    assert_eq!(count(&r), 1);
+    assert_eq!(r[0]["color_name"], "Jade White");
 }
 
 #[tokio::test]
@@ -4592,6 +4662,18 @@ async fn custom_fields() {
     )
     .await;
     assert_eq!(ids(&l).len(), 0);
+    // Together with a search of several words.
+    for (words, found) in [("black%20bambu", 1), ("white%20bambu", 0)] {
+        let (status, l) = call(
+            &app,
+            Method::GET,
+            &format!("/spools?q={words}&field.{shop_id}=fair&field.{hours_id}=12.5"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{l}");
+        assert_eq!(ids(&l).len(), found, "{words}");
+    }
     let (status, _) = call(&app, Method::GET, "/spools?field.not-an-id=1", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 

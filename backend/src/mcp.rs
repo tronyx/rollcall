@@ -182,7 +182,7 @@ fn tools(write: bool) -> Vec<Value> {
             "Search spools",
             "Find spools in the inventory. With no arguments, lists every spool that isn't empty.",
             json!({
-                "query": { "type": "string", "description": "Words to match in brand, product, color, label code or notes" },
+                "query": { "type": "string", "description": "Words to match, all of them, in brand, material, color, product, label code, lot number, notes or location" },
                 "material": { "type": "string", "description": "Material family, like PLA or PETG" },
                 "color": { "type": "string", "description": "Part of a color name" },
                 "status": { "type": "string", "enum": ["sealed", "active", "drying", "empty", "archived"] },

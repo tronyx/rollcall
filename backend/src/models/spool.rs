@@ -103,7 +103,8 @@ pub struct SpoolView {
 /// Query-string filters for `GET /api/spools`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SpoolFilter {
-    /// Free text over brand, product, color, label code and notes.
+    /// Free text: every word must be in the brand, material, color, product,
+    /// label code, lot number, notes or location, in any order.
     pub q: Option<String>,
     /// Material code, e.g. `PETG`. Matches the exact code.
     pub material: Option<String>,
