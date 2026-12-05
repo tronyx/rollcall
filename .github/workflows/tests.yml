@@ -1,0 +1,681 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  # Weekly, so a new base image or a crate that breaks the build shows up
+  # even without a push, and the image picks up Debian's security fixes.
+  # GitHub only runs this on the default branch, develop, from its copy of
+  # this file, and pauses it after 60 days without repository activity.
+  # main is rebuilt afterwards (see rebuild-latest).
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+# Every job can only read the repository, except the three that need more:
+# docker and publish (push the image to the GitHub Container Registry; docker
+# also uploads its scan to the Security tab), and rebuild-latest (starts a
+# run).
+#
+# Actions from anyone but GitHub are pinned to a commit, not a tag, since a
+# tag can be moved to other code: docker and publish hand them the Docker Hub
+# token. The comment after each pin is its version, which Dependabot reads
+# and updates along with the commit.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned by digest, like actionlint below; Dependabot can't update it.
+  POSTGRES_IMAGE: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # This workflow, including shellcheck on its scripts. Pinned, so a new
+      # release with new checks can't suddenly fail the job, and to its digest,
+      # since an image tag can be moved too. Dependabot doesn't update images
+      # used this way, so update the tag and digest by hand.
+      - name: Lint the workflows
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color
+      # ShellCheck comes with GitHub's Ubuntu runners.
+      - name: Check the shell scripts
+        run: |
+          shellcheck --version
+          shellcheck -s sh docker/rollcall.sh packaging/install.sh packaging/rollcall-cli.sh \
+            packaging/rollcall.rc scripts/package-native.sh
+          shellcheck .github/scripts/test-native-install.sh
+      - name: Lint the Dockerfile
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          config: .hadolint.yaml
+      # The README, the pages in docs/, the changelog and everything in
+      # .github, with the settings in .markdownlint.json.
+      - name: Lint the Markdown files
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: |
+            **/*.md
+            !**/node_modules/**
+
+  # Builds and lints once, then runs the API tests against each database
+  # Rollcall supports: PostgreSQL, SQLite, MariaDB and MySQL. Every test
+  # makes its own database on the server TEST_DATABASE_URL names.
+  backend:
+    name: Backend (Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: rollcall
+          POSTGRES_PASSWORD: rollcall
+          POSTGRES_DB: rollcall
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rollcall"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      # The current LTS releases. Pinned by digest; Dependabot can't update them.
+      mariadb:
+        image: mariadb:11.4@sha256:3142de550b6cd60c30636e2b260eb2f923fe10a5675e88dc86a8ea09eacda8c5
+        env:
+          MARIADB_ROOT_PASSWORD: rollcall
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      mysql:
+        image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+        env:
+          MYSQL_ROOT_PASSWORD: rollcall
+        ports: ["3308:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -prollcall --silent"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      # rustup is on GitHub's runners already, so no third-party action.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc --version
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            backend/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Test on PostgreSQL
+        run: cargo test --locked
+        env:
+          TEST_DATABASE_URL: postgres://rollcall:rollcall@localhost:5432/rollcall
+      - name: Test on SQLite
+        run: cargo test --locked --test api
+        env:
+          TEST_DATABASE_URL: "sqlite:"
+      - name: Test on MariaDB
+        run: cargo test --locked --test api
+        env:
+          TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3307/
+      - name: Test on MySQL
+        run: cargo test --locked --test api
+        env:
+          TEST_DATABASE_URL: mysql://root:rollcall@127.0.0.1:3308/
+
+  frontend:
+    name: Frontend (SvelteKit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    name: Docker image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    env:
+      IMAGE: rollcall:ci
+      # Pinned by digest, like actionlint; Dependabot can't update it.
+      TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      PUBLISH: >-
+        ${{ github.repository == 'tronyx/rollcall'
+        && github.event_name != 'pull_request'
+        && (github.ref_name == 'main' || github.ref_name == 'develop') }}
+      # GHCR needs nothing but the workflow's own token. Docker Hub is added
+      # once its secrets exist (see publish), so a missing secret never
+      # holds up the GHCR image.
+      DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    # Naming the shell adds -o pipefail, which GitHub's default bash lacks.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUBLISH == 'true' && env.DOCKERHUB == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # One build with two outputs: loaded into Docker as $IMAGE for the steps
+      # below, and (when publishing) pushed by digest. No cache, and fresh
+      # pulls of the base images, so every build gets the newest Debian
+      # packages.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          pull: true
+          no-cache: true
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          # For the update notice: which build this is.
+          build-args: |
+            ROLLCALL_COMMIT=${{ github.sha }}
+            ROLLCALL_BRANCH=${{ github.ref_name }}
+          outputs: |
+            type=docker,name=${{ env.IMAGE }}
+            type=image,"name=${{ env.DOCKERHUB == 'true' && 'tronyx/rollcall,' || '' }}ghcr.io/tronyx/rollcall",push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
+      # Starts the image like a user would, next to PostgreSQL 18, and checks
+      # that it migrates the database, serves the API and the web interface,
+      # and saves a spool.
+      - name: Run the image like a user
+        run: |
+          docker network create rollcall
+          docker run -d --name db --network rollcall \
+            -e POSTGRES_USER=rollcall -e POSTGRES_PASSWORD=rollcall -e POSTGRES_DB=rollcall "$POSTGRES_IMAGE"
+          for _ in $(seq 60); do docker exec db pg_isready -U rollcall -q && break; sleep 1; done
+          docker run -d --name app --network rollcall -p 8080:8080 \
+            -e DATABASE_URL=postgres://rollcall:rollcall@db:5432/rollcall "$IMAGE"
+          for _ in $(seq 60); do curl -fsS http://localhost:8080/api/health && break; sleep 1; done
+          echo
+          # Started as root, Rollcall itself runs as UID 10001.
+          docker exec app grep -Eq '^Uid:[[:space:]]+10001[[:space:]]+10001[[:space:]]' /proc/1/status
+          curl -fsS http://localhost:8080/ | grep -q '<title>Rollcall</title>'
+          curl -fsS http://localhost:8080/some/client/route | grep -q '<title>Rollcall</title>'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/stats)" = "401"
+          curl -fsS -c jar -X POST http://localhost:8080/api/auth/register -H 'content-type: application/json' \
+            -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
+          curl -fsS -b jar http://localhost:8080/api/materials | grep -q '"code":"PETG"'
+          curl -fsS -b jar -X POST http://localhost:8080/api/spools -H 'content-type: application/json' \
+            -d '{"filament":{"brand_name":"CI","material_code":"PLA","color_name":"Black"},"initial_weight_g":1000}' \
+            | grep -q '"brand_name":"CI"'
+          curl -fsS -b jar http://localhost:8080/api/stats | grep -q '"spools_in_stock":1'
+          docker exec app rollcall reset-password ci | grep -q 'New password for ci'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b jar http://localhost:8080/api/stats)" = "401"
+      # The same image on SQLite, with no database server: the file goes in
+      # the /app/data volume.
+      - name: Run the image on SQLite
+        run: |
+          docker run -d --name app-sqlite -p 8081:8080 \
+            -e DATABASE_URL=sqlite:///app/data/rollcall.db "$IMAGE"
+          for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
+          echo
+          curl -fsS -c jar-sqlite -X POST http://localhost:8081/api/auth/register -H 'content-type: application/json' \
+            -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
+          curl -fsS -b jar-sqlite -X POST http://localhost:8081/api/spools -H 'content-type: application/json' \
+            -d '{"filament":{"brand_name":"CI","material_code":"PLA","color_name":"Black"},"initial_weight_g":1000}' \
+            | grep -q '"brand_name":"CI"'
+          docker restart app-sqlite
+          for _ in $(seq 60); do curl -fsS http://localhost:8081/api/health && break; sleep 1; done
+          echo
+          curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
+          # A backup from the command line restores over a change.
+          backup=$(docker exec app-sqlite rollcall backup)
+          [[ "$backup" =~ ^/app/data/backups/rollcall-backup-[0-9-]+\.zip$ ]]
+          spool=$(curl -fsS -b jar-sqlite http://localhost:8081/api/spools | jq -r '.[0].id')
+          curl -fsS -b jar-sqlite -X DELETE "http://localhost:8081/api/spools/$spool"
+          docker exec app-sqlite rollcall restore "$backup" | grep -q '1 spools'
+          curl -fsS -c jar-sqlite -X POST http://localhost:8081/api/auth/login -H 'content-type: application/json' \
+            -d '{"username":"ci","password":"ci password"}' >/dev/null
+          curl -fsS -b jar-sqlite http://localhost:8081/api/stats | grep -q '"spools_in_stock":1'
+      # PUID/PGID, BASE_PATH, and a variable read from a file (Docker secrets).
+      - name: Run the image under a sub-path as another user
+        run: |
+          echo "sqlite:///app/data/rollcall.db" > "$RUNNER_TEMP/db_url"
+          docker run -d --name app-extras -p 8082:8080 -e PUID=1234 -e PGID=1234 \
+            -e BASE_PATH=/rollcall -e DATABASE_URL_FILE=/run/secrets/db_url \
+            -v "$RUNNER_TEMP/db_url:/run/secrets/db_url:ro" "$IMAGE"
+          for _ in $(seq 60); do curl -fsS http://localhost:8082/rollcall/api/health && break; sleep 1; done
+          echo
+          curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:8082/ | grep -qx '307 http://localhost:8082/rollcall/'
+          curl -fsS http://localhost:8082/rollcall/spools/x > page.html
+          grep -q 'href="/rollcall/favicon.svg"' page.html
+          if grep -q __rollcall_base__ page.html; then exit 1; fi
+          docker exec app-extras grep -Eq '^Uid:[[:space:]]+1234[[:space:]]' /proc/1/status
+          test "$(docker exec app-extras stat -c %u:%g /app/data/rollcall.db)" = 1234:1234
+          curl -fsS -X POST http://localhost:8082/rollcall/api/auth/register -H 'content-type: application/json' \
+            -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
+          docker exec app-extras rollcall reset-password ci | grep -q 'New password for ci'
+          test "$(docker exec app-extras find /app/data ! -user 1234 | wc -l)" = 0
+      - name: Server log
+        if: always()
+        run: |
+          docker logs app 2>&1 | tail -50 || true
+          docker logs app-sqlite 2>&1 | tail -20 || true
+          docker logs app-extras 2>&1 | tail -20 || true
+      # Known vulnerabilities in the image's packages that have a fix: all of
+      # them listed here and, except for pull requests, in the Security tab;
+      # a critical one fails the job, so the image isn't published. Scanned
+      # once, then converted, so the report and the check agree. A Trivy
+      # outage only skips the scan.
+      - name: Scan for vulnerabilities
+        id: trivy
+        continue-on-error: true
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP:/out" "$TRIVY" \
+            image --scanners vuln --ignore-unfixed --format json --output /out/trivy.json "$IMAGE"
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --scanners vuln --format table /out/trivy.json
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --format sarif --output /out/trivy.sarif /out/trivy.json
+      - name: Upload the scan to the Security tab
+        if: github.event_name != 'pull_request' && steps.trivy.outcome == 'success'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-${{ matrix.arch }}
+      # After the upload, so a finding that blocks publishing is in the Security tab too.
+      - name: Fail on fixable critical vulnerabilities
+        if: steps.trivy.outcome == 'success'
+        run: |
+          docker run --rm -v "$RUNNER_TEMP:/out" "$TRIVY" convert --quiet --format table \
+            --severity CRITICAL --exit-code 1 /out/trivy.json
+      # Only reached if every step above passed, so only tested images get one.
+      - name: Save the pushed digest for the publish job
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          test -n "$DIGEST" || { echo "::error::The build reported no digest"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # The downloads for installing without Docker (see docs/native-install.md):
+  # a static Linux binary for x86_64 and aarch64 (musl, so it runs on any
+  # distribution), with the web interface and the install script. Each is
+  # installed here as a real systemd service and checked; on x86_64 the
+  # install is also tried in Debian, Ubuntu, Rocky Linux (RHEL) and Oracle
+  # Linux containers.
+  native:
+    name: Native build (linux-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      NAME: rollcall-linux-${{ matrix.arch }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # With the placeholder base path, like the Docker image, so BASE_PATH works.
+      - name: Build the web interface
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
+      - name: Install Rust and musl
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            backend/target
+          key: cargo-native-${{ matrix.arch }}-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: cargo-native-${{ matrix.arch }}-
+      - name: Build the server
+        working-directory: backend
+        env:
+          ROLLCALL_COMMIT: ${{ github.sha }}
+          ROLLCALL_BRANCH: ${{ github.ref_name }}
+        run: |
+          cargo build --release --locked --target "$TARGET"
+          file "target/$TARGET/release/rollcall" | tee /dev/stderr | grep -q 'static'
+      - name: Pack the download
+        run: scripts/package-native.sh "backend/target/$TARGET/release/rollcall" frontend/build "$NAME" dist
+      - name: Install it as a systemd service
+        run: |
+          tar -C "$RUNNER_TEMP" -xzf "dist/$NAME.tar.gz"
+          cd "$RUNNER_TEMP/$NAME"
+          sudo ./install.sh
+          check() {
+            for _ in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8080/api/health; then echo; return 0; fi
+              sleep 1
+            done
+            sudo journalctl -u rollcall --no-pager
+            return 1
+          }
+          check
+          systemctl is-active rollcall
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<html'
+          sudo rollcall --version
+          sudo rollcall backup
+          # An upgrade keeps the settings and restarts the service.
+          echo "# kept" | sudo tee -a /etc/rollcall/rollcall.env >/dev/null
+          sudo ./install.sh
+          sudo grep -q '# kept' /etc/rollcall/rollcall.env
+          check
+          sudo ./install.sh --uninstall
+          ! systemctl is-active rollcall
+      - name: Install it on other distributions
+        if: matrix.arch == 'x86_64'
+        run: |
+          for image in debian:13 ubuntu:24.04 rockylinux:9 oraclelinux:9; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD/dist:/dist:ro" \
+              -v "$PWD/.github/scripts/test-native-install.sh:/t.sh:ro" "$image" bash /t.sh "$NAME"
+            echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-linux-${{ matrix.arch }}
+          path: dist/${{ env.NAME }}.tar.gz
+          if-no-files-found: error
+
+  # The FreeBSD download, built, tested and installed in a FreeBSD virtual
+  # machine (14.x, so it also runs on 15). The web interface is built on the
+  # runner and synced in.
+  native-freebsd:
+    name: Native build (freebsd-x86_64)
+    runs-on: ubuntu-latest
+    env:
+      NAME: rollcall-freebsd-x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the web interface
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          ROLLCALL_BUILD_BASE=/__rollcall_base__ npm run build
+      - name: Build, test and install on FreeBSD
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        env:
+          ROLLCALL_COMMIT: ${{ github.sha }}
+          ROLLCALL_BRANCH: ${{ github.ref_name }}
+        with:
+          release: "14.3"
+          envs: NAME ROLLCALL_COMMIT ROLLCALL_BRANCH
+          usesh: true
+          prepare: pkg install -y rust curl
+          # The build happens outside the synced folder, so only dist/ is
+          # copied back.
+          run: |
+            set -eu
+            REPO=$(pwd)
+            freebsd-version
+            rustc --version
+            export CARGO_TARGET_DIR=/root/target
+            (cd backend && cargo build --release --locked)
+            (cd backend && TEST_DATABASE_URL=sqlite: cargo test --release --locked --test api)
+            scripts/package-native.sh /root/target/release/rollcall frontend/build "$NAME" dist
+            cd /tmp && tar -xzf "$REPO/dist/$NAME.tar.gz" && cd "$NAME"
+            ./install.sh
+            ok=
+            for _ in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8080/api/health; then ok=1; break; fi
+              sleep 1
+            done
+            [ -n "$ok" ] || { cat /var/log/rollcall.log; exit 1; }
+            service rollcall status
+            rollcall --version
+            rollcall backup
+            ./install.sh
+            ./install.sh --uninstall
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-freebsd-x86_64
+          path: dist/${{ env.NAME }}.tar.gz
+          if-no-files-found: error
+
+  # Publishes the tested images to Docker Hub and the GitHub Container
+  # Registry, once every other job has passed: main as "latest" and as its
+  # version (backend/Cargo.toml's, such as "0.1.0"), develop as "develop",
+  # each covering amd64 and arm64. Nothing is built here; it only
+  # tags the digests the docker jobs pushed. Pull requests never publish.
+  #
+  # GHCR (ghcr.io/tronyx/rollcall) needs no setup: the workflow's own token
+  # pushes it. Docker Hub (tronyx/rollcall) is added once two repository
+  # secrets exist: DOCKERHUB_USERNAME, and DOCKERHUB_TOKEN, a Docker Hub
+  # personal access token with Read & Write access.
+  publish:
+    name: Publish the Docker image
+    needs: [lint, backend, frontend, docker]
+    if: >-
+      github.repository == 'tronyx/rollcall'
+      && github.event_name != 'pull_request'
+      && (github.ref_name == 'main' || github.ref_name == 'develop')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    # Two quick pushes publish in order, rather than racing each other.
+    concurrency:
+      group: publish-${{ github.ref_name }}
+      cancel-in-progress: false
+    env:
+      DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: backend/Cargo.toml
+          sparse-checkout-cone-mode: false
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/Cargo.toml | head -n 1)
+          test -n "$version" || { echo "::error::No version in backend/Cargo.toml"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.DOCKERHUB == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The annotations are what Docker Hub and GitHub show for the image.
+      - name: Tag the tested images
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          TAG: ${{ github.ref_name == 'main' && 'latest' || 'develop' }}
+          SOURCE: https://github.com/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          digests=(*)
+          test "${#digests[@]}" -eq 2 || { echo "::error::Expected 2 digests, got: ${digests[*]}"; exit 1; }
+          repos=(ghcr.io/tronyx/rollcall)
+          if [ "$DOCKERHUB" = true ]; then repos+=(tronyx/rollcall); fi
+          for repo in "${repos[@]}"; do
+            tags=(-t "$repo:$TAG")
+            # A release is also tagged with its version, so it can be pinned.
+            if [ "$TAG" = latest ]; then tags+=(-t "$repo:$VERSION"); fi
+            docker buildx imagetools create "${tags[@]}" \
+              --annotation "index:org.opencontainers.image.title=rollcall" \
+              --annotation "index:org.opencontainers.image.description=Self-hosted 3D printer filament inventory." \
+              --annotation "index:org.opencontainers.image.source=$SOURCE" \
+              --annotation "index:org.opencontainers.image.revision=$REVISION" \
+              --annotation "index:org.opencontainers.image.licenses=MIT" \
+              --annotation "index:org.opencontainers.image.version=$VERSION" \
+              "${digests[@]/#/$repo@sha256:}"
+            docker buildx imagetools inspect "$repo:$TAG"
+          done
+
+  # Puts the tested native downloads on GitHub Releases, like the image tags:
+  # main on the "latest" release, develop on the "develop-build" prerelease.
+  # Both are replaced on every push, so their links always give the newest
+  # build, for example
+  # https://github.com/tronyx/rollcall/releases/latest/download/rollcall-linux-x86_64.tar.gz
+  #
+  # main also gets a release for its version, "v0.1.0", made once from the
+  # first build of that version with its CHANGELOG section as the notes, and
+  # left alone after that. A 0.x version is marked as a prerelease (beta).
+  native-release:
+    name: Publish the native downloads
+    needs: [lint, backend, frontend, docker, native, native-freebsd]
+    if: >-
+      github.repository == 'tronyx/rollcall'
+      && github.event_name != 'pull_request'
+      && (github.ref_name == 'main' || github.ref_name == 'develop')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: native-release-${{ github.ref_name }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name == 'main' && 'latest' || 'develop-build' }}
+      SHA: ${{ github.sha }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            backend/Cargo.toml
+            CHANGELOG.md
+          sparse-checkout-cone-mode: false
+          path: src
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        working-directory: dist
+        run: |
+          sha256sum -- *.tar.gz | tee SHA256SUMS
+          notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://github.com/$GH_REPO/wiki/native-install"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Move the tag to this commit, then replace the files.
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true >/dev/null
+            gh release edit "$TAG" --notes "$notes"
+          else
+            flags=()
+            if [ "$TAG" != latest ]; then flags+=(--prerelease); fi
+            gh release create "$TAG" --target "$SHA" "${flags[@]}" \
+              --title "Rollcall ($BRANCH)" --notes "$notes"
+          fi
+          gh release upload "$TAG" --clobber -- *.tar.gz SHA256SUMS
+      - name: Publish the version
+        if: github.ref_name == 'main'
+        working-directory: dist
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../src/backend/Cargo.toml | head -n 1)
+          test -n "$version" || { echo "::error::No version in backend/Cargo.toml"; exit 1; }
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version is already released"
+            exit 0
+          fi
+          # Its CHANGELOG section: from "## 0.1.0" up to the next "## ".
+          awk -v v="$version" '
+            /^## / { if (on) exit; if ($2 == v) { on = 1; next } }
+            on { print }
+          ' ../src/CHANGELOG.md > notes.md
+          test -s notes.md || echo "Rollcall $version." > notes.md
+          image="ghcr.io/$GH_REPO:$version"
+          printf '\nDocker: %s. Native downloads are below; see the [install guide](https://github.com/%s/wiki/native-install).\n' \
+            "\`$image\`" "$GH_REPO" >> notes.md
+          flags=(--latest=false)
+          title="Rollcall $version"
+          case "$version" in 0.*) flags+=(--prerelease); title="$title (beta)" ;; esac
+          gh release create "v$version" --target "$SHA" "${flags[@]}" \
+            --title "$title" --notes-file notes.md -- *.tar.gz SHA256SUMS
+
+  # The weekly run only tests and rebuilds develop. Once all of it has passed,
+  # this starts the workflow on main, from main's own copy of this file,
+  # so "latest" is rebuilt and retested too. Nothing is pushed to main: a
+  # started run needs no commit. If develop's run fails, latest waits a week.
+  rebuild-latest:
+    name: Rebuild latest from main
+    needs: publish
+    if: github.event_name == 'schedule' && github.ref_name == 'develop'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run tests.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

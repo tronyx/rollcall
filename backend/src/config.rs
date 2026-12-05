@@ -1,0 +1,295 @@
+use anyhow::{Context, Result};
+use std::{env, path::PathBuf, time::Duration};
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub database_url: String,
+    pub bind_addr: String,
+    /// Directory holding the built SvelteKit app. When set, the backend serves it.
+    pub static_dir: Option<PathBuf>,
+    /// Where uploaded photos are stored. Created at startup if missing.
+    pub upload_dir: PathBuf,
+    /// Where backups are written. Created when the first one is.
+    pub backup_dir: PathBuf,
+    /// Your folder of model files, read by the library's Scan
+    /// (`LIBRARY_DIR`, `library` unless set). Rollcall never changes it.
+    pub library_dir: PathBuf,
+    /// Extra allowed CORS origin, e.g. the Vite dev server.
+    pub cors_origin: Option<String>,
+    /// The path Rollcall is served under behind a reverse proxy, like
+    /// `/rollcall`. Empty when it's served at the root.
+    pub base_path: String,
+    /// The address people reach Rollcall at, like https://rollcall.example.com,
+    /// for links in notifications.
+    pub public_url: Option<String>,
+    /// Look on GitHub once a day for a newer build (`UPDATE_CHECK`, on
+    /// unless set to false).
+    pub update_check: bool,
+    /// The pages allowed to show Rollcall in a frame, as a CSP
+    /// `frame-ancestors` list (`FRAME_ANCESTORS`, `'self'` unless set).
+    pub frame_ancestors: String,
+    pub scraper: ScraperConfig,
+    pub llm: Option<LlmConfig>,
+    pub catalog: CatalogConfig,
+}
+
+/// Where the community filament catalog comes from.
+#[derive(Debug, Clone)]
+pub struct CatalogConfig {
+    /// Addresses (or local files) of the Open Filament Database's
+    /// `all.json.gz`, tried in order. Empty turns the catalog off.
+    pub urls: Vec<String>,
+    /// Where the last download is kept, so a restart doesn't need the network.
+    pub cache: PathBuf,
+    /// Addresses (or local files) of SpoolmanDB's compiled `filaments.json`,
+    /// tried in order. Empty leaves SpoolmanDB out.
+    pub spoolmandb_urls: Vec<String>,
+    /// Where the last SpoolmanDB download is kept.
+    pub spoolmandb_cache: PathBuf,
+}
+
+/// The Open Filament Database's daily build, and the same file attached to
+/// its GitHub releases.
+pub const CATALOG_URLS: &[&str] = &[
+    "https://api.openfilamentdatabase.org/json/all.json.gz",
+    "https://github.com/OpenFilamentCollective/open-filament-database/releases/latest/download/all.json.gz",
+];
+
+/// SpoolmanDB's build on GitHub Pages.
+pub const SPOOLMANDB_URLS: &[&str] = &["https://donkie.github.io/SpoolmanDB/filaments.json"];
+
+impl Default for CatalogConfig {
+    fn default() -> Self {
+        Self {
+            urls: CATALOG_URLS.iter().map(|u| u.to_string()).collect(),
+            cache: PathBuf::from("catalog.json.gz"),
+            spoolmandb_urls: SPOOLMANDB_URLS.iter().map(|u| u.to_string()).collect(),
+            spoolmandb_cache: PathBuf::from("spoolmandb.json"),
+        }
+    }
+}
+
+/// `CATALOG_URLS`: unset for the defaults, `off` for none, or a list
+/// separated by commas or spaces.
+pub fn catalog_urls(raw: Option<&str>) -> Vec<String> {
+    url_list(raw, CATALOG_URLS)
+}
+
+/// A list of addresses: unset for `defaults`, `off` for none, or a list
+/// separated by commas or spaces.
+pub fn url_list(raw: Option<&str>, defaults: &[&str]) -> Vec<String> {
+    match raw.map(str::trim) {
+        None | Some("") => defaults.iter().map(|u| u.to_string()).collect(),
+        Some(v) if v.eq_ignore_ascii_case("off") => Vec::new(),
+        Some(v) => v
+            .split([',', ' ', '\n'])
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(String::from)
+            .collect(),
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ScraperConfig {
+    pub user_agent: String,
+    pub timeout: Duration,
+    pub max_body_bytes: usize,
+    /// Allow fetching private/loopback addresses. Off by default to prevent SSRF.
+    pub allow_private_hosts: bool,
+}
+
+impl Default for ScraperConfig {
+    fn default() -> Self {
+        Self {
+            user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+                         (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Rollcall/0.1"
+                .into(),
+            timeout: Duration::from_secs(12),
+            max_body_bytes: 4 * 1024 * 1024,
+            allow_private_hosts: false,
+        }
+    }
+}
+
+/// Optional LLM-assisted extraction. Enabled only when `ANTHROPIC_API_KEY` is set.
+#[derive(Debug, Clone)]
+pub struct LlmConfig {
+    pub api_key: String,
+    pub model: String,
+    pub base_url: String,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let database_url = var("DATABASE_URL")?.context("DATABASE_URL must be set")?;
+        let defaults = ScraperConfig::default();
+        let scraper = ScraperConfig {
+            user_agent: var("SCRAPER_USER_AGENT")?.unwrap_or(defaults.user_agent),
+            timeout: var("SCRAPER_TIMEOUT_SECS")?
+                .and_then(|v| v.parse().ok())
+                .map(Duration::from_secs)
+                .unwrap_or(defaults.timeout),
+            max_body_bytes: defaults.max_body_bytes,
+            allow_private_hosts: env_flag("SCRAPER_ALLOW_PRIVATE_HOSTS")?,
+        };
+        let llm = match var("ANTHROPIC_API_KEY")?.filter(|k| !k.trim().is_empty()) {
+            Some(api_key) => Some(LlmConfig {
+                api_key,
+                model: var("LLM_MODEL")?.unwrap_or_else(|| "claude-opus-5-5".into()),
+                base_url: var("ANTHROPIC_BASE_URL")?
+                    .unwrap_or_else(|| "https://api.anthropic.com".into()),
+            }),
+            None => None,
+        };
+
+        Ok(Self {
+            database_url,
+            bind_addr: var("BIND_ADDR")?.unwrap_or_else(|| "0.0.0.0:8080".into()),
+            static_dir: var("STATIC_DIR")?.map(PathBuf::from),
+            upload_dir: var("UPLOAD_DIR")?
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("uploads")),
+            backup_dir: var("BACKUP_DIR")?
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("backups")),
+            library_dir: var("LIBRARY_DIR")?
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("library")),
+            cors_origin: var("CORS_ORIGIN")?,
+            base_path: base_path(var("BASE_PATH")?.as_deref().unwrap_or(""))?,
+            public_url: var("PUBLIC_URL")?
+                .map(|u| u.trim().trim_end_matches('/').to_string())
+                .filter(|u| u.starts_with("http://") || u.starts_with("https://")),
+            update_check: !matches!(
+                var("UPDATE_CHECK")?
+                    .map(|v| v.trim().to_ascii_lowercase())
+                    .as_deref(),
+                Some("0" | "false" | "no" | "off")
+            ),
+            frame_ancestors: frame_ancestors(var("FRAME_ANCESTORS")?.as_deref())?,
+            scraper,
+            llm,
+            catalog: {
+                let cache = var("CATALOG_CACHE")?
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| CatalogConfig::default().cache);
+                CatalogConfig {
+                    urls: catalog_urls(var("CATALOG_URLS")?.as_deref()),
+                    spoolmandb_urls: url_list(var("SPOOLMANDB_URLS")?.as_deref(), SPOOLMANDB_URLS),
+                    // Next to the other catalog unless set.
+                    spoolmandb_cache: var("SPOOLMANDB_CACHE")?
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| cache.with_file_name("spoolmandb.json")),
+                    cache,
+                }
+            },
+        })
+    }
+}
+
+/// An environment variable, or the contents of the file that `NAME_FILE`
+/// names (for Docker secrets). The file's trailing newline is dropped.
+pub fn var(name: &str) -> Result<Option<String>> {
+    if let Some(path) = env::var_os(format!("{name}_FILE")).filter(|p| !p.is_empty()) {
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {name}_FILE ({})", PathBuf::from(&path).display()))?;
+        return Ok(Some(text.trim_end_matches(['\n', '\r']).to_string()));
+    }
+    Ok(env::var(name).ok())
+}
+
+/// Who may frame Rollcall, unless `FRAME_ANCESTORS` says otherwise.
+pub const DEFAULT_FRAME_ANCESTORS: &str = "'self'";
+
+/// Checks `FRAME_ANCESTORS`: space-separated sources, like
+/// `'self' https://ha.example.com`, or `'none'`.
+pub fn frame_ancestors(raw: Option<&str>) -> Result<String> {
+    let value = raw
+        .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| DEFAULT_FRAME_ANCESTORS.to_string());
+    anyhow::ensure!(
+        value
+            .chars()
+            .all(|c| c == ' ' || (c.is_ascii_graphic() && !matches!(c, ';' | ','))),
+        "FRAME_ANCESTORS should be sources separated by spaces, like 'self' https://ha.example.com"
+    );
+    Ok(value)
+}
+
+/// Cleans up `BASE_PATH`: `rollcall/`, `/rollcall` and `/rollcall/` all
+/// become `/rollcall`, and `/` or nothing becomes empty.
+pub fn base_path(raw: &str) -> Result<String> {
+    let trimmed = raw.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let ok = trimmed.split('/').all(|seg| {
+        !seg.is_empty()
+            && seg != "."
+            && seg != ".."
+            && seg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~".contains(c))
+    });
+    anyhow::ensure!(
+        ok,
+        "BASE_PATH must look like /rollcall: letters, digits, - . _ ~ and slashes"
+    );
+    Ok(format!("/{trimmed}"))
+}
+
+fn env_flag(name: &str) -> Result<bool> {
+    Ok(matches!(
+        var(name)?.map(|v| v.to_ascii_lowercase()).as_deref(),
+        Some("1" | "true" | "yes")
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_urls_are_read() {
+        assert_eq!(catalog_urls(None).len(), CATALOG_URLS.len());
+        assert_eq!(catalog_urls(Some(" ")).len(), CATALOG_URLS.len());
+        assert!(catalog_urls(Some("OFF")).is_empty());
+        assert_eq!(url_list(None, SPOOLMANDB_URLS), SPOOLMANDB_URLS);
+        assert!(url_list(Some("off"), SPOOLMANDB_URLS).is_empty());
+        assert_eq!(
+            catalog_urls(Some("https://a.example/x.gz, /data/all.json")),
+            ["https://a.example/x.gz", "/data/all.json"]
+        );
+    }
+
+    #[test]
+    fn base_path_is_normalized() {
+        assert_eq!(base_path("").unwrap(), "");
+        assert_eq!(base_path("/").unwrap(), "");
+        assert_eq!(base_path("rollcall").unwrap(), "/rollcall");
+        assert_eq!(base_path("/rollcall/").unwrap(), "/rollcall");
+        assert_eq!(base_path("/apps/rollcall").unwrap(), "/apps/rollcall");
+        assert!(base_path("/a b").is_err());
+        assert!(base_path("/a/../b").is_err());
+        assert!(base_path("//x").is_ok());
+        assert!(base_path("/a//b").is_err());
+    }
+
+    #[test]
+    fn file_variables_are_read() {
+        let dir = std::env::temp_dir().join(format!("rc-file-var-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("secret");
+        std::fs::write(&file, "s3cret\n").unwrap();
+        // SAFETY: this test is the only one that touches this variable.
+        unsafe { env::set_var("RC_TEST_SECRET_FILE", &file) };
+        assert_eq!(var("RC_TEST_SECRET").unwrap().as_deref(), Some("s3cret"));
+        unsafe { env::set_var("RC_TEST_SECRET_FILE", dir.join("missing")) };
+        assert!(var("RC_TEST_SECRET").is_err());
+        unsafe { env::remove_var("RC_TEST_SECRET_FILE") };
+        assert_eq!(var("RC_TEST_SECRET").unwrap(), None);
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

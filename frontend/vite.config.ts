@@ -1,0 +1,24 @@
+import adapter from '@sveltejs/adapter-static';
+import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import tailwindcss from '@tailwindcss/vite';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+	plugins: [
+		tailwindcss(),
+		sveltekit({
+			preprocess: vitePreprocess(),
+			// Built as a single-page app and served by the Rust backend.
+			adapter: adapter({ fallback: 'index.html' }),
+			// The Docker image builds with a placeholder base path, which the
+			// backend swaps for BASE_PATH when it starts.
+			paths: { base: (process.env.ROLLCALL_BUILD_BASE ?? '') as '' | `/${string}` }
+		})
+	],
+	server: {
+		// Forward API calls to the Rust backend during development.
+		proxy: { '/api': process.env.API_URL ?? 'http://localhost:8080' }
+	},
+	test: { include: ['src/**/*.test.ts'] }
+});

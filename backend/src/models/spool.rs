@@ -1,0 +1,278 @@
+use super::{AcquisitionKind, LocationKind, NewFilament, SpoolStatus, WeightEventKind};
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// One spool as shown in the inventory list: spool fields plus the joined
+/// filament, brand, material and location names needed for cards and filters.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct SpoolView {
+    pub id: Uuid,
+    pub label_code: Option<String>,
+    pub status: SpoolStatus,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub initial_weight_g: Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub remaining_weight_g: Decimal,
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub tare_weight_g: Option<Decimal>,
+    /// A refill: filament without a spool of its own.
+    pub is_refill: bool,
+    /// Starred, to find it quickly.
+    pub favorite: bool,
+    /// How many spools this entry tracks. `initial_weight_g` and
+    /// `remaining_weight_g` are totals across all of them.
+    #[sqlx(try_from = "i32")]
+    pub spool_count: u32,
+    /// One spool's net weight: `initial_weight_g / spool_count`. Computed.
+    #[sqlx(skip)]
+    pub spool_weight_g: Decimal,
+    /// Spools not used up yet, counting a started one. Computed after loading.
+    #[sqlx(skip)]
+    pub spools_left: u32,
+    /// Computed after loading (`repo::spools`).
+    #[sqlx(skip)]
+    pub remaining_pct: Decimal,
+    pub is_low_stock: bool,
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub purchase_price: Option<Decimal>,
+    pub currency: String,
+    pub purchase_date: Option<NaiveDate>,
+    pub vendor: Option<String>,
+    pub acquisition: AcquisitionKind,
+    pub discounted: bool,
+    pub discount_note: Option<String>,
+    pub lot_number: Option<String>,
+    /// The RFID tag a printer reads on the spool, linked by itself the
+    /// first time it's in a slot (a Bambu Lab spool's tray UUID).
+    pub printer_tag: Option<String>,
+    pub opened_at: Option<DateTime<Utc>>,
+    pub last_dried_at: Option<DateTime<Utc>>,
+    pub emptied_at: Option<DateTime<Utc>>,
+    pub notes: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+
+    pub filament_id: Uuid,
+    pub product_name: Option<String>,
+    pub color_name: String,
+    pub color_hex: Option<String>,
+    pub color_hex_secondary: Option<String>,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub diameter_mm: Decimal,
+    pub image_url: Option<String>,
+    pub brand_id: Uuid,
+    pub brand_name: String,
+    pub material_id: Uuid,
+    pub material_code: String,
+    pub location_id: Option<Uuid>,
+    pub location_name: Option<String>,
+    pub location_kind: Option<LocationKind>,
+    /// What you may do with it: `owner`, or `edit` / `view` in a shared location.
+    pub access: String,
+    /// The owner's username, when the spool isn't yours.
+    pub owner_username: Option<String>,
+    #[serde(skip)]
+    pub owner_id: Uuid,
+    /// The owner's custom fields, each with this spool's value or null.
+    #[sqlx(skip)]
+    pub custom: Vec<super::CustomValue>,
+    /// Abrasive filament: the filament's own flag, else its material's.
+    pub is_abrasive: bool,
+    /// Days its material stays dry once open.
+    #[serde(skip)]
+    pub dry_after_days: Option<i32>,
+    /// The filament's density, else its material's.
+    #[serde(skip)]
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub density_g_cm3: Option<Decimal>,
+    /// When an open spool is due for drying: its material's days after it
+    /// was last dried or opened. `None` for sealed or used-up spools, and
+    /// materials without a drying reminder. Computed.
+    #[sqlx(skip)]
+    pub dry_by: Option<DateTime<Utc>>,
+    /// `dry_by` has passed. Computed.
+    #[sqlx(skip)]
+    pub needs_drying: bool,
+    /// Metres of filament left, from the density and diameter. Computed.
+    #[sqlx(skip)]
+    pub remaining_length_m: Option<Decimal>,
+}
+
+/// Query-string filters for `GET /api/spools`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SpoolFilter {
+    /// Free text over brand, product, color, label code and notes.
+    pub q: Option<String>,
+    /// Material code, e.g. `PETG`. Matches the exact code.
+    pub material: Option<String>,
+    /// Matches either the material code or its family (`PLA` also finds `PLA-SILK`).
+    pub material_family: Option<String>,
+    pub brand_id: Option<Uuid>,
+    pub location_id: Option<Uuid>,
+    pub status: Option<SpoolStatus>,
+    /// Substring match on color name.
+    pub color: Option<String>,
+    #[serde(default)]
+    pub low_stock: bool,
+    /// Include empty and archived spools. Off by default.
+    #[serde(default)]
+    pub include_empty: bool,
+    /// Only starred spools.
+    #[serde(default)]
+    pub favorite: bool,
+    /// Custom field filters, from `field.<id>=value` in the query string.
+    #[serde(skip)]
+    pub fields: Vec<(Uuid, String)>,
+}
+
+/// `POST /api/spools`. Give either `filament_id` (existing product) or
+/// `filament` (inline new product, e.g. from the URL parser).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateSpool {
+    pub filament_id: Option<Uuid>,
+    pub filament: Option<NewFilament>,
+    pub label_code: Option<String>,
+    pub location_id: Option<Uuid>,
+    #[serde(default = "default_status")]
+    pub status: SpoolStatus,
+    /// Net weight when full, across all `spool_count` spools.
+    pub initial_weight_g: Decimal,
+    /// What's left across all the spools. Defaults to `initial_weight_g`.
+    pub remaining_weight_g: Option<Decimal>,
+    pub tare_weight_g: Option<Decimal>,
+    /// A refill: filament without a spool of its own.
+    #[serde(default)]
+    pub is_refill: bool,
+    /// How many spools of it you have (1 to 999).
+    #[serde(default = "one")]
+    pub spool_count: u32,
+    pub purchase_price: Option<Decimal>,
+    pub currency: Option<String>,
+    pub purchase_date: Option<NaiveDate>,
+    pub vendor: Option<String>,
+    /// Bought (the default), a gift, or another way.
+    #[serde(default)]
+    pub acquisition: AcquisitionKind,
+    #[serde(default)]
+    pub discounted: bool,
+    /// What the discount was. Ignored unless `discounted`.
+    pub discount_note: Option<String>,
+    pub lot_number: Option<String>,
+    pub notes: Option<String>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+pub const MAX_SPOOL_COUNT: u32 = 999;
+
+fn default_status() -> SpoolStatus {
+    SpoolStatus::Sealed
+}
+
+/// `PUT /api/spools/:id`. Replaces the editable fields. Remaining weight is
+/// changed only through the weight endpoint so every change is logged.
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateSpool {
+    pub filament_id: Uuid,
+    pub label_code: Option<String>,
+    pub location_id: Option<Uuid>,
+    pub status: SpoolStatus,
+    pub initial_weight_g: Decimal,
+    pub tare_weight_g: Option<Decimal>,
+    /// A refill: filament without a spool of its own.
+    #[serde(default)]
+    pub is_refill: bool,
+    /// Changing it adds or takes off whole spools of filament, logged as a
+    /// correction.
+    #[serde(default = "one")]
+    pub spool_count: u32,
+    pub purchase_price: Option<Decimal>,
+    pub currency: String,
+    pub purchase_date: Option<NaiveDate>,
+    pub vendor: Option<String>,
+    /// Bought (the default), a gift, or another way.
+    #[serde(default)]
+    pub acquisition: AcquisitionKind,
+    #[serde(default)]
+    pub discounted: bool,
+    /// What the discount was. Ignored unless `discounted`.
+    pub discount_note: Option<String>,
+    pub lot_number: Option<String>,
+    pub last_dried_at: Option<DateTime<Utc>>,
+    pub notes: Option<String>,
+}
+
+/// `POST /api/spools/:id/weight`.
+///
+/// * `print`, `quick_adjust`, `correction`: send `delta_g` (negative = used).
+/// * `weigh_in`: send `gross_reading_g` (scale reading incl. spool); the spool
+///   must have a tare weight.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WeightAdjustment {
+    pub kind: WeightEventKind,
+    pub delta_g: Option<Decimal>,
+    pub gross_reading_g: Option<Decimal>,
+    pub print_name: Option<String>,
+    pub note: Option<String>,
+    /// For a `correction` that undoes an event: that event's id. Undoing a
+    /// print's event puts the print back too.
+    #[serde(default)]
+    pub undoes: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct WeightEvent {
+    pub id: i64,
+    pub spool_id: Uuid,
+    pub kind: WeightEventKind,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub delta_g: Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub weight_after_g: Decimal,
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub gross_reading_g: Option<Decimal>,
+    pub print_name: Option<String>,
+    pub note: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// `POST /api/spools/batch`: one change to several spools.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SpoolBatch {
+    pub ids: Vec<Uuid>,
+    #[serde(flatten)]
+    pub action: BatchAction,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum BatchAction {
+    /// To a location, or none.
+    Move {
+        location_id: Option<Uuid>,
+    },
+    Status {
+        status: SpoolStatus,
+    },
+    Favorite {
+        favorite: bool,
+    },
+    Delete,
+}
+
+/// What a batch did: how many spools changed, and why any didn't.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct BatchResult {
+    pub changed: usize,
+    pub failed: Vec<BatchFailure>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchFailure {
+    pub id: Uuid,
+    pub error: String,
+}

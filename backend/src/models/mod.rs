@@ -1,0 +1,36 @@
+//! Database row types and API request/response DTOs.
+//!
+//! Weights and prices are `Decimal` (Postgres NUMERIC) and serialize as JSON
+//! numbers so the frontend can do arithmetic directly.
+
+mod account;
+mod connection;
+mod custom;
+mod enums;
+mod equipment;
+mod filament;
+mod humidity;
+mod label;
+mod library;
+mod lookups;
+mod photo;
+mod print;
+mod spool;
+mod stats;
+mod tuned;
+
+pub use account::*;
+pub use connection::*;
+pub use custom::*;
+pub use enums::*;
+pub use equipment::*;
+pub use filament::*;
+pub use humidity::*;
+pub use label::*;
+pub use library::*;
+pub use lookups::*;
+pub use photo::*;
+pub use print::*;
+pub use spool::*;
+pub use stats::*;
+pub use tuned::*;

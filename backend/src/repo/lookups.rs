@@ -1,0 +1,634 @@
+use crate::{
+    db::{Db, Tx, insert_ignore, new_id, now, q, upsert},
+    error::{AppError, AppResult},
+    models::{
+        Brand, KnownSpool, Location, LocationShare, Material, NewLocation, NewLocations,
+        NewReusableSpool, ReusableSpool, ShareLocation,
+    },
+};
+use uuid::Uuid;
+
+pub async fn list_brands(pool: &Db) -> AppResult<Vec<Brand>> {
+    Ok(pool
+        .all(q(
+            "SELECT id, name, website FROM brands ORDER BY lower(name)",
+        ))
+        .await?)
+}
+
+/// Finds a brand by case-insensitive name, creating it if needed.
+pub async fn upsert_brand(tx: &mut Tx, name: &str) -> AppResult<Uuid> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("brand_name is required".into()));
+    }
+    let sql = insert_ignore(
+        tx.backend(),
+        "INSERT INTO brands (id, name, created_at, updated_at) VALUES ($1, $2, $3, $3)",
+    );
+    tx.run(q(sql).bind(new_id()).bind(name).bind(now())).await?;
+    Ok(tx
+        .scalar(q("SELECT id FROM brands WHERE lower(name) = lower($1)").bind(name))
+        .await?)
+}
+
+pub(crate) const MATERIAL_SELECT: &str = "SELECT id, code, display_name, family, \
+    density_g_cm3, default_drying_temp_c, default_drying_time_min, is_abrasive, \
+    default_nozzle_temp_min_c, default_nozzle_temp_max_c, default_bed_temp_min_c, \
+    default_bed_temp_max_c, dry_after_days FROM materials";
+
+pub async fn list_materials(pool: &Db) -> AppResult<Vec<Material>> {
+    Ok(pool
+        .all(q(format!("{MATERIAL_SELECT} ORDER BY family, code")))
+        .await?)
+}
+
+/// Changes a material's defaults (admins only, checked by the route).
+pub async fn update_material(
+    pool: &Db,
+    id: Uuid,
+    d: &crate::models::MaterialDefaults,
+) -> AppResult<Material> {
+    let name = d.display_name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("the name can't be empty".into()));
+    }
+    let range = |min: Option<i16>, max: Option<i16>| min.zip(max).is_none_or(|(a, b)| a <= b);
+    if !range(d.default_nozzle_temp_min_c, d.default_nozzle_temp_max_c)
+        || !range(d.default_bed_temp_min_c, d.default_bed_temp_max_c)
+    {
+        return Err(AppError::BadRequest(
+            "a minimum temperature is above its maximum".into(),
+        ));
+    }
+    let n = pool
+        .run(
+            q(r#"
+        UPDATE materials SET display_name = $2, density_g_cm3 = $3,
+            default_drying_temp_c = $4, default_drying_time_min = $5, is_abrasive = $6,
+            default_nozzle_temp_min_c = $7, default_nozzle_temp_max_c = $8,
+            default_bed_temp_min_c = $9, default_bed_temp_max_c = $10,
+            dry_after_days = $11, updated_at = $12
+        WHERE id = $1
+        "#)
+            .bind(id)
+            .bind(name)
+            .bind(d.density_g_cm3)
+            .bind(d.default_drying_temp_c)
+            .bind(d.default_drying_time_min)
+            .bind(d.is_abrasive)
+            .bind(d.default_nozzle_temp_min_c)
+            .bind(d.default_nozzle_temp_max_c)
+            .bind(d.default_bed_temp_min_c)
+            .bind(d.default_bed_temp_max_c)
+            .bind(d.dry_after_days)
+            .bind(now()),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("material"));
+    }
+    pool.opt(q(format!("{MATERIAL_SELECT} WHERE id = $1")).bind(id))
+        .await?
+        .ok_or(AppError::NotFound("material"))
+}
+
+pub async fn material_id_by_code(tx: &mut Tx, code: &str) -> AppResult<Uuid> {
+    tx.scalar_opt(q("SELECT id FROM materials WHERE code = upper($1)").bind(code.trim()))
+        .await?
+        .ok_or_else(|| AppError::BadRequest(format!("unknown material code '{code}'")))
+}
+
+/// Your locations, then the ones shared with you.
+pub async fn list_locations(pool: &Db, me: Uuid) -> AppResult<Vec<Location>> {
+    let mut locations: Vec<Location> = pool
+        .all(
+            q(r#"
+        SELECT l.id, l.name, l.kind, l.description, l.sort_order,
+               CASE WHEN l.owner_id = $1 THEN 'owner' ELSE ls.access END AS access,
+               CASE WHEN l.owner_id = $1 THEN NULL ELSE u.username END AS owner_username,
+               (SELECT count(*) FROM location_shares x WHERE x.location_id = l.id
+                  AND l.owner_id = $1) AS share_count,
+               l.parent_id, l.capacity
+        FROM locations l
+        LEFT JOIN location_shares ls ON ls.location_id = l.id AND ls.user_id = $1
+        LEFT JOIN users u ON u.id = l.owner_id
+        WHERE l.owner_id = $1 OR ls.user_id IS NOT NULL
+        ORDER BY CASE WHEN l.owner_id = $1 THEN 0 ELSE 1 END, u.username, l.sort_order,
+                 lower(l.name)
+        "#)
+            .bind(me),
+        )
+        .await?;
+    // A shared location's parent may not be shared with you: show it at the top.
+    let ids: std::collections::HashSet<Uuid> = locations.iter().map(|l| l.id).collect();
+    for l in &mut locations {
+        if l.parent_id.is_some_and(|p| !ids.contains(&p)) {
+            l.parent_id = None;
+        }
+    }
+    // Rolls in each location, as the dashboard counts them.
+    let rows: Vec<Held> = pool
+        .all(
+            q(r#"
+        SELECT s.location_id, s.spool_count, s.remaining_weight_g, s.initial_weight_g
+        FROM spools s JOIN locations l ON l.id = s.location_id
+        LEFT JOIN location_shares ls ON ls.location_id = l.id AND ls.user_id = $1
+        WHERE (l.owner_id = $1 OR ls.user_id IS NOT NULL)
+          AND s.status NOT IN ('empty', 'archived')
+        "#)
+            .bind(me),
+        )
+        .await?;
+    let mut here: std::collections::HashMap<Uuid, u32> = std::collections::HashMap::new();
+    for h in rows {
+        let count = u32::try_from(h.spool_count).unwrap_or(1).max(1);
+        let per = super::spools::per_spool(h.initial_weight_g, count);
+        *here.entry(h.location_id).or_default() +=
+            super::spools::spools_left(h.remaining_weight_g, per, count);
+    }
+    for l in &mut locations {
+        l.spools_here = here.get(&l.id).copied().unwrap_or(0);
+    }
+    Ok(locations)
+}
+
+/// A spool entry in a location, for counting what it holds.
+#[derive(sqlx::FromRow)]
+struct Held {
+    location_id: Uuid,
+    spool_count: i32,
+    #[sqlx(try_from = "crate::db::Dec")]
+    remaining_weight_g: rust_decimal::Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
+    initial_weight_g: rust_decimal::Decimal,
+}
+
+/// The deepest a location can sit inside others.
+const MAX_DEPTH: usize = 8;
+
+/// Checks a new parent for `id` (None for a new location): yours, and not the
+/// location itself or one inside it.
+async fn check_parent(pool: &Db, me: Uuid, id: Option<Uuid>, parent: Uuid) -> AppResult<()> {
+    let mine: Vec<(Uuid, Option<Uuid>)> = pool
+        .all(q("SELECT id, parent_id FROM locations WHERE owner_id = $1").bind(me))
+        .await?;
+    let parents: std::collections::HashMap<Uuid, Option<Uuid>> = mine.into_iter().collect();
+    if !parents.contains_key(&parent) {
+        return Err(AppError::BadRequest(
+            "Pick one of your own locations to put it in.".into(),
+        ));
+    }
+    let mut at = Some(parent);
+    let mut depth = 1;
+    while let Some(p) = at {
+        if Some(p) == id {
+            return Err(AppError::BadRequest(
+                "A location can't go inside itself or a location inside it.".into(),
+            ));
+        }
+        depth += 1;
+        if depth > MAX_DEPTH {
+            return Err(AppError::BadRequest(format!(
+                "Locations go at most {MAX_DEPTH} deep."
+            )));
+        }
+        at = parents.get(&p).copied().flatten();
+    }
+    Ok(())
+}
+
+fn check_capacity(capacity: Option<i32>) -> AppResult<()> {
+    if capacity.is_some_and(|c| !(1..=10_000).contains(&c)) {
+        return Err(AppError::BadRequest(
+            "A location holds between 1 and 10000 spools, or leave it empty.".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub async fn get_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Location> {
+    list_locations(pool, me)
+        .await?
+        .into_iter()
+        .find(|l| l.id == id)
+        .ok_or(AppError::NotFound("location"))
+}
+
+/// The owner of a location you can add spools to: your own, or one shared
+/// with you to edit.
+pub async fn editable_location_owner(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Uuid> {
+    pool.scalar_opt(
+        q(r#"
+        SELECT l.owner_id FROM locations l
+        WHERE l.id = $1 AND l.owner_id IS NOT NULL AND (l.owner_id = $2 OR EXISTS (
+            SELECT 1 FROM location_shares s
+            WHERE s.location_id = l.id AND s.user_id = $2 AND s.access = 'edit'))
+        "#)
+        .bind(id)
+        .bind(me),
+    )
+    .await?
+    .ok_or_else(|| AppError::BadRequest("You can't put spools in that location.".into()))
+}
+
+pub async fn create_location(pool: &Db, me: Uuid, input: NewLocation) -> AppResult<Location> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("name is required".into()));
+    }
+    check_capacity(input.capacity)?;
+    if let Some(parent) = input.parent_id {
+        check_parent(pool, me, None, parent).await?;
+    }
+    let id = new_id();
+    pool.run(
+        q(r#"
+        INSERT INTO locations
+            (id, owner_id, name, kind, description, sort_order, created_at, updated_at,
+             parent_id, capacity)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
+        "#)
+        .bind(id)
+        .bind(me)
+        .bind(name)
+        .bind(input.kind)
+        .bind(input.description)
+        .bind(input.sort_order)
+        .bind(now())
+        .bind(input.parent_id)
+        .bind(input.capacity),
+    )
+    .await?;
+    get_location(pool, me, id).await
+}
+
+/// The most locations one batch adds.
+pub const MAX_BATCH: i32 = 100;
+
+/// The names a batch gives its locations, in order.
+pub fn batch_names(name: &str, start: i32, count: i32) -> Vec<String> {
+    (0..count)
+        .map(|i| format!("{name} {}", start + i))
+        .collect()
+}
+
+/// Adds numbered locations ("Dry box 1", "Dry box 2" and so on) in one go,
+/// all or none, skipping a name you already have. Each comes after the one
+/// before it in the order.
+pub async fn create_locations(
+    pool: &Db,
+    me: Uuid,
+    input: NewLocations,
+) -> AppResult<Vec<Location>> {
+    let base = input.location;
+    let name = base.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("name is required".into()));
+    }
+    if !(1..=MAX_BATCH).contains(&input.count) {
+        return Err(AppError::BadRequest(format!(
+            "Add between 1 and {MAX_BATCH} locations at a time."
+        )));
+    }
+    let start = input.start.unwrap_or(1);
+    if !(0..=1_000_000).contains(&start) {
+        return Err(AppError::BadRequest("Start at a number from 0 up.".into()));
+    }
+    check_capacity(base.capacity)?;
+    if let Some(parent) = base.parent_id {
+        check_parent(pool, me, None, parent).await?;
+    }
+    let taken: std::collections::HashSet<String> = pool
+        .column::<String>(q("SELECT name FROM locations WHERE owner_id = $1").bind(me))
+        .await?
+        .into_iter()
+        .map(|n| n.to_lowercase())
+        .collect();
+    let description = base
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty());
+    let mut ids = Vec::new();
+    let at = now();
+    let mut tx = pool.begin().await?;
+    for (i, n) in batch_names(name, start, input.count)
+        .into_iter()
+        .enumerate()
+    {
+        if taken.contains(&n.to_lowercase()) {
+            continue;
+        }
+        let id = new_id();
+        tx.run(
+            q(r#"
+            INSERT INTO locations
+                (id, owner_id, name, kind, description, sort_order, created_at, updated_at,
+                 parent_id, capacity)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
+            "#)
+            .bind(id)
+            .bind(me)
+            .bind(&n)
+            .bind(base.kind)
+            .bind(description)
+            .bind(base.sort_order.saturating_add(i as i32))
+            .bind(at)
+            .bind(base.parent_id)
+            .bind(base.capacity),
+        )
+        .await?;
+        ids.push(id);
+    }
+    if ids.is_empty() {
+        return Err(AppError::Conflict(
+            "You already have locations with all of those names.".into(),
+        ));
+    }
+    tx.commit().await?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        out.push(get_location(pool, me, id).await?);
+    }
+    Ok(out)
+}
+
+pub async fn delete_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    own_location(pool, me, id).await?;
+    let mut tx = pool.begin().await?;
+    // What was inside moves up to where the location was.
+    let parent: Option<Uuid> = tx
+        .scalar(q("SELECT parent_id FROM locations WHERE id = $1").bind(id))
+        .await?;
+    tx.run(
+        q("UPDATE locations SET parent_id = $2 WHERE parent_id = $1 AND owner_id = $3")
+            .bind(id)
+            .bind(parent)
+            .bind(me),
+    )
+    .await?;
+    tx.run(
+        q("DELETE FROM locations WHERE id = $1 AND owner_id = $2")
+            .bind(id)
+            .bind(me),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn update_location(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    input: NewLocation,
+) -> AppResult<Location> {
+    let name = input.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("name is required".into()));
+    }
+    check_capacity(input.capacity)?;
+    if let Some(parent) = input.parent_id {
+        check_parent(pool, me, Some(id), parent).await?;
+    }
+    let n = pool
+        .run(
+            q(r#"
+        UPDATE locations SET name = $3, kind = $4, description = $5, sort_order = $6,
+                             updated_at = $7, parent_id = $8, capacity = $9
+        WHERE id = $1 AND owner_id = $2
+        "#)
+            .bind(id)
+            .bind(me)
+            .bind(name)
+            .bind(input.kind)
+            .bind(crate::models::trim_opt(input.description))
+            .bind(input.sort_order)
+            .bind(now())
+            .bind(input.parent_id)
+            .bind(input.capacity),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("location"));
+    }
+    get_location(pool, me, id).await
+}
+
+async fn own_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    let mine: bool = pool
+        .scalar(
+            q("SELECT EXISTS (SELECT 1 FROM locations WHERE id = $1 AND owner_id = $2)")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    if !mine {
+        return Err(AppError::NotFound("location"));
+    }
+    Ok(())
+}
+
+/// Who your location is shared with.
+pub async fn list_shares(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<LocationShare>> {
+    own_location(pool, me, id).await?;
+    Ok(pool
+        .all(
+            q(r#"
+        SELECT s.user_id, u.username, s.access
+        FROM location_shares s JOIN users u ON u.id = s.user_id
+        WHERE s.location_id = $1
+        ORDER BY lower(u.username)
+        "#)
+            .bind(id),
+        )
+        .await?)
+}
+
+/// Shares your location with an account, or changes its access.
+pub async fn share(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    input: ShareLocation,
+) -> AppResult<Vec<LocationShare>> {
+    own_location(pool, me, id).await?;
+    let user: Uuid = pool
+        .scalar_opt(
+            q("SELECT id FROM users WHERE lower(username) = lower($1)").bind(input.username.trim()),
+        )
+        .await?
+        .ok_or_else(|| {
+            AppError::BadRequest(format!(
+                "There's no account called {}.",
+                input.username.trim()
+            ))
+        })?;
+    if user == me {
+        return Err(AppError::BadRequest("That's your own account.".into()));
+    }
+    let sql = upsert(
+        pool.backend(),
+        "INSERT INTO location_shares (location_id, user_id, access, created_at) \
+         VALUES ($1, $2, $3, $4)",
+        "location_id, user_id",
+        &["access"],
+    );
+    pool.run(q(sql).bind(id).bind(user).bind(input.access).bind(now()))
+        .await?;
+    list_shares(pool, me, id).await
+}
+
+/// Stops sharing your location with an account. The account can also
+/// leave a location shared with it (`user` = itself).
+pub async fn unshare(pool: &Db, me: Uuid, id: Uuid, user: Uuid) -> AppResult<()> {
+    let n = pool
+        .run(
+            q(r#"
+        DELETE FROM location_shares
+        WHERE location_id = $1 AND user_id = $2
+          AND ($2 = $3 OR EXISTS (SELECT 1 FROM locations l
+                                   WHERE l.id = $1 AND l.owner_id = $3))
+        "#)
+            .bind(id)
+            .bind(user)
+            .bind(me),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("share"));
+    }
+    Ok(())
+}
+
+// -----------------------------------------------------------------------------
+// Reusable spools
+// -----------------------------------------------------------------------------
+
+pub async fn list_reusable_spools(pool: &Db) -> AppResult<Vec<ReusableSpool>> {
+    Ok(pool
+        .all(q(
+            "SELECT id, name, weight_g FROM reusable_spools ORDER BY lower(name)",
+        ))
+        .await?)
+}
+
+fn check_reusable(r: &NewReusableSpool) -> AppResult<(String, rust_decimal::Decimal)> {
+    let name = r.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("the name can't be empty".into()));
+    }
+    if name.chars().count() > 200 {
+        return Err(AppError::BadRequest("the name is too long".into()));
+    }
+    if r.weight_g.is_sign_negative() || r.weight_g > rust_decimal::Decimal::from(10_000) {
+        return Err(AppError::BadRequest(
+            "the weight must be between 0 and 10,000 g".into(),
+        ));
+    }
+    Ok((name.to_string(), r.weight_g.round_dp(1)))
+}
+
+async fn name_taken(pool: &Db, name: &str, other_than: Option<Uuid>) -> AppResult<()> {
+    let taken: bool = pool
+        .scalar(
+            q(
+                "SELECT EXISTS (SELECT 1 FROM reusable_spools WHERE lower(name) = lower($1) \
+               AND ($2 IS NULL OR id <> $2))",
+            )
+            .bind(name)
+            .bind(other_than),
+        )
+        .await?;
+    if taken {
+        return Err(AppError::Conflict(format!(
+            "There's already a reusable spool called {name}."
+        )));
+    }
+    Ok(())
+}
+
+pub async fn create_reusable_spool(pool: &Db, r: &NewReusableSpool) -> AppResult<ReusableSpool> {
+    let (name, weight) = check_reusable(r)?;
+    name_taken(pool, &name, None).await?;
+    let id = new_id();
+    pool.run(
+        q(
+            "INSERT INTO reusable_spools (id, name, weight_g, created_at, updated_at) \
+           VALUES ($1, $2, $3, $4, $4)",
+        )
+        .bind(id)
+        .bind(&name)
+        .bind(weight)
+        .bind(now()),
+    )
+    .await?;
+    Ok(ReusableSpool {
+        id,
+        name,
+        weight_g: weight,
+    })
+}
+
+pub async fn update_reusable_spool(
+    pool: &Db,
+    id: Uuid,
+    r: &NewReusableSpool,
+) -> AppResult<ReusableSpool> {
+    let (name, weight) = check_reusable(r)?;
+    name_taken(pool, &name, Some(id)).await?;
+    let n = pool
+        .run(
+            q("UPDATE reusable_spools SET name = $2, weight_g = $3, updated_at = $4 WHERE id = $1")
+                .bind(id)
+                .bind(&name)
+                .bind(weight)
+                .bind(now()),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("reusable spool"));
+    }
+    Ok(ReusableSpool {
+        id,
+        name,
+        weight_g: weight,
+    })
+}
+
+pub async fn delete_reusable_spool(pool: &Db, id: Uuid) -> AppResult<()> {
+    let n = pool
+        .run(q("DELETE FROM reusable_spools WHERE id = $1").bind(id))
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("reusable spool"));
+    }
+    Ok(())
+}
+
+/// Empty spool weights by brand and product, from spoolz
+/// (github.com/jtrmal/spoolz, public domain). `scripts/spoolz.py` rebuilds
+/// `data/spoolz.json` from a spoolz checkout.
+pub fn known_spools() -> &'static [KnownSpool] {
+    static KNOWN: std::sync::LazyLock<Vec<KnownSpool>> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../data/spoolz.json")).unwrap_or_default()
+    });
+    &KNOWN
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal::Decimal;
+
+    #[test]
+    fn spoolz_list_is_built_in() {
+        let all = known_spools();
+        assert!(all.len() > 50, "only {} spools", all.len());
+        assert!(
+            all.iter()
+                .all(|s| s.weight_g > Decimal::ZERO && !s.name.is_empty())
+        );
+    }
+}

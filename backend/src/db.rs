@@ -1,0 +1,934 @@
+//! The database layer. Rollcall runs on PostgreSQL, SQLite, or MySQL/MariaDB,
+//! picked by the scheme of `DATABASE_URL`.
+//!
+//! Queries are plain SQL that all three understand, written once with
+//! PostgreSQL-style `$1` placeholders. SQLite reads those as they are; for
+//! MySQL they are rewritten to `?` with the values reordered to match. Values
+//! are collected as [`Arg`]s and bound with each driver's own types, and rows
+//! decode through `sqlx::FromRow`, so one struct serves all three.
+//!
+//! Each database has its own migrations in `migrations/<backend>/`.
+
+use anyhow::{Context, Result, bail};
+use chrono::{DateTime, NaiveDate, SubsecRound, Utc};
+use rust_decimal::{Decimal, prelude::FromPrimitive};
+use sqlx::{
+    Arguments, Database, Decode, FromRow, MySql, MySqlPool, PgPool, Postgres, Sqlite, SqlitePool,
+    Type, TypeInfo, ValueRef,
+    error::BoxDynError,
+    mysql::{MySqlArguments, MySqlConnectOptions, MySqlPoolOptions, MySqlRow},
+    postgres::{PgArguments, PgPoolOptions, PgRow},
+    sqlite::{
+        SqliteArguments, SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteRow,
+        SqliteSynchronous,
+    },
+    types::Json,
+};
+use std::{borrow::Cow, str::FromStr, time::Duration};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    Postgres,
+    Sqlite,
+    MySql,
+}
+
+impl Backend {
+    pub fn from_url(url: &str) -> Result<Self> {
+        let scheme = url.split_once(':').map(|(s, _)| s).unwrap_or_default();
+        Ok(match scheme.to_ascii_lowercase().as_str() {
+            "postgres" | "postgresql" => Self::Postgres,
+            "sqlite" => Self::Sqlite,
+            "mysql" | "mariadb" => Self::MySql,
+            _ => bail!(
+                "DATABASE_URL must start with postgres://, mysql://, mariadb:// or sqlite:// \
+                 (got {scheme:?})"
+            ),
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Postgres => "PostgreSQL",
+            Self::Sqlite => "SQLite",
+            Self::MySql => "MySQL/MariaDB",
+        }
+    }
+}
+
+/// A connection pool for whichever database `DATABASE_URL` names.
+#[derive(Clone, Debug)]
+pub enum Db {
+    Pg(PgPool),
+    Sqlite(SqlitePool),
+    MySql(MySqlPool),
+}
+
+pub async fn connect(database_url: &str) -> Result<Db> {
+    let backend = Backend::from_url(database_url)?;
+    let ctx = || format!("connecting to {}", backend.name());
+    Ok(match backend {
+        Backend::Postgres => Db::Pg(
+            PgPoolOptions::new()
+                .max_connections(10)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect(database_url)
+                .await
+                .with_context(ctx)?,
+        ),
+        Backend::Sqlite => {
+            let opts = SqliteConnectOptions::from_str(database_url)
+                .with_context(ctx)?
+                .create_if_missing(true)
+                .foreign_keys(true)
+                .journal_mode(SqliteJournalMode::Wal)
+                .synchronous(SqliteSynchronous::Normal)
+                .busy_timeout(Duration::from_secs(10));
+            Db::Sqlite(
+                SqlitePoolOptions::new()
+                    .max_connections(5)
+                    .acquire_timeout(Duration::from_secs(10))
+                    .connect_with(opts)
+                    .await
+                    .with_context(ctx)?,
+            )
+        }
+        Backend::MySql => {
+            let url = match database_url.strip_prefix("mariadb:") {
+                Some(rest) => Cow::Owned(format!("mysql:{rest}")),
+                None => Cow::Borrowed(database_url),
+            };
+            let opts = MySqlConnectOptions::from_str(&url)
+                .with_context(ctx)?
+                .charset("utf8mb4")
+                .timezone(Some("+00:00".into()));
+            Db::MySql(
+                MySqlPoolOptions::new()
+                    .max_connections(10)
+                    .acquire_timeout(Duration::from_secs(5))
+                    .connect_with(opts)
+                    .await
+                    .with_context(ctx)?,
+            )
+        }
+    })
+}
+
+/// Applies the SQL files in `migrations/<backend>`, embedded at compile time.
+pub async fn migrate(db: &Db) -> Result<()> {
+    let res = match db {
+        Db::Pg(p) => sqlx::migrate!("./migrations/postgres").run(p).await,
+        Db::Sqlite(p) => sqlx::migrate!("./migrations/sqlite").run(p).await,
+        Db::MySql(p) => sqlx::migrate!("./migrations/mysql").run(p).await,
+    };
+    res.context("running database migrations")
+}
+
+/// The current time, at the microsecond precision all three databases keep.
+pub fn now() -> DateTime<Utc> {
+    Utc::now().trunc_subsecs(6)
+}
+
+/// A new primary key. Time-ordered, like PostgreSQL's `uuidv7()`.
+pub fn new_id() -> Uuid {
+    Uuid::now_v7()
+}
+
+// -----------------------------------------------------------------------------
+// Queries and their values
+// -----------------------------------------------------------------------------
+
+/// One bound value. `None` binds SQL NULL of that type.
+#[derive(Debug, Clone)]
+pub enum Arg {
+    Uuid(Option<Uuid>),
+    Text(Option<String>),
+    Bool(Option<bool>),
+    I16(Option<i16>),
+    I32(Option<i32>),
+    I64(Option<i64>),
+    Dec(Option<Decimal>),
+    Time(Option<DateTime<Utc>>),
+    Date(Option<NaiveDate>),
+    Json(Option<serde_json::Value>),
+    Bytes(Option<Vec<u8>>),
+}
+
+macro_rules! arg_from {
+    ($($t:ty => $v:ident),* $(,)?) => {$(
+        impl From<$t> for Arg {
+            fn from(v: $t) -> Self { Arg::$v(Some(v.into())) }
+        }
+        impl From<Option<$t>> for Arg {
+            fn from(v: Option<$t>) -> Self { Arg::$v(v.map(Into::into)) }
+        }
+        impl From<&Option<$t>> for Arg {
+            fn from(v: &Option<$t>) -> Self { Arg::$v(v.clone().map(Into::into)) }
+        }
+    )*};
+}
+arg_from! {
+    Uuid => Uuid,
+    String => Text,
+    bool => Bool,
+    i16 => I16,
+    i32 => I32,
+    i64 => I64,
+    Decimal => Dec,
+    DateTime<Utc> => Time,
+    NaiveDate => Date,
+    serde_json::Value => Json,
+    Vec<u8> => Bytes,
+}
+
+impl From<&str> for Arg {
+    fn from(v: &str) -> Self {
+        Arg::Text(Some(v.to_string()))
+    }
+}
+impl From<Option<&str>> for Arg {
+    fn from(v: Option<&str>) -> Self {
+        Arg::Text(v.map(str::to_string))
+    }
+}
+impl From<&String> for Arg {
+    fn from(v: &String) -> Self {
+        Arg::Text(Some(v.clone()))
+    }
+}
+impl From<&[u8]> for Arg {
+    fn from(v: &[u8]) -> Self {
+        Arg::Bytes(Some(v.to_vec()))
+    }
+}
+
+/// A column's type, for reading rows column by column ([`Db::rows`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Uuid,
+    Text,
+    Bool,
+    I16,
+    I32,
+    I64,
+    Dec,
+    Time,
+    Date,
+    Json,
+    Bytes,
+}
+
+/// Reads a row's columns into [`Arg`]s, one per kind.
+trait ReadArgs {
+    fn read_args(&self, kinds: &[Kind]) -> Result<Vec<Arg>, sqlx::Error>;
+}
+
+fn int<T: TryFrom<i64>>(i: usize, v: Option<i64>) -> Result<Option<T>, sqlx::Error> {
+    v.map(|v| {
+        T::try_from(v).map_err(|_| sqlx::Error::ColumnDecode {
+            index: i.to_string(),
+            source: format!("{v} is out of range").into(),
+        })
+    })
+    .transpose()
+}
+
+fn json_text(i: usize, v: Option<String>) -> Result<Option<serde_json::Value>, sqlx::Error> {
+    v.map(|t| {
+        serde_json::from_str(&t).map_err(|e| sqlx::Error::ColumnDecode {
+            index: i.to_string(),
+            source: Box::new(e),
+        })
+    })
+    .transpose()
+}
+
+impl ReadArgs for PgRow {
+    fn read_args(&self, kinds: &[Kind]) -> Result<Vec<Arg>, sqlx::Error> {
+        use sqlx::Row as _;
+        kinds
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                Ok(match k {
+                    Kind::Uuid => Arg::Uuid(self.try_get(i)?),
+                    Kind::Text => Arg::Text(self.try_get(i)?),
+                    Kind::Bool => Arg::Bool(self.try_get(i)?),
+                    Kind::I16 => Arg::I16(self.try_get(i)?),
+                    Kind::I32 => Arg::I32(self.try_get(i)?),
+                    Kind::I64 => Arg::I64(self.try_get(i)?),
+                    Kind::Dec => Arg::Dec(self.try_get(i)?),
+                    Kind::Time => Arg::Time(self.try_get(i)?),
+                    Kind::Date => Arg::Date(self.try_get(i)?),
+                    Kind::Json => Arg::Json(
+                        self.try_get::<Option<Json<serde_json::Value>>, _>(i)?
+                            .map(|j| j.0),
+                    ),
+                    Kind::Bytes => Arg::Bytes(self.try_get(i)?),
+                })
+            })
+            .collect()
+    }
+}
+
+impl ReadArgs for SqliteRow {
+    fn read_args(&self, kinds: &[Kind]) -> Result<Vec<Arg>, sqlx::Error> {
+        use sqlx::Row as _;
+        kinds
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                Ok(match k {
+                    Kind::Uuid => Arg::Uuid(self.try_get(i)?),
+                    Kind::Text => Arg::Text(self.try_get(i)?),
+                    Kind::Bool => Arg::Bool(self.try_get(i)?),
+                    Kind::I16 => Arg::I16(int(i, self.try_get(i)?)?),
+                    Kind::I32 => Arg::I32(int(i, self.try_get(i)?)?),
+                    Kind::I64 => Arg::I64(self.try_get(i)?),
+                    Kind::Dec => Arg::Dec(self.try_get::<OptDec, _>(i)?.0),
+                    Kind::Time => Arg::Time(self.try_get(i)?),
+                    Kind::Date => Arg::Date(self.try_get(i)?),
+                    Kind::Json => Arg::Json(json_text(i, self.try_get(i)?)?),
+                    Kind::Bytes => Arg::Bytes(self.try_get(i)?),
+                })
+            })
+            .collect()
+    }
+}
+
+impl ReadArgs for MySqlRow {
+    fn read_args(&self, kinds: &[Kind]) -> Result<Vec<Arg>, sqlx::Error> {
+        use sqlx::Row as _;
+        kinds
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                Ok(match k {
+                    Kind::Uuid => Arg::Uuid(self.try_get(i)?),
+                    Kind::Text => Arg::Text(self.try_get(i)?),
+                    Kind::Bool => Arg::Bool(self.try_get(i)?),
+                    Kind::I16 => Arg::I16(int(i, self.try_get(i)?)?),
+                    Kind::I32 => Arg::I32(int(i, self.try_get(i)?)?),
+                    Kind::I64 => Arg::I64(self.try_get(i)?),
+                    Kind::Dec => Arg::Dec(self.try_get(i)?),
+                    Kind::Time => Arg::Time(self.try_get(i)?),
+                    Kind::Date => Arg::Date(self.try_get(i)?),
+                    Kind::Json => Arg::Json(
+                        self.try_get::<Option<Json<serde_json::Value>>, _>(i)?
+                            .map(|j| j.0),
+                    ),
+                    Kind::Bytes => Arg::Bytes(self.try_get(i)?),
+                })
+            })
+            .collect()
+    }
+}
+
+/// SQL plus its values. Build with [`q`] and [`Query::bind`].
+#[derive(Debug, Clone)]
+pub struct Query {
+    sql: Cow<'static, str>,
+    args: Vec<Arg>,
+}
+
+pub fn q(sql: impl Into<Cow<'static, str>>) -> Query {
+    Query {
+        sql: sql.into(),
+        args: Vec::new(),
+    }
+}
+
+impl Query {
+    /// Binds the next placeholder (`$1`, then `$2`, ...).
+    pub fn bind(mut self, v: impl Into<Arg>) -> Self {
+        self.args.push(v.into());
+        self
+    }
+
+    fn pg(&self) -> Result<(&str, PgArguments), sqlx::Error> {
+        let mut out = PgArguments::default();
+        for a in &self.args {
+            let r = match a.clone() {
+                Arg::Uuid(v) => out.add(v),
+                Arg::Text(v) => out.add(v),
+                Arg::Bool(v) => out.add(v),
+                Arg::I16(v) => out.add(v),
+                Arg::I32(v) => out.add(v),
+                Arg::I64(v) => out.add(v),
+                Arg::Dec(v) => out.add(v),
+                Arg::Time(v) => out.add(v),
+                Arg::Date(v) => out.add(v),
+                Arg::Json(v) => out.add(v.map(Json)),
+                Arg::Bytes(v) => out.add(v),
+            };
+            r.map_err(sqlx::Error::Encode)?;
+        }
+        Ok((&self.sql, out))
+    }
+
+    fn sqlite(&self) -> Result<(&str, SqliteArguments<'static>), sqlx::Error> {
+        let mut out = SqliteArguments::default();
+        for a in &self.args {
+            let r = match a.clone() {
+                Arg::Uuid(v) => out.add(v),
+                Arg::Text(v) => out.add(v),
+                Arg::Bool(v) => out.add(v),
+                Arg::I16(v) => out.add(v),
+                Arg::I32(v) => out.add(v),
+                Arg::I64(v) => out.add(v),
+                // SQLite has no decimal type; NUMERIC columns keep REAL values.
+                Arg::Dec(v) => out.add(v.map(|d| f64::try_from(d).unwrap_or_default())),
+                Arg::Time(v) => out.add(v),
+                Arg::Date(v) => out.add(v),
+                Arg::Json(v) => out.add(v.map(Json)),
+                Arg::Bytes(v) => out.add(v),
+            };
+            r.map_err(sqlx::Error::Encode)?;
+        }
+        Ok((&self.sql, out))
+    }
+
+    /// MySQL only knows `?`: each `$N` becomes `?` and its value is bound in
+    /// that position, repeated as often as the placeholder is.
+    fn mysql(&self) -> Result<(String, MySqlArguments), sqlx::Error> {
+        let mut sql = String::with_capacity(self.sql.len());
+        let mut order = Vec::new();
+        let mut chars = self.sql.char_indices().peekable();
+        while let Some((_, c)) = chars.next() {
+            if c == '$' && chars.peek().is_some_and(|(_, d)| d.is_ascii_digit()) {
+                let mut n = 0usize;
+                while let Some((_, d)) = chars.peek().filter(|(_, d)| d.is_ascii_digit()) {
+                    n = n * 10 + d.to_digit(10).unwrap_or(0) as usize;
+                    chars.next();
+                }
+                order.push(n);
+                sql.push('?');
+            } else {
+                sql.push(c);
+            }
+        }
+        let mut out = MySqlArguments::default();
+        for n in order {
+            let a = self
+                .args
+                .get(n.wrapping_sub(1))
+                .ok_or_else(|| sqlx::Error::Protocol(format!("no value bound for ${n}")))?;
+            let r = match a.clone() {
+                Arg::Uuid(v) => out.add(v),
+                Arg::Text(v) => out.add(v),
+                Arg::Bool(v) => out.add(v),
+                Arg::I16(v) => out.add(v),
+                Arg::I32(v) => out.add(v),
+                Arg::I64(v) => out.add(v),
+                Arg::Dec(v) => out.add(v),
+                Arg::Time(v) => out.add(v),
+                Arg::Date(v) => out.add(v),
+                Arg::Json(v) => out.add(v.map(Json)),
+                Arg::Bytes(v) => out.add(v),
+            };
+            r.map_err(sqlx::Error::Encode)?;
+        }
+        Ok((sql, out))
+    }
+}
+
+/// A row type every backend can decode.
+pub trait Row:
+    Send
+    + Unpin
+    + for<'r> FromRow<'r, PgRow>
+    + for<'r> FromRow<'r, SqliteRow>
+    + for<'r> FromRow<'r, MySqlRow>
+{
+}
+impl<T> Row for T where
+    T: Send
+        + Unpin
+        + for<'r> FromRow<'r, PgRow>
+        + for<'r> FromRow<'r, SqliteRow>
+        + for<'r> FromRow<'r, MySqlRow>
+{
+}
+
+/// A single value every backend can decode.
+pub trait Scalar:
+    Send
+    + Unpin
+    + Type<Postgres>
+    + Type<Sqlite>
+    + Type<MySql>
+    + for<'r> Decode<'r, Postgres>
+    + for<'r> Decode<'r, Sqlite>
+    + for<'r> Decode<'r, MySql>
+{
+}
+impl<T> Scalar for T where
+    T: Send
+        + Unpin
+        + Type<Postgres>
+        + Type<Sqlite>
+        + Type<MySql>
+        + for<'r> Decode<'r, Postgres>
+        + for<'r> Decode<'r, Sqlite>
+        + for<'r> Decode<'r, MySql>
+{
+}
+
+/// Runs `$body` with `$ex` bound to the right executor and `$sql`/`$args`
+/// prepared for that driver. The body is compiled once per backend.
+macro_rules! dispatch {
+    ($target:expr, $query:expr, |$ex:ident, $sql:ident, $args:ident| $body:expr) => {
+        match $target {
+            Target::Pg($ex) => {
+                let ($sql, $args) = $query.pg()?;
+                $body
+            }
+            Target::Sqlite($ex) => {
+                let ($sql, $args) = $query.sqlite()?;
+                $body
+            }
+            Target::MySql($ex) => {
+                let (sql, $args) = $query.mysql()?;
+                let $sql = sql.as_str();
+                $body
+            }
+        }
+    };
+}
+
+/// Where a query runs: a pool or an open transaction.
+enum Target<'a> {
+    Pg(&'a mut sqlx::PgConnection),
+    Sqlite(&'a mut sqlx::SqliteConnection),
+    MySql(&'a mut sqlx::MySqlConnection),
+}
+
+macro_rules! query_methods {
+    () => {
+        /// All matching rows.
+        pub async fn all<T: Row>(&mut self, query: Query) -> Result<Vec<T>, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                sqlx::query_as_with::<_, T, _>(sql, args)
+                    .fetch_all(ex)
+                    .await
+            })
+        }
+
+        /// Exactly one row; `RowNotFound` if there is none.
+        pub async fn one<T: Row>(&mut self, query: Query) -> Result<T, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                sqlx::query_as_with::<_, T, _>(sql, args)
+                    .fetch_one(ex)
+                    .await
+            })
+        }
+
+        /// The first row, if any.
+        pub async fn opt<T: Row>(&mut self, query: Query) -> Result<Option<T>, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                sqlx::query_as_with::<_, T, _>(sql, args)
+                    .fetch_optional(ex)
+                    .await
+            })
+        }
+
+        /// The first column of the one row.
+        pub async fn scalar<T: Scalar>(&mut self, query: Query) -> Result<T, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                sqlx::query_scalar_with::<_, T, _>(sql, args)
+                    .fetch_one(ex)
+                    .await
+            })
+        }
+
+        /// The first column of the first row, if there is a row.
+        pub async fn scalar_opt<T: Scalar>(
+            &mut self,
+            query: Query,
+        ) -> Result<Option<T>, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                sqlx::query_scalar_with::<_, T, _>(sql, args)
+                    .fetch_optional(ex)
+                    .await
+            })
+        }
+
+        /// The first column of every row.
+        pub async fn column<T: Scalar>(&mut self, query: Query) -> Result<Vec<T>, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                sqlx::query_scalar_with::<_, T, _>(sql, args)
+                    .fetch_all(ex)
+                    .await
+            })
+        }
+
+        /// Every row as one value per column, read as `kinds` says. For
+        /// copying tables whole, as backups do.
+        pub async fn rows(
+            &mut self,
+            query: Query,
+            kinds: &[Kind],
+        ) -> Result<Vec<Vec<Arg>>, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                let rows = sqlx::query_with(sql, args).fetch_all(ex).await?;
+                rows.iter().map(|r| ReadArgs::read_args(r, kinds)).collect()
+            })
+        }
+
+        /// Runs a statement and returns how many rows it changed.
+        pub async fn run(&mut self, query: Query) -> Result<u64, sqlx::Error> {
+            let mut conn = self.target().await?;
+            dispatch!(conn.get(), query, |ex, sql, args| {
+                sqlx::query_with(sql, args)
+                    .execute(ex)
+                    .await
+                    .map(|r| r.rows_affected())
+            })
+        }
+    };
+}
+
+/// A connection checked out of a pool for one query, or borrowed from a
+/// transaction.
+enum Conn<'a> {
+    Pg(sqlx::pool::PoolConnection<Postgres>),
+    Sqlite(sqlx::pool::PoolConnection<Sqlite>),
+    MySql(sqlx::pool::PoolConnection<MySql>),
+    Borrowed(Target<'a>),
+}
+
+impl<'a> Conn<'a> {
+    fn get(&mut self) -> Target<'_> {
+        match self {
+            Conn::Pg(c) => Target::Pg(c),
+            Conn::Sqlite(c) => Target::Sqlite(c),
+            Conn::MySql(c) => Target::MySql(c),
+            Conn::Borrowed(Target::Pg(c)) => Target::Pg(c),
+            Conn::Borrowed(Target::Sqlite(c)) => Target::Sqlite(c),
+            Conn::Borrowed(Target::MySql(c)) => Target::MySql(c),
+        }
+    }
+}
+
+/// `&Db` runs each query on a pooled connection.
+pub struct PoolRef<'a>(&'a Db);
+
+impl PoolRef<'_> {
+    async fn target(&mut self) -> Result<Conn<'static>, sqlx::Error> {
+        Ok(match self.0 {
+            Db::Pg(p) => Conn::Pg(p.acquire().await?),
+            Db::Sqlite(p) => Conn::Sqlite(p.acquire().await?),
+            Db::MySql(p) => Conn::MySql(p.acquire().await?),
+        })
+    }
+    query_methods!();
+}
+
+impl Db {
+    pub fn backend(&self) -> Backend {
+        match self {
+            Db::Pg(_) => Backend::Postgres,
+            Db::Sqlite(_) => Backend::Sqlite,
+            Db::MySql(_) => Backend::MySql,
+        }
+    }
+
+    pub async fn begin(&self) -> Result<Tx, sqlx::Error> {
+        Ok(match self {
+            Db::Pg(p) => Tx::Pg(p.begin().await?),
+            Db::Sqlite(p) => Tx::Sqlite(p.begin().await?),
+            Db::MySql(p) => Tx::MySql(p.begin().await?),
+        })
+    }
+
+    fn pooled(&self) -> PoolRef<'_> {
+        PoolRef(self)
+    }
+
+    pub async fn all<T: Row>(&self, query: Query) -> Result<Vec<T>, sqlx::Error> {
+        self.pooled().all(query).await
+    }
+    pub async fn one<T: Row>(&self, query: Query) -> Result<T, sqlx::Error> {
+        self.pooled().one(query).await
+    }
+    pub async fn opt<T: Row>(&self, query: Query) -> Result<Option<T>, sqlx::Error> {
+        self.pooled().opt(query).await
+    }
+    pub async fn scalar<T: Scalar>(&self, query: Query) -> Result<T, sqlx::Error> {
+        self.pooled().scalar(query).await
+    }
+    pub async fn scalar_opt<T: Scalar>(&self, query: Query) -> Result<Option<T>, sqlx::Error> {
+        self.pooled().scalar_opt(query).await
+    }
+    pub async fn column<T: Scalar>(&self, query: Query) -> Result<Vec<T>, sqlx::Error> {
+        self.pooled().column(query).await
+    }
+    pub async fn run(&self, query: Query) -> Result<u64, sqlx::Error> {
+        self.pooled().run(query).await
+    }
+    pub async fn rows(&self, query: Query, kinds: &[Kind]) -> Result<Vec<Vec<Arg>>, sqlx::Error> {
+        self.pooled().rows(query, kinds).await
+    }
+
+    /// Closes every connection (tests, shutdown).
+    pub async fn close(&self) {
+        match self {
+            Db::Pg(p) => p.close().await,
+            Db::Sqlite(p) => p.close().await,
+            Db::MySql(p) => p.close().await,
+        }
+    }
+}
+
+/// An open transaction. Dropped without [`Tx::commit`], it rolls back.
+pub enum Tx {
+    Pg(sqlx::Transaction<'static, Postgres>),
+    Sqlite(sqlx::Transaction<'static, Sqlite>),
+    MySql(sqlx::Transaction<'static, MySql>),
+}
+
+impl Tx {
+    pub fn backend(&self) -> Backend {
+        match self {
+            Tx::Pg(_) => Backend::Postgres,
+            Tx::Sqlite(_) => Backend::Sqlite,
+            Tx::MySql(_) => Backend::MySql,
+        }
+    }
+
+    async fn target(&mut self) -> Result<Conn<'_>, sqlx::Error> {
+        Ok(Conn::Borrowed(match self {
+            Tx::Pg(t) => Target::Pg(t),
+            Tx::Sqlite(t) => Target::Sqlite(t),
+            Tx::MySql(t) => Target::MySql(t),
+        }))
+    }
+
+    query_methods!();
+
+    pub async fn commit(self) -> Result<(), sqlx::Error> {
+        match self {
+            Tx::Pg(t) => t.commit().await,
+            Tx::Sqlite(t) => t.commit().await,
+            Tx::MySql(t) => t.commit().await,
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Decimal columns
+// -----------------------------------------------------------------------------
+
+/// Reads a NUMERIC column as `Decimal` on every backend. SQLite hands back
+/// REAL or INTEGER values, so they are converted; PostgreSQL and MySQL return
+/// exact decimals. Use on `FromRow` fields as `#[sqlx(try_from = "Dec")]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dec(pub Decimal);
+
+/// The same for a nullable column: `#[sqlx(try_from = "OptDec")]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OptDec(pub Option<Decimal>);
+
+impl From<Dec> for Decimal {
+    fn from(d: Dec) -> Self {
+        d.0
+    }
+}
+impl From<OptDec> for Option<Decimal> {
+    fn from(d: OptDec) -> Self {
+        d.0
+    }
+}
+
+fn from_f64(v: f64) -> Result<Decimal, BoxDynError> {
+    Decimal::from_f64(v)
+        .map(|d| d.round_dp(6).normalize())
+        .ok_or_else(|| format!("{v} is not a valid decimal").into())
+}
+
+fn sqlite_dec(v: sqlx::sqlite::SqliteValueRef<'_>) -> Result<Decimal, BoxDynError> {
+    let ty = v.type_info();
+    match ty.name() {
+        "INTEGER" | "BOOLEAN" => Ok(Decimal::from(<i64 as Decode<Sqlite>>::decode(v)?)),
+        "TEXT" => Ok(Decimal::from_str(
+            <&str as Decode<Sqlite>>::decode(v)?.trim(),
+        )?),
+        _ => from_f64(<f64 as Decode<Sqlite>>::decode(v)?),
+    }
+}
+
+fn mysql_dec(v: sqlx::mysql::MySqlValueRef<'_>) -> Result<Decimal, BoxDynError> {
+    let ty = v.type_info().clone();
+    if <Decimal as Type<MySql>>::compatible(&ty) {
+        <Decimal as Decode<MySql>>::decode(v)
+    } else if <i64 as Type<MySql>>::compatible(&ty) {
+        Ok(Decimal::from(<i64 as Decode<MySql>>::decode(v)?))
+    } else {
+        from_f64(<f64 as Decode<MySql>>::decode(v)?)
+    }
+}
+
+fn pg_dec(v: sqlx::postgres::PgValueRef<'_>) -> Result<Decimal, BoxDynError> {
+    let ty = v.type_info().into_owned();
+    if <Decimal as Type<Postgres>>::compatible(&ty) {
+        <Decimal as Decode<Postgres>>::decode(v)
+    } else if <i64 as Type<Postgres>>::compatible(&ty) {
+        Ok(Decimal::from(<i64 as Decode<Postgres>>::decode(v)?))
+    } else if <i32 as Type<Postgres>>::compatible(&ty) {
+        Ok(Decimal::from(<i32 as Decode<Postgres>>::decode(v)?))
+    } else {
+        from_f64(<f64 as Decode<Postgres>>::decode(v)?)
+    }
+}
+
+macro_rules! dec_type {
+    ($db:ty, $decode:ident) => {
+        impl Type<$db> for Dec {
+            fn type_info() -> <$db as Database>::TypeInfo {
+                <Decimal as Type<$db>>::type_info()
+            }
+            fn compatible(_: &<$db as Database>::TypeInfo) -> bool {
+                true
+            }
+        }
+        impl Type<$db> for OptDec {
+            fn type_info() -> <$db as Database>::TypeInfo {
+                <Decimal as Type<$db>>::type_info()
+            }
+            fn compatible(_: &<$db as Database>::TypeInfo) -> bool {
+                true
+            }
+        }
+        impl<'r> Decode<'r, $db> for Dec {
+            fn decode(v: <$db as Database>::ValueRef<'r>) -> Result<Self, BoxDynError> {
+                if v.is_null() {
+                    return Err("unexpected NULL".into());
+                }
+                $decode(v).map(Dec)
+            }
+        }
+        impl<'r> Decode<'r, $db> for OptDec {
+            fn decode(v: <$db as Database>::ValueRef<'r>) -> Result<Self, BoxDynError> {
+                if v.is_null() {
+                    return Ok(OptDec(None));
+                }
+                $decode(v).map(|d| OptDec(Some(d)))
+            }
+        }
+    };
+}
+
+// `Type<Sqlite>` for Decimal doesn't exist, so SQLite gets its own impls.
+impl Type<Sqlite> for Dec {
+    fn type_info() -> sqlx::sqlite::SqliteTypeInfo {
+        <f64 as Type<Sqlite>>::type_info()
+    }
+    fn compatible(_: &sqlx::sqlite::SqliteTypeInfo) -> bool {
+        true
+    }
+}
+impl Type<Sqlite> for OptDec {
+    fn type_info() -> sqlx::sqlite::SqliteTypeInfo {
+        <f64 as Type<Sqlite>>::type_info()
+    }
+    fn compatible(_: &sqlx::sqlite::SqliteTypeInfo) -> bool {
+        true
+    }
+}
+impl<'r> Decode<'r, Sqlite> for Dec {
+    fn decode(v: sqlx::sqlite::SqliteValueRef<'r>) -> Result<Self, BoxDynError> {
+        if v.is_null() {
+            return Err("unexpected NULL".into());
+        }
+        sqlite_dec(v).map(Dec)
+    }
+}
+impl<'r> Decode<'r, Sqlite> for OptDec {
+    fn decode(v: sqlx::sqlite::SqliteValueRef<'r>) -> Result<Self, BoxDynError> {
+        if v.is_null() {
+            return Ok(OptDec(None));
+        }
+        sqlite_dec(v).map(|d| OptDec(Some(d)))
+    }
+}
+dec_type!(MySql, mysql_dec);
+dec_type!(Postgres, pg_dec);
+
+/// Text-backed enums: stored as their snake_case name on every backend.
+#[macro_export]
+macro_rules! text_enum {
+    ($t:ty { $($variant:ident => $s:literal),* $(,)? }) => {
+        impl $t {
+            pub fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $s),* }
+            }
+        }
+        impl std::str::FromStr for $t {
+            type Err = String;
+            fn from_str(s: &str) -> Result<Self, String> {
+                match s {
+                    $($s => Ok(Self::$variant),)*
+                    other => Err(format!("unknown {} {other:?}", stringify!($t))),
+                }
+            }
+        }
+        impl From<$t> for $crate::db::Arg {
+            fn from(v: $t) -> Self { $crate::db::Arg::Text(Some(v.as_str().into())) }
+        }
+        impl From<Option<$t>> for $crate::db::Arg {
+            fn from(v: Option<$t>) -> Self { $crate::db::Arg::Text(v.map(|v| v.as_str().into())) }
+        }
+        impl<DB: sqlx::Database> sqlx::Type<DB> for $t where str: sqlx::Type<DB> {
+            fn type_info() -> DB::TypeInfo { <str as sqlx::Type<DB>>::type_info() }
+            fn compatible(ty: &DB::TypeInfo) -> bool { <str as sqlx::Type<DB>>::compatible(ty) }
+        }
+        impl<'r, DB: sqlx::Database> sqlx::Decode<'r, DB> for $t where &'r str: sqlx::Decode<'r, DB> {
+            fn decode(v: DB::ValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
+                Ok(<&'r str as sqlx::Decode<'r, DB>>::decode(v)?.parse::<$t>()?)
+            }
+        }
+    };
+}
+
+// -----------------------------------------------------------------------------
+// The few statements each database spells differently
+// -----------------------------------------------------------------------------
+
+/// `insert` that does nothing when it would break a unique key.
+pub fn insert_ignore(backend: Backend, insert: &str) -> String {
+    match backend {
+        Backend::MySql => insert.replacen("INSERT", "INSERT IGNORE", 1),
+        Backend::Postgres | Backend::Sqlite => format!("{insert} ON CONFLICT DO NOTHING"),
+    }
+}
+
+/// `insert` that updates `cols` from the new row when the unique key `keys`
+/// already exists.
+pub fn upsert(backend: Backend, insert: &str, keys: &str, cols: &[&str]) -> String {
+    match backend {
+        Backend::MySql => {
+            let set: Vec<String> = cols.iter().map(|c| format!("{c} = VALUES({c})")).collect();
+            format!("{insert} ON DUPLICATE KEY UPDATE {}", set.join(", "))
+        }
+        Backend::Postgres | Backend::Sqlite => {
+            let set: Vec<String> = cols.iter().map(|c| format!("{c} = excluded.{c}")).collect();
+            format!(
+                "{insert} ON CONFLICT ({keys}) DO UPDATE SET {}",
+                set.join(", ")
+            )
+        }
+    }
+}
+
+/// A `LIKE` that ignores case, for a pattern from [`crate::repo::contains_pattern`].
+pub fn ilike(column: &str, param: &str) -> String {
+    format!("lower({column}) LIKE {param} ESCAPE '!'")
+}

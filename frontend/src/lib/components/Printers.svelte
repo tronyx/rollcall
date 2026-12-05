@@ -1,0 +1,287 @@
+<script lang="ts">
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { NewPrinter, Printer } from '#lib/api/types.ts';
+
+	let {
+		printers = $bindable(),
+		selected = $bindable(''),
+		itemCounts = {},
+		linked = {},
+		onchange
+	}: {
+		printers: Printer[];
+		/** The printer whose items are shown, or '' for all. */
+		selected?: string;
+		/** Equipment and accessories per printer id. */
+		itemCounts?: Record<string, number>;
+		/** Connected printers' link state, by printer id. */
+		linked?: Record<string, string>;
+		/** After a printer is renamed or deleted, so items can show the change. */
+		onchange?: () => void;
+	} = $props();
+
+	const empty = (): NewPrinter => ({
+		name: '',
+		model: '',
+		nozzle_diameter_mm: 0.4,
+		is_default: false,
+		notes: '',
+		hardened_nozzle: false,
+		power_w: null
+	});
+	let editingId = $state<string | null>(null);
+	let form = $state<NewPrinter>(empty());
+	let confirmId = $state<string | null>(null);
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+
+	function startAdd() {
+		form = empty();
+		form.is_default = printers.length === 0;
+		editingId = 'new';
+		error = null;
+	}
+
+	function startEdit(p: Printer) {
+		form = { ...p, model: p.model ?? '', notes: p.notes ?? '' };
+		editingId = p.id;
+		error = null;
+	}
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		if (!form.name.trim()) return;
+		busy = true;
+		error = null;
+		const body: NewPrinter = {
+			name: form.name.trim(),
+			model: form.model?.trim() || null,
+			nozzle_diameter_mm: Number(form.nozzle_diameter_mm) || 0.4,
+			is_default: form.is_default,
+			notes: form.notes?.trim() || null,
+			hardened_nozzle: form.hardened_nozzle,
+			power_w: Number(form.power_w) > 0 ? Math.round(Number(form.power_w)) : null
+		};
+		try {
+			const added = editingId === 'new' ? await api.createPrinter(body) : null;
+			if (editingId && editingId !== 'new') await api.updatePrinter(editingId, body);
+			// Reload: a new default clears the flag on the others.
+			printers = await api.printers();
+			// Show the new printer, so it can be connected right away.
+			if (added) selected = added.id;
+			if (editingId !== 'new') onchange?.();
+			editingId = null;
+		} catch (err) {
+			error =
+				err instanceof ApiError && err.status === 409
+					? `There's already a printer called "${body.name}".`
+					: err instanceof ApiError
+						? err.message
+						: 'Could not save the printer.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function remove(id: string) {
+		busy = true;
+		error = null;
+		try {
+			await api.deletePrinter(id);
+			printers = printers.filter((p) => p.id !== id);
+			if (selected === id) selected = '';
+			onchange?.();
+			confirmId = null;
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not delete the printer.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	const input =
+		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
+	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
+	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
+</script>
+
+{#snippet editor()}
+	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
+		<label>
+			<span class={label}>Name *</span>
+			<input type="text" bind:value={form.name} placeholder="X1C" class="{input} mt-1" required />
+		</label>
+		<label>
+			<span class={label}>Model</span>
+			<input
+				type="text"
+				bind:value={form.model}
+				placeholder="Bambu Lab X1 Carbon"
+				class="{input} mt-1"
+			/>
+		</label>
+		<label>
+			<span class={label}>Nozzle (mm)</span>
+			<input
+				type="number"
+				inputmode="decimal"
+				step="0.05"
+				min="0.1"
+				bind:value={form.nozzle_diameter_mm}
+				class="{input} mt-1"
+			/>
+		</label>
+		<label>
+			<span class={label}>Power while printing (W)</span>
+			<input
+				type="number"
+				inputmode="numeric"
+				step="1"
+				min="1"
+				bind:value={form.power_w}
+				placeholder="Bambu X1C: about 200"
+				class="{input} mt-1"
+			/>
+		</label>
+		<label class="mt-6 flex items-center gap-2 text-sm">
+			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-orange-600" />
+			Default printer
+		</label>
+		<label class="col-span-2 flex items-center gap-2 text-sm">
+			<input type="checkbox" bind:checked={form.hardened_nozzle} class="size-4 accent-orange-600" />
+			Hardened nozzle (fit for abrasive filament like CF or GF)
+		</label>
+		<label class="col-span-2">
+			<span class={label}>Notes</span>
+			<input type="text" bind:value={form.notes} class="{input} mt-1" />
+		</label>
+		<div class="col-span-2 flex justify-end gap-2">
+			<button
+				type="button"
+				onclick={() => (editingId = null)}
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+			>
+				Cancel
+			</button>
+			<button
+				type="submit"
+				disabled={busy}
+				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+			>
+				{editingId === 'new' ? 'Add' : 'Save'}
+			</button>
+		</div>
+	</form>
+{/snippet}
+
+<div class="mb-1 flex items-center justify-between">
+	<h2 class="font-semibold">Printers</h2>
+	{#if editingId !== 'new'}
+		<button type="button" class={link} onclick={startAdd}>+ Add printer</button>
+	{/if}
+</div>
+<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
+	Select a printer to see its equipment and to connect it, so Rollcall logs its prints.
+</p>
+
+{#if editingId === 'new'}{@render editor()}{/if}
+
+{#if printers.length === 0 && editingId !== 'new'}
+	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No printers yet.</p>
+{/if}
+<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+	{#if printers.length > 0}
+		<li class="py-2 text-sm">
+			<button
+				type="button"
+				class="w-full rounded-lg px-2 py-1 text-left {selected === ''
+					? 'bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950/40 dark:ring-orange-800'
+					: 'hover:bg-slate-50 dark:hover:bg-slate-800'}"
+				aria-pressed={selected === ''}
+				onclick={() => (selected = '')}
+			>
+				<p class="font-medium">All printers</p>
+				<p class="text-xs text-slate-500 dark:text-slate-400">
+					Every item, for any printer or none
+				</p>
+			</button>
+		</li>
+	{/if}
+	{#each printers as p (p.id)}
+		<li>
+			{#if editingId === p.id}
+				{@render editor()}
+			{:else}
+				<div class="flex items-center gap-3 py-2 text-sm">
+					<button
+						type="button"
+						class="min-w-0 flex-1 rounded-lg px-2 py-1 text-left {selected === p.id
+							? 'bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950/40 dark:ring-orange-800'
+							: 'hover:bg-slate-50 dark:hover:bg-slate-800'}"
+						aria-pressed={selected === p.id}
+						onclick={() => (selected = selected === p.id ? '' : p.id)}
+					>
+						<p class="font-medium">
+							{p.name}
+							<span
+								class="ml-1 rounded-full px-2 py-0.5 text-xs font-medium {linked[p.id] === 'online'
+									? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+									: linked[p.id]
+										? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
+										: 'text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600'}"
+							>
+								{linked[p.id] === 'online'
+									? 'connected'
+									: linked[p.id] === 'offline'
+										? 'offline'
+										: linked[p.id]
+											? 'connecting'
+											: 'not connected'}
+							</span>
+							{#if p.is_default}
+								<span
+									class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
+								>
+									default
+								</span>
+							{/if}
+						</p>
+						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
+							{p.model ? `${p.model} · ` : ''}{p.nozzle_diameter_mm} mm{p.hardened_nozzle
+								? ' hardened'
+								: ''} nozzle{p.power_w ? ` · ${p.power_w} W` : ''} · {itemCounts[p.id] ?? 0}
+							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
+						</p>
+					</button>
+					{#if confirmId === p.id}
+						<ConfirmInline
+							message="Delete {p.name}? Its items stay, for any printer. Its tuned settings go."
+							{busy}
+							onconfirm={() => remove(p.id)}
+							oncancel={() => (confirmId = null)}
+						/>
+					{:else}
+						<button
+							type="button"
+							class="{link} rounded px-2 py-2"
+							aria-label="Edit {p.name}"
+							onclick={() => startEdit(p)}
+						>
+							Edit
+						</button>
+						<button
+							type="button"
+							class="rounded px-2 py-2 text-sm text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+							aria-label="Delete {p.name}"
+							onclick={() => (confirmId = p.id)}
+						>
+							Delete
+						</button>
+					{/if}
+				</div>
+			{/if}
+		</li>
+	{/each}
+</ul>
+{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}

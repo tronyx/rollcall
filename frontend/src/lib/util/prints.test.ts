@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import type { PrintSlot, Spool } from '../api/types';
+import { colorDistance, gcodeSummary, sortByName, spoolChoices, spoolLabel } from './prints';
+
+describe('gcodeSummary', () => {
+	it('keeps the header, the config and the totals', () => {
+		const g = [
+			'; HEADER_BLOCK_START',
+			'; BambuStudio 02.04.00.70',
+			'; HEADER_BLOCK_END',
+			'G1 X1 Y1',
+			';TYPE:Outer wall',
+			'; FEATURE: Inner wall',
+			'; CONFIG_BLOCK_START\r',
+			'; filament_type = PLA',
+			'; CONFIG_BLOCK_END',
+			'G1 X2',
+			'; filament used [g] = 1.2'
+		].join('\n');
+		expect(gcodeSummary(g)).toBe(
+			[
+				'; HEADER_BLOCK_START',
+				'; BambuStudio 02.04.00.70',
+				'; HEADER_BLOCK_END',
+				'; CONFIG_BLOCK_START',
+				'; filament_type = PLA',
+				'; CONFIG_BLOCK_END',
+				'; filament used [g] = 1.2',
+				''
+			].join('\n')
+		);
+	});
+});
+
+const spool = (id: string, o: Partial<Spool>) =>
+	({
+		id,
+		filament_id: `f-${id}`,
+		status: 'active',
+		material_code: 'PLA',
+		color_hex: '#000000',
+		brand_name: 'B',
+		product_name: null,
+		color_name: id,
+		label_code: null,
+		...o
+	}) as Spool;
+
+const slot = (o: Partial<PrintSlot>) =>
+	({
+		slot: 1,
+		grams: 1,
+		profile_name: null,
+		filament_type: 'PETG',
+		color_hex: '#FF0000',
+		status: 'pending',
+		spool_id: null,
+		weight_event_id: null,
+		profile_filament_id: null,
+		spool: null,
+		...o
+	}) as PrintSlot;
+
+describe('spoolChoices', () => {
+	const spools = [
+		spool('pla-red', { color_hex: '#FF0000' }),
+		spool('petg-black', { material_code: 'PETG' }),
+		spool('petg-red', { material_code: 'PETG', color_hex: '#EE1111' }),
+		spool('petg-red-sealed', { material_code: 'PETG', color_hex: '#FF0000', status: 'sealed' }),
+		spool('empty', { material_code: 'PETG', color_hex: '#FF0000', status: 'empty' })
+	];
+	it('ranks material, then color, with open just ahead of sealed', () => {
+		expect(spoolChoices(slot({}), spools).map((s) => s.id)).toEqual([
+			'petg-red',
+			'petg-red-sealed',
+			'petg-black',
+			'pla-red'
+		]);
+	});
+	it('passes over spools without enough left', () => {
+		const few = [
+			spool('petg-red-low', { material_code: 'PETG', color_hex: '#FF0000', remaining_weight_g: 5 }),
+			spool('petg-black', { material_code: 'PETG' })
+		];
+		expect(spoolChoices(slot({ grams: 40 }), few)[0].id).toBe('petg-black');
+	});
+	it('prefers the brand the preset names', () => {
+		const two = [
+			spool('generic', { material_code: 'PETG', color_hex: '#FF0000' }),
+			spool('prusament', {
+				material_code: 'PETG',
+				color_hex: '#000000',
+				brand_name: 'Prusament'
+			})
+		];
+		expect(spoolChoices(slot({ profile_name: 'Prusament PETG' }), two)[0].id).toBe('prusament');
+	});
+	it('puts the known filament first', () => {
+		expect(spoolChoices(slot({ profile_filament_id: 'f-pla-red' }), spools)[0].id).toBe('pla-red');
+	});
+});
+
+describe('labels', () => {
+	it('formats', () => {
+		expect(
+			spoolLabel({
+				brand_name: 'Bambu Lab',
+				material_code: 'PLA',
+				product_name: 'PLA Basic',
+				color_name: 'Jade White',
+				label_code: 'R-0001'
+			})
+		).toBe('Bambu Lab PLA Basic · Jade White · #R-0001');
+		expect(colorDistance('#000000', '#000000')).toBe(0);
+		expect(colorDistance(null, '#000000')).toBe(500);
+	});
+});
+
+describe('sortByName', () => {
+	const s = (brand_name: string, color_name: string, label_code: string | null = null) => ({
+		brand_name,
+		material_code: 'PLA',
+		product_name: null,
+		color_name,
+		label_code
+	});
+
+	it('sorts by brand, color and label, ignoring case and numbering naturally', () => {
+		const list = [
+			s('eSun', 'Red'),
+			s('Bambu Lab', 'White', 'A10'),
+			s('bambu lab', 'White', 'A2'),
+			s('Bambu Lab', 'Black')
+		];
+		expect(
+			sortByName(list).map((x) => `${x.brand_name} ${x.color_name} ${x.label_code ?? ''}`.trim())
+		).toEqual(['Bambu Lab Black', 'bambu lab White A2', 'Bambu Lab White A10', 'eSun Red']);
+	});
+});

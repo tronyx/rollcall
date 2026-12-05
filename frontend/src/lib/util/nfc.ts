@@ -1,0 +1,159 @@
+// NFC tags: Rollcall writes OpenSpool tags (see openspool.ts), which a
+// printer's OpenSpool reader understands and which carry the spool's id.
+// Scanning also opens older Rollcall tags that hold a spool page's address
+// or a bare spool id. Writing and scanning use Web NFC, which Chrome on
+// Android has.
+
+import { OPENSPOOL_MIME, parseOpenSpool } from './openspool.ts';
+
+/** One record of an NDEF message, as Web NFC reads it. */
+export interface NdefRecord {
+	recordType: string;
+	mediaType?: string;
+	encoding?: string;
+	data?: DataView;
+}
+
+/** A record to write. */
+export interface NdefRecordInit {
+	recordType: string;
+	mediaType?: string;
+	data: string | BufferSource;
+}
+
+interface NdefReader {
+	write(message: { records: NdefRecordInit[] }, options?: { signal?: AbortSignal }): Promise<void>;
+	scan(options?: { signal?: AbortSignal }): Promise<void>;
+	addEventListener(
+		type: 'reading',
+		fn: (e: { serialNumber: string; message: { records: NdefRecord[] } }) => void
+	): void;
+	addEventListener(type: 'readingerror', fn: () => void): void;
+}
+
+type NdefReaderClass = new () => NdefReader;
+
+/** Web NFC's reader, or null where the browser has none. */
+export function ndefReader(): NdefReader | null {
+	const Reader = (globalThis as { NDEFReader?: NdefReaderClass }).NDEFReader;
+	return Reader ? new Reader() : null;
+}
+
+export function nfcSupported(): boolean {
+	return typeof (globalThis as { NDEFReader?: unknown }).NDEFReader === 'function';
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The spool a tag's text points at: a spool page address on this Rollcall
+ * (`origin` plus `base`, the base path), or a bare spool id.
+ */
+export function spoolIdFrom(text: string, origin: string, base: string): string | null {
+	const t = text.trim();
+	if (UUID.test(t)) return t.toLowerCase();
+	let url: URL;
+	try {
+		url = new URL(t);
+	} catch {
+		return null;
+	}
+	if (url.origin !== origin) return null;
+	const prefix = `${base.replace(/\/+$/, '')}/spools/`;
+	if (!url.pathname.startsWith(prefix)) return null;
+	const id = url.pathname.slice(prefix.length).replace(/\/+$/, '');
+	return UUID.test(id) ? id.toLowerCase() : null;
+}
+
+function isJson(r: NdefRecord): boolean {
+	return r.recordType === 'mime' && (r.mediaType ?? '').split(';')[0].trim() === OPENSPOOL_MIME;
+}
+
+/** The text of a tag's URL, text and JSON records. */
+export function recordTexts(records: NdefRecord[]): string[] {
+	const out: string[] = [];
+	for (const r of records) {
+		const known =
+			r.recordType === 'url' ||
+			r.recordType === 'absolute-url' ||
+			r.recordType === 'text' ||
+			isJson(r);
+		if (!r.data || !known) continue;
+		const encoding = r.recordType === 'text' ? (r.encoding ?? 'utf-8') : 'utf-8';
+		out.push(new TextDecoder(encoding).decode(r.data));
+	}
+	return out;
+}
+
+/** The spool a tag opens: an OpenSpool tag that Rollcall wrote, or an older Rollcall tag. */
+export function spoolIdFromRecords(
+	records: NdefRecord[],
+	origin: string,
+	base: string
+): string | null {
+	for (const text of recordTexts(records)) {
+		const tag = parseOpenSpool(text);
+		if (tag) {
+			const id = typeof tag.rollcall_id === 'string' ? tag.rollcall_id.trim() : '';
+			if (UUID.test(id)) return id.toLowerCase();
+			continue;
+		}
+		const id = spoolIdFrom(text, origin, base);
+		if (id) return id;
+	}
+	return null;
+}
+
+/** The address a location's tag holds: the spool list, showing what's there. */
+export function locationTagUrl(id: string, origin: string, base: string): string {
+	return `${origin}${base.replace(/\/+$/, '')}/?location_id=${id}`;
+}
+
+/** The location a tag's text points at: a location tag's address on this Rollcall. */
+export function locationIdFrom(text: string, origin: string, base: string): string | null {
+	let url: URL;
+	try {
+		url = new URL(text.trim());
+	} catch {
+		return null;
+	}
+	if (url.origin !== origin) return null;
+	const path = url.pathname.replace(/\/+$/, '');
+	if (path !== base.replace(/\/+$/, '')) return null;
+	const id = url.searchParams.get('location_id') ?? '';
+	return UUID.test(id) ? id.toLowerCase() : null;
+}
+
+/** The location a tag's records point at, if any. */
+export function locationIdFromRecords(
+	records: NdefRecord[],
+	origin: string,
+	base: string
+): string | null {
+	for (const text of recordTexts(records)) {
+		const id = locationIdFrom(text, origin, base);
+		if (id) return id;
+	}
+	return null;
+}
+
+/** Whether a tag is an OpenSpool tag that Rollcall didn't write, so it has no spool. */
+export function isForeignOpenSpool(records: NdefRecord[]): boolean {
+	return recordTexts(records).some((t) => {
+		const tag = parseOpenSpool(t);
+		return tag != null && typeof tag.rollcall_id !== 'string';
+	});
+}
+
+/** A plain message for a Web NFC error. */
+export function nfcError(e: unknown): string {
+	const name = (e as { name?: string })?.name;
+	if (name === 'NotAllowedError')
+		return 'Rollcall needs permission to use NFC. Allow it for this site and try again.';
+	if (name === 'NotSupportedError')
+		return "This phone can't use NFC here. Check that NFC is turned on.";
+	if (name === 'AbortError') return 'Stopped.';
+	if (name === 'NetworkError')
+		return "Couldn't reach the tag. Hold it still against the phone and try again.";
+	return 'Something went wrong with the tag. Try again.';
+}

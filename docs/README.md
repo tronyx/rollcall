@@ -1,0 +1,18 @@
+# 📖 Documentation
+
+The [README](../README.md) tells you what Rollcall does and how to start. These pages have all the other information.
+
+| Page | Contents |
+| --- | --- |
+| [📦 Installation](installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
+| [🚀 Usage](usage.md) | Accounts and sharing, adding spools, weights, QR labels and NFC tags (OpenSpool or links), tuned settings, prints from your printer or slicer, equipment, settings, and the API |
+| [🖥️ Installing without Docker](native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
+| [🐳 Docker](docker.md) | The images, their tags, the database volume, updates, and backups |
+| [⚙️ Configuration](configuration.md) | Every environment variable |
+| [🔀 Reverse proxy](reverse-proxy.md) | HTTPS and your own address with nginx, Nginx Proxy Manager, Apache, Caddy, Traefik, HAProxy or Cloudflare Tunnel, and under a sub-path |
+| [🔗 Link parser](link-parser.md) | How Rollcall reads a product page, and what it does when a store blocks it |
+| [🏗️ Architecture](architecture.md) | The stack, the repository layout, and the data model |
+| [🧪 How it is tested](testing.md) | The tests, and the checks that GitHub runs on each change |
+| [🩺 Troubleshooting](troubleshooting.md) | Common problems, and what to do |
+
+To contribute, read the [contributing guide](../.github/CONTRIBUTING.md). To support the project, see [Sponsoring Rollcall](../.github/SPONSORS.md). The [changelog](../CHANGELOG.md) lists the changes in each release.

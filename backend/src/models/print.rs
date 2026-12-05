@@ -1,0 +1,183 @@
+use super::{PrintOutcome, PrintSlotStatus};
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+/// A print logged from the slicer or a connected printer, with the filament slots it used.
+#[derive(Debug, Clone, Serialize)]
+pub struct Print {
+    pub id: Uuid,
+    pub name: String,
+    pub slicer: Option<String>,
+    pub printer_preset: Option<String>,
+    pub created_at: DateTime<Utc>,
+    /// The connected printer that reported it; None for a slicer upload.
+    pub printer_id: Option<Uuid>,
+    pub printer_name: Option<String>,
+    /// The project it was for, if any.
+    pub project_id: Option<Uuid>,
+    pub project_name: Option<String>,
+    /// The model from the library it printed, if any.
+    pub model_id: Option<Uuid>,
+    pub model_name: Option<String>,
+    pub outcome: PrintOutcome,
+    /// How long it ran (or the slicer's estimate), in seconds.
+    pub duration_s: Option<i32>,
+    /// What that time cost in electricity, in `power_currency`; None
+    /// without a time, the printer's watts, or a rate in Settings.
+    pub power_cost: Option<Decimal>,
+    pub power_currency: Option<String>,
+    pub slots: Vec<PrintSlot>,
+}
+
+/// `PUT /api/prints/{id}`: what it was for and how it went.
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdatePrint {
+    pub project_id: Option<Uuid>,
+    pub outcome: PrintOutcome,
+    /// How long it ran. Left out, it stays; null clears it.
+    #[serde(default, deserialize_with = "present")]
+    pub duration_s: Option<Option<i32>>,
+}
+
+/// A field that was sent, even as null, as `Some`.
+fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
+}
+
+/// A group of prints, to see what one thing took and cost.
+#[derive(Debug, Clone, Serialize)]
+pub struct Project {
+    pub id: Uuid,
+    pub name: String,
+    pub notes: Option<String>,
+    pub archived: bool,
+    pub created_at: DateTime<Utc>,
+    pub print_count: i64,
+    pub failed_count: i64,
+    /// Filament taken from spools for its prints.
+    pub grams: Decimal,
+    /// What that filament cost, by currency; spools without a price add nothing.
+    pub costs: BTreeMap<String, Decimal>,
+    /// Hours its prints ran, of those with a known time.
+    pub hours: Decimal,
+    /// What they cost in electricity, in `power_currency`.
+    pub power_cost: Option<Decimal>,
+    pub power_currency: Option<String>,
+}
+
+/// `POST /api/projects` and `PUT /api/projects/{id}`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewProject {
+    pub name: String,
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+/// One filament a print used, and the spool it was taken from.
+#[derive(Debug, Clone, Serialize)]
+pub struct PrintSlot {
+    #[serde(skip)]
+    pub print_id: Uuid,
+    pub slot: i16,
+    /// None for a print a printer reported whose file couldn't be read,
+    /// until you enter it.
+    pub grams: Option<Decimal>,
+    pub profile_name: Option<String>,
+    pub filament_type: Option<String>,
+    pub color_hex: Option<String>,
+    pub status: PrintSlotStatus,
+    pub spool_id: Option<Uuid>,
+    pub weight_event_id: Option<i64>,
+    /// The Rollcall filament this slicer preset is known to be, if any.
+    pub profile_filament_id: Option<Uuid>,
+    /// The spool, for showing it without another request.
+    pub spool: Option<PrintSpool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PrintSpool {
+    pub label_code: Option<String>,
+    pub brand_name: String,
+    pub material_code: String,
+    pub product_name: Option<String>,
+    pub color_name: String,
+    pub color_hex: Option<String>,
+    pub remaining_weight_g: Decimal,
+    /// What the slot's grams cost, from the spool's purchase price; `None`
+    /// without a price.
+    pub cost: Option<Decimal>,
+    pub currency: String,
+}
+
+/// `GET /api/prints`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct PrintFilter {
+    /// Only prints with a slot that still needs a spool.
+    #[serde(default)]
+    pub pending: bool,
+    /// Only the prints of this project.
+    pub project_id: Option<Uuid>,
+    /// Only the prints of this model.
+    pub model_id: Option<Uuid>,
+    pub limit: Option<i64>,
+}
+
+/// `PUT /api/prints/{id}/slots/{slot}`: take it from a spool, or skip it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AssignSlot {
+    pub spool_id: Option<Uuid>,
+    #[serde(default)]
+    pub skip: bool,
+    /// Remember the slot's slicer preset as this spool's filament, so the
+    /// next print with it is logged by itself. Defaults to true.
+    pub remember: Option<bool>,
+    /// The grams it used, for a slot that doesn't have them yet (or to
+    /// correct a pending one). Alone, it only sets them.
+    pub grams: Option<Decimal>,
+}
+
+/// `PUT /api/slicer-profiles`: this slicer preset is this filament.
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct SlicerProfile {
+    pub name: String,
+    /// The color, as `#RRGGBB`, this preset is the filament in; empty for
+    /// any color. Set when you pick a spool for a print; a preset exported
+    /// from Rollcall is for any color.
+    #[serde(default)]
+    pub color_hex: String,
+    pub filament_id: Uuid,
+}
+
+/// Filament a project is planned to need, against what's in stock.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlannedFilament {
+    pub filament_id: Uuid,
+    /// Planned grams.
+    pub grams: Decimal,
+    pub brand_name: String,
+    pub material_code: String,
+    pub product_name: Option<String>,
+    pub color_name: String,
+    pub color_hex: Option<String>,
+    /// Taken from its spools by the project's prints so far.
+    pub used_g: Decimal,
+    /// Left on your spools of it that aren't used up.
+    pub in_stock_g: Decimal,
+    /// Grams more than you have for what's still to print; zero when you have enough.
+    pub short_g: Decimal,
+}
+
+/// One line of `PUT /api/projects/{id}/filaments`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlanFilament {
+    pub filament_id: Uuid,
+    pub grams: Decimal,
+}

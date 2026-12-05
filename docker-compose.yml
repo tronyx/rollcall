@@ -1,0 +1,73 @@
+# Local development: `docker compose up -d db` starts PostgreSQL 18 only.
+# Full stack (API + built frontend): `docker compose --profile full up -d --build`.
+# MariaDB instead: `docker compose --profile mariadb up -d mariadb`, then
+# DATABASE_URL=mysql://rollcall:rollcall@localhost:3306/rollcall. SQLite needs no service.
+# These passwords are for development only. The database ports are published
+# on this machine (127.0.0.1) only, so nothing else on the network can use them.
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rollcall
+      POSTGRES_PASSWORD: rollcall
+      POSTGRES_DB: rollcall
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # PostgreSQL 18 images keep data under /var/lib/postgresql/18/docker,
+      # so the volume is mounted one level up (not at .../data as in <= 17).
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rollcall -d rollcall"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mariadb:
+    profiles: ["mariadb"]
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: rollcall
+      MARIADB_USER: rollcall
+      MARIADB_PASSWORD: rollcall
+      MARIADB_ROOT_PASSWORD: rollcall
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mariadbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://rollcall:rollcall@db:5432/rollcall
+      # Optional: enables the LLM fallback in the URL parser.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/app/uploads
+      # Backups, logs and the catalog cache.
+      - data:/app/data
+      # Optional: a folder of STL/3MF files for Models › Scan library folder.
+      # Rollcall only reads it, so it can be mounted read-only.
+      # - /path/to/your/models:/app/library:ro
+
+volumes:
+  pgdata:
+  mariadbdata:
+  uploads:
+  data:

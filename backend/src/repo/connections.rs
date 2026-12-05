@@ -1,0 +1,469 @@
+//! Printer connections and the spool in each printer slot.
+
+use crate::{
+    db::{Db, now, q, upsert},
+    error::{AppError, AppResult},
+    models::{ConnectionKind, PrinterSlot, SaveConnection, SpoolStatus, trim_opt},
+    repo::spools,
+};
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+/// A connection as stored, secret included. Never sent to a browser.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Stored {
+    pub printer_id: Uuid,
+    pub owner_id: Uuid,
+    pub kind: String,
+    pub host: String,
+    pub serial: Option<String>,
+    pub username: Option<String>,
+    pub secret: Option<String>,
+    pub enabled: bool,
+}
+
+impl Stored {
+    pub fn kind(&self) -> Option<ConnectionKind> {
+        ConnectionKind::parse(&self.kind)
+    }
+
+    pub fn has_secret(&self) -> bool {
+        self.secret.as_deref().is_some_and(|s| !s.is_empty())
+    }
+}
+
+const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
+                       c.secret, c.enabled";
+
+pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
+    Ok(pool
+        .all(
+            q(format!(
+                "SELECT {COLUMNS} FROM printer_connections c \
+                 JOIN printers p ON p.id = c.printer_id WHERE p.owner_id = $1"
+            ))
+            .bind(me),
+        )
+        .await?)
+}
+
+pub async fn get(pool: &Db, printer_id: Uuid) -> AppResult<Option<Stored>> {
+    Ok(pool
+        .opt(
+            q(format!(
+                "SELECT {COLUMNS} FROM printer_connections c \
+                 JOIN printers p ON p.id = c.printer_id WHERE c.printer_id = $1"
+            ))
+            .bind(printer_id),
+        )
+        .await?)
+}
+
+/// Every connection that's turned on, for starting them all.
+pub async fn enabled(pool: &Db) -> AppResult<Vec<Stored>> {
+    Ok(pool
+        .all(q(format!(
+            "SELECT {COLUMNS} FROM printer_connections c \
+             JOIN printers p ON p.id = c.printer_id WHERE c.enabled"
+        )))
+        .await?)
+}
+
+async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
+    let ok: bool = pool
+        .scalar(
+            q("SELECT EXISTS (SELECT 1 FROM printers WHERE id = $1 AND owner_id = $2)")
+                .bind(printer_id)
+                .bind(me),
+        )
+        .await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("printer"))
+    }
+}
+
+pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) -> AppResult<()> {
+    own_printer(pool, me, printer_id).await?;
+    let host = input.host.trim().to_string();
+    if host.is_empty() || host.contains(['/', ' ']) {
+        return Err(AppError::BadRequest(
+            "the printer's address is its IP address or host name, like 192.168.1.50".into(),
+        ));
+    }
+    let serial = trim_opt(input.serial);
+    let username = trim_opt(input.username);
+    let secret = trim_opt(input.secret);
+    let existing = get(pool, printer_id).await?;
+    // A secret saved for another kind of printer doesn't carry over.
+    let same_kind = existing
+        .as_ref()
+        .is_some_and(|e| e.kind() == Some(input.kind));
+    let keeps_secret = same_kind && existing.as_ref().is_some_and(Stored::has_secret);
+    match input.kind {
+        ConnectionKind::Bambu => {
+            if serial.is_none() {
+                return Err(AppError::BadRequest(
+                    "a Bambu Lab printer needs its serial number".into(),
+                ));
+            }
+            if secret.is_none() && !keeps_secret {
+                return Err(AppError::BadRequest(
+                    "a Bambu Lab printer needs its LAN access code".into(),
+                ));
+            }
+        }
+        // The API key is optional: Moonraker trusts clients on its list.
+        ConnectionKind::Moonraker => {}
+        ConnectionKind::PrusaLink => {
+            if secret.is_none() && !keeps_secret {
+                return Err(AppError::BadRequest(
+                    "a Prusa printer needs its PrusaLink password or API key".into(),
+                ));
+            }
+        }
+    }
+    if existing.is_some() {
+        pool.run(
+            q(r#"
+            UPDATE printer_connections
+            SET kind = $2, host = $3, serial = $4, username = $5,
+                secret = CASE WHEN $9 THEN COALESCE($6, secret) ELSE $6 END,
+                enabled = $7, updated_at = $8
+            WHERE printer_id = $1
+            "#)
+            .bind(printer_id)
+            .bind(input.kind.as_str())
+            .bind(&host)
+            .bind(&serial)
+            .bind(&username)
+            .bind(&secret)
+            .bind(input.enabled)
+            .bind(now())
+            .bind(same_kind),
+        )
+        .await?;
+    } else {
+        pool.run(
+            q(r#"
+            INSERT INTO printer_connections
+                (printer_id, kind, host, serial, username, secret, enabled, job_logged, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8)
+            "#)
+            .bind(printer_id)
+            .bind(input.kind.as_str())
+            .bind(&host)
+            .bind(&serial)
+            .bind(&username)
+            .bind(&secret)
+            .bind(input.enabled)
+            .bind(now()),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn delete(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
+    own_printer(pool, me, printer_id).await?;
+    pool.run(q("DELETE FROM printer_connections WHERE printer_id = $1").bind(printer_id))
+        .await?;
+    Ok(())
+}
+
+/// The print the printer last started, and whether it's logged.
+pub async fn job(pool: &Db, printer_id: Uuid) -> AppResult<(Option<String>, bool)> {
+    Ok(pool
+        .opt(
+            q("SELECT job_key, job_logged FROM printer_connections WHERE printer_id = $1")
+                .bind(printer_id),
+        )
+        .await?
+        .unwrap_or((None, false)))
+}
+
+pub async fn set_job(pool: &Db, printer_id: Uuid, key: &str, logged: bool) -> AppResult<()> {
+    // A new job starts its clock; the same one keeps it. `job_started_at` is
+    // set first, as MySQL reads columns set earlier in the same statement.
+    pool.run(
+        q(r#"
+        UPDATE printer_connections
+        SET job_started_at = CASE WHEN job_key = $2 THEN job_started_at ELSE $4 END,
+            job_key = $2, job_logged = $3
+        WHERE printer_id = $1
+        "#)
+        .bind(printer_id)
+        .bind(key)
+        .bind(logged)
+        .bind(now()),
+    )
+    .await?;
+    Ok(())
+}
+
+/// How long the printer's current job has run, when Rollcall saw it start.
+/// None past a week, as that's a clock that missed the job's end.
+pub async fn job_seconds(pool: &Db, printer_id: Uuid) -> AppResult<Option<i64>> {
+    let started: Option<chrono::DateTime<chrono::Utc>> = pool
+        .scalar_opt(
+            q("SELECT job_started_at FROM printer_connections WHERE printer_id = $1")
+                .bind(printer_id),
+        )
+        .await?
+        .flatten();
+    Ok(started
+        .map(|t| (now() - t).num_seconds())
+        .filter(|s| (0..7 * 24 * 3600).contains(s)))
+}
+
+pub async fn slots(pool: &Db, printer_id: Uuid) -> AppResult<Vec<PrinterSlot>> {
+    Ok(pool
+        .all(
+            q("SELECT slot, spool_id FROM printer_slots WHERE printer_id = $1 ORDER BY slot")
+                .bind(printer_id),
+        )
+        .await?)
+}
+
+/// Puts a spool in one of the printer's slots, or empties it, by hand. An
+/// entry of several spools can sit in as many slots as it has spools, on any
+/// of your printers. A single spool moves: it leaves the slot it was in.
+pub async fn set_slot(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    slot: i16,
+    spool_id: Option<Uuid>,
+) -> AppResult<Vec<PrinterSlot>> {
+    place(pool, me, printer_id, slot, spool_id, false).await
+}
+
+/// Puts a spool in a slot because its RFID tag was read there. The tag is on
+/// one spool, so it leaves any other slot.
+async fn place_tagged(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    slot: i16,
+    spool_id: Option<Uuid>,
+) -> AppResult<Vec<PrinterSlot>> {
+    place(pool, me, printer_id, slot, spool_id, true).await
+}
+
+async fn place(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    slot: i16,
+    spool_id: Option<Uuid>,
+    moved: bool,
+) -> AppResult<Vec<PrinterSlot>> {
+    own_printer(pool, me, printer_id).await?;
+    if !(0..=255).contains(&slot) {
+        return Err(AppError::BadRequest("no such slot".into()));
+    }
+    let mut tx = pool.begin().await?;
+    let was: Option<Uuid> = tx
+        .scalar_opt(
+            q("SELECT spool_id FROM printer_slots WHERE printer_id = $1 AND slot = $2")
+                .bind(printer_id)
+                .bind(slot),
+        )
+        .await?;
+    tx.run(
+        q("DELETE FROM printer_slots WHERE printer_id = $1 AND slot = $2")
+            .bind(printer_id)
+            .bind(slot),
+    )
+    .await?;
+    if let Some(mut spool_id) = spool_id {
+        let ok: bool = tx
+            .scalar(
+                q(format!(
+                    "SELECT EXISTS (SELECT 1 FROM spools s WHERE s.id = $1 AND {} IN ('owner', 'edit'))",
+                    super::spool_access("s.owner_id", "s.location_id", "$2")
+                ))
+                .bind(spool_id)
+                .bind(me),
+            )
+            .await?;
+        if !ok {
+            return Err(AppError::NotFound("spool"));
+        }
+        let mut count: i32 = tx
+            .scalar(q("SELECT spool_count FROM spools WHERE id = $1").bind(spool_id))
+            .await?;
+        // Picking an entry of several spools for a slot takes one of them
+        // out into its own entry, in use: the one in use when it isn't in a
+        // printer yet, else a sealed one.
+        if !moved && count > 1 && was != Some(spool_id) {
+            let in_a_slot: bool = tx
+                .scalar(
+                    q("SELECT EXISTS (SELECT 1 FROM printer_slots WHERE spool_id = $1)")
+                        .bind(spool_id),
+                )
+                .await?;
+            let take = if in_a_slot {
+                spools::Take::Unopened
+            } else {
+                spools::Take::InUse
+            };
+            if let Some(new) =
+                spools::split_off(&mut tx, spool_id, take, Some(SpoolStatus::Active)).await?
+            {
+                spool_id = new;
+                count = 1;
+            }
+        }
+        // The other slots of your printers it's in.
+        let elsewhere: Vec<String> = tx
+            .column(
+                q(
+                    "SELECT p.name FROM printer_slots ps JOIN printers p ON p.id = ps.printer_id \
+                   WHERE ps.spool_id = $1 AND p.owner_id = $2 ORDER BY p.name",
+                )
+                .bind(spool_id)
+                .bind(me),
+            )
+            .await?;
+        if moved || count <= 1 {
+            tx.run(
+                q(
+                    "DELETE FROM printer_slots WHERE spool_id = $1 AND printer_id IN \
+                   (SELECT id FROM printers WHERE owner_id = $2)",
+                )
+                .bind(spool_id)
+                .bind(me),
+            )
+            .await?;
+        } else if elsewhere.len() >= count as usize {
+            let mut names = elsewhere;
+            names.dedup();
+            return Err(AppError::Conflict(format!(
+                "All {count} spools of this are already in a slot ({}). Take one out first, \
+                 or raise the spool count.",
+                names.join(", ")
+            )));
+        }
+        let sql = upsert(
+            pool.backend(),
+            "INSERT INTO printer_slots (printer_id, slot, spool_id) VALUES ($1, $2, $3)",
+            "printer_id, slot",
+            &["spool_id"],
+        );
+        tx.run(q(sql).bind(printer_id).bind(slot).bind(spool_id))
+            .await?;
+    }
+    tx.commit().await?;
+    slots(pool, printer_id).await
+}
+
+/// What a slot held, as last matched: the tag the printer read and the
+/// spool picked for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagSeen {
+    pub tag: String,
+    pub spool_id: Option<Uuid>,
+}
+
+/// Matches the RFID tags a printer reads to spools. A tag linked to a spool
+/// puts that spool in its slot. A spool picked for a slot whose tag isn't
+/// linked yet gets linked, and picking another spool while the same tag
+/// stays in the slot moves the link to it. A tag is on one spool at a time.
+/// Returns what each tagged slot holds now, and whether anything changed.
+pub async fn match_tags(
+    pool: &Db,
+    owner: Uuid,
+    printer_id: Uuid,
+    tags: &[(i16, String)],
+    before: &BTreeMap<i16, TagSeen>,
+) -> AppResult<(BTreeMap<i16, TagSeen>, bool)> {
+    let mut changed = false;
+    let mut cleared = BTreeMap::new();
+    let mut current = slots(pool, printer_id).await?;
+    for (slot, tag) in tags {
+        let picked = current.iter().find(|s| s.slot == *slot).map(|s| s.spool_id);
+        let prev = before.get(slot).filter(|p| p.tag == *tag);
+        // The same spool still in the slot, but someone picked another.
+        let repicked = prev.is_some_and(|p| p.spool_id != picked) && picked.is_some();
+        // Someone emptied the slot by hand: leave it until the spool changes.
+        if let Some(p) = prev.filter(|p| p.spool_id.is_some() && picked.is_none()) {
+            cleared.insert(*slot, p.spool_id);
+            continue;
+        }
+        let linked: Option<Uuid> = if repicked {
+            None
+        } else {
+            pool.column(
+                q(format!(
+                    "SELECT s.id FROM spools s WHERE s.printer_tag = $1 AND {} IN ('owner', 'edit') \
+                     ORDER BY (s.owner_id = $2) DESC, s.updated_at DESC LIMIT 1",
+                    super::spool_access("s.owner_id", "s.location_id", "$2")
+                ))
+                .bind(tag)
+                .bind(owner),
+            )
+            .await?
+            .into_iter()
+            .next()
+        };
+        match (linked, picked) {
+            (Some(spool), p) if p != Some(spool) => {
+                current = place_tagged(pool, owner, printer_id, *slot, Some(spool)).await?;
+                changed = true;
+            }
+            (None, Some(spool)) => {
+                let has: Option<String> = pool
+                    .scalar(q("SELECT printer_tag FROM spools WHERE id = $1").bind(spool))
+                    .await?;
+                if repicked || has.is_none() {
+                    link_tag(pool, owner, spool, tag).await?;
+                } else {
+                    // The picked spool has its own tag, so another spool
+                    // was loaded: the slot needs picking again.
+                    current = set_slot(pool, owner, printer_id, *slot, None).await?;
+                }
+                changed = true;
+            }
+            _ => {}
+        }
+    }
+    let seen = tags
+        .iter()
+        .map(|(slot, tag)| {
+            let spool_id = match cleared.get(slot) {
+                Some(was) => *was,
+                None => current.iter().find(|s| s.slot == *slot).map(|s| s.spool_id),
+            };
+            (
+                *slot,
+                TagSeen {
+                    tag: tag.clone(),
+                    spool_id,
+                },
+            )
+        })
+        .collect();
+    Ok((seen, changed))
+}
+
+/// Links a printer's RFID tag to a spool, taking it off any other.
+async fn link_tag(pool: &Db, owner: Uuid, spool_id: Uuid, tag: &str) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    tx.run(
+        q("UPDATE spools SET printer_tag = NULL WHERE owner_id = $1 AND printer_tag = $2 AND id <> $3")
+            .bind(owner)
+            .bind(tag)
+            .bind(spool_id),
+    )
+    .await?;
+    tx.run(
+        q("UPDATE spools SET printer_tag = $1 WHERE id = $2")
+            .bind(tag)
+            .bind(spool_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}

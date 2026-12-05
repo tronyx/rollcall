@@ -1,0 +1,67 @@
+<script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
+	import '../app.css';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { api, ApiError, handleSignedOut } from '#lib/api/client.ts';
+	import { session } from '#lib/state/session.svelte.ts';
+	import AppNav from '#lib/components/AppNav.svelte';
+	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
+	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
+	import ScanListener from '#lib/components/ScanListener.svelte';
+	import ScanDialog from '#lib/components/ScanDialog.svelte';
+	import { apply, followDevice, savedMode, savedTheme } from '#lib/theme.ts';
+	import { onMount } from 'svelte';
+
+	let { children } = $props();
+
+	let checked = $state(false);
+	let loadError = $state<string | null>(null);
+	const onLogin = $derived(page.route.id === '/login');
+	// The wall view fills the screen, without the bar.
+	const wall = $derived(page.route.id === '/wall');
+
+	function toLogin() {
+		session.user = null;
+		if (page.route.id === '/login') return;
+		const next = page.url.pathname + page.url.search;
+		goto(`${resolve('/login')}?next=${encodeURIComponent(next)}`, { replaceState: true });
+	}
+
+	// The saved theme, and light or dark following the device when it's set to.
+	onMount(() => {
+		apply(savedTheme(), savedMode());
+		return followDevice();
+	});
+
+	onMount(async () => {
+		handleSignedOut(toLogin);
+		try {
+			session.user = (await api.authStatus()).user;
+			if (!session.user) toLogin();
+		} catch (e) {
+			loadError = e instanceof ApiError ? e.message : "Can't reach the Rollcall server.";
+		} finally {
+			checked = true;
+		}
+	});
+</script>
+
+<div
+	class={wall
+		? 'min-h-dvh'
+		: 'mx-auto min-h-dvh max-w-6xl px-4 pt-4 pb-24 sm:px-6 print:max-w-none print:p-0'}
+>
+	{#if loadError}
+		<Notice kind="error">
+			{loadError}
+		</Notice>
+	{:else if checked && (session.user || onLogin)}
+		{#if !onLogin && !wall}<AppNav />{/if}
+		{#if !onLogin && !wall && session.user?.is_admin}<UpdateNotice />{/if}
+		{#if !onLogin}<ShortcutHelp />{/if}
+		{#if !onLogin && !wall}<ScanListener /><ScanDialog />{/if}
+		{@render children()}
+	{/if}
+</div>

@@ -1,0 +1,184 @@
+use super::{Access, LocationKind, ShareAccess};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Brand {
+    pub id: Uuid,
+    pub name: String,
+    pub website: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Material {
+    pub id: Uuid,
+    pub code: String,
+    pub display_name: String,
+    pub family: String,
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub density_g_cm3: Option<Decimal>,
+    pub default_drying_temp_c: Option<i16>,
+    pub default_drying_time_min: Option<i32>,
+    pub is_abrasive: bool,
+    pub default_nozzle_temp_min_c: Option<i16>,
+    pub default_nozzle_temp_max_c: Option<i16>,
+    pub default_bed_temp_min_c: Option<i16>,
+    pub default_bed_temp_max_c: Option<i16>,
+    /// Days an opened spool stays dry enough; `None`: no drying reminder.
+    pub dry_after_days: Option<i32>,
+}
+
+/// `PUT /api/materials/{id}` (admins): the defaults new filaments start from.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MaterialDefaults {
+    pub display_name: String,
+    pub density_g_cm3: Option<Decimal>,
+    pub default_drying_temp_c: Option<i16>,
+    pub default_drying_time_min: Option<i32>,
+    #[serde(default)]
+    pub is_abrasive: bool,
+    pub default_nozzle_temp_min_c: Option<i16>,
+    pub default_nozzle_temp_max_c: Option<i16>,
+    pub default_bed_temp_min_c: Option<i16>,
+    pub default_bed_temp_max_c: Option<i16>,
+    pub dry_after_days: Option<i32>,
+}
+
+/// A reusable spool a refill goes on, and what it weighs empty.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ReusableSpool {
+    pub id: Uuid,
+    pub name: String,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub weight_g: Decimal,
+}
+
+/// `POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins).
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewReusableSpool {
+    pub name: String,
+    pub weight_g: Decimal,
+}
+
+/// An empty spool weight from the built-in spoolz list (public domain, from
+/// github.com/jtrmal/spoolz), offered as a suggestion for regular spools.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KnownSpool {
+    pub name: String,
+    pub weight_g: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Location {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: LocationKind,
+    pub description: Option<String>,
+    pub sort_order: i32,
+    /// `owner` for your own locations, else what its owner shared with you.
+    pub access: Access,
+    /// The owner's username, for a location shared with you.
+    pub owner_username: Option<String>,
+    /// How many accounts you shared it with (your own locations only).
+    pub share_count: i64,
+    /// The location this one sits in, such as the shelf a dry box is on.
+    pub parent_id: Option<Uuid>,
+    /// How many spools fit, if you said.
+    pub capacity: Option<i32>,
+    /// Spools in it now (not counting the locations inside it), each roll
+    /// counted, leaving out empty and archived ones.
+    #[sqlx(skip)]
+    pub spools_here: u32,
+}
+
+/// An account a location is shared with.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct LocationShare {
+    pub user_id: Uuid,
+    pub username: String,
+    pub access: ShareAccess,
+}
+
+/// `PUT /api/locations/{id}/shares`: share with an account by username.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShareLocation {
+    pub username: String,
+    pub access: ShareAccess,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewLocation {
+    pub name: String,
+    #[serde(default = "default_location_kind")]
+    pub kind: LocationKind,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub sort_order: i32,
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
+    #[serde(default)]
+    pub capacity: Option<i32>,
+}
+
+/// `POST /api/locations/batch`: `count` locations named "{name} {n}",
+/// numbered from `start` (1 by default), each one alike otherwise.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewLocations {
+    #[serde(flatten)]
+    pub location: NewLocation,
+    pub count: i32,
+    pub start: Option<i32>,
+}
+
+fn default_location_kind() -> LocationKind {
+    LocationKind::Other
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Printer {
+    pub id: Uuid,
+    pub name: String,
+    pub model: Option<String>,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub nozzle_diameter_mm: Decimal,
+    pub is_default: bool,
+    pub notes: Option<String>,
+    /// Hardened steel (or similar) nozzle, fit for abrasive filament.
+    pub hardened_nozzle: bool,
+    /// What it draws while printing, in watts, for the power a print costs.
+    pub power_w: Option<i32>,
+}
+
+/// `POST /api/printers` and `PUT /api/printers/{id}`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewPrinter {
+    pub name: String,
+    pub model: Option<String>,
+    #[serde(default = "default_nozzle")]
+    pub nozzle_diameter_mm: Decimal,
+    /// Making one printer the default clears it on the others.
+    #[serde(default)]
+    pub is_default: bool,
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub hardened_nozzle: bool,
+    #[serde(default)]
+    pub power_w: Option<i32>,
+}
+
+fn default_nozzle() -> Decimal {
+    Decimal::new(40, 2)
+}
+
+/// Your own settings.
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AppSettings {
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub low_stock_threshold_g: Decimal,
+    pub default_currency: String,
+    /// What a kWh costs, in `default_currency`; None leaves power out of costs.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    #[serde(default)]
+    pub electricity_rate: Option<Decimal>,
+}

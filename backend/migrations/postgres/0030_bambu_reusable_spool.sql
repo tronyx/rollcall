@@ -1,0 +1,7 @@
+-- Bambu Lab's reusable spool for the starting list: 255 g empty with its
+-- cardboard core, as shipped (people measure 250-260 g). Skipped when a
+-- spool by that name is already on the list.
+
+INSERT INTO reusable_spools (name, weight_g)
+SELECT 'Bambu Lab reusable spool', 255
+WHERE NOT EXISTS (SELECT 1 FROM reusable_spools WHERE lower(name) = lower('Bambu Lab reusable spool'));
