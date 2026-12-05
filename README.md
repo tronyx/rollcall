@@ -31,7 +31,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - **Dashboard**: card or list view, search, filters by material, brand, color, location and your fields, starred spools, low-stock and reorder alerts, and bulk changes to many spools at once.
 - **Locations**: dry boxes, shelves and AMS slots, nested inside each other with how many spools each holds. Add many at once, and share one with other accounts to view or edit.
 - **Drying and humidity**: each material says how long an open spool stays dry, and a spool past it gets a **needs drying** tag. Log hygrometer readings with a trend line.
-- **Filament details**: the maker's temperatures, abrasive materials flagged against printers without a hardened nozzle, the HueForge TD value, and colors from your stock that go with a spool.
+- **Filament details**: the maker's temperatures, abrasive materials flagged against printers without a hardened nozzle, the HueForge TD value, and colors from your stock that go with a spool. Add your own materials next to the ones Rollcall comes with, and give a filament a finish (silk, matte, translucent, sparkle and more) and up to eight colors, which its swatch shows.
 
 ### Adding spools
 

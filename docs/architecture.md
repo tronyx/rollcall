@@ -31,9 +31,9 @@ During development the SvelteKit dev server (port 5173) proxies `/api` to the ba
 7. **OpenGraph and meta tags**.
 8. **Title regex**: brand, material, color phrase ("Galaxy Blue"), weight, diameter.
 9. **Visible page text regex** (scripts and styles excluded): temperature ranges, speeds, drying conditions.
-10. **Optional AI pass** with structured output, Claude or an OpenAI-compatible local model as picked in **Settings › AI** (or `ANTHROPIC_API_KEY`), only when essentials are still missing. It only fills gaps.
+10. **Optional AI pass** with structured output, Claude or an OpenAI-compatible local model as picked in **Settings › AI** (or `ANTHROPIC_API_KEY`), only when essentials are still missing. It only fills gaps. The prompt lists the material codes from the `materials` table.
 11. **URL hints**: brand from the store domain, material and color from the slug.
-12. **Derived**: swatch hex from the color name, canonical brand spelling, product name from a short title.
+12. **Derived**: swatch hex from the color name, finish from the product and color names, canonical brand spelling, product name from a short title.
 
 The frontend highlights fields that came from guesses (amber) or were not found (red). Nothing is saved until the user confirms.
 
@@ -71,6 +71,7 @@ rollcall/
 │   │   ├── net.rs               # local or public addresses: how far an account's channels and printers may reach
 │   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events); tells the streams and background jobs when the server shuts down
 │   │   ├── gcode.rs             # reads each filament's grams from a slicer's G-code comments
+│   │   ├── materials.rs         # material codes: how one is written, and the family and defaults a new one starts with
 │   │   ├── connect/             # printer connections: one background task per printer
 │   │   │   ├── mod.rs           # starts and restarts them, logs a print when it ends
 │   │   │   ├── bambu.rs         # Bambu Lab: follows the MQTT reports, finds each filament's AMS slot
@@ -135,7 +136,8 @@ rollcall/
 See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the single-file schema for [SQLite](../backend/migrations/sqlite/0001_initial_schema.sql) and [MySQL/MariaDB](../backend/migrations/mysql/0001_initial_schema.sql). Key choices:
 
 - **Filament vs spool.** `filaments` is the product (brand, material, color, manufacturer specs, scraped source). `spools` is a physical roll with its own weight, price, location and status. A second roll of the same color reuses the filament row and its specs.
-- **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. Status and event kinds are a fixed list of text values, kept by a `CHECK`, because code branches on them.
+- **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. A material is created the first time a filament names its code (`repo::lookups::material_id_by_code`), with defaults worked out from the code in `materials.rs`; admins rename and remove them. Status and event kinds are a fixed list of text values, kept by a `CHECK`, because code branches on them.
+- **A filament's colors** are `color_hex` and `color_hex_secondary` for the first two, and `extra_color_hexes` (comma-separated) for the rest; the API gives them as one list, `color_hexes`. `finish` and `multi_color` are text values kept by a `CHECK`. One component, `ColorSwatch.svelte`, draws them everywhere, with the finishes in `app.css` (`.swatch`).
 - **Weights are net grams** (`NUMERIC(8,1)`; SQLite keeps them as numbers without a fixed scale). Tare is stored per spool so a scale weigh-in can be converted: `remaining = gross - tare`.
 - **Several spools in one entry.** `spools.spool_count` says how many rolls a row stands for; `initial_weight_g` and `remaining_weight_g` are totals across them, so the `remaining <= initial × 1.1` check still holds. The API adds `spool_weight_g` (one roll) and `spools_left`. A weigh-in measures the roll in use and adds the unopened ones as full. `is_refill` marks filament sold without a spool.
 - **Duplicates** are your other entries with the same filament, refill flag and roll size (`repo::spools::duplicates`). `merge_spools` adds them into one row in a transaction, moves their photos, humidity readings, prints and missing custom values, logs one correction, and deletes them.
