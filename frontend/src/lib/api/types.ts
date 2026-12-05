@@ -631,6 +631,11 @@ export interface Print {
 	slicer: string | null;
 	printer_preset: string | null;
 	created_at: string;
+	/**
+	 * Sliced but not printed yet: it takes no filament until a connected
+	 * printer reports it or it's marked printed, and goes after 7 days.
+	 */
+	awaiting_print: boolean;
 	/** The connected printer that reported it; null for a slicer upload. */
 	printer_id: string | null;
 	printer_name: string | null;

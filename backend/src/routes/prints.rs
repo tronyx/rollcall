@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route("/prints/{id}/slots", post(add_slot))
         .route("/prints/{id}/slots/{slot}", put(assign).delete(remove_slot))
         .route("/prints/{id}/again", post(again))
+        .route("/prints/{id}/printed", post(printed))
         .route("/prints/{id}/slots/{slot}/undo", post(undo))
         .route("/slicer-profiles", get(profiles).put(save_profile))
         .route(
@@ -44,6 +45,9 @@ pub fn routes() -> Router<AppState> {
 struct CreateQuery {
     /// The file name the slicer saves; the extension is dropped.
     name: Option<String>,
+    /// Log it as printed now, rather than waiting for the printer.
+    #[serde(default)]
+    printed: bool,
 }
 
 /// The print's name from a file name: "Benchy_PLA_1h2m.gcode" → "Benchy_PLA_1h2m".
@@ -69,6 +73,7 @@ fn print_name(raw: Option<&str>) -> String {
 
 /// `POST /api/prints?name=<file name>` with G-code (or just its comment lines)
 /// as the body. 201 for a new print, 200 when the same upload came moments ago.
+/// It waits to be printed (`awaiting_print`) unless `printed=true`.
 async fn create(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -77,9 +82,15 @@ async fn create(
 ) -> AppResult<(StatusCode, Json<Print>)> {
     let text = String::from_utf8_lossy(&body);
     let sliced = gcode::parse(&text);
-    let (print, new) =
-        prints::create(&s.pool, me.id, &print_name(q.name.as_deref()), &sliced).await?;
-    if new {
+    let (print, new) = prints::create(
+        &s.pool,
+        me.id,
+        &print_name(q.name.as_deref()),
+        &sliced,
+        q.printed,
+    )
+    .await?;
+    if new && q.printed {
         activity::print(&s.pool, me.id, Some(me.id), &print, "from the slicer").await;
     }
     Ok((
@@ -128,6 +139,18 @@ async fn update(
 }
 
 /// `POST /api/prints/{id}/again`: logs the same print once more.
+/// `POST /api/prints/{id}/printed`: a waiting slice was printed; its
+/// filament comes off the spools now.
+async fn printed(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Print>> {
+    Ok(Json(
+        prints::printed(&s.pool, me.id, id, None, &Default::default(), true).await?,
+    ))
+}
+
 async fn again(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

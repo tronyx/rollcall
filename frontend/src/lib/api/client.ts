@@ -396,10 +396,11 @@ export const api = {
 		request<{ write: boolean }>('PUT', '/mcp/settings', body),
 	usage: (months = 12) => request<UsageStats>('GET', `/stats/usage${toQuery({ months })}`),
 	/** G-code, or just its comment lines (see `gcodeSummary`). */
+	/** Logs a print from G-code you've printed, taking its filament now. */
 	logPrint: (name: string, gcode: string) =>
 		request<Print>(
 			'POST',
-			`/prints${toQuery({ name })}`,
+			`/prints${toQuery({ name, printed: true })}`,
 			new Blob([gcode], { type: 'text/plain' })
 		),
 	assignPrintSlot: (id: string, slot: number, body: AssignSlot) =>
@@ -414,6 +415,8 @@ export const api = {
 	deletePrint: (id: string) => request<void>('DELETE', `/prints/${id}`),
 	/** Logs the same print once more, from the same spools. */
 	printAgain: (id: string) => request<Print>('POST', `/prints/${id}/again`),
+	/** A waiting slice was printed: its filament comes off the spools now. */
+	markPrinted: (id: string) => request<Print>('POST', `/prints/${id}/printed`),
 	slicerProfiles: (filamentId?: string) =>
 		request<SlicerProfile[]>('GET', `/slicer-profiles${toQuery({ filament_id: filamentId })}`),
 	saveSlicerProfile: (body: SlicerProfile) =>

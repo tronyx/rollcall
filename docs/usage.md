@@ -281,7 +281,18 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
 
 - **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer. A Bambu Lab printer that doesn't share the print's file, such as one printing from internal storage, logs the print without grams, and you enter them on the Prints page.
-- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
+- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they slice, export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer, and with both together the printer and the slicer each fill in what the other can't.
+
+### ⏳ Slices wait until they're printed
+
+You often slice a model several times while you change colors, supports or settings, so a slice from the script takes no filament yet. It waits on the Prints page as **sliced, not printed yet**:
+
+- **When a connected printer reports the print**, by the same name (a printer's "Dragon_plate_1" is the slice "Dragon"), the waiting slice is printed: its grams come off the spools, from the tray the printer fed from when it used one filament, otherwise by slicer preset. This also gives a Bambu Lab printer that doesn't share its file the grams it can't read.
+- **Printed it** on the Prints page does the same by hand, for a printer that isn't connected.
+- **Slicing the same model again** replaces the slice that's waiting, so only the version you print counts. A model's name is compared without case.
+- **Remove** drops a slice you won't print, and a slice that isn't printed within 7 days goes by itself.
+
+Waiting slices don't count as prints anywhere else: not under **Needs a spool**, on the Stats page, in projects or on a model's page. If you only export what you print, add `--printed` to the script's line in the slicer, and each print takes its filament straight away, as before.
 
 A print with more than one filament waiting gets **Take all**, which takes each from the spool shown for it. Prints show what their filament cost when the spools have a purchase price.
 
@@ -310,7 +321,7 @@ Spools from other makers usually have no tag, or one the AMS can't read, so you 
 
 For each filament a print used, Rollcall takes the grams from the spool in the slot the printer fed it from. When it can't tell the slot, it falls back to the slicer preset, as the script does, or the print waits under **Needs a spool**.
 
-Some printers don't share the print's file, for example one printing from internal storage, or a print started on its screen or from MakerWorld. Rollcall then logs the print anyway, with the printer, the AMS slots it used and the spools in them, and it waits on the Prints page with a **needs grams** tag. Enter the grams the print used (the slicer or MakerWorld shows them), and **Take** subtracts them from the spool. If the slicer script logged the same print in the last day, Rollcall doesn't add it again.
+Some printers don't share the print's file, for example one printing from internal storage, or a print started on its screen or from MakerWorld. Rollcall then logs the print anyway, with the printer, the AMS slots it used and the spools in them, and it waits on the Prints page with a **needs grams** tag. Enter the grams the print used (the slicer or MakerWorld shows them), and **Take** subtracts them from the spool. If the slicer script sent the same print, its [waiting slice](#-slices-wait-until-theyre-printed) is printed instead, with its grams, so there's nothing to enter. A print the script logged with `--printed` in the last day isn't added again.
 
 **+ Add filament** on any print adds one it used that isn't listed, such as a second color the printer didn't report. Enter its grams and pick the spool, as above. **Remove** takes off a filament that isn't logged yet.
 
@@ -393,9 +404,9 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 
 - For each filament the print uses, Rollcall looks up the slicer preset in the print's color, [as above](#-how-rollcall-picks-the-spool). If that gives one spool, the grams are taken from it, as a **print** in its weight history.
 - Otherwise the print waits under **Needs a spool**, and the dashboard says how many prints are waiting. Pick the spool, or **Skip** a filament you didn't use. The list puts the likeliest spools first: the preset's filament, then the same material, then the closest color.
-- **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took. The slicer runs the script when you export or send, so use this for a print you didn't make.
+- **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took.
 - The same upload twice within 10 minutes counts once. A connected printer's prints show which printer they came from.
-- **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer.
+- **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer. It counts as printed, so it takes its filament straight away.
 
 ### 📁 Projects and failed prints
 
@@ -662,7 +673,8 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories. Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
-| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body |
+| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body. It waits to be printed (`awaiting_print: true`) unless you add `printed=true` |
+| `POST /api/prints/{id}/printed` | A waiting slice was printed: take its filament now (`409` if it already was) |
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, and `grams` for one that has none yet) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome", "duration_s" }`, where `outcome` is `success` or `failed` and `duration_s` (seconds; left out, it stays) how long it ran. Prints have `duration_s`, `power_cost` and `power_currency` |
 | `POST /api/prints/{id}/again` | Log a print once more, from the same spools |
 | `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is, in each color (`color_hex`, empty for any color) |

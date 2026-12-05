@@ -90,7 +90,7 @@ pub async fn prints(
         SELECT p.project_id, p.created_at, p.duration_s, pr.power_w
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
-        WHERE p.owner_id = $1 AND p.duration_s IS NOT NULL
+        WHERE p.owner_id = $1 AND p.duration_s IS NOT NULL AND NOT p.awaiting_print
           AND ($2 IS NULL OR p.created_at >= $2)
         "#)
             .bind(me)
