@@ -392,6 +392,11 @@ export const api = {
 		request<Print>('PUT', `/prints/${id}/slots/${slot}`, body),
 	undoPrintSlot: (id: string, slot: number) =>
 		request<Print>('POST', `/prints/${id}/slots/${slot}/undo`),
+	/** Adds a filament the slicer or printer didn't report, waiting for its grams. */
+	addPrintSlot: (id: string) => request<Print>('POST', `/prints/${id}/slots`),
+	/** Takes a filament that isn't logged off a print. */
+	removePrintSlot: (id: string, slot: number) =>
+		request<Print>('DELETE', `/prints/${id}/slots/${slot}`),
 	deletePrint: (id: string) => request<void>('DELETE', `/prints/${id}`),
 	/** Logs the same print once more, from the same spools. */
 	printAgain: (id: string) => request<Print>('POST', `/prints/${id}/again`),

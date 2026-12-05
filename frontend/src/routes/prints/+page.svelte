@@ -722,8 +722,9 @@
 								<div class="mt-2 space-y-2 pl-9">
 									{#if s.grams == null}
 										<label class="block text-xs text-slate-600 dark:text-slate-300">
-											The printer doesn't share this print's file, so enter what it used, from the
-											slicer or the printer's screen.
+											{p.printer_id
+												? 'The printer didn’t say how much this used, so enter it'
+												: 'Enter what it used'}, from the slicer or the printer’s screen.
 											<span class="mt-1 flex items-center gap-2">
 												<input
 													type="number"
@@ -771,6 +772,16 @@
 											>
 												Skip
 											</button>
+											{#if p.slots.length > 1}
+												<button
+													type="button"
+													class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+													disabled={busy === k}
+													onclick={() => act(k, () => api.removePrintSlot(p.id, s.slot))}
+												>
+													Remove
+												</button>
+											{/if}
 										</div>
 										{#if s.profile_name}
 											<label
@@ -796,6 +807,16 @@
 											>
 												Skip
 											</button>
+											{#if p.slots.length > 1}
+												·
+												<button
+													type="button"
+													class={small}
+													onclick={() => act(k, () => api.removePrintSlot(p.id, s.slot))}
+												>
+													Remove
+												</button>
+											{/if}
 										</p>
 									{/if}
 								</div>
@@ -887,6 +908,15 @@
 								</a>
 							{/if}
 						{/if}
+						<button
+							type="button"
+							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							disabled={busy === p.id || p.slots.length >= 32}
+							title="Add a filament this print used that isn't listed, then enter its grams and spool."
+							onclick={() => act(p.id, () => api.addPrintSlot(p.id))}
+						>
+							+ Add filament
+						</button>
 						<button
 							type="button"
 							aria-pressed={p.outcome === 'failed'}

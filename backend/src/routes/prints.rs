@@ -29,7 +29,8 @@ pub fn routes() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(MAX_GCODE_BYTES)),
         )
         .route("/prints/{id}", get(show).put(update).delete(remove))
-        .route("/prints/{id}/slots/{slot}", put(assign))
+        .route("/prints/{id}/slots", post(add_slot))
+        .route("/prints/{id}/slots/{slot}", put(assign).delete(remove_slot))
         .route("/prints/{id}/again", post(again))
         .route("/prints/{id}/slots/{slot}/undo", post(undo))
         .route("/slicer-profiles", get(profiles).put(save_profile))
@@ -158,6 +159,25 @@ async fn remove(
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_slot(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<(StatusCode, Json<Print>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(prints::add_slot(&s.pool, me.id, id).await?),
+    ))
+}
+
+async fn remove_slot(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, slot)): Path<(Uuid, i16)>,
+) -> AppResult<Json<Print>> {
+    Ok(Json(prints::remove_slot(&s.pool, me.id, id, slot).await?))
 }
 
 async fn assign(

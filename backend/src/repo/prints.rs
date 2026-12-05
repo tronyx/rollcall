@@ -710,6 +710,55 @@ pub async fn undo_event(
     Ok(change)
 }
 
+/// A print never has more filaments than this.
+const MAX_SLOTS: i16 = 32;
+
+/// Adds a filament to a print by hand, for one the slicer or the printer
+/// didn't report. It waits on the Prints page for its grams and spool.
+pub async fn add_slot(pool: &Db, me: Uuid, print_id: Uuid) -> AppResult<Print> {
+    get(pool, me, print_id).await?;
+    let slots: Vec<i16> = pool
+        .column(q("SELECT slot FROM print_slots WHERE print_id = $1").bind(print_id))
+        .await?;
+    let next = slots.iter().copied().max().unwrap_or(0) + 1;
+    if next > MAX_SLOTS {
+        return Err(AppError::BadRequest(format!(
+            "a print can have at most {MAX_SLOTS} filaments"
+        )));
+    }
+    pool.run(
+        q("INSERT INTO print_slots (print_id, slot, grams) VALUES ($1, $2, NULL)")
+            .bind(print_id)
+            .bind(next),
+    )
+    .await?;
+    get(pool, me, print_id).await
+}
+
+/// Takes a filament that hasn't been logged off a print. A print keeps at
+/// least one.
+pub async fn remove_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<Print> {
+    let print = get(pool, me, print_id).await?;
+    let row = slot_row(pool, print_id, slot).await?;
+    if row.status == PrintSlotStatus::Logged {
+        return Err(AppError::Conflict(
+            "this filament is already logged; undo it first".into(),
+        ));
+    }
+    if print.slots.len() <= 1 {
+        return Err(AppError::Conflict(
+            "a print needs at least one filament".into(),
+        ));
+    }
+    pool.run(
+        q("DELETE FROM print_slots WHERE print_id = $1 AND slot = $2")
+            .bind(print_id)
+            .bind(slot),
+    )
+    .await?;
+    get(pool, me, print_id).await
+}
+
 /// Removes a print, giving back the filament it took.
 pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     get(pool, me, id).await?;

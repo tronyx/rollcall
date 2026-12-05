@@ -2252,6 +2252,69 @@ async fn prints_logged_by_hand() {
 }
 
 #[tokio::test]
+async fn prints_get_more_filaments_by_hand() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let gcode = orca_gcode(&[("Generic PETG @System", "5")]);
+    let (status, print) = post_gcode(&app, "Vase.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let id = print["id"].as_str().unwrap().to_string();
+
+    // A second filament the slicer didn't report waits for its grams.
+    let (status, p) = call(&app, Method::POST, &format!("/prints/{id}/slots"), None).await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    let slots = p["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 2);
+    assert_eq!(slots[1]["slot"], 2);
+    assert_eq!(slots[1]["status"], "pending");
+    assert!(slots[1]["grams"].is_null());
+
+    // Grams and a spool log it like any other.
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/2"),
+        Some(json!({ "spool_id": red_id, "grams": 20 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["slots"][1]["status"], "logged");
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64().unwrap(), 880.0);
+
+    // A logged filament stays until it's undone; a waiting one can go.
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{id}/slots/2"), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, p) = call(&app, Method::POST, &format!("/prints/{id}/slots"), None).await;
+    assert_eq!(p["slots"][2]["slot"], 3);
+    let (status, p) = call(&app, Method::DELETE, &format!("/prints/{id}/slots/3"), None).await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["slots"].as_array().unwrap().len(), 2);
+
+    // A print keeps at least one filament.
+    let (_, p) = call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/2/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(p["slots"][1]["status"], "pending");
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{id}/slots/2"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{id}/slots/1"), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
 async fn prints_from_the_slicer() {
     let pool = test_db().await;
     let app = app(pool).await;
