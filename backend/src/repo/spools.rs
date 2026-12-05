@@ -37,17 +37,70 @@ const SPOOL_FROM: &str = r#"
         JOIN user_settings st ON st.user_id = s.owner_id
 "#;
 
-/// The order every spool list is in: yours first, then each other owner's
-/// (by name), and within one owner's by status, brand, material and color.
-/// The id last makes it the same order every time. `$10` is the account.
+/// The order the database is asked for: by status, brand, material and
+/// color. It is a first pass only. [`ListKey`] sorts every list again once
+/// the rows are read, because the database's order can't be relied on here:
+/// MariaDB 10.11 was seen to drop the brand, material and color from this
+/// `ORDER BY` for good on a connection, once the statement had run there
+/// with a filament to match (it takes the joined tables for constants and
+/// keeps that for the prepared statement's later runs).
 const SPOOL_ORDER: &str = r#"
         ORDER BY
-            CASE WHEN s.owner_id = $10 THEN 0 ELSE 1 END,
-            CASE WHEN s.owner_id = $10 THEN '' ELSE u.username END,
             CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
                           WHEN 'empty' THEN 3 ELSE 4 END,
             lower(b.name), m.code, lower(f.color_name), s.created_at, s.id
 "#;
+
+/// Where a spool comes in every spool list: yours first, then each other
+/// owner's (by name), and within one owner's by status (open, drying,
+/// sealed, used up, archived), brand, material and color. The id last makes
+/// it the same order every time, which the list's pages count on.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct ListKey {
+    theirs: Option<(String, String)>,
+    status: u8,
+    brand: String,
+    material: String,
+    color: String,
+    created_at: DateTime<Utc>,
+    id: Uuid,
+}
+
+impl ListKey {
+    /// `theirs` is the owner's name, for a spool that isn't yours.
+    pub(super) fn new(
+        theirs: Option<&str>,
+        status: SpoolStatus,
+        brand: &str,
+        material: &str,
+        color: &str,
+        created_at: DateTime<Utc>,
+        id: Uuid,
+    ) -> Self {
+        Self {
+            theirs: theirs.map(|name| (name.to_lowercase(), name.to_string())),
+            status: match status {
+                SpoolStatus::Active => 0,
+                SpoolStatus::Drying => 1,
+                SpoolStatus::Sealed => 2,
+                SpoolStatus::Empty => 3,
+                SpoolStatus::Archived => 4,
+            },
+            brand: brand.to_lowercase(),
+            material: material.to_string(),
+            color: color.to_lowercase(),
+            created_at,
+            id,
+        }
+    }
+}
+
+/// Puts your spools first, then each other owner's (by name), keeping the
+/// order within one owner's. `theirs` is the owner's name for a spool that
+/// isn't yours.
+pub(super) fn yours_first<T>(rows: &mut [T], theirs: impl Fn(&T) -> Option<&str>) {
+    rows.sort_by_cached_key(|r| theirs(r).map(|name| (name.to_lowercase(), name.to_string())));
+}
 
 /// [`SPOOL_FROM`] and [`SPOOL_ORDER`], for the paged list.
 pub(super) const SPOOL_FROM_ORDERED: (&str, &str) = (SPOOL_FROM, SPOOL_ORDER);
@@ -78,7 +131,7 @@ async fn locations_inside(pool: &Db, location: Uuid) -> AppResult<Vec<Uuid>> {
 /// The conditions of a spool query over [`SPOOL_FROM`] and their values,
 /// in the order they are bound: every filter is applied by the database.
 /// `id` keeps one spool and `among` only those with these ids. `$10` is
-/// the account, for [`SPOOL_ORDER`] too.
+/// the account.
 pub(super) async fn spool_where(
     pool: &Db,
     me: Uuid,
@@ -203,6 +256,17 @@ async fn query_spools_among(
         query = query.bind(arg);
     }
     let mut rows: Vec<SpoolView> = pool.all(query).await?;
+    rows.sort_by_cached_key(|s| {
+        ListKey::new(
+            s.owner_username.as_deref(),
+            s.status,
+            &s.brand_name,
+            &s.material_code,
+            &s.color_name,
+            s.created_at,
+            s.id,
+        )
+    });
     super::custom::attach(pool, &mut rows).await?;
     Ok(rows
         .into_iter()

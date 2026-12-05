@@ -102,7 +102,7 @@ pub fn parse_time_id(cursor: &str) -> AppResult<(DateTime<Utc>, Uuid)> {
 /// A cursor that ends on a row's id, with how many rows came before the
 /// next page as a fallback: for a list whose order is worked out here
 /// rather than in SQL. The next page starts after that row wherever it now
-/// is; if the row is gone, at the count.
+/// is; if the row is gone, where it was.
 pub fn after_id(id: Uuid, seen: usize) -> String {
     encode(&[&id.to_string(), &seen.to_string()])
 }
@@ -123,7 +123,9 @@ pub fn start_after(cursor: Option<&str>, ids: impl Iterator<Item = Uuid>) -> App
         }
         count = i + 1;
     }
-    Ok(seen.min(count))
+    // The row itself was one of the `seen`, and is no longer in the list:
+    // the row that followed it now stands where it stood.
+    Ok(seen.saturating_sub(1).min(count))
 }
 
 #[cfg(test)]
@@ -162,9 +164,11 @@ mod tests {
         // A row added before it moves the start along with it.
         let grown = std::iter::once(Uuid::now_v7()).chain(all());
         assert_eq!(start_after(Some(&c), grown).unwrap(), 3);
-        // The row is gone: carry on from how many were seen.
-        let gone = ids.iter().copied().filter(|i| *i != ids[1]);
-        assert_eq!(start_after(Some(&c), gone).unwrap(), 2);
+        // The row is gone: carry on with the one that followed it, which
+        // now stands in its place.
+        let gone: Vec<Uuid> = ids.iter().copied().filter(|i| *i != ids[1]).collect();
+        let start = start_after(Some(&c), gone.iter().copied()).unwrap();
+        assert_eq!(gone[start], ids[2]);
         assert_eq!(
             start_after(Some(&after_id(Uuid::now_v7(), 99)), all()).unwrap(),
             5

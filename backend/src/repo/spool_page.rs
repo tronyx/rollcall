@@ -11,7 +11,7 @@
 
 use super::{
     page::{self, Page},
-    spools::{self, SPOOL_FROM_ORDERED, dry_by, spool_where},
+    spools::{self, ListKey, SPOOL_FROM_ORDERED, dry_by, spool_where, yours_first},
 };
 use crate::{
     db::{Db, Dec, now, q},
@@ -203,6 +203,10 @@ struct Slim {
     /// Someone else's, in a location shared with you.
     shared: bool,
     owner_username: String,
+    brand_name: String,
+    material_code: String,
+    color_name: String,
+    created_at: DateTime<Utc>,
     status: SpoolStatus,
     #[sqlx(try_from = "Dec")]
     remaining_weight_g: Decimal,
@@ -232,6 +236,7 @@ async fn scan(pool: &Db, me: Uuid, f: &SpoolFilter) -> AppResult<Vec<Slim>> {
     let mut query = q(format!(
         r#"
         SELECT s.id, (s.owner_id <> $10) AS shared, u.username AS owner_username, s.status,
+               b.name AS brand_name, m.code AS material_code, f.color_name, s.created_at,
                s.remaining_weight_g, s.updated_at, s.opened_at, s.last_dried_at,
                m.dry_after_days, f.color_hex
         {from}
@@ -296,36 +301,30 @@ fn narrow(
             }
     });
     summary.total = rows.len() as i64;
-    // The database's order is the default one. The others keep each owner's
-    // spools together, and its order between spools that tie.
-    let owner = |r: &Slim| {
-        (
-            r.shared,
-            if r.shared {
-                r.owner_username.clone()
-            } else {
-                String::new()
-            },
+    // The list's usual order is the default one, and decides between spools
+    // that tie in another. Each owner's spools stay together in all of them.
+    rows.sort_by_cached_key(|r| {
+        ListKey::new(
+            r.shared.then_some(r.owner_username.as_str()),
+            r.status,
+            &r.brand_name,
+            &r.material_code,
+            &r.color_name,
+            r.created_at,
+            r.id,
         )
-    };
+    });
     match p.sort {
         SpoolSort::Default => {}
-        SpoolSort::Remaining => rows.sort_by(|a, b| {
-            owner(a)
-                .cmp(&owner(b))
-                .then(a.remaining_weight_g.cmp(&b.remaining_weight_g))
-        }),
-        SpoolSort::Recent => rows.sort_by(|a, b| {
-            owner(a)
-                .cmp(&owner(b))
-                .then(b.updated_at.cmp(&a.updated_at))
-        }),
+        SpoolSort::Remaining => {
+            rows.sort_by_key(|r| r.remaining_weight_g);
+        }
+        SpoolSort::Recent => rows.sort_by_key(|r| std::cmp::Reverse(r.updated_at)),
         SpoolSort::Color => rows.sort_by(|a, b| {
-            owner(a).cmp(&owner(b)).then(
-                color_key(a.color_hex.as_deref()).total_cmp(&color_key(b.color_hex.as_deref())),
-            )
+            color_key(a.color_hex.as_deref()).total_cmp(&color_key(b.color_hex.as_deref()))
         }),
     }
+    yours_first(&mut rows, |r| r.shared.then_some(r.owner_username.as_str()));
     Ok((rows, summary))
 }
 
@@ -419,6 +418,10 @@ mod tests {
             id: Uuid::now_v7(),
             shared,
             owner_username: owner.into(),
+            brand_name: "Brand".into(),
+            material_code: "PLA".into(),
+            color_name: format!("Color {grams}"),
+            created_at: now(),
             status: SpoolStatus::Sealed,
             remaining_weight_g: Decimal::from(grams),
             updated_at: now(),
@@ -473,6 +476,31 @@ mod tests {
                 ("amy", Decimal::from(900)),
                 ("zoe", Decimal::from(50)),
             ]
+        );
+        // Unsorted, it is the list's usual order whatever order the rows
+        // came in: yours, then the others' by name; open before sealed;
+        // then brand, material and color, whatever their letter case.
+        let mut rows = vec![
+            slim(true, "Zoe", 1, None),
+            slim(true, "amy", 2, None),
+            slim(false, "me", 3, None),
+            slim(false, "me", 4, None),
+            slim(false, "me", 5, None),
+            slim(false, "me", 6, None),
+        ];
+        rows[2].brand_name = "prusament".into();
+        rows[3].brand_name = "Bambu Lab".into();
+        rows[3].color_name = "red".into();
+        rows[4].brand_name = "bambu lab".into();
+        rows[4].color_name = "Blue".into();
+        rows[5].brand_name = "Zeta".into();
+        rows[5].status = SpoolStatus::Active;
+        let (kept, _) = narrow(rows, &SpoolPaging::default(), now()).unwrap();
+        assert_eq!(
+            kept.iter()
+                .map(|r| r.remaining_weight_g.to_string())
+                .collect::<Vec<_>>(),
+            ["6", "5", "4", "3", "2", "1"]
         );
         assert!(
             narrow(

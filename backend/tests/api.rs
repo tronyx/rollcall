@@ -14224,6 +14224,25 @@ async fn prints_come_in_pages_that_neither_skip_nor_repeat() {
     assert_eq!(page.as_array().unwrap().len(), 29);
     assert_eq!(cursor, None);
     assert_eq!(page[28]["name"], "Old 519");
+
+    // Reading one print, or one project's, between pages leaves the order
+    // of the list as it was, on every connection of the pool.
+    let order = all_pages(&app, "/prints", 200, "id").await;
+    assert_eq!(order.len(), 529);
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Paged" })),
+    )
+    .await;
+    for _ in 0..8 {
+        let (status, _) = call(&app, Method::GET, &format!("/prints/{}", order[3]), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let by_project = format!("/prints?project_id={}", project["id"].as_str().unwrap());
+        assert_eq!(all_pages(&app, &by_project, 5, "id").await.len(), 0);
+        assert_eq!(all_pages(&app, "/prints", 200, "id").await, order);
+    }
 }
 
 #[tokio::test]
@@ -14324,9 +14343,12 @@ async fn spools_come_in_pages_with_every_filter_in_the_database() {
         None,
     )
     .await;
-    // The spool a cursor ended on is deleted: the next page still follows.
+    // The spool a cursor ended on is deleted: the next page carries on with
+    // the spool that followed it, skipping none.
+    let before = all_pages(&app, "/spools?sort=remaining", 7, "id").await;
     let (_, first, cursor, _) = page_of(&app, "/spools?limit=3&sort=remaining").await;
     let last = first[2]["id"].as_str().unwrap().to_string();
+    assert_eq!(last, before[2]);
     call(&app, Method::DELETE, &format!("/spools/{last}"), None).await;
     let (status, next, ..) = page_of(
         &app,
@@ -14334,8 +14356,13 @@ async fn spools_come_in_pages_with_every_filter_in_the_database() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(next.as_array().unwrap().len(), 3);
-    assert!(next.as_array().unwrap().iter().all(|s| s["id"] != last));
+    let next: Vec<&str> = next
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(next, [&before[3], &before[4], &before[5]]);
     let names = async |uri: &str| all_pages(&app, uri, 2, "color_name").await;
 
     // Sorted by the server, so pages are right: least left first, most
@@ -14433,6 +14460,18 @@ async fn spools_come_in_pages_with_every_filter_in_the_database() {
     );
     assert_eq!(names("/spools?owner=shared").await, ["Amber"]);
     assert_eq!(names("/spools?owner=mine").await.len(), 6);
+    // Asking for one filament's spools leaves the order of the next list
+    // as it was (MariaDB 10.11 dropped the brand and color from its
+    // `ORDER BY` after that; the order no longer leans on it).
+    let usual = ["Blue", "Crimson", "Green", "Grey", "Orange", "Red", "Amber"];
+    for _ in 0..12 {
+        let uri = format!(
+            "/spools?filament_id={}",
+            one["filament_id"].as_str().unwrap()
+        );
+        assert_eq!(names(&uri).await, ["Orange"]);
+        assert_eq!(names("/spools").await, usual);
+    }
     let (_, summary) = call(&app, Method::GET, "/spools/summary", None).await;
     assert_eq!(
         (summary["mine"].as_i64(), summary["shared"].as_i64()),

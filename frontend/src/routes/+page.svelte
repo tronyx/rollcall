@@ -116,9 +116,10 @@
 		const out: { key: string; title: string; spools: Spool[] }[] = [];
 		const mine = byOwner.get('');
 		if (mine) out.push({ key: '', title: 'Your spools', spools: mine });
-		const owners = [...byOwner.keys()].filter((o) => o !== '');
-		for (const o of owners.sort((a, b) => a.localeCompare(b))) {
-			out.push({ key: o, title: `Shared with you by ${o}`, spools: byOwner.get(o)! });
+		// The other owners in the order the server sent them (by name), so
+		// a page that arrives later never lands above one already shown.
+		for (const [o, theirs] of byOwner) {
+			if (o !== '') out.push({ key: o, title: `Shared with you by ${o}`, spools: theirs });
 		}
 		return out;
 	});
