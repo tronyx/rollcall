@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { Spool } from '#lib/api/types.ts';
-	import { grams, levelColor, money, valueLeft } from '#lib/util/format.ts';
+	import { grams, levelColor, metres, money, valueLeft } from '#lib/util/format.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 
 	let {
@@ -18,6 +18,13 @@
 	} = $props();
 	const pct = $derived(Math.min(100, Math.max(0, spool.remaining_pct)));
 	const worth = $derived(valueLeft(spool));
+	const statusStyles: Record<Spool['status'], string> = {
+		active: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200',
+		sealed: 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200',
+		drying: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200',
+		empty: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+		archived: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+	};
 </script>
 
 <!-- One spool as a dense row, for long lists. -->
@@ -56,7 +63,17 @@
 			>
 				{spool.color_name}
 			</a>
-			{#if spool.favorite}<span class="text-amber-500" role="img" aria-label="Starred">★</span>{/if}
+			{#if spool.favorite}
+				<svg
+					viewBox="0 0 24 24"
+					class="size-4 shrink-0 text-amber-600 dark:text-amber-400"
+					fill="currentColor"
+					role="img"
+					aria-label="Starred"
+				>
+					<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z" />
+				</svg>
+			{/if}
 			{#if spool.needs_drying}
 				<span
 					class="rounded-full bg-amber-100 px-1.5 text-[11px] font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
@@ -73,11 +90,23 @@
 			{/if}
 		</p>
 		<p class="truncate text-xs text-slate-500 dark:text-slate-400">
+			<span class="sm:hidden">{spool.status} ·</span>
 			{spool.brand_name} · {spool.material_code}{spool.location_name
 				? ` · ${spool.location_name}`
 				: ''}{spool.label_code ? ` · #${spool.label_code}` : ''}
 		</p>
 	</div>
+	<!-- With room for them: the status and the length left, in columns of their own. -->
+	<div class="hidden w-20 shrink-0 sm:block">
+		<span class="rounded-full px-2 py-0.5 text-xs font-medium {statusStyles[spool.status]}">
+			{spool.status}
+		</span>
+	</div>
+	<p
+		class="hidden w-16 shrink-0 text-right text-xs text-slate-600 tabular-nums md:block dark:text-slate-400"
+	>
+		{spool.remaining_length_m != null ? metres(spool.remaining_length_m) : '–'}
+	</p>
 	<div class="w-24 shrink-0 text-right">
 		<p
 			class="text-sm font-semibold tabular-nums {spool.is_low_stock
@@ -95,10 +124,8 @@
 				style:width="{pct}%"
 			></div>
 		</div>
-		{#if worth != null}
-			<p class="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-				{money(worth, spool.currency)}
-			</p>
-		{/if}
+		<p class="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+			{pct}%{#if worth != null}&nbsp;· {money(worth, spool.currency)}{/if}
+		</p>
 	</div>
 </li>
