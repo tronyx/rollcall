@@ -1268,6 +1268,17 @@ async fn exports_filaments_for_hueforge() {
         lines[2].starts_with("Bambu Lab,PETG,#FFFFFF,White,5,,,,,FALSE,"),
         "{csv}"
     );
+
+    // A name a spreadsheet would run as a formula is written as text.
+    let mut risky = new_spool("=1+1", "#123456", 500.0);
+    risky["filament"]["brand_name"] = json!("@brand");
+    risky["filament"]["td_value"] = json!(2);
+    call(&app, Method::POST, "/spools", Some(risky)).await;
+    let (_, csv) = get_text(&app, "/filaments/hueforge.csv").await;
+    assert!(
+        csv.contains("\n'@brand,PETG,#123456,'=1+1,2,,,,,TRUE,"),
+        "{csv}"
+    );
 }
 
 #[tokio::test]
@@ -5402,6 +5413,42 @@ async fn spools_csv_import_and_export() {
     let mut b: Vec<&str> = lines[1..].to_vec();
     b.sort();
     assert_eq!(a, b);
+
+    // Text a spreadsheet would run as a formula is written with a ' in
+    // front, and reads back as it was. Numbers aren't touched.
+    let mut risky = new_spool("-Blue-", "#0000ff", 250.5);
+    risky["filament"]["brand_name"] = json!("=Evil Corp");
+    risky["filament"]["product_name"] = json!("+PLA");
+    risky["vendor"] = json!("@shop");
+    risky["discounted"] = json!(true);
+    risky["discount_note"] = json!("-20% Black Friday");
+    risky["notes"] = json!("=HYPERLINK(A1)");
+    risky["lot_number"] = json!("'=kept");
+    let (status, made) = call(&app, Method::POST, "/spools", Some(risky)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (_, csv) = get_text(&app, "/spools/export.csv").await;
+    let line = csv.lines().find(|l| l.contains("Evil Corp")).unwrap();
+    assert_eq!(
+        line,
+        ",'=Evil Corp,PETG,'+PLA,'-Blue-,#0000FF,1.75,sealed,,1,1000,250.5,250,false,19.99,USD,,\
+         '@shop,bought,true,'-20% Black Friday,''=kept,'=HYPERLINK(A1)"
+    );
+    let only = format!("{}\n{line}\n", csv.lines().next().unwrap());
+    let (status, body) = post_text(&app, "/spools/import", &only).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, list) = call(&app, Method::GET, "/spools?q=evil", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 2, "{list:?}");
+    for s in list {
+        assert_eq!(s["brand_name"], "=Evil Corp");
+        assert_eq!(s["product_name"], "+PLA");
+        assert_eq!(s["color_name"], "-Blue-");
+        assert_eq!(s["vendor"], "@shop");
+        assert_eq!(s["discount_note"], "-20% Black Friday");
+        assert_eq!(s["lot_number"], "'=kept");
+        assert_eq!(s["notes"], "=HYPERLINK(A1)");
+        assert_eq!(s["remaining_weight_g"], 250.5);
+    }
 }
 
 /// Custom fields: define them, set values on spools, filter by them, and

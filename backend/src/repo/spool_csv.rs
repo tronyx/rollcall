@@ -47,6 +47,36 @@ const REQUIRED: &[&str] = &["brand", "material", "color", "initial_weight_g"];
 /// The most rows one import takes.
 pub const MAX_ROWS: usize = 5000;
 
+/// Whether a spreadsheet would run a cell as a formula: text that starts
+/// with `=`, `+`, `-` or `@`, or with a tab or carriage return before one.
+/// Apostrophes in front don't count, so text that is already guarded is
+/// guarded once more and comes back as it was.
+fn reads_as_formula(cell: &str) -> bool {
+    cell.trim_start_matches('\'')
+        .starts_with(['=', '+', '-', '@', '\t', '\r'])
+}
+
+/// A text cell for a CSV export. Brand names, notes and the like can come
+/// from a product page or another account, and a spreadsheet runs a cell
+/// starting with `=`, `+`, `-` or `@` as a formula. Those get a `'` in
+/// front, which spreadsheets show as plain text. Numbers Rollcall writes
+/// itself don't go through here.
+pub(crate) fn guard(cell: &str) -> String {
+    if reads_as_formula(cell) {
+        format!("'{cell}")
+    } else {
+        cell.to_string()
+    }
+}
+
+/// A text cell from an import, without the `'` that [`guard`] put there.
+fn unguard(cell: &str) -> &str {
+    match cell.strip_prefix('\'') {
+        Some(rest) if reads_as_formula(rest) => rest,
+        _ => cell,
+    }
+}
+
 /// Your own spools (not ones shared with you), all statuses, as CSV.
 pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
     let filter = SpoolFilter {
@@ -57,15 +87,17 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
     let mut w = csv::Writer::from_writer(Vec::new());
     let csv_err = |e: csv::Error| AppError::Internal(e.into());
     w.write_record(COLUMNS).map_err(csv_err)?;
-    let opt = |v: &Option<String>| v.clone().unwrap_or_default();
+    // Text goes through `guard`; numbers, dates and Rollcall's own words
+    // (statuses, true/false) are written as they are.
+    let opt = |v: &Option<String>| v.as_deref().map(guard).unwrap_or_default();
     let dec = |v: Option<Decimal>| v.map(|d| d.normalize().to_string()).unwrap_or_default();
     for s in list.iter().filter(|s| s.access == Access::Owner.as_str()) {
         w.write_record([
             opt(&s.label_code),
-            s.brand_name.clone(),
-            s.material_code.clone(),
+            guard(&s.brand_name),
+            guard(&s.material_code),
             opt(&s.product_name),
-            s.color_name.clone(),
+            guard(&s.color_name),
             opt(&s.color_hex),
             s.diameter_mm.normalize().to_string(),
             s.status.as_str().to_string(),
@@ -76,7 +108,7 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
             dec(s.tare_weight_g),
             s.is_refill.to_string(),
             dec(s.purchase_price),
-            s.currency.clone(),
+            guard(&s.currency),
             s.purchase_date.map(|d| d.to_string()).unwrap_or_default(),
             opt(&s.vendor),
             s.acquisition.as_str().to_string(),
@@ -238,7 +270,8 @@ pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
 }
 
 fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, String> {
-    let text = |k: &str| cells.get(k).map(|v| v.to_string());
+    // Text cells lose the `'` an export put in front of formula-like text.
+    let text = |k: &str| cells.get(k).map(|v| unguard(v).to_string());
     let required = |k: &str| text(k).ok_or_else(|| format!("{k} is empty"));
     let number = |k: &str| -> Result<Option<Decimal>, String> {
         cells
@@ -386,4 +419,41 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
         },
         location: text("location"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formula_like_text_is_guarded_and_comes_back() {
+        for (cell, written) in [
+            (
+                "=HYPERLINK(\"http://evil.test\")",
+                "'=HYPERLINK(\"http://evil.test\")",
+            ),
+            ("+1 spare", "'+1 spare"),
+            ("-20% promo", "'-20% promo"),
+            ("@SUM(A1)", "'@SUM(A1)"),
+            ("\t=1+1", "'\t=1+1"),
+            ("\r=1+1", "'\r=1+1"),
+            // Already looks guarded: guarded again, so it reads back as it was.
+            ("'=1+1", "''=1+1"),
+            ("''-x", "'''-x"),
+            // Nothing a spreadsheet would run.
+            ("Polymaker", "Polymaker"),
+            ("PLA+", "PLA+"),
+            ("a=b", "a=b"),
+            ("'quoted'", "'quoted'"),
+            ("'", "'"),
+            (" =spaced", " =spaced"),
+            ("#00AE42", "#00AE42"),
+            ("", ""),
+        ] {
+            assert_eq!(guard(cell), written, "{cell:?}");
+            assert_eq!(unguard(&guard(cell)), cell, "{cell:?}");
+        }
+        // Text nobody guarded keeps its apostrophe.
+        assert_eq!(unguard("'t Hart"), "'t Hart");
+    }
 }

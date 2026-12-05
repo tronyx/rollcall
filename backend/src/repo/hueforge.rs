@@ -1,7 +1,7 @@
 //! Your filaments as a CSV in HueForge's filament library layout, so
 //! HueForge can load them without retyping.
 
-use super::filaments;
+use super::{filaments, spool_csv::guard};
 use crate::{db::Db, db::q, error::AppResult};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -45,11 +45,12 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<(Vec<u8>, usize)> {
             skipped += 1;
             continue;
         }
+        // Names can come from a product page: see `spool_csv::guard`.
         w.write_record([
-            f.brand_name.as_str(),
-            f.material_code.as_str(),
+            guard(&f.brand_name).as_str(),
+            guard(&f.material_code).as_str(),
             &hex.to_uppercase(),
-            f.color_name.as_str(),
+            guard(&f.color_name).as_str(),
             &td.normalize().to_string(),
             "",
             "",
