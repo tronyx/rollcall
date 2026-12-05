@@ -33,7 +33,7 @@ services:
       retries: 10
 
   rollcall:
-    image: ghcr.io/tronyx/rollcall:develop
+    image: ghcr.io/tronyx/rollcall:latest
     restart: unless-stopped
     depends_on:
       db:
@@ -72,7 +72,7 @@ No database container: the data is one file in the `data` volume.
 ```yaml
 services:
   rollcall:
-    image: ghcr.io/tronyx/rollcall:develop
+    image: ghcr.io/tronyx/rollcall:latest
     restart: unless-stopped
     environment:
       DATABASE_URL: sqlite:///app/data/rollcall.db
@@ -107,7 +107,7 @@ services:
       retries: 10
 
   rollcall:
-    image: ghcr.io/tronyx/rollcall:develop
+    image: ghcr.io/tronyx/rollcall:latest
     restart: unless-stopped
     depends_on:
       db:

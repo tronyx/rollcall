@@ -17,13 +17,14 @@ The Linux server is one static program, so it doesn't depend on the distribution
 Downloads are on [GitHub Releases](https://github.com/tronyx/rollcall/releases), rebuilt on every change, like the Docker image tags:
 
 - **`develop-build`** follows the `develop` branch: the newest features, as with the `:develop` image.
-- **`latest`** follows `main`, which has the released version, once there is a first release.
+- **`latest`** follows `main`, which has the newest release.
+- **`v0.1.0`** and later version tags keep the downloads of each release, for staying on one.
 
 On Linux, as a user with `sudo` (use `aarch64` in place of `x86_64` on ARM):
 
 ```bash
-curl -fLO https://github.com/tronyx/rollcall/releases/download/develop-build/rollcall-linux-x86_64.tar.gz
-curl -fLO https://github.com/tronyx/rollcall/releases/download/develop-build/SHA256SUMS
+curl -fLO https://github.com/tronyx/rollcall/releases/latest/download/rollcall-linux-x86_64.tar.gz
+curl -fLO https://github.com/tronyx/rollcall/releases/latest/download/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf rollcall-linux-x86_64.tar.gz
 cd rollcall-linux-x86_64
@@ -33,8 +34,8 @@ sudo ./install.sh
 On FreeBSD, as root:
 
 ```sh
-fetch https://github.com/tronyx/rollcall/releases/download/develop-build/rollcall-freebsd-x86_64.tar.gz
-fetch https://github.com/tronyx/rollcall/releases/download/develop-build/SHA256SUMS
+fetch https://github.com/tronyx/rollcall/releases/latest/download/rollcall-freebsd-x86_64.tar.gz
+fetch https://github.com/tronyx/rollcall/releases/latest/download/SHA256SUMS
 sha256 -c "$(grep freebsd SHA256SUMS | cut -d " " -f 1)" rollcall-freebsd-x86_64.tar.gz
 tar -xzf rollcall-freebsd-x86_64.tar.gz
 cd rollcall-freebsd-x86_64

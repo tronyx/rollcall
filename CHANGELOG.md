@@ -2,9 +2,15 @@
 
 The notable changes to Rollcall, newest first.
 
-The project doesn't use version numbers. Each entry is one merge into `main`, which always has the latest release, and links to its pull request for the full details. Changes waiting on `develop` are listed under **Unreleased**.
+Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are listed under **Unreleased**.
 
 ## Unreleased
+
+Nothing yet.
+
+## 0.1.0 (beta), 2026-12-05
+
+The first release.
 
 ### Added
 
