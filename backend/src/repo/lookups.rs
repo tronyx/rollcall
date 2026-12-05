@@ -372,11 +372,13 @@ pub async fn create_locations(
         ));
     }
     tx.commit().await?;
-    let mut out = Vec::with_capacity(ids.len());
-    for id in ids {
-        out.push(get_location(pool, me, id).await?);
-    }
-    Ok(out)
+    // One read for all of them, in the order they were added.
+    let mut made: std::collections::HashMap<Uuid, Location> = list_locations(pool, me)
+        .await?
+        .into_iter()
+        .map(|l| (l.id, l))
+        .collect();
+    Ok(ids.iter().filter_map(|id| made.remove(id)).collect())
 }
 
 pub async fn delete_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {

@@ -9,8 +9,8 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    body::Body,
-    extract::{DefaultBodyLimit, Path, State},
+    body::{Body, HttpBody},
+    extract::{Path, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -19,8 +19,10 @@ use http_body_util::BodyExt;
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
 
-/// The largest backup that can be uploaded to restore.
-const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024;
+/// The largest backup that can be uploaded to restore. The handler counts
+/// the bytes itself as they come in: it reads the body as a stream, which
+/// axum's own body limit doesn't cover.
+const MAX_UPLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -28,10 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/admin/backups/settings", put(update_settings))
         .route("/admin/backups/{name}", get(download).delete(remove))
         .route("/admin/backups/{name}/restore", post(restore_saved))
-        .route(
-            "/admin/restore",
-            post(restore_upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
-        )
+        .route("/admin/restore", post(restore_upload))
 }
 
 #[derive(Serialize)]
@@ -135,32 +134,111 @@ async fn restore_upload(
     _: Admin,
     body: Body,
 ) -> AppResult<Json<Restored>> {
+    let restored = restore_from(&s, body, MAX_UPLOAD_BYTES).await?;
+    // The backup may pick another AI step, and has its own printers.
+    crate::repo::ai::apply(&s.pool, &s.scraper).await?;
+    s.printers.restart_all().await;
+    Ok(Json(restored))
+}
+
+/// Saves an uploaded backup of up to `max` bytes next to the others, under
+/// a name that isn't listed, and restores it. The file is gone afterwards,
+/// however it went.
+async fn restore_from(s: &AppState, body: Body, max: u64) -> AppResult<Restored> {
     tokio::fs::create_dir_all(s.backups.as_ref())
         .await
         .map_err(anyhow::Error::from)?;
     let tmp = s
         .backups
         .join(format!(".upload-{}.zip", crate::db::new_id()));
-    let result = async {
-        let mut file = tokio::fs::File::create(&tmp)
-            .await
-            .map_err(anyhow::Error::from)?;
-        let mut body = body;
-        while let Some(frame) = body.frame().await {
-            let frame = frame.map_err(|e| AppError::BadRequest(format!("upload failed: {e}")))?;
-            if let Some(data) = frame.data_ref() {
-                file.write_all(data).await.map_err(anyhow::Error::from)?;
-            }
-        }
-        file.flush().await.map_err(anyhow::Error::from)?;
-        drop(file);
-        backup::restore(&s.pool, &s.uploads, &tmp).await
-    }
-    .await;
+    let result = match save_upload(body, &tmp, max).await {
+        Ok(()) => backup::restore(&s.pool, &s.uploads, &tmp).await,
+        Err(e) => Err(e),
+    };
     let _ = tokio::fs::remove_file(&tmp).await;
-    let restored = result?;
-    // The backup may pick another AI step, and has its own printers.
-    crate::repo::ai::apply(&s.pool, &s.scraper).await?;
-    s.printers.restart_all().await;
-    Ok(Json(restored))
+    result
+}
+
+/// Writes an upload to a new file at `path` as it comes in, stopping with
+/// a 413 once it passes `max` bytes.
+async fn save_upload(mut body: Body, path: &std::path::Path, max: u64) -> AppResult<()> {
+    let too_large = || {
+        AppError::TooLarge(format!(
+            "A backup can be up to {} to upload. Put a bigger one in the backups folder and \
+             restore it from the list.",
+            if max >= 1 << 30 {
+                format!("{} GB", max >> 30)
+            } else {
+                format!("{} bytes", max)
+            }
+        ))
+    };
+    if body.size_hint().lower() > max {
+        return Err(too_large());
+    }
+    // A backup holds every account's data and the instance's secrets:
+    // while it waits here, only Rollcall's own user can read it.
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(path).await.map_err(anyhow::Error::from)?;
+    let mut size = 0u64;
+    while let Some(frame) = body.frame().await {
+        let frame = frame.map_err(|e| AppError::BadRequest(format!("upload failed: {e}")))?;
+        if let Some(data) = frame.data_ref() {
+            size += data.len() as u64;
+            if size > max {
+                return Err(too_large());
+            }
+            file.write_all(data).await.map_err(anyhow::Error::from)?;
+        }
+    }
+    file.flush().await.map_err(anyhow::Error::from)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::stream;
+
+    fn pieces(n: usize) -> Body {
+        Body::from_stream(stream::iter(
+            (0..n).map(|_| Ok::<_, std::io::Error>(vec![7u8; 1024])),
+        ))
+    }
+
+    #[tokio::test]
+    async fn an_uploaded_backup_has_a_size_limit_and_is_private() {
+        let dir = std::env::temp_dir().join(format!("rollcall-restore-{}", crate::db::new_id()));
+        tokio::fs::create_dir_all(&dir).await.unwrap();
+
+        let kept = dir.join("kept.zip");
+        save_upload(pieces(4), &kept, 4096).await.unwrap();
+        assert_eq!(tokio::fs::metadata(&kept).await.unwrap().len(), 4096);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&kept).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "only Rollcall's user reads it");
+        }
+        // An upload never writes over a file that's there.
+        assert!(save_upload(pieces(1), &kept, 4096).await.is_err());
+
+        // One byte over, with no length given first: stopped as it passes.
+        let over = dir.join("over.zip");
+        let e = save_upload(pieces(5), &over, 4096).await.unwrap_err();
+        assert!(matches!(e, AppError::TooLarge(_)), "{e}");
+        assert!(tokio::fs::metadata(&over).await.unwrap().len() <= 4096);
+        // With the length given, before anything is written.
+        let known = dir.join("known.zip");
+        let e = save_upload(Body::from(vec![0u8; 8192]), &known, 4096)
+            .await
+            .unwrap_err();
+        assert!(matches!(e, AppError::TooLarge(_)), "{e}");
+        assert!(!known.exists());
+
+        tokio::fs::remove_dir_all(&dir).await.unwrap();
+    }
 }

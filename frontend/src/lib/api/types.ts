@@ -630,7 +630,12 @@ export interface Print {
 	name: string;
 	slicer: string | null;
 	printer_preset: string | null;
+	/** When it was logged or sliced. This never moves. */
 	created_at: string;
+	/** When the printer started it, when that is known. */
+	started_at: string | null;
+	/** When it finished or was marked printed; null while it waits to be printed. */
+	finished_at: string | null;
 	/**
 	 * Sliced but not printed yet: it takes no filament until a connected
 	 * printer reports it or it's marked printed, and goes after 7 days.
@@ -814,6 +819,14 @@ export interface AdminSettings {
 	registration_enabled: boolean;
 	/** Whether non-admins may point notifications and printers at local network addresses. */
 	local_network_for_all: boolean;
+	/** The megabytes of photos and model files each account may upload; null for no limit. */
+	storage_quota_mb: number | null;
+}
+
+/** What your photos and uploaded model files take, and the limit if the admin set one. */
+export interface StorageUse {
+	used_bytes: number;
+	quota_bytes: number | null;
 }
 
 /** How often Rollcall backs up by itself, and how many backups it keeps. */

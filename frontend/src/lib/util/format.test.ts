@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	changesSpoolCount,
 	duration,
+	printedAt,
+	storageSize,
 	money,
 	valueLeft,
 	netWeight,
@@ -137,6 +139,26 @@ describe('money', () => {
 		expect(
 			valueLeft({ purchase_price: null, initial_weight_g: 1000, remaining_weight_g: 250 })
 		).toBeNull();
+	});
+});
+
+describe('printedAt', () => {
+	it('is when it finished, or when it was added', () => {
+		const sliced = { created_at: '2026-11-01T10:00:00Z', finished_at: null };
+		expect(printedAt(sliced)).toBe('2026-11-01T10:00:00Z');
+		expect(printedAt({ ...sliced, finished_at: '2026-11-03T08:30:00Z' })).toBe(
+			'2026-11-03T08:30:00Z'
+		);
+		expect(printedAt({ created_at: '2026-11-01T10:00:00Z' })).toBe('2026-11-01T10:00:00Z');
+	});
+});
+
+describe('storageSize', () => {
+	it('reads in megabytes and gigabytes', () => {
+		expect(storageSize(0)).toBe('0.0 MB');
+		expect(storageSize(13 * 1024 * 1024 + 419430)).toBe('13.4 MB');
+		expect(storageSize(500 * 1024 * 1024)).toBe('500 MB');
+		expect(storageSize(1536 * 1024 * 1024)).toBe('1.5 GB');
 	});
 });
 

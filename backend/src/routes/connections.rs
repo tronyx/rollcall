@@ -21,17 +21,26 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn view(s: &AppState, c: connections::Stored) -> AppResult<PrinterConnection> {
-    Ok(PrinterConnection {
+    let slots = connections::slots(&s.pool, c.printer_id).await?;
+    Ok(view_with(s, c, slots).await)
+}
+
+async fn view_with(
+    s: &AppState,
+    c: connections::Stored,
+    slots: Vec<crate::models::PrinterSlot>,
+) -> PrinterConnection {
+    PrinterConnection {
         printer_id: c.printer_id,
         kind: c.kind().unwrap_or(crate::models::ConnectionKind::Bambu),
         has_secret: c.has_secret(),
         live: s.printers.live(c.printer_id).await,
-        slots: connections::slots(&s.pool, c.printer_id).await?,
+        slots,
         host: c.host,
         serial: c.serial,
         username: c.username,
         enabled: c.enabled,
-    })
+    }
 }
 
 /// `GET /api/printer-connections`: your printers' connections, with what
@@ -40,9 +49,11 @@ async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
 ) -> AppResult<Json<Vec<PrinterConnection>>> {
+    let mut slots = connections::all_slots(&s.pool, me.id).await?;
     let mut out = Vec::new();
     for c in connections::list(&s.pool, me.id).await? {
-        out.push(view(&s, c).await?);
+        let loaded = slots.remove(&c.printer_id).unwrap_or_default();
+        out.push(view_with(&s, c, loaded).await);
     }
     Ok(Json(out))
 }

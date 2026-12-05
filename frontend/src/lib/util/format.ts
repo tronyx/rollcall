@@ -67,6 +67,21 @@ export function dateTime(iso: string | null): string {
 	return new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/**
+ * When a print happened: when it finished, or for one still waiting to be
+ * printed (or logged before finish times were kept), when it was added.
+ */
+export function printedAt(p: { created_at: string; finished_at?: string | null }): string {
+	return p.finished_at ?? p.created_at;
+}
+
+/** A size in bytes as megabytes or gigabytes: "12.4 MB", "1.5 GB". */
+export function storageSize(bytes: number): string {
+	const mb = bytes / 1024 / 1024;
+	if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+	return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;
+}
+
 /** A timestamp's local date: "Nov 27, 2026". */
 export function dayOf(iso: string | null): string {
 	if (!iso) return '';

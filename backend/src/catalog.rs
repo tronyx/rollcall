@@ -270,11 +270,19 @@ impl Feed {
             .ok_or_else(|| anyhow!("the filament catalog isn't loaded"))
     }
 
-    fn parse(&self, bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
-        match self.source {
-            Source::Ofd => parse(bytes),
-            Source::SpoolmanDb => parse_spoolmandb(bytes),
-        }
+    /// Unpacks and reads a catalog: megabytes of JSON, so on a thread of
+    /// its own rather than one that serves requests. Gives the bytes back.
+    async fn parse(&self, bytes: Vec<u8>) -> Result<((Vec<Entry>, Status), Vec<u8>)> {
+        let source = self.source;
+        tokio::task::spawn_blocking(move || {
+            let read = match source {
+                Source::Ofd => parse(&bytes),
+                Source::SpoolmanDb => parse_spoolmandb(&bytes),
+            };
+            read.map(|c| (c, bytes))
+        })
+        .await
+        .context("reading the catalog")?
     }
 
     /// Loads the cached copy if it's fresh (or `use_stale_cache` and there's
@@ -293,8 +301,12 @@ impl Feed {
         if self.current().is_none()
             && let Some(at) = cached_at.filter(|at| age(*at) <= MAX_AGE)
         {
-            match read_file(&cache).await.and_then(|b| self.parse(&b)) {
-                Ok(c) => return self.set(c, at),
+            let cached = match read_file(&cache).await {
+                Ok(b) => self.parse(b).await,
+                Err(e) => Err(e),
+            };
+            match cached {
+                Ok((c, _)) => return self.set(c, at),
                 Err(e) => tracing::warn!(
                     "ignoring the cached filament catalog ({}): {e:#}",
                     self.source.label()
@@ -304,10 +316,11 @@ impl Feed {
 
         let mut errors = Vec::new();
         for url in &self.urls {
-            match download(client, url)
-                .await
-                .and_then(|b| Ok((self.parse(&b)?, b)))
-            {
+            let fetched = match download(client, url).await {
+                Ok(b) => self.parse(b).await,
+                Err(e) => Err(e),
+            };
+            match fetched {
                 Ok((c, bytes)) => {
                     tracing::info!(
                         "loaded the filament catalog from {url}: {} colors",
@@ -328,7 +341,8 @@ impl Feed {
         if self.current().is_none()
             && (use_stale_cache || cached_at.is_some())
             && let Some(at) = cached_at
-            && let Ok(c) = read_file(&cache).await.and_then(|b| self.parse(&b))
+            && let Ok(b) = read_file(&cache).await
+            && let Ok((c, _)) = self.parse(b).await
         {
             tracing::warn!(
                 "using an old copy of the filament catalog: {}",

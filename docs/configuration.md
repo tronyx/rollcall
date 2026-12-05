@@ -23,7 +23,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | `rollcall=info,tower_http=info` in the image | Log levels |
-| `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page |
+| `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page. A value that isn't a whole number is ignored, with a warning in the log, and the default is used |
 | `SCRAPER_USER_AGENT` | a browser-like value | User agent for fetching product pages |
 | `SCRAPER_ALLOW_PRIVATE_HOSTS` | `false` | Allow the link parser to fetch pages on private networks. While it's off, every address the parser connects to is checked, redirects included, so a page can't send it to your network |
 | `CATALOG_URLS` | the Open Filament Database, then its GitHub releases | Where the community filament catalog is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
@@ -65,7 +65,7 @@ Rollcall runs on PostgreSQL, SQLite, or MySQL/MariaDB. The start of `DATABASE_UR
 
 | Database | `DATABASE_URL` | Notes |
 | --- | --- | --- |
-| PostgreSQL 18 | `postgres://user:password@host:5432/rollcall` | The default in the examples. |
+| PostgreSQL 18 | `postgres://user:password@host:5432/rollcall` | The default in the examples, and the version every change is tested on. An older server has no `uuidv7()` function, which Rollcall's tables name, so Rollcall adds one when it starts there. That has been tried on PostgreSQL 16 only. |
 | SQLite | `sqlite:///app/data/rollcall.db` | One file, no database server. The file is created if it's missing. In the image, keep it in the `/app/data` volume. |
 | MySQL 8.0+ or MariaDB 10.6+ | `mysql://user:password@host:3306/rollcall` | `mariadb://` works too. Create the database first, with `CHARACTER SET utf8mb4`. |
 

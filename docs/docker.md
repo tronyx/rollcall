@@ -22,7 +22,7 @@ Rollcall applies any new database migrations when it starts.
 
 ## 💾 Backups
 
-Rollcall backs itself up: once a day by default, keeping the last 7, into `/app/data/backups` (`BACKUP_DIR`). Mount a volume on `/app/data`, as every example in [Installation](installation.md#-the-two-volumes) does, or the backups are lost with the container. Each backup is one zip file with every account, spool, setting and photo. An admin changes the schedule, makes a backup now, downloads, restores or deletes backups in **Settings › Backups**. From the command line:
+Rollcall backs itself up: once a day by default, keeping the last 7, into `/app/data/backups` (`BACKUP_DIR`). Mount a volume on `/app/data`, as every example in [Installation](installation.md#-the-two-volumes) does, or the backups are lost with the container. Each backup is one zip file with every account, spool, setting and photo. An admin changes the schedule, makes a backup now, downloads, restores or deletes backups in **Settings › Backups**. A backup file restored from your computer can be up to 4 GB; a larger one goes into `BACKUP_DIR` and is restored from the list or the command line. From the command line:
 
 ```bash
 docker compose exec rollcall rollcall backup                 # prints the new file's path
@@ -80,7 +80,7 @@ services:
       - ./rollcall-data:/app/data
 ```
 
-The image has a `HEALTHCHECK` that runs `rollcall health`, which asks the server's `/api/health`, so `docker ps` shows whether Rollcall is answering.
+The image has a `HEALTHCHECK` that runs `rollcall health`, which asks the server's `/api/health`, so `docker ps` shows whether Rollcall is answering. The check includes the database: when Rollcall runs but its database doesn't answer within 2 seconds, `/api/health` answers `503` and the container shows as unhealthy.
 
 The container starts as root only long enough to give `/app/uploads` and `/app/data` to that user, then drops root before Rollcall starts. `docker compose exec rollcall rollcall reset-password` and the health check run as that user too. The image sets no user of its own because that would rule this out: `PUID` and `PGID` couldn't work, and a host folder with another owner couldn't be fixed. To never start as root, use Compose's `user: "1000:1000"` instead; then `PUID` and `PGID` are ignored, and the folders must already be writable by that user.
 

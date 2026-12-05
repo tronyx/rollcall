@@ -87,13 +87,16 @@ pub async fn prints(
 ) -> AppResult<Vec<PrintPower>> {
     let rows: Vec<PowerRow> = pool
         .all(
-            q(r#"
-        SELECT p.project_id, p.created_at, p.duration_s, pr.power_w
+            q(format!(
+                r#"
+        SELECT p.project_id, {PRINTED_AT} AS created_at, p.duration_s, pr.power_w
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
         WHERE p.owner_id = $1 AND p.duration_s IS NOT NULL AND NOT p.awaiting_print
-          AND ($2 IS NULL OR p.created_at >= $2)
-        "#)
+          AND ($2 IS NULL OR {PRINTED_AT} >= $2)
+        "#,
+                PRINTED_AT = super::prints::PRINTED_AT
+            ))
             .bind(me)
             .bind(since),
         )

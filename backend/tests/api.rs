@@ -1141,6 +1141,49 @@ async fn serves_frontend_with_spa_fallback() {
             let (status, _) = call(&app, Method::GET, "/rollcallx/api/health", None).await;
             assert_eq!(status, StatusCode::NOT_FOUND);
         }
+
+        // Every response carries an id for the logs: pages, the API and its
+        // errors alike. A short, plain one that came with the request is
+        // kept, so a proxy's id follows the request; anything else is replaced.
+        for uri in [
+            format!("{base}/"),
+            format!("{base}/api/health"),
+            format!("{base}/api/does-not-exist"),
+            format!("{base}/api/spools"),
+        ] {
+            let req = Request::builder().uri(&uri).body(Body::empty()).unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            let id = resp.headers()["x-request-id"].to_str().unwrap();
+            assert_eq!(id.len(), 32, "{uri}: {id}");
+            assert!(id.bytes().all(|b| b.is_ascii_hexdigit()), "{uri}: {id}");
+        }
+        for (sent, kept) in [
+            ("proxy-7f3a.01_b", true),
+            ("two words", false),
+            ("<script>", false),
+            (&"a".repeat(65), false),
+        ] {
+            let req = Request::builder()
+                .uri(format!("{base}/api/health"))
+                .header("x-request-id", sent)
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            let id = resp.headers()["x-request-id"].to_str().unwrap();
+            assert_eq!(id == sent, kept, "{sent}: {id}");
+            assert!(!id.is_empty());
+        }
+
+        // With the database gone, health says so: a 503 in the same shape,
+        // so `rollcall health` and a container's health check fail. Done
+        // last, on the last round, since it closes the pool.
+        if !base.is_empty() {
+            pool.close().await;
+            let (status, body) = call(&app, Method::GET, &format!("{base}/api/health"), None).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+            assert_eq!(body["status"], "unavailable");
+            assert_eq!(body["error"]["code"], "unavailable");
+        }
     }
 
     std::fs::remove_dir_all(dir).ok();
@@ -1407,6 +1450,35 @@ async fn settings_printers_and_locations() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Printers saved as the default at the same moment leave one default.
+/// MySQL has no index that keeps it to one, so the saves take turns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_default_printer_when_several_are_saved_at_once() {
+    const AT_ONCE: usize = 6;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let start = Arc::new(tokio::sync::Barrier::new(AT_ONCE));
+    let tasks: Vec<_> = (0..AT_ONCE)
+        .map(|i| {
+            let (app, start) = (app.clone(), start.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                let body = json!({ "name": format!("Printer {i}"), "is_default": true });
+                call(&app, Method::POST, "/printers", Some(body)).await
+            })
+        })
+        .collect();
+    for t in tasks {
+        let (status, body) = t.await.unwrap();
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let (_, list) = call(&app, Method::GET, "/printers", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), AT_ONCE);
+    let defaults = list.iter().filter(|p| p["is_default"] == true).count();
+    assert_eq!(defaults, 1, "{list:?}");
 }
 
 #[tokio::test]
@@ -2423,6 +2495,151 @@ async fn photos() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The admin can cap the room each account's photos and uploaded model
+/// files take. With no cap, the default, nothing is refused.
+#[tokio::test]
+async fn storage_quota() {
+    const MB: usize = 1024 * 1024;
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let app = signed_in(st.clone()).await;
+    let (bob, _) = as_user_in(st, "bob").await;
+    let on_disk = || {
+        let count = |dir: std::path::PathBuf| std::fs::read_dir(dir).map_or(0, |d| d.count());
+        count(uploads.clone()) + count(uploads.join("models"))
+    };
+    let big_png = |bytes: usize| {
+        let mut png = PNG.to_vec();
+        png.resize(bytes, 0);
+        png
+    };
+    let stl = |bytes: usize| {
+        let mut stl = b"solid part\n".to_vec();
+        stl.resize(bytes, b' ');
+        stl
+    };
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+
+    // No limit to begin with.
+    let (status, usage) = call(&app, Method::GET, "/storage", None).await;
+    assert_eq!(status, StatusCode::OK, "{usage}");
+    assert_eq!(usage, json!({ "used_bytes": 0, "quota_bytes": null }));
+    let (_, settings) = call(&app, Method::GET, "/admin/settings", None).await;
+    assert_eq!(settings["storage_quota_mb"], Value::Null, "{settings}");
+    let (status, photo) = upload(
+        &app,
+        &[("spool_id", &spool_id)],
+        Some(("a.png", &big_png(MB / 4))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{photo}");
+
+    // Only an admin sets it, to a megabyte or more.
+    let one = json!({ "storage_quota_mb": 1 });
+    let (status, _) = call(&bob, Method::PUT, "/admin/settings", Some(one.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for bad in [json!(0), json!(-5), json!(2_000_000)] {
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            "/admin/settings",
+            Some(json!({ "storage_quota_mb": bad })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    let (status, settings) = call(&app, Method::PUT, "/admin/settings", Some(one)).await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    assert_eq!(settings["storage_quota_mb"], 1);
+    // Saving another setting leaves it alone.
+    let (_, settings) = call(
+        &app,
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "registration_enabled": true })),
+    )
+    .await;
+    assert_eq!(settings["storage_quota_mb"], 1, "{settings}");
+    let (_, usage) = call(&app, Method::GET, "/storage", None).await;
+    assert_eq!(usage, json!({ "used_bytes": MB / 4, "quota_bytes": MB }));
+
+    // What fits is taken; what doesn't is refused in words, and nothing of
+    // it stays on disk: a model file, a ZIP that unpacks to too much, a photo.
+    let (status, model) = post_files(&app, "/models", &[], &[("Part.stl", &stl(MB / 2))]).await;
+    assert_eq!(status, StatusCode::CREATED, "{model}");
+    let model_id = model["id"].as_str().unwrap().to_string();
+    let (_, usage) = call(&app, Method::GET, "/storage", None).await;
+    assert_eq!(usage["used_bytes"], MB / 4 + MB / 2);
+    let kept = on_disk();
+    let (status, refused) = post_files(&app, "/models", &[], &[("More.stl", &stl(MB / 2))]).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{refused}");
+    assert_eq!(refused["error"]["code"], "payload_too_large");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("storage"),
+        "{refused}"
+    );
+    let packed = zip_of(&[("a.stl", &stl(MB / 2)), ("b.stl", &stl(MB / 8))]);
+    assert!(packed.len() < MB / 8);
+    let (status, refused) = post_files(&app, "/models", &[], &[("Parts.zip", &packed)]).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{refused}");
+    let files_uri = format!("/models/{model_id}/files");
+    let (status, refused) = post_files(&app, &files_uri, &[], &[("More.stl", &stl(MB / 2))]).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{refused}");
+    let (status, refused) = upload(
+        &app,
+        &[("spool_id", &spool_id)],
+        Some(("b.png", &big_png(MB / 2))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{refused}");
+    assert_eq!(on_disk(), kept);
+    let (_, usage) = call(&app, Method::GET, "/storage", None).await;
+    assert_eq!(usage["used_bytes"], MB / 4 + MB / 2);
+    // Something small still fits in what is left.
+    let (status, small) = post_files(&app, &files_uri, &[], &[("Clip.stl", &stl(MB / 8))]).await;
+    assert_eq!(status, StatusCode::OK, "{small}");
+
+    // The room is each account's own.
+    let (_, theirs) = call(&bob, Method::GET, "/storage", None).await;
+    assert_eq!(theirs, json!({ "used_bytes": 0, "quota_bytes": MB }));
+    let (status, model) = post_files(&bob, "/models", &[], &[("Bobs.stl", &stl(MB / 2))]).await;
+    assert_eq!(status, StatusCode::CREATED, "{model}");
+
+    // Deleting makes room, and taking the limit away ends the checks.
+    let (status, _) = call(&app, Method::DELETE, &format!("/models/{model_id}"), None).await;
+    assert!(status.is_success(), "{status}");
+    let (_, usage) = call(&app, Method::GET, "/storage", None).await;
+    assert_eq!(usage["used_bytes"], MB / 4);
+    let (status, model) = post_files(&app, "/models", &[], &[("More.stl", &stl(MB / 2))]).await;
+    assert_eq!(status, StatusCode::CREATED, "{model}");
+    let (status, settings) = call(
+        &app,
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "storage_quota_mb": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    assert_eq!(settings["storage_quota_mb"], Value::Null);
+    let (status, model) = post_files(&app, "/models", &[], &[("Big.stl", &stl(2 * MB))]).await;
+    assert_eq!(status, StatusCode::CREATED, "{model}");
+    let (_, usage) = call(&app, Method::GET, "/storage", None).await;
+    assert_eq!(usage["quota_bytes"], Value::Null);
+    std::fs::remove_dir_all(&uploads).ok();
+}
+
 async fn post_gcode(app: &Router, name: &str, gcode: &str) -> (StatusCode, Value) {
     let req = Request::builder()
         .method(Method::POST)
@@ -2513,6 +2730,16 @@ async fn slices_wait_until_printed() {
     assert_eq!(done["slots"][0]["status"], "logged", "{done}");
     assert_eq!(done["slots"][0]["spool_id"], spool_id.as_str());
     assert_eq!(weight().await, start - 55.0);
+    // When it was sliced stays; when it was printed is kept beside it.
+    assert_eq!(second["finished_at"], Value::Null, "{second}");
+    assert_eq!(done["created_at"], second["created_at"], "{done}");
+    assert!(done["finished_at"].is_string(), "{done}");
+    assert!(
+        done["finished_at"].as_str().unwrap() >= done["created_at"].as_str().unwrap(),
+        "{done}"
+    );
+    // Nothing measured how long it ran, so there is no start to show.
+    assert_eq!(done["started_at"], Value::Null, "{done}");
     // Only once.
     let (status, _) = call(&app, Method::POST, &format!("/prints/{id}/printed"), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -3084,6 +3311,57 @@ async fn a_print_slot_is_logged_and_undone_once() {
     assert_eq!(s["remaining_weight_g"], 0.0);
 }
 
+/// The same G-code arriving several times at the same moment (a slicer
+/// running its script twice, a retry racing the first try) is one print,
+/// and its filament is taken once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_same_upload_at_once_is_one_print() {
+    const AT_ONCE: usize = 6;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut body = new_spool("Red", "#ff0000", 900.0);
+    body["status"] = json!("active");
+    let (_, red) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({ "name": "Red PETG (Rollcall)", "filament_id": red["filament_id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "25")]);
+    let start = Arc::new(tokio::sync::Barrier::new(AT_ONCE));
+    let tasks: Vec<_> = (0..AT_ONCE)
+        .map(|_| {
+            let (app, start, gcode) = (app.clone(), start.clone(), gcode.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                post_gcode(&app, "Clip.gcode", &gcode).await
+            })
+        })
+        .collect();
+    let mut ids = std::collections::HashSet::new();
+    let mut created = 0;
+    for t in tasks {
+        let (status, print) = t.await.unwrap();
+        assert!(
+            status == StatusCode::CREATED || status == StatusCode::OK,
+            "{status}: {print}"
+        );
+        created += usize::from(status == StatusCode::CREATED);
+        ids.insert(print["id"].as_str().unwrap().to_string());
+    }
+    assert_eq!(created, 1);
+    assert_eq!(ids.len(), 1, "{ids:?}");
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(s["remaining_weight_g"], 875.0, "{s}");
+}
+
 #[tokio::test]
 async fn prints_from_the_slicer() {
     let pool = test_db().await;
@@ -3153,6 +3431,27 @@ async fn prints_from_the_slicer() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(again["id"], id.as_str());
     assert_eq!(weight(&spool(red_id.clone()).await), 887.66);
+
+    // A whole file, moves and all, is read in passing: megabytes of G-code
+    // around the same few lines log the same print.
+    let moves = "G1 X10.123 Y20.456 E0.0312 F1800\n".repeat(200_000);
+    let whole = format!("{moves}{gcode}{moves}");
+    assert!(whole.len() > 12 * 1024 * 1024);
+    let (status, big) = post_gcode(&app, "Benchy_PETG.gcode", &whole).await;
+    assert_eq!(status, StatusCode::OK, "{big}");
+    assert_eq!(big["id"], id.as_str());
+    // A file made to fill memory doesn't: settings lines without end are
+    // turned away with a plain answer, and one line that never ends is
+    // passed over, which leaves a file that says nothing of a print.
+    let endless = format!("; filament_settings_id = \"{}\"\n", "x".repeat(1000)).repeat(5000);
+    let (status, refused) = post_gcode(&app, "Bomb.gcode", &endless).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{refused}");
+    assert_eq!(refused["error"]["code"], "payload_too_large", "{refused}");
+    let one_line = format!("; filament_type = {}", "PLA;".repeat(600_000));
+    let (status, refused) = post_gcode(&app, "Bomb.gcode", &one_line).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
 
     let (_, pending) = call(&app, Method::GET, "/prints?pending=true", None).await;
     assert_eq!(pending.as_array().unwrap().len(), 1);
@@ -8591,6 +8890,40 @@ async fn projects_failed_prints_and_usage() {
     let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
     assert_eq!(theirs["totals"]["prints"], 0);
     assert_eq!(theirs["months"].as_array().unwrap().len(), 12);
+
+    // A month is a month on the reader's clock, which the page sends as
+    // minutes ahead of UTC. Half past midnight UTC on the first is this
+    // month in UTC and still last month an hour to the west.
+    use chrono::Datelike;
+    let now = chrono::Utc::now();
+    let first = now
+        .date_naive()
+        .with_day(1)
+        .unwrap()
+        .and_hms_opt(0, 30, 0)
+        .unwrap()
+        .and_utc();
+    pool.run(rollcall::db::q("UPDATE prints SET finished_at = $1").bind(first))
+        .await
+        .unwrap();
+    let (_, utc) = call(&app, Method::GET, "/stats/usage?months=3", None).await;
+    assert_eq!(utc["months"][2]["grams"], 62.5, "{utc}");
+    let (_, same) = call(&app, Method::GET, "/stats/usage?months=3&tz=0", None).await;
+    assert_eq!(same["months"], utc["months"]);
+    let (status, west) = call(&app, Method::GET, "/stats/usage?months=3&tz=-60", None).await;
+    assert_eq!(status, StatusCode::OK, "{west}");
+    // In the first hour of a UTC month, "this month" out west is last month too.
+    let wests_month = (now - chrono::Duration::hours(1)).month();
+    let at = if wests_month == now.month() { 1 } else { 2 };
+    assert_eq!(west["months"][at]["grams"], 62.5, "{west}");
+    assert_eq!(west["totals"]["grams"], 62.5, "{west}");
+    let (_, east) = call(&app, Method::GET, "/stats/usage?months=3&tz=600", None).await;
+    assert_eq!(east["months"][2]["grams"], 62.5, "{east}");
+    for bad in ["841", "-900", "east"] {
+        let uri = format!("/stats/usage?tz={bad}");
+        let (status, body) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
 
     // Renaming and archiving; deleting keeps the prints.
     let (status, renamed) = call(

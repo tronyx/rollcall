@@ -73,4 +73,8 @@ pub struct UsageGroup {
 pub struct UsageQuery {
     /// How many months back, this one included. Default 12, at most 120.
     pub months: Option<u32>,
+    /// The minutes your clock is ahead of UTC (behind is negative), so a
+    /// month starts at your midnight: `-300` for UTC-5, `60` for UTC+1.
+    /// A browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.
+    pub tz: Option<i32>,
 }

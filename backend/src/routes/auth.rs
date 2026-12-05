@@ -6,7 +6,7 @@ use crate::{
         AdminSettings, ApiToken, AuthStatus, ChangePassword, CreateApiToken, Credentials,
         NewApiToken, SetPassword, UpdateAdminSettings, UpdateUser, User,
     },
-    repo::accounts,
+    repo::{accounts, storage},
     site::Caller,
 };
 use axum::{
@@ -270,6 +270,7 @@ async fn current_admin_settings(s: &AppState) -> AppResult<AdminSettings> {
     Ok(AdminSettings {
         registration_enabled: accounts::registration_enabled(&s.pool).await?,
         local_network_for_all: accounts::local_network_for_all(&s.pool).await?,
+        storage_quota_mb: storage::quota_mb(&s.pool).await?,
     })
 }
 
@@ -291,6 +292,9 @@ async fn update_admin_settings(
         accounts::set_local_network_for_all(&s.pool, on).await?;
         // Printer connections check it when they start.
         s.printers.restart_all().await;
+    }
+    if let Some(mb) = body.storage_quota_mb {
+        storage::set_quota_mb(&s.pool, mb).await?;
     }
     Ok(Json(current_admin_settings(&s).await?))
 }

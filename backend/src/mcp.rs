@@ -212,8 +212,11 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "usage_stats",
             "Filament usage",
-            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste.",
-            json!({ "months": { "type": "integer", "minimum": 1, "maximum": 120, "default": 12 } }),
+            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste. Months are UTC months unless utc_offset_minutes says where the person's clock is.",
+            json!({
+                "months": { "type": "integer", "minimum": 1, "maximum": 120, "default": 12 },
+                "utc_offset_minutes": { "type": "integer", "minimum": -840, "maximum": 840, "default": 0, "description": "Minutes the person's clock is ahead of UTC (behind is negative), so months start at their midnight" }
+            }),
             &[],
             true,
         ),
@@ -402,7 +405,14 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
         }
         "usage_stats" => {
             let months = args["months"].as_u64().unwrap_or(12).clamp(1, 120) as u32;
-            serde_json::to_value(stats::usage(pool, me, months).await?).unwrap_or_default()
+            let tz = args["utc_offset_minutes"]
+                .as_i64()
+                .map_or(Some(0), |m| i32::try_from(m).ok())
+                .and_then(|m| stats::clock(m).ok())
+                .ok_or_else(|| {
+                    Problem::Tool("utc_offset_minutes must be from -840 to 840".into())
+                })?;
+            serde_json::to_value(stats::usage(pool, me, months, tz).await?).unwrap_or_default()
         }
         "list_prints" => {
             let list = prints::list(
@@ -420,21 +430,37 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
         }
         "list_printers" => {
             let printers = settings::list_printers(pool, me).await?;
+            // One read each for the connections, the slots and the spools
+            // in them, however many printers there are.
+            let connected: std::collections::HashSet<Uuid> =
+                crate::repo::connections::list(pool, me)
+                    .await?
+                    .into_iter()
+                    .map(|c| c.printer_id)
+                    .collect();
+            let mut slots = crate::repo::connections::all_slots(pool, me).await?;
+            let ids: Vec<Uuid> = slots.values().flatten().map(|sl| sl.spool_id).collect();
+            let held: std::collections::HashMap<Uuid, _> = spools::get_spools(pool, me, &ids)
+                .await?
+                .into_iter()
+                .map(|sp| (sp.id, sp))
+                .collect();
             let mut out = Vec::new();
             for p in printers {
-                let conn = crate::repo::connections::get(pool, p.id).await?;
-                let (live, slots) = match &conn {
-                    Some(_) => (
+                let (live, slots) = if connected.contains(&p.id) {
+                    (
                         Some(s.printers.live(p.id).await),
-                        crate::repo::connections::slots(pool, p.id).await?,
-                    ),
-                    None => (None, Vec::new()),
+                        slots.remove(&p.id).unwrap_or_default(),
+                    )
+                } else {
+                    (None, Vec::new())
                 };
-                let mut loaded = Vec::new();
-                for sl in slots {
-                    let spool = spools::get_spool(pool, me, sl.spool_id).await.ok();
-                    loaded.push(json!({ "slot": sl.slot, "spool": spool.as_ref().map(brief) }));
-                }
+                let loaded: Vec<Value> = slots
+                    .iter()
+                    .map(
+                        |sl| json!({ "slot": sl.slot, "spool": held.get(&sl.spool_id).map(brief) }),
+                    )
+                    .collect();
                 out.push(json!({
                     "id": p.id,
                     "name": p.name,

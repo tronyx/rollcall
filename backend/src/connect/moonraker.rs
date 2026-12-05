@@ -197,7 +197,7 @@ impl Client {
     }
 
     async fn json(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, Error> {
-        let v: Value = self.get(path, query).await?.json().await?;
+        let v = super::http::json(self.get(path, query).await?).await?;
         Ok(v.get("result").cloned().unwrap_or(v))
     }
 

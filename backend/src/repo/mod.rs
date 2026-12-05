@@ -26,7 +26,14 @@ pub mod settings;
 pub mod spool_csv;
 pub mod spools;
 pub mod stats;
+pub mod storage;
 pub mod tuned;
+
+/// Asks the database for nothing, to learn whether it answers: for the
+/// health check.
+pub async fn ping(pool: &crate::db::Db) -> Result<(), sqlx::Error> {
+    pool.run(crate::db::q("SELECT 1")).await.map(|_| ())
+}
 
 /// Turns user text into a lowercase `LIKE` pattern for [`crate::db::ilike`],
 /// escaping the wildcards it contains with `!`.

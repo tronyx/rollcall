@@ -20,6 +20,17 @@ async fn query_spools(
     id: Option<Uuid>,
     f: &SpoolFilter,
 ) -> AppResult<Vec<SpoolView>> {
+    query_spools_among(pool, me, id, None, f).await
+}
+
+/// `among`, when given, keeps only the spools with those ids.
+async fn query_spools_among(
+    pool: &Db,
+    me: Uuid,
+    id: Option<Uuid>,
+    among: Option<&[Uuid]>,
+    f: &SpoolFilter,
+) -> AppResult<Vec<SpoolView>> {
     let terms = search_terms(f.q.as_deref());
     let color = f.color.as_deref().and_then(contains_pattern);
     let access = spool_access("s.owner_id", "s.location_id", "$10");
@@ -29,6 +40,12 @@ async fn query_spools(
         .collect();
     let (custom_sql, custom_binds) =
         super::custom::filter_sql(pool, me, &f.fields, 11 + terms.len()).await?;
+    // The ids come last, after two values for each custom field filter.
+    let among_sql = among.map_or(String::new(), |ids| {
+        let first = 11 + terms.len() + 2 * custom_binds.len();
+        let marks: Vec<String> = (0..ids.len()).map(|i| format!("${}", first + i)).collect();
+        format!(" AND s.id IN ({})", marks.join(", "))
+    });
     let sql = format!(
         r#"
         SELECT
@@ -76,6 +93,7 @@ async fn query_spools(
                OR s.status NOT IN ('empty', 'archived'))
           {search_sql}
           {custom_sql}
+          {among_sql}
         ORDER BY
             CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
                           WHEN 'empty' THEN 3 ELSE 4 END,
@@ -99,6 +117,9 @@ async fn query_spools(
     }
     for (field, value) in custom_binds {
         query = query.bind(field).bind(value);
+    }
+    for id in among.unwrap_or_default() {
+        query = query.bind(*id);
     }
     let mut rows: Vec<SpoolView> = pool.all(query).await?;
     if f.favorite {
@@ -231,6 +252,28 @@ pub async fn get_spool(pool: &Db, me: Uuid, id: Uuid) -> AppResult<SpoolView> {
         .into_iter()
         .next()
         .ok_or(AppError::NotFound("spool"))
+}
+
+/// The spools with these ids that you can see, in one read, in the order of
+/// `ids`. Ones you can't see, or that are gone, are left out.
+pub async fn get_spools(pool: &Db, me: Uuid, ids: &[Uuid]) -> AppResult<Vec<SpoolView>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut unique = ids.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    let all = SpoolFilter {
+        include_empty: true,
+        ..SpoolFilter::default()
+    };
+    let mut found: std::collections::HashMap<Uuid, SpoolView> =
+        query_spools_among(pool, me, None, Some(&unique), &all)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+    Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
 }
 
 /// What you may do with a spool, and who owns it. Not found if you can't see it.
@@ -933,8 +976,8 @@ pub async fn duplicates(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<SpoolVie
     if this.access != Access::Owner.as_str() || this.status != SpoolStatus::Sealed {
         return Ok(Vec::new());
     }
-    let ids: Vec<(Uuid,)> = pool
-        .all(
+    let ids: Vec<Uuid> = pool
+        .column(
             q(r#"
         SELECT id FROM spools
         WHERE owner_id = $1 AND filament_id = $2 AND id <> $3
@@ -947,14 +990,11 @@ pub async fn duplicates(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<SpoolVie
             .bind(this.is_refill),
         )
         .await?;
-    let mut out = Vec::new();
-    for (other,) in ids {
-        let s = get_spool(pool, me, other).await?;
-        if (s.spool_weight_g - this.spool_weight_g).abs() <= Decimal::ONE {
-            out.push(s);
-        }
-    }
-    Ok(out)
+    Ok(get_spools(pool, me, &ids)
+        .await?
+        .into_iter()
+        .filter(|s| (s.spool_weight_g - this.spool_weight_g).abs() <= Decimal::ONE)
+        .collect())
 }
 
 #[derive(sqlx::FromRow)]

@@ -19,6 +19,10 @@ pub enum AppError {
     Unauthorized(String),
     #[error("{0}")]
     Forbidden(String),
+    /// More was sent than Rollcall takes: a file over its limit, or one
+    /// that would put an account over its storage limit.
+    #[error("{0}")]
+    TooLarge(String),
     /// Something Rollcall relies on, like the filament catalog, can't be reached.
     #[error("{0}")]
     Unavailable(String),
@@ -36,6 +40,11 @@ impl AppError {
             Self::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.clone()),
             Self::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.clone()),
             Self::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m.clone()),
+            Self::TooLarge(m) => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                m.clone(),
+            ),
             Self::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m.clone()),
             Self::Database(sqlx::Error::RowNotFound) => (
                 StatusCode::NOT_FOUND,
