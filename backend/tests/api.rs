@@ -1410,6 +1410,60 @@ async fn settings_printers_and_locations() {
 }
 
 #[tokio::test]
+async fn quick_deduct_amounts_are_each_accounts_own() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, s) = call(&alice, Method::GET, "/settings", None).await;
+    assert_eq!(s["quick_deduct_1_g"], 10.0);
+    assert_eq!(s["quick_deduct_2_g"], 50.0);
+
+    let (status, s) = call(
+        &alice,
+        Method::PUT,
+        "/settings",
+        Some(json!({
+            "low_stock_threshold_g": 200, "default_currency": "USD",
+            "quick_deduct_1_g": 2.54, "quick_deduct_2_g": 25
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["quick_deduct_1_g"], 2.5);
+    assert_eq!(s["quick_deduct_2_g"], 25.0);
+    let (_, s) = call(&bob, Method::GET, "/settings", None).await;
+    assert_eq!(s["quick_deduct_1_g"], 10.0);
+
+    // An older app that doesn't know them leaves them as they are.
+    let (status, s) = call(
+        &alice,
+        Method::PUT,
+        "/settings",
+        Some(json!({ "low_stock_threshold_g": 150, "default_currency": "USD" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["low_stock_threshold_g"], 150.0);
+    assert_eq!(s["quick_deduct_1_g"], 2.5);
+    assert_eq!(s["quick_deduct_2_g"], 25.0);
+
+    for bad in [json!(0), json!(-10), json!(5001)] {
+        let (status, refused) = call(
+            &alice,
+            Method::PUT,
+            "/settings",
+            Some(json!({
+                "low_stock_threshold_g": 150, "default_currency": "USD", "quick_deduct_2_g": bad
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {refused}");
+    }
+    let (_, s) = call(&alice, Method::GET, "/settings", None).await;
+    assert_eq!(s["quick_deduct_2_g"], 25.0);
+}
+
+#[tokio::test]
 async fn exports_filaments_for_hueforge() {
     let pool = test_db().await;
     let app = app(pool).await;
@@ -2188,6 +2242,92 @@ async fn equipment_and_accessories() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = call(&app, Method::DELETE, &format!("/equipment/{id}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn nozzles_plates_and_what_is_on_the_printer() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, x1) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C" })),
+    )
+    .await;
+    let x1_id = x1["id"].as_str().unwrap().to_string();
+
+    // A nozzle with its diameter, on the printer now.
+    let (status, nozzle) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "equipment", "kind": "Nozzle", "name": "Hardened steel",
+            "printer_id": x1_id, "nozzle_diameter_mm": 0.6, "installed": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{nozzle}");
+    assert_eq!(nozzle["nozzle_diameter_mm"], 0.6);
+    assert_eq!(nozzle["installed"], true);
+    assert!(nozzle["plate_surface"].is_null());
+
+    // A plate with its surface, a spare for the printer; older apps that
+    // send neither field still save.
+    let (status, plate) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "accessory", "kind": "Build plate", "name": "Cool plate",
+            "printer_id": x1_id, "plate_surface": "  Textured PEI  "
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plate}");
+    assert_eq!(plate["plate_surface"], "Textured PEI");
+    assert_eq!(plate["installed"], false);
+    assert!(plate["nozzle_diameter_mm"].is_null());
+
+    // Nothing is "on" no printer; a diameter is a real one.
+    let (status, loose) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({ "category": "accessory", "name": "Scraper", "installed": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{loose}");
+    assert_eq!(loose["installed"], false);
+    for bad in [0.0, -0.4, 25.0] {
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            "/equipment",
+            Some(json!({ "category": "equipment", "name": "Odd", "nozzle_diameter_mm": bad })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    // Editing keeps them, and can take them off.
+    let uri = format!("/equipment/{}", nozzle["id"].as_str().unwrap());
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        &uri,
+        Some(json!({
+            "category": "equipment", "kind": "Nozzle", "name": "Hardened steel",
+            "printer_id": x1_id, "nozzle_diameter_mm": 0.4, "installed": false
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["nozzle_diameter_mm"], 0.4);
+    assert_eq!(saved["installed"], false);
+    let (_, list) = call(&app, Method::GET, "/equipment", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 3);
 }
 
 /// A `multipart/form-data` upload: text fields, then an optional file.

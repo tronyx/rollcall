@@ -27,6 +27,14 @@ pub struct Equipment {
     pub discounted: bool,
     pub discount_note: Option<String>,
     pub notes: Option<String>,
+    /// A nozzle's (or hotend's) diameter.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub nozzle_diameter_mm: Option<Decimal>,
+    /// A build plate's surface, like "Textured PEI".
+    pub plate_surface: Option<String>,
+    /// With a `printer_id`: on that printer now (true), or kept for it as a
+    /// spare or an alternative (false). Always false without a printer.
+    pub installed: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// The first photo, for the card: `/api/photos/{id}/file`.
@@ -62,6 +70,13 @@ pub struct SaveEquipment {
     pub discounted: bool,
     pub discount_note: Option<String>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub nozzle_diameter_mm: Option<Decimal>,
+    #[serde(default)]
+    pub plate_surface: Option<String>,
+    /// On the printer now, rather than a spare for it. Needs `printer_id`.
+    #[serde(default)]
+    pub installed: bool,
 }
 
 fn one() -> i32 {

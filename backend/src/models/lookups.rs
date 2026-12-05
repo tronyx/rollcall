@@ -181,4 +181,12 @@ pub struct AppSettings {
     #[sqlx(try_from = "crate::db::OptDec")]
     #[serde(default)]
     pub electricity_rate: Option<Decimal>,
+    /// The grams the two quick-deduct buttons take (10 and 50 to start
+    /// with). Always set in an answer; left out of an update, they stay.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    #[serde(default)]
+    pub quick_deduct_1_g: Option<Decimal>,
+    #[sqlx(try_from = "crate::db::OptDec")]
+    #[serde(default)]
+    pub quick_deduct_2_g: Option<Decimal>,
 }
