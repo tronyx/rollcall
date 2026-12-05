@@ -206,6 +206,8 @@ impl Notifier {
             let mut flush: Option<Instant> = None;
             let mut sweep = tokio::time::interval(SWEEP);
             let mut retry = tokio::time::interval(REST);
+            // After a long check, one look, not one for each minute missed.
+            retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tokio::select! {
                     _ = &mut closed => break,
