@@ -114,6 +114,17 @@ export function slicerLink(scheme: string, fileUrl: string): string {
 	return `${scheme}://open?file=${encodeURIComponent(fileUrl)}`;
 }
 
+/** `Not sliced · 6 plates · PLA, PETG`, for a 3MF project saved without slicing. */
+export function unslicedLine(plates: SlicedPlate[]): string {
+	const parts = ['Not sliced'];
+	if (plates.length > 1) parts.push(`${plates.length} plates`);
+	const types = [
+		...new Set(plates.flatMap((p) => p.filaments.map((f) => f.filament_type)).filter(Boolean))
+	];
+	if (types.length) parts.push(types.join(', '));
+	return parts.join(' · ');
+}
+
 /** `Plate 2: 13.5 g · 1 h 20 min · PETG, PLA`. */
 export function plateLine(p: SlicedPlate, plates: number): string {
 	const parts = [`${p.grams} g`];

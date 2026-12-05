@@ -6,6 +6,7 @@ import {
 	parseTags,
 	pickRandom,
 	plateLine,
+	unslicedLine,
 	slicerLink,
 	previewFile,
 	refused,
@@ -76,6 +77,7 @@ describe('model library helpers', () => {
 	it('describes plates and slicer links', () => {
 		const plate = {
 			plate: 2,
+			sliced: true,
 			grams: 13.5,
 			seconds: 4800,
 			filaments: [
@@ -86,6 +88,11 @@ describe('model library helpers', () => {
 		};
 		expect(plateLine(plate, 2)).toBe('Plate 2: 13.5 g · 1 h 20 min · PETG, PLA');
 		expect(plateLine({ ...plate, seconds: null, filaments: [] }, 1)).toBe('13.5 g');
+		const project = { ...plate, sliced: false, grams: 0, seconds: null };
+		expect(unslicedLine([project, { ...project, plate: 3 }])).toBe(
+			'Not sliced · 2 plates · PETG, PLA'
+		);
+		expect(unslicedLine([{ ...project, filaments: [] }])).toBe('Not sliced');
 		expect(slicerLink('bambustudio', 'http://rc.lan/api/open/abc/Benchy.3mf')).toBe(
 			'bambustudio://open?file=http%3A%2F%2Frc.lan%2Fapi%2Fopen%2Fabc%2FBenchy.3mf'
 		);

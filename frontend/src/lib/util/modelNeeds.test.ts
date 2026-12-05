@@ -20,6 +20,7 @@ const file = {
 	plates: [
 		{
 			plate: 1,
+			sliced: true,
 			grams: 30,
 			seconds: 3600,
 			filaments: [
@@ -29,6 +30,7 @@ const file = {
 		},
 		{
 			plate: 2,
+			sliced: true,
 			grams: 15,
 			seconds: 1800,
 			filaments: [{ filament_type: 'PLA', color_hex: '#00ae42', grams: 15 }]
@@ -37,6 +39,44 @@ const file = {
 } as unknown as ModelFile;
 
 describe('needsOf', () => {
+	it('lists the filaments of a 3MF that was never sliced, after the rest', () => {
+		const project = {
+			id: 'f2',
+			plates: [
+				{
+					plate: 1,
+					sliced: false,
+					grams: 0,
+					seconds: null,
+					filaments: [
+						{ filament_type: 'PLA', color_hex: '#00AE42', grams: 0 },
+						{ filament_type: 'PETG', color_hex: '#FFFFFF', grams: 0 }
+					]
+				},
+				{
+					plate: 2,
+					sliced: false,
+					grams: 0,
+					seconds: null,
+					filaments: [{ filament_type: 'PLA', color_hex: '#00ae42', grams: 0 }]
+				}
+			]
+		} as unknown as ModelFile;
+		const sources = needsSources([project, file], []);
+		expect(sources.map((s) => (s.kind === 'plates' ? s.file.id : 'print'))).toEqual(['f1', 'f2']);
+		const needs = needsOf(sources[1]);
+		expect(needs).toEqual([
+			{ filament_type: 'PLA', color_hex: '#00AE42', grams: null },
+			{ filament_type: 'PETG', color_hex: '#FFFFFF', grams: null }
+		]);
+		const stock = checkStock(needs, [spool('s1', { remaining_weight_g: 5 })]);
+		// Any of it is enough when the grams aren't known, and there's no cost.
+		expect(stock.map((n) => [n.stock, n.cost])).toEqual([
+			['yes', null],
+			['no', null]
+		]);
+	});
+
 	it('adds up the same color across plates', () => {
 		const [src] = needsSources([file], []);
 		expect(needsOf(src)).toEqual([
