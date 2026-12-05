@@ -291,10 +291,10 @@
 				{:else}
 					<button
 						type="button"
-						class="mr-auto text-sm text-slate-500 dark:text-slate-400 hover:text-red-600"
+						class="mr-auto rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800"
 						onclick={() => (confirmRemove = true)}
 					>
-						Remove…
+						Remove connection…
 					</button>
 				{/if}
 			{/if}
