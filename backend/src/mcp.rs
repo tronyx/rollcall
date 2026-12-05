@@ -183,8 +183,9 @@ fn tools(write: bool) -> Vec<Value> {
             "Find spools in the inventory. With no arguments, lists every spool that isn't empty.",
             json!({
                 "query": { "type": "string", "description": "Words to match, all of them, in brand, material, color, product, label code, lot number, notes or location" },
-                "material": { "type": "string", "description": "Material family, like PLA or PETG" },
+                "material": { "type": "string", "description": "Material family, like PLA or PETG (PETG also finds PCTG and PET-CF). Installs add their own materials, so any code in use works" },
                 "color": { "type": "string", "description": "Part of a color name" },
+                "finish": { "type": "string", "enum": ["matte", "glossy", "silk", "translucent", "sparkle", "glow", "marble", "wood", "carbon"], "description": "How the filament looks printed" },
                 "status": { "type": "string", "enum": ["sealed", "active", "drying", "empty", "archived"] },
                 "low_stock": { "type": "boolean", "description": "Only spools under the low-stock weight" },
                 "needs_drying": { "type": "boolean", "description": "Only open spools due for drying" },
@@ -196,7 +197,7 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "get_spool",
             "Get a spool",
-            "One spool in full: filament, temperatures, weights, location, purchase, and its latest weight changes.",
+            "One spool in full: filament (material, finish, every color of a multi-color one), temperatures, weights, location, purchase, and its latest weight changes.",
             json!({ "spool": spool }),
             &["spool"],
             true,
@@ -296,6 +297,8 @@ fn brief(s: &SpoolView) -> Value {
         "material": s.material_code,
         "color": s.color_name,
         "color_hex": s.color_hex,
+        "color_hexes": s.color_hexes,
+        "finish": s.finish.map(|f| f.as_str()),
         "status": s.status.as_str(),
         "remaining_g": s.remaining_weight_g,
         "remaining_pct": s.remaining_pct,
@@ -358,6 +361,16 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                 q: text_arg(args, "query").map(Into::into),
                 material_family: text_arg(args, "material").map(str::to_uppercase),
                 color: text_arg(args, "color").map(Into::into),
+                finish: text_arg(args, "finish")
+                    .map(|v| v.parse::<crate::models::Finish>())
+                    .transpose()
+                    .map_err(|_| {
+                        Problem::Tool(
+                            "finish is one of: matte, glossy, silk, translucent, sparkle, glow, \
+                             marble, wood, carbon"
+                                .into(),
+                        )
+                    })?,
                 low_stock: args["low_stock"].as_bool().unwrap_or(false),
                 include_empty: args["include_empty"].as_bool().unwrap_or(false)
                     || matches!(status, Some(SpoolStatus::Empty | SpoolStatus::Archived)),

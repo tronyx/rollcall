@@ -32,6 +32,8 @@
     { "id": "v-old-black", "filament_id": "f-prusa-pla", "name": "Galaxy Black Old", "color_hex": "#3D3E3D", "discontinued": true },
     { "id": "v-orange", "filament_id": "f-prusa-petg", "name": "Prusa Orange", "color_hex": "#EA5E1A" },
     { "id": "v-esun-black", "filament_id": "f-esun-pla", "name": "Black", "color_hex": "black" },
+    { "id": "v-silk-duo", "filament_id": "f-esun-pla", "name": "Gold-Silver", "color_hex": ["#d4af37", "#C0C0C0", "silver"], "traits": { "silk": true, "coextruded": true, "recycled": false } },
+    { "id": "v-clear", "filament_id": "f-prusa-petg", "name": "Clear", "color_hex": "#F2F2F2", "traits": { "translucent": true } },
     { "id": "v-orphan", "filament_id": "f-missing", "name": "Nobody" }
   ],
   "sizes": [

@@ -1,4 +1,7 @@
-use super::{AcquisitionKind, LocationKind, NewFilament, SpoolStatus, WeightEventKind};
+use super::{
+    AcquisitionKind, ExtraColors, Finish, LocationKind, MultiColor, NewFilament, SpoolStatus,
+    WeightEventKind,
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -59,6 +62,19 @@ pub struct SpoolView {
     pub color_name: String,
     pub color_hex: Option<String>,
     pub color_hex_secondary: Option<String>,
+    /// Every color of the filament in order, the two above included. Computed.
+    #[sqlx(skip)]
+    pub color_hexes: Vec<String>,
+    #[serde(skip)]
+    #[sqlx(try_from = "Option<String>")]
+    pub extra_color_hexes: ExtraColors,
+    /// How several colors are carried; `None` when unknown or one color.
+    pub multi_color: Option<MultiColor>,
+    /// How the filament looks printed; `None` when unknown.
+    pub finish: Option<Finish>,
+    /// HueForge transmission distance (mm), which says how see-through it is.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub td_value: Option<Decimal>,
     #[sqlx(try_from = "crate::db::Dec")]
     pub diameter_mm: Decimal,
     pub image_url: Option<String>,
@@ -123,6 +139,8 @@ pub struct SpoolFilter {
     /// Only starred spools.
     #[serde(default)]
     pub favorite: bool,
+    /// Only filaments with this finish, e.g. `silk`.
+    pub finish: Option<Finish>,
     /// Custom field filters, from `field.<id>=value` in the query string.
     #[serde(skip)]
     pub fields: Vec<(Uuid, String)>,

@@ -5,7 +5,7 @@ use super::{
 use crate::{
     db::{Db, Tx, new_id, now, q},
     error::{AppError, AppResult},
-    models::{Access, Filament, NewFilament, SpecSource},
+    models::{Access, ExtraColors, Filament, Finish, MultiColor, NewFilament, SpecSource},
 };
 use uuid::Uuid;
 
@@ -15,7 +15,8 @@ async fn query_filaments(pool: &Db, me: Uuid, id: Option<Uuid>) -> AppResult<Vec
     let sql = format!(
         r#"
         SELECT f.id, f.brand_id, b.name AS brand_name, f.material_id, m.code AS material_code,
-               f.product_name, f.color_name, f.color_hex, f.color_hex_secondary, f.diameter_mm,
+               f.product_name, f.color_name, f.color_hex, f.color_hex_secondary,
+               f.extra_color_hexes, f.multi_color, f.finish, f.diameter_mm,
                f.nominal_weight_g, f.typical_tare_g,
                f.nozzle_temp_min_c, f.nozzle_temp_max_c, f.bed_temp_min_c, f.bed_temp_max_c,
                f.print_speed_min_mm_s, f.print_speed_max_mm_s, f.drying_temp_c, f.drying_time_min,
@@ -32,7 +33,8 @@ async fn query_filaments(pool: &Db, me: Uuid, id: Option<Uuid>) -> AppResult<Vec
         "#,
         spool_access("s.owner_id", "s.location_id", "$2")
     );
-    Ok(pool.all(q(sql).bind(id).bind(me)).await?)
+    let rows: Vec<Filament> = pool.all(q(sql).bind(id).bind(me)).await?;
+    Ok(rows.into_iter().map(Filament::computed).collect())
 }
 
 pub async fn list_filaments(pool: &Db, me: Uuid) -> AppResult<Vec<Filament>> {
@@ -106,6 +108,9 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
 
     // What the product page or person left out, the material fills in.
     apply_material_defaults(tx, material_id, &mut input.specs).await?;
+    let extra = input.extra_colors(None);
+    let multi_color = input.multi_color_or(&extra, None);
+    let finish = input.finish_or(None);
     let s = &input.specs;
     let scraped_at = (input.spec_source != SpecSource::Manual).then(now);
     let id = new_id();
@@ -117,10 +122,10 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
             nozzle_temp_min_c, nozzle_temp_max_c, bed_temp_min_c, bed_temp_max_c,
             print_speed_min_mm_s, print_speed_max_mm_s, drying_temp_c, drying_time_min, density_g_cm3, td_value,
             source_url, image_url, spec_source, scraped_at, scrape_raw, owner_id,
-            id, created_at, updated_at, is_abrasive
+            id, created_at, updated_at, is_abrasive, extra_color_hexes, multi_color, finish
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-            $19, $20, $21, $22, $23, $24, $25, $26, $27, $27, $28
+            $19, $20, $21, $22, $23, $24, $25, $26, $27, $27, $28, $29, $30, $31
         )
         "#)
         .bind(brand_id)
@@ -150,7 +155,10 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
         .bind(owner)
         .bind(id)
         .bind(now())
-        .bind(input.is_abrasive),
+        .bind(input.is_abrasive)
+        .bind(extra.stored())
+        .bind(multi_color)
+        .bind(finish),
     )
     .await?;
     Ok(id)
@@ -184,8 +192,20 @@ async fn apply_material_defaults(
     Ok(())
 }
 
+/// What a filament keeps when a change leaves it out.
+#[derive(sqlx::FromRow)]
+struct Kept {
+    #[sqlx(try_from = "Option<String>")]
+    extra_color_hexes: ExtraColors,
+    multi_color: Option<MultiColor>,
+    finish: Option<Finish>,
+}
+
 /// Replaces a filament's details. Every spool of this filament sees the
-/// change. The brand is created if it's new; the material must exist.
+/// change. The brand and the material are created if they're new. Colors
+/// after the second, the finish and how the colors are carried stay as they
+/// are when the request leaves them out, so a client from before they
+/// existed doesn't wipe them.
 pub async fn update_filament(
     pool: &Db,
     me: Uuid,
@@ -201,6 +221,16 @@ pub async fn update_filament(
     let mut tx = pool.begin().await?;
     let brand_id = upsert_brand(&mut tx, &input.brand_name).await?;
     let material_id = material_id_by_code(&mut tx, &input.material_code).await?;
+    let kept: Kept = tx
+        .opt(
+            q("SELECT extra_color_hexes, multi_color, finish FROM filaments WHERE id = $1")
+                .bind(id),
+        )
+        .await?
+        .ok_or(AppError::NotFound("filament"))?;
+    let extra = input.extra_colors(Some(&kept.extra_color_hexes));
+    let multi_color = input.multi_color_or(&extra, Some(kept.multi_color));
+    let finish = input.finish_or(Some(kept.finish));
     let s = &input.specs;
     let n = tx
         .run(
@@ -214,7 +244,8 @@ pub async fn update_filament(
             print_speed_min_mm_s = $15, print_speed_max_mm_s = $16,
             drying_temp_c = $17, drying_time_min = $18,
             density_g_cm3 = $19, td_value = $20,
-            source_url = $21, image_url = $22, updated_at = $23, is_abrasive = $24
+            source_url = $21, image_url = $22, updated_at = $23, is_abrasive = $24,
+            extra_color_hexes = $25, multi_color = $26, finish = $27
         WHERE id = $1
         "#)
             .bind(id)
@@ -240,7 +271,10 @@ pub async fn update_filament(
             .bind(&input.source_url)
             .bind(&input.image_url)
             .bind(now())
-            .bind(input.is_abrasive),
+            .bind(input.is_abrasive)
+            .bind(extra.stored())
+            .bind(multi_color)
+            .bind(finish),
         )
         .await?;
     if n == 0 {

@@ -9,6 +9,7 @@ pub mod db;
 pub mod error;
 pub mod events;
 pub mod gcode;
+pub mod materials;
 pub mod mcp;
 pub mod model_files;
 pub mod models;

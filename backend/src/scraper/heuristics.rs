@@ -13,22 +13,42 @@ macro_rules! re {
 }
 
 /// Ordered most specific first; codes match the seeded `materials` table.
+/// PET and PP are matched in capitals only, being words otherwise.
 static MATERIALS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     [
         ("PETG-CF", r"(?i)\bPETG[\s-]*CF\b|\bPETG\b.{0,25}carbon[\s-]*fib"),
+        ("PET-CF", r"(?i)\bPET[\s-]*CF\b"),
         ("PLA-CF", r"(?i)\bPLA[\s-]*CF\b|\bPLA\b.{0,25}carbon[\s-]*fib"),
+        ("PAHT-CF", r"(?i)\bPAHT[\s-]*CF\b"),
+        ("PPA-CF", r"(?i)\bPPA[\s-]*CF\b"),
+        ("PPS-CF", r"(?i)\bPPS[\s-]*CF\b"),
+        ("PA6-CF", r"(?i)\bPA[\s-]?6[\s-]*CF\b"),
+        ("PA12-CF", r"(?i)\bPA[\s-]?12[\s-]*CF\b"),
+        ("PA6-GF", r"(?i)\bPA[\s-]?6[\s-]*GF\b"),
         ("PA-CF", r"(?i)\b(?:PA\d{0,2}|PAHT|nylon)[\s-]*CF\b|\b(?:PA\d{0,2}|nylon)\b.{0,25}carbon[\s-]*fib"),
+        ("PC-CF", r"(?i)\bPC[\s-]*CF\b"),
+        ("PP-CF", r"(?i)\bPP[\s-]*CF\b"),
+        ("PP-GF", r"(?i)\bPP[\s-]*GF\b"),
+        ("ABS-GF", r"(?i)\bABS[\s-]*GF\b"),
+        ("ASA-CF", r"(?i)\bASA[\s-]*CF\b"),
+        ("PC-ABS", r"(?i)\bPC\s*[/+-]\s*ABS\b"),
         ("PLA-SILK", r"(?i)\bsilk\b.{0,25}\bPLA\b|\bPLA\b.{0,25}\bsilk\b"),
         ("PLA-MATTE", r"(?i)\bmatte?\b.{0,25}\bPLA\b|\bPLA\b.{0,25}\bmatte?\b"),
         ("PLA+", r"(?i)\bPLA\s*(?:\+|plus\b|pro\b)|\btough\s*PLA\b|\bPLA\s*tough\b"),
+        ("PCTG", r"(?i)\bPCTG\b"),
         ("PETG", r"(?i)\bPET[\s-]?G\b"),
         ("ASA", r"(?i)\bASA\b"),
         ("ABS", r"(?i)\bABS\b"),
         ("TPU", r"(?i)\bTPU\b|\bTPE\b|\b(?:85|90|95)\s*A\b"),
+        ("PPS", r"(?i)\bPPS\b"),
         ("PC", r"(?i)\bpolycarbonate\b|\bPC\b"),
         ("PA", r"(?i)\bnylon\b|\bPA(?:6|12|66)?\b"),
+        ("PVB", r"(?i)\bPVB\b"),
+        ("BVOH", r"(?i)\bBVOH\b"),
         ("HIPS", r"(?i)\bHIPS\b"),
         ("PVA", r"(?i)\bPVA\b"),
+        ("PP", r"(?i:\bpolypropylene\b)|\bPP\b"),
+        ("PET", r"\bPET\b"),
         ("PLA", r"(?i)\bPLA\b"),
     ]
     .into_iter()
@@ -210,6 +230,19 @@ mod tests {
         assert_eq!(detect_material("Prusament PETG Jet Black"), Some("PETG"));
         assert_eq!(detect_material("HATCHBOX PLA Black"), Some("PLA"));
         assert_eq!(detect_material("random words"), None);
+        // Materials that came later.
+        assert_eq!(detect_material("Extrudr PCTG Clear"), Some("PCTG"));
+        assert_eq!(detect_material("Bambu Lab PET-CF Black"), Some("PET-CF"));
+        assert_eq!(detect_material("Bambu PAHT-CF"), Some("PAHT-CF"));
+        assert_eq!(detect_material("Fiberon PA6-CF Black"), Some("PA6-CF"));
+        assert_eq!(detect_material("Nylon carbon fiber"), Some("PA-CF"));
+        assert_eq!(detect_material("Prusament PC Blend"), Some("PC"));
+        assert_eq!(detect_material("PC/ABS Black 1kg"), Some("PC-ABS"));
+        assert_eq!(detect_material("Polypropylene natural"), Some("PP"));
+        assert_eq!(detect_material("PPS-CF"), Some("PPS-CF"));
+        assert_eq!(detect_material("Polymaker PolySmooth PVB"), Some("PVB"));
+        // Words that only look like one.
+        assert_eq!(detect_material("pet safe, with free app"), None);
     }
 
     #[test]

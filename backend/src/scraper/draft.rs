@@ -51,6 +51,10 @@ pub struct Draft {
     pub print_speed_max_mm_s: Option<i16>,
     pub drying_temp_c: Option<i16>,
     pub drying_time_min: Option<i32>,
+    /// How it looks printed, guessed from the names once everything else
+    /// is read. No extractor fills it, so it is never "missing".
+    #[serde(default)]
+    pub finish: Option<crate::models::Finish>,
 }
 
 /// Lists every field once so merge/missing logic cannot drift from the struct.
