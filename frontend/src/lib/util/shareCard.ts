@@ -2,6 +2,7 @@ import { asset } from '$app/paths';
 import type { Spool } from '#lib/api/types.ts';
 import { grams, money, valueLeft } from '#lib/util/format.ts';
 import { toHsl } from '#lib/util/colorAdvice.ts';
+import { swatchLook } from '#lib/util/swatch.ts';
 
 /** The card's size: the shape social sites show link previews in. */
 const W = 1200;
@@ -55,21 +56,82 @@ async function signature(ctx: CanvasRenderingContext2D) {
 	ctx.textAlign = 'left';
 }
 
+/**
+ * A filament's color as a filled circle, the way the swatch shows it: several
+ * colors side by side or blended outwards, see-through ones thinner, and a
+ * light touch of the finish.
+ */
+function colorDisc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, s: Spool) {
+	const look = swatchLook(s);
+	const colors = look.colors.length ? look.colors : ['#64748b'];
+	const n = colors.length;
+	const circle = () => {
+		ctx.beginPath();
+		ctx.arc(x, y, r, 0, Math.PI * 2);
+	};
+	ctx.save();
+	if (look.opacity !== null) {
+		// Something lighter behind it, so thin color reads as see-through.
+		circle();
+		ctx.fillStyle = '#cbd5e1';
+		ctx.fill();
+		ctx.globalAlpha = look.opacity / 100;
+	}
+	if (look.kind === 'gradient') {
+		const g = ctx.createRadialGradient(x, y, r * 0.34, x, y, r);
+		colors.forEach((c, i) => g.addColorStop(i / (n - 1), c));
+		circle();
+		ctx.fillStyle = g;
+		ctx.fill();
+	} else {
+		// One color fills the circle; more share it as equal parts, the second
+		// of two on the right.
+		colors.forEach((c, i) => {
+			const from = Math.PI / 2 + (i * Math.PI * 2) / n;
+			ctx.beginPath();
+			if (n > 1) ctx.moveTo(x, y);
+			ctx.arc(x, y, r, from, from + (Math.PI * 2) / n);
+			ctx.closePath();
+			ctx.fillStyle = c;
+			ctx.fill();
+		});
+	}
+	ctx.restore();
+
+	ctx.save();
+	circle();
+	ctx.clip();
+	const f = look.finish;
+	if (f === 'glossy' || f === 'silk' || f === 'translucent') {
+		const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.5, 0, x - r * 0.4, y - r * 0.5, r);
+		g.addColorStop(0, `rgba(255,255,255,${f === 'silk' ? 0.6 : 0.45})`);
+		g.addColorStop(1, 'rgba(255,255,255,0)');
+		ctx.fillStyle = g;
+		ctx.fillRect(x - r, y - r, r * 2, r * 2);
+	} else if (f === 'sparkle') {
+		// The same scatter every time: points along a spiral.
+		ctx.fillStyle = 'rgba(255,255,255,0.85)';
+		const count = Math.max(8, Math.round(r / 3));
+		for (let i = 0; i < count; i++) {
+			const d = r * Math.sqrt((i + 0.5) / count) * 0.95;
+			const a = i * 2.4;
+			ctx.beginPath();
+			ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, Math.max(1, r / 60), 0, Math.PI * 2);
+			ctx.fill();
+		}
+	} else if (f === 'glow') {
+		const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+		g.addColorStop(0, 'rgba(255,255,255,0.55)');
+		g.addColorStop(0.85, 'rgba(255,255,255,0)');
+		ctx.fillStyle = g;
+		ctx.fillRect(x - r, y - r, r * 2, r * 2);
+	}
+	ctx.restore();
+}
+
 /** A spool drawn from above: a ring of filament around a hub. */
 function spoolDisc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, s: Spool) {
-	const hex = s.color_hex ?? '#64748b';
-	ctx.beginPath();
-	ctx.arc(x, y, r, 0, Math.PI * 2);
-	ctx.fillStyle = hex;
-	ctx.fill();
-	if (s.color_hex_secondary) {
-		ctx.beginPath();
-		ctx.moveTo(x, y);
-		ctx.arc(x, y, r, -Math.PI / 2, Math.PI / 2);
-		ctx.closePath();
-		ctx.fillStyle = s.color_hex_secondary;
-		ctx.fill();
-	}
+	colorDisc(ctx, x, y, r, s);
 	ctx.lineWidth = 3;
 	ctx.strokeStyle = 'rgba(255,255,255,0.25)';
 	ctx.beginPath();
@@ -176,10 +238,9 @@ export async function inventoryCard(spools: Spool[], title = 'My filament'): Pro
 	dots.forEach((s, i) => {
 		const cx = 56 + r + (i % cols) * (r * 2 + 12);
 		const cy = 230 + r + Math.floor(i / cols) * (r * 2 + 12);
+		colorDisc(ctx, cx, cy, r, s);
 		ctx.beginPath();
 		ctx.arc(cx, cy, r, 0, Math.PI * 2);
-		ctx.fillStyle = s.color_hex ?? '#64748b';
-		ctx.fill();
 		ctx.lineWidth = 2;
 		ctx.strokeStyle = 'rgba(255,255,255,0.25)';
 		ctx.stroke();

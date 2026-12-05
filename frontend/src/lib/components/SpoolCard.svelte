@@ -132,11 +132,7 @@
 		</button>
 	{/if}
 	<header class="relative flex items-start gap-3">
-		<ColorSwatch
-			hex={spool.color_hex}
-			secondary={spool.color_hex_secondary}
-			label="{spool.color_name} swatch"
-		/>
+		<ColorSwatch of={spool} label="{spool.color_name} swatch" />
 		<div class="min-w-0 flex-1">
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<h2 class="truncate font-semibold">

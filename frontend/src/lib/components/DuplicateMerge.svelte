@@ -58,12 +58,7 @@
 	<ul class="space-y-2">
 		{#each candidates as c (c.id)}
 			<li class="flex items-center gap-3 text-sm">
-				<ColorSwatch
-					hex={c.color_hex}
-					secondary={c.color_hex_secondary}
-					size="sm"
-					label={c.color_name}
-				/>
+				<ColorSwatch of={c} size="sm" label={c.color_name} />
 				<span class="min-w-0 flex-1">
 					<span class="font-medium">{c.color_name}</span>
 					<span class="text-slate-500 dark:text-slate-400">
