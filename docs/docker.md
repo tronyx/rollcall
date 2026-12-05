@@ -9,7 +9,7 @@ The image contains the Rollcall server and the built web interface. It runs on `
 | GitHub | `ghcr.io/tronyx/rollcall` |
 | Docker Hub | `tronyx/rollcall` |
 
-The `latest` tag is the newest release, from `main`, and each release also has its version as a tag, such as `0.1.0`, to stay on it. The `develop` tag comes from the `develop` branch: the next release in progress. Each week, a new build picks up Debian's security fixes. Before an image is published, it is started next to PostgreSQL 18, and on its own with SQLite, and tested, and [Trivy](https://trivy.dev) scans it for known vulnerabilities. An image with a critical vulnerability that has a fix is not published.
+The `latest` tag is the newest release, from `main`, and each release also has its version as a tag, such as `0.1.0`, to stay on it (see [a fixed version](installation.md#-a-fixed-version)). The `develop` tag comes from the `develop` branch: the next release in progress. Each week, a new build picks up Debian's security fixes. Before an image is published, it is started next to PostgreSQL 18, and on its own with SQLite, and tested, and [Trivy](https://trivy.dev) scans it for known vulnerabilities. An image with a critical vulnerability that has a fix is not published.
 
 ## 🔄 Updating
 
@@ -22,7 +22,7 @@ Rollcall applies any new database migrations when it starts.
 
 ## 💾 Backups
 
-Rollcall backs itself up: once a day by default, keeping the last 7, into `/app/data/backups` (`BACKUP_DIR`). Each backup is one zip file with every account, spool, setting and photo. An admin changes the schedule, makes a backup now, downloads, restores or deletes backups in **Settings › Backups**. From the command line:
+Rollcall backs itself up: once a day by default, keeping the last 7, into `/app/data/backups` (`BACKUP_DIR`). Mount a volume on `/app/data`, as every example in [Installation](installation.md#-the-two-volumes) does, or the backups are lost with the container. Each backup is one zip file with every account, spool, setting and photo. An admin changes the schedule, makes a backup now, downloads, restores or deletes backups in **Settings › Backups**. From the command line:
 
 ```bash
 docker compose exec rollcall rollcall backup                 # prints the new file's path
@@ -66,7 +66,7 @@ Stop Rollcall before copying an SQLite file, so the copy isn't taken halfway thr
 
 ## 🔒 The container
 
-Rollcall runs as an unprivileged user and listens on port 8080. Uploaded photos are saved in `/app/uploads`, and an SQLite database in `/app/data`; both are volumes. Settings are environment variables; see [Configuration](configuration.md).
+Rollcall runs as an unprivileged user and listens on port 8080. Uploaded photos and model files are saved in `/app/uploads`, and backups, logs and an SQLite database in `/app/data`; both are volumes, and [both need mounting](installation.md#-the-two-volumes). Settings are environment variables; see [Configuration](configuration.md).
 
 By default that user is UID and GID 10001. To have the files belong to your own user, for example when `/app/data` is a folder on the host, set `PUID` and `PGID`:
 
@@ -82,4 +82,6 @@ services:
 
 The image has a `HEALTHCHECK` that runs `rollcall health`, which asks the server's `/api/health`, so `docker ps` shows whether Rollcall is answering.
 
-The container starts as root only long enough to give `/app/uploads` and `/app/data` to that user, then drops root before Rollcall starts. `docker compose exec rollcall rollcall reset-password` runs as that user too. To never start as root, use Compose's `user: "1000:1000"` instead; then `PUID` and `PGID` are ignored, and the folders must already be writable by that user.
+The container starts as root only long enough to give `/app/uploads` and `/app/data` to that user, then drops root before Rollcall starts. `docker compose exec rollcall rollcall reset-password` and the health check run as that user too. The image sets no user of its own because that would rule this out: `PUID` and `PGID` couldn't work, and a host folder with another owner couldn't be fixed. To never start as root, use Compose's `user: "1000:1000"` instead; then `PUID` and `PGID` are ignored, and the folders must already be writable by that user.
+
+[Hardening](installation.md#-hardening) has both ways as complete setups, with a read-only container, no capabilities beyond the ones the start-up needs, and limits on memory, processes and logs.

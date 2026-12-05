@@ -3,8 +3,8 @@ name: Tests
 on:
   push:
   pull_request:
-  # Weekly, so a new base image or a crate that breaks the build shows up
-  # even without a push, and the image picks up Debian's security fixes.
+  # Weekly, so a new Rust release or runner image that breaks the build shows
+  # up even without a push, and the image picks up Debian's security fixes.
   # GitHub only runs this on the default branch, develop, from its copy of
   # this file, and pauses it after 60 days without repository activity.
   # main is rebuilt afterwards (see rebuild-latest).
@@ -21,6 +21,11 @@ on:
 # tag can be moved to other code: docker and publish hand them the Docker Hub
 # token. The comment after each pin is its version, which Dependabot reads
 # and updates along with the commit.
+#
+# Every checkout has persist-credentials: false, so the workflow's token
+# isn't left in the checked-out repository's git settings, where each later
+# step (and the FreeBSD virtual machine the files are copied into) could read
+# it. No job pushes with git: the ones that write use the token directly.
 permissions:
   contents: read
 
@@ -35,6 +40,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       # This workflow, including shellcheck on its scripts. Pinned, so a new
       # release with new checks can't suddenly fail the job, and to its digest,
       # since an image tag can be moved too. Dependabot doesn't update images
@@ -103,6 +110,8 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       # rustup is on GitHub's runners already, so no third-party action.
       - name: Install Rust
         run: |
@@ -147,6 +156,8 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -157,6 +168,55 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+
+  # Known vulnerabilities in what Rollcall is built from: the crates in
+  # backend/Cargo.lock, checked against the RustSec advisory database, and
+  # the npm packages in frontend/package-lock.json. Trivy, in the docker job,
+  # only knows the image's Debian packages.
+  #
+  # No other job needs this one, so it never holds back an image or a
+  # download: an advisory can come out before its fix, or be about code
+  # Rollcall doesn't use. On a push or a pull request a finding is listed in
+  # the job's log and the run still passes, since it's rarely about the
+  # change being tested. The Monday run fails on one, which emails whoever
+  # last changed the schedule above; that run's publish job goes ahead all
+  # the same.
+  advisories:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ github.event_name != 'schedule' }}
+    env:
+      # Built from crates.io at this version and kept in a cache, rather than
+      # handed to a third-party action. Update it by hand.
+      CARGO_AUDIT_VERSION: 0.23.0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: cargo-audit
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
+      - name: Install cargo-audit
+        if: steps.cargo-audit.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
+      # RUSTSEC-2023-0071, the "Marvin" timing attack on the rsa crate, is
+      # left out. Only sqlx's MySQL client uses rsa, and only to encrypt a
+      # password with the server's public key; the attack needs the private
+      # key's side, which Rollcall never has. The fix is in rsa 0.10, which
+      # sqlx 0.9 uses, and sqlx 0.8 can't. Take this out when sqlx is updated.
+      - name: Audit the crates
+        working-directory: backend
+        run: cargo audit --ignore RUSTSEC-2023-0071
+      # High and critical only, and even when the step above found something.
+      - name: Audit the npm packages
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npm audit --audit-level=high
 
   docker:
     name: Docker image (${{ matrix.arch }})
@@ -191,6 +251,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - if: env.PUBLISH == 'true' && env.DOCKERHUB == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -204,9 +266,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       # One build with two outputs: loaded into Docker as $IMAGE for the steps
-      # below, and (when publishing) pushed by digest. No cache, and fresh
-      # pulls of the base images, so every build gets the newest Debian
-      # packages.
+      # below, and (when publishing) pushed by digest. No cache, so every
+      # build runs the Dockerfile's apt-get upgrade and gets the newest Debian
+      # packages. The base images are pinned by digest in the Dockerfile,
+      # which Dependabot raises.
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -236,6 +299,8 @@ jobs:
           echo
           # Started as root, Rollcall itself runs as UID 10001.
           docker exec app grep -Eq '^Uid:[[:space:]]+10001[[:space:]]+10001[[:space:]]' /proc/1/status
+          # The image's health check command, started as root like Docker starts it.
+          docker exec app rollcall health
           curl -fsS http://localhost:8080/ | grep -q '<title>Rollcall</title>'
           curl -fsS http://localhost:8080/some/client/route | grep -q '<title>Rollcall</title>'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/stats)" = "401"
@@ -293,6 +358,15 @@ jobs:
             -d '{"username":"ci","password":"ci password"}' | grep -q '"is_admin":true'
           docker exec app-extras rollcall reset-password ci | grep -q 'New password for ci'
           test "$(docker exec app-extras find /app/data ! -user 1234 | wc -l)" = 0
+          docker exec app-extras rollcall health
+          # Docker's own runs of the image's HEALTHCHECK pass too. The first
+          # container has been up the longest; its first check is at most 30
+          # seconds after its start.
+          for _ in $(seq 60); do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' app)" = healthy ]; then break; fi
+            sleep 1
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' app)" = healthy
       - name: Server log
         if: always()
         run: |
@@ -366,6 +440,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -452,6 +528,8 @@ jobs:
       NAME: rollcall-freebsd-x86_64
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -532,6 +610,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           sparse-checkout: backend/Cargo.toml
           sparse-checkout-cone-mode: false
       - name: Read the version
@@ -613,6 +692,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           sparse-checkout: |
             backend/Cargo.toml
             CHANGELOG.md
