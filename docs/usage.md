@@ -598,7 +598,7 @@ To add many spools at once, fill in a CSV file with the same columns and choose 
 | `acquisition`, `discounted`, `discount_note` | `bought` (the default), `gift` or `other`; `discounted` is `true` or `false` |
 | `label_code`, `lot_number`, `notes` | |
 
-Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added, and the message lists the lines to fix.
+Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added (no spools and none of the locations the file names), and the message lists the lines to fix. A label code can be on only one row, and not on a spool you already have.
 
 ## 📊 Dashboard
 

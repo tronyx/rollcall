@@ -4460,6 +4460,43 @@ async fn spools_csv_import_and_export() {
     let (_, list) = call(&app, Method::GET, "/spools", None).await;
     assert_eq!(list.as_array().unwrap().len(), 0);
 
+    // A row that reads well but that the database then refuses (more left
+    // than the spool holds) takes the rows before it back out with it, and
+    // the location the file named: still nothing added, and the line named.
+    let refused = "brand,material,color,location,spool_count,initial_weight_g,remaining_weight_g\n\
+        Polymaker,PLA,Black,Shelf 9,1,1000,900\n\
+        Polymaker,PLA,White,Shelf 9,1,1000,\n\
+        Esun,PETG,Blue,,2,1000,1500\n\
+        Esun,PETG,Green,,1,1000,\n";
+    let (status, body) = post_text(&app, "/spools/import", refused).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let msg = body["error"]["message"].as_str().unwrap();
+    assert!(
+        msg.contains("nothing was added") && msg.contains("Line 4"),
+        "{msg}"
+    );
+    let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
+    let (_, locations) = call(&app, Method::GET, "/locations", None).await;
+    assert_eq!(locations.as_array().unwrap().len(), 0, "{locations}");
+    let (_, filaments) = call(&app, Method::GET, "/filaments", None).await;
+    assert_eq!(filaments.as_array().unwrap().len(), 0, "{filaments}");
+
+    // A label code can't be on two rows, whatever its case.
+    let twice = "label_code,brand,material,color,initial_weight_g\n\
+        A-1,Polymaker,PLA,Black,1000\n\
+        B-2,Polymaker,PLA,White,1000\n\
+        a-1,Esun,PETG,Blue,1000\n";
+    let (status, body) = post_text(&app, "/spools/import", twice).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let msg = body["error"]["message"].as_str().unwrap();
+    assert!(
+        msg.contains("Line 4: label_code a-1 is also on line 2"),
+        "{msg}"
+    );
+    let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
+
     let (status, body) = post_text(&app, "/spools/import", "brand,colour\nX,Y\n").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(
@@ -4516,6 +4553,22 @@ async fn spools_csv_import_and_export() {
     let mut b: Vec<&str> = lines[1..].to_vec();
     b.sort();
     assert_eq!(a, b);
+
+    // Nor on a row and a spool you already have.
+    let labelled = "label_code,brand,material,color,initial_weight_g\nC-3,Esun,PETG,Red,1000\n";
+    let (status, body) = post_text(&app, "/spools/import", labelled).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let again = "label_code,brand,material,color,initial_weight_g\n\
+        D-4,Esun,PETG,Orange,1000\nc-3,Esun,PETG,Red,1000\n";
+    let (status, body) = post_text(&app, "/spools/import", again).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let msg = body["error"]["message"].as_str().unwrap();
+    assert!(
+        msg.contains("Line 3: label_code c-3 is already on"),
+        "{msg}"
+    );
+    let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 5);
 }
 
 /// Custom fields: define them, set values on spools, filter by them, and

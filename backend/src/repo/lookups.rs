@@ -2,8 +2,8 @@ use crate::{
     db::{Db, Tx, insert_ignore, new_id, now, q, upsert},
     error::{AppError, AppResult},
     models::{
-        Brand, KnownSpool, Location, LocationShare, Material, NewLocation, NewLocations,
-        NewReusableSpool, ReusableSpool, ShareLocation,
+        Brand, KnownSpool, Location, LocationKind, LocationShare, Material, NewLocation,
+        NewLocations, NewReusableSpool, ReusableSpool, ShareLocation,
     },
 };
 use uuid::Uuid;
@@ -243,24 +243,49 @@ pub async fn create_location(pool: &Db, me: Uuid, input: NewLocation) -> AppResu
     }
     let id = new_id();
     pool.run(
-        q(r#"
-        INSERT INTO locations
-            (id, owner_id, name, kind, description, sort_order, created_at, updated_at,
-             parent_id, capacity)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
-        "#)
-        .bind(id)
-        .bind(me)
-        .bind(name)
-        .bind(input.kind)
-        .bind(input.description)
-        .bind(input.sort_order)
-        .bind(now())
-        .bind(input.parent_id)
-        .bind(input.capacity),
+        insert_location(id, me, name, input.kind)
+            .bind(input.description)
+            .bind(input.sort_order)
+            .bind(input.parent_id)
+            .bind(input.capacity),
     )
     .await?;
     get_location(pool, me, id).await
+}
+
+/// The start of the statement that adds a location: bind its description,
+/// sort order, parent and capacity next.
+fn insert_location(id: Uuid, me: Uuid, name: &str, kind: LocationKind) -> crate::db::Query {
+    q(r#"
+        INSERT INTO locations
+            (id, owner_id, name, kind, created_at, updated_at, description, sort_order,
+             parent_id, capacity)
+        VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9)
+        "#)
+    .bind(id)
+    .bind(me)
+    .bind(name)
+    .bind(kind)
+    .bind(now())
+}
+
+/// Adds a plain location of yours by name inside the caller's transaction
+/// (an import names ones you don't have yet), and returns its id.
+pub(crate) async fn create_location_in(tx: &mut Tx, me: Uuid, name: &str) -> AppResult<Uuid> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("name is required".into()));
+    }
+    let id = new_id();
+    tx.run(
+        insert_location(id, me, name, LocationKind::Other)
+            .bind(None::<String>)
+            .bind(0i32)
+            .bind(None::<Uuid>)
+            .bind(None::<i32>),
+    )
+    .await?;
+    Ok(id)
 }
 
 /// The most locations one batch adds.

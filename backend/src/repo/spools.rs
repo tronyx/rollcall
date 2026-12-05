@@ -276,21 +276,32 @@ async fn check_filament_owner(pool: &Db, filament_id: Uuid, owner: Uuid) -> AppR
     Ok(())
 }
 
-/// A spool in a location shared with you to edit belongs to the location's
-/// owner; any other new spool is yours.
-pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<SpoolView> {
+/// The label codes on an account's spools, in lower case (they are unique
+/// whatever their case).
+pub(crate) async fn label_codes(pool: &Db, owner: Uuid) -> AppResult<Vec<String>> {
+    let codes: Vec<String> = pool
+        .column(
+            q("SELECT label_code FROM spools WHERE owner_id = $1 AND label_code IS NOT NULL")
+                .bind(owner),
+        )
+        .await?;
+    Ok(codes.iter().map(|c| c.to_lowercase()).collect())
+}
+
+/// What a new spool must have whatever else is checked.
+fn check_new_spool(input: &CreateSpool) -> AppResult<()> {
     if input.initial_weight_g <= Decimal::ZERO {
         return Err(AppError::BadRequest(
             "initial_weight_g must be positive".into(),
         ));
     }
-    check_spool_count(input.spool_count)?;
-    let remaining = input.remaining_weight_g.unwrap_or(input.initial_weight_g);
-    let currency = input
-        .currency
-        .map(|c| c.trim().to_ascii_uppercase())
-        .filter(|c| !c.is_empty());
+    check_spool_count(input.spool_count)
+}
 
+/// A spool in a location shared with you to edit belongs to the location's
+/// owner; any other new spool is yours.
+pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<SpoolView> {
+    check_new_spool(&input)?;
     let owner = match input.location_id {
         Some(loc) => lookups::editable_location_owner(pool, me, loc).await?,
         None => me,
@@ -300,9 +311,30 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
     }
 
     let mut tx = pool.begin().await?;
+    let spool_id = create_spool_in(&mut tx, owner, input).await?;
+    tx.commit().await?;
+    get_spool(pool, me, spool_id).await
+}
+
+/// Adds a spool for `owner` inside the caller's transaction, so several can
+/// be added together or not at all, and returns its id. The caller has
+/// checked that the account may add to the spool's location for that
+/// owner, and that a `filament_id` given is the owner's.
+pub(crate) async fn create_spool_in(
+    tx: &mut Tx,
+    owner: Uuid,
+    input: CreateSpool,
+) -> AppResult<Uuid> {
+    check_new_spool(&input)?;
+    let remaining = input.remaining_weight_g.unwrap_or(input.initial_weight_g);
+    let currency = input
+        .currency
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| !c.is_empty());
+
     let filament_id = match (input.filament_id, input.filament) {
         (Some(id), None) => id,
-        (None, Some(new)) => filaments::find_or_create(&mut tx, owner, new).await?,
+        (None, Some(new)) => filaments::find_or_create(tx, owner, new).await?,
         _ => {
             return Err(AppError::BadRequest(
                 "provide exactly one of filament_id or filament".into(),
@@ -361,9 +393,7 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         .bind(now()),
     )
     .await?;
-
-    tx.commit().await?;
-    get_spool(pool, me, spool_id).await
+    Ok(spool_id)
 }
 
 /// Someone with edit access can move a spool only between the owner's

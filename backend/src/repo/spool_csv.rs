@@ -5,13 +5,16 @@ use crate::{
     db::Db,
     error::{AppError, AppResult},
     models::{
-        Access, AcquisitionKind, CreateSpool, LocationKind, MAX_SPOOL_COUNT, NewFilament,
-        NewLocation, SpoolFilter, SpoolStatus, normalize_hex,
+        Access, AcquisitionKind, CreateSpool, MAX_SPOOL_COUNT, NewFilament, SpoolFilter,
+        SpoolStatus, normalize_hex,
     },
 };
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
-use std::{collections::HashMap, str::FromStr};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    str::FromStr,
+};
 use uuid::Uuid;
 
 /// The columns, in order. An import needs `brand`, `material`, `color` and
@@ -99,9 +102,11 @@ struct Row {
     location: Option<String>,
 }
 
-/// Adds a spool for each row. Every row is checked first, and if any has a
-/// problem, nothing is added and the error lists the problems by line.
-/// Locations named in the file that you don't have are created.
+/// Adds a spool for each row, all of them or none. Every row is checked
+/// first, and if any has a problem, nothing is added and the error lists
+/// the problems by line. Then the spools, and the locations named in the
+/// file that you don't have, are added in one transaction: if the database
+/// refuses a row after all, the rows before it are undone with it.
 pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut reader = csv::ReaderBuilder::new()
@@ -171,20 +176,24 @@ pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
             continue;
         }
         match read_row(&cells, &materials) {
-            Ok(row) => rows.push(row),
+            Ok(row) => rows.push((line, row)),
             Err(e) => problems.push(format!("Line {line}: {e}")),
         }
     }
-    if !problems.is_empty() {
-        let more = problems.len().saturating_sub(10);
-        let mut msg = format!(
-            "nothing was added. {}",
-            problems[..problems.len().min(10)].join("; ")
-        );
-        if more > 0 {
-            msg.push_str(&format!("; and {more} more"));
+    // A label code is on one spool: not on two rows of the file.
+    let mut labels: HashMap<String, usize> = HashMap::new();
+    for (line, row) in &rows {
+        if let Some(code) = &row.spool.label_code
+            && let Some(first) = labels.insert(code.to_lowercase(), *line)
+        {
+            problems.push(format!(
+                "Line {line}: label_code {code} is also on line {first}"
+            ));
+            labels.insert(code.to_lowercase(), first);
         }
-        return Err(AppError::BadRequest(msg));
+    }
+    if !problems.is_empty() {
+        return Err(nothing_added(&problems));
     }
     if rows.is_empty() {
         return Err(AppError::BadRequest("the file has no spools".into()));
@@ -197,44 +206,109 @@ pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
     for l in known.into_iter().filter(|l| l.access != Access::View) {
         locations.entry(l.name.to_lowercase()).or_insert(l.id);
     }
-    for row in &rows {
-        if let Some(name) = &row.location
-            && !locations.contains_key(&name.to_lowercase())
-        {
-            let created = lookups::create_location(
-                pool,
-                me,
-                NewLocation {
-                    name: name.clone(),
-                    kind: LocationKind::Other,
-                    description: None,
-                    sort_order: 0,
-                    parent_id: None,
-                    capacity: None,
-                },
-            )
-            .await?;
-            locations.insert(name.to_lowercase(), created.id);
-        }
-    }
-
-    let mut added = 0;
-    for (n, mut row) in rows.into_iter().enumerate() {
-        row.spool.location_id = row
+    // Whose inventory each of those is: a spool added to a location shared
+    // with you belongs to the location's owner.
+    let mut owners: HashMap<Uuid, Uuid> = HashMap::new();
+    for (_, row) in &rows {
+        if let Some(id) = row
             .location
             .as_ref()
-            .and_then(|name| locations.get(&name.to_lowercase()).copied());
-        spools::create_spool(pool, me, row.spool)
-            .await
-            .map_err(|e| {
-                AppError::BadRequest(format!(
-                    "added {added} spools, then row {} failed: {e}",
-                    n + 1
-                ))
-            })?;
-        added += 1;
+            .and_then(|name| locations.get(&name.to_lowercase()))
+            && !owners.contains_key(id)
+        {
+            let owner = lookups::editable_location_owner(pool, me, *id).await?;
+            owners.insert(*id, owner);
+        }
     }
-    Ok(added)
+    // Label codes already on a spool, which the database would refuse.
+    let mut used: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (line, row) in &rows {
+        let Some(code) = &row.spool.label_code else {
+            continue;
+        };
+        let owner = row
+            .location
+            .as_ref()
+            .and_then(|name| locations.get(&name.to_lowercase()))
+            .and_then(|id| owners.get(id))
+            .copied()
+            .unwrap_or(me);
+        if let Entry::Vacant(codes) = used.entry(owner) {
+            codes.insert(spools::label_codes(pool, owner).await?);
+        }
+        if used[&owner].contains(&code.to_lowercase()) {
+            problems.push(format!(
+                "Line {line}: label_code {code} is already on another spool"
+            ));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(nothing_added(&problems));
+    }
+
+    let mut tx = pool.begin().await?;
+    let count = rows.len();
+    for (line, mut row) in rows {
+        let added: AppResult<Uuid> = async {
+            let mut owner = me;
+            if let Some(name) = &row.location {
+                let id = match locations.get(&name.to_lowercase()) {
+                    Some(id) => *id,
+                    None => {
+                        let id = lookups::create_location_in(&mut tx, me, name).await?;
+                        locations.insert(name.to_lowercase(), id);
+                        id
+                    }
+                };
+                owner = owners.get(&id).copied().unwrap_or(me);
+                row.spool.location_id = Some(id);
+            }
+            spools::create_spool_in(&mut tx, owner, row.spool).await
+        }
+        .await;
+        // The transaction is dropped with the error, which undoes the rows
+        // before this one.
+        added.map_err(|e| row_refused(line, e))?;
+    }
+    tx.commit().await?;
+    Ok(count)
+}
+
+/// The error for a file with problems: the first ten, and how many more.
+fn nothing_added(problems: &[String]) -> AppError {
+    let more = problems.len().saturating_sub(10);
+    let mut msg = format!(
+        "nothing was added. {}",
+        problems[..problems.len().min(10)].join("; ")
+    );
+    if more > 0 {
+        msg.push_str(&format!("; and {more} more"));
+    }
+    AppError::BadRequest(msg)
+}
+
+/// The error for a row the database refused although it read well: it
+/// names the line, like the problems found by reading. A fault that isn't
+/// about the row's values (the database is unreachable) stays what it is.
+fn row_refused(line: usize, e: AppError) -> AppError {
+    use sqlx::error::ErrorKind;
+    let why = match &e {
+        AppError::Database(sqlx::Error::Database(db)) => match db.kind() {
+            ErrorKind::UniqueViolation => {
+                "it has something another spool already has, such as its label_code".to_string()
+            }
+            ErrorKind::ForeignKeyViolation
+            | ErrorKind::CheckViolation
+            | ErrorKind::NotNullViolation => format!(
+                "one of its values isn't allowed ({})",
+                db.constraint().unwrap_or(db.message())
+            ),
+            _ => return e,
+        },
+        AppError::Database(_) | AppError::Internal(_) => return e,
+        other => other.to_string(),
+    };
+    AppError::BadRequest(format!("nothing was added. Line {line}: {why}"))
 }
 
 fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, String> {
