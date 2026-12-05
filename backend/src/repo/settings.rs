@@ -21,7 +21,13 @@ pub async fn get_settings(pool: &Db, me: Uuid) -> AppResult<AppSettings> {
         .await?)
 }
 
-pub async fn update_settings(pool: &Db, me: Uuid, input: AppSettings) -> AppResult<AppSettings> {
+pub async fn update_settings(
+    pool: &Db,
+    me: Uuid,
+    mut input: AppSettings,
+) -> AppResult<AppSettings> {
+    // As billed, to five decimal places (0.10263 per kWh), with one to spare.
+    input.electricity_rate = input.electricity_rate.map(|r| r.round_dp(6));
     if input.electricity_rate.is_some_and(|r| r < Decimal::ZERO) {
         return Err(AppError::BadRequest(
             "the electricity rate can't be negative".into(),
@@ -37,7 +43,7 @@ pub async fn update_settings(pool: &Db, me: Uuid, input: AppSettings) -> AppResu
         .bind(input.low_stock_threshold_g)
         .bind(input.default_currency.trim().to_uppercase())
         .bind(now())
-        .bind(input.electricity_rate.map(|r| r.round_dp(4))),
+        .bind(input.electricity_rate),
     )
     .await?;
     get_settings(pool, me).await

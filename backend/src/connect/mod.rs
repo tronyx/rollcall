@@ -279,10 +279,14 @@ async fn needing_grams(
         .await
         .map_err(|e| e.to_string())?
     {
-        Some(_) => Err(format!(
-            "The printer doesn't share \"{title}\"'s file, so it's on the Prints page waiting \
-             for the grams it used."
-        )),
+        // Not a problem with the connection: the print waits on the Prints
+        // page, which says why, so the card doesn't keep a message for it.
+        Some(_) => {
+            tracing::info!(
+                "printer {printer_id}: {title:?} logged without its file; it waits for its grams"
+            );
+            Ok(true)
+        }
         None => {
             tracing::info!("printer {printer_id}: {title:?} was already logged from the slicer");
             Ok(false)
@@ -423,7 +427,12 @@ pub async fn follow_bambu(
                             )
                             .await;
                             match msg {
-                                Ok(true) => announce(&pool, &events, owner).await,
+                                Ok(true) => {
+                                    // A print went through, so an earlier
+                                    // print's problem is old news.
+                                    live.write().await.message = None;
+                                    announce(&pool, &events, owner).await;
+                                }
                                 Ok(false) => {}
                                 Err(m) => {
                                     tracing::warn!("printer {printer_id}: {m}");
@@ -624,7 +633,10 @@ pub async fn follow_moonraker(
                     l.last_seen_at = Some(chrono::Utc::now());
                 }
                 match moonraker_history(&pool, &client, printer_id, owner, jobs).await? {
-                    Ok(true) => announce(&pool, &events, owner).await,
+                    Ok(true) => {
+                        live.write().await.message = None;
+                        announce(&pool, &events, owner).await;
+                    }
                     Ok(false) => {}
                     Err(m) => {
                         tracing::warn!("printer {printer_id}: {m}");
@@ -884,7 +896,10 @@ pub async fn follow_prusalink(
                     match end_prusalink_job(&pool, &client, &fetched, printer_id, owner, prev, last)
                         .await
                     {
-                        Ok(true) => announce(&pool, &events, owner).await,
+                        Ok(true) => {
+                            live.write().await.message = None;
+                            announce(&pool, &events, owner).await;
+                        }
                         Ok(false) => {}
                         Err(m) => {
                             tracing::warn!("printer {printer_id}: {m}");

@@ -139,6 +139,8 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Fixed
 
+- A Bambu Lab print logged without its file (**needs grams**) no longer leaves a message on the printer's card that never goes away, and a print that goes through clears an earlier print's message.
+- **Electricity per kWh** keeps five decimal places (0.10263) instead of rounding to four.
 - A model's files show **Show in 3D** only when there's more than one to choose between, and say **In the 3D view** for the one showing, instead of a **Showing** link that did nothing.
 - Bambu Lab printers that require FTPS data connections to reuse the control connection's TLS session (seen on the X2D and P3C) often answered `522 SSL connection failed: session reuse required`, so a finished print's filament wasn't read. Each data connection now resumes the control connection's own session, and Rollcall signs in again when that session's tickets run out. Printers with internal storage are searched one folder deeper, listings fall back to `LIST` when `NLST` is refused, and when no print file is found the log shows what each folder holds.
 - Bambu Lab prints with a short name, like "Max", weren't matched to their file by name, so Rollcall fell back to the newest file and could miss the filament. A short name now matches a file that starts with the same word ("Max_PLA_1h2m.gcode.3mf"). The newest-file fallback looks in the SD card's root as well as `cache/`, and the log says which file was read and, when it has no filament amounts, what's in it.
