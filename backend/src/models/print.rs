@@ -148,6 +148,11 @@ pub struct AssignSlot {
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct SlicerProfile {
     pub name: String,
+    /// The color, as `#RRGGBB`, this preset is the filament in; empty for
+    /// any color. Set when you pick a spool for a print; a preset exported
+    /// from Rollcall is for any color.
+    #[serde(default)]
+    pub color_hex: String,
     pub filament_id: Uuid,
 }
 

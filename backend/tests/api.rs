@@ -2065,6 +2065,115 @@ fn orca_gcode(slots: &[(&str, &str)]) -> String {
     )
 }
 
+/// A one-filament Bambu Studio G-code with this preset and color.
+fn preset_gcode(preset: &str, color: &str, grams: &str) -> String {
+    format!(
+        "; HEADER_BLOCK_START\n; BambuStudio 02.03.00.70\n; HEADER_BLOCK_END\n\
+         ; CONFIG_BLOCK_START\n; filament_settings_id = \"{preset}\"\n; filament_type = PLA\n\
+         ; filament_colour = {color}\n; printer_settings_id = \"Bambu Lab X2D 0.4 nozzle\"\n\
+         ; CONFIG_BLOCK_END\n; filament used [g] = {grams}\n"
+    )
+}
+
+#[tokio::test]
+async fn one_slicer_preset_in_many_colors() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, green) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Bambu Green", "#00AE42", 900.0)),
+    )
+    .await;
+    let (_, black) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Black", "#000000", 900.0)),
+    )
+    .await;
+    let green_id = green["id"].as_str().unwrap().to_string();
+    let black_id = black["id"].as_str().unwrap().to_string();
+    let preset = "Bambu PLA Basic @BBL X2D 0.4 nozzle";
+    let mut n = 0;
+    let mut print = |color: &'static str| {
+        n += 1;
+        let app = app.clone();
+        let name = format!("Part{n}.gcode");
+        async move {
+            let (status, p) = post_gcode(&app, &name, &preset_gcode(preset, color, "10")).await;
+            assert_eq!(status, StatusCode::CREATED, "{p}");
+            p
+        }
+    };
+    let pick = |p: &Value, spool: &str| {
+        let app = app.clone();
+        let url = format!("/prints/{}/slots/1", p["id"].as_str().unwrap());
+        let body = json!({ "spool_id": spool, "remember": true });
+        async move {
+            let (status, p) = call(&app, Method::PUT, &url, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{p}");
+        }
+    };
+
+    // Green first: picked once, remembered in green.
+    let p = print("#00AE42").await;
+    assert_eq!(p["slots"][0]["status"], "pending");
+    pick(&p, &green_id).await;
+
+    // The same preset in black isn't taken from the green spool.
+    let p = print("#000000").await;
+    assert_eq!(p["slots"][0]["status"], "pending");
+    pick(&p, &black_id).await;
+
+    // From then on, each color goes to its own spool by itself.
+    let p = print("#00AE42").await;
+    assert_eq!(p["slots"][0]["status"], "logged");
+    assert_eq!(p["slots"][0]["spool_id"], green_id.as_str());
+    let p = print("#000000").await;
+    assert_eq!(p["slots"][0]["status"], "logged");
+    assert_eq!(p["slots"][0]["spool_id"], black_id.as_str());
+    // A color it hasn't seen waits.
+    let p = print("#FFFFFF").await;
+    assert_eq!(p["slots"][0]["status"], "pending");
+
+    let (_, list) = call(&app, Method::GET, "/slicer-profiles", None).await;
+    let colors: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["color_hex"].as_str().unwrap())
+        .collect();
+    assert_eq!(colors, ["#000000", "#00AE42"]);
+
+    // A preset exported from Rollcall is for any color, but only takes from
+    // a spool of the print's color.
+    let filament = green["filament_id"].as_str().unwrap();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({ "name": "Rollcall Green", "filament_id": filament })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, p) = post_gcode(
+        &app,
+        "Other1.gcode",
+        &preset_gcode("Rollcall Green", "#00AE42", "5"),
+    )
+    .await;
+    assert_eq!(p["slots"][0]["spool_id"], green_id.as_str());
+    let (_, p) = post_gcode(
+        &app,
+        "Other2.gcode",
+        &preset_gcode("Rollcall Green", "#000000", "5"),
+    )
+    .await;
+    assert_eq!(p["slots"][0]["status"], "pending");
+}
+
 #[tokio::test]
 async fn reorder_alerts_and_print_again() {
     let pool = test_db().await;
@@ -2447,11 +2556,12 @@ async fn prints_from_the_slicer() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // The next print with the remembered preset is logged by itself.
+    // The next print with the remembered preset, in the same color, is
+    // logged by itself.
     let (_, p2) = post_gcode(
         &app,
         "Cube.gcode",
-        &orca_gcode(&[("Generic PETG @System", "5")]),
+        &preset_gcode("Generic PETG @System", "#0000FF", "5"),
     )
     .await;
     assert_eq!(p2["slots"][0]["status"], "logged");

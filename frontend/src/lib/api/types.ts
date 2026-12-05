@@ -769,6 +769,8 @@ export interface AssignSlot {
 
 export interface SlicerProfile {
 	name: string;
+	/** `#RRGGBB` this preset is the filament in, or '' for any color. */
+	color_hex?: string;
 	filament_id: string;
 }
 
