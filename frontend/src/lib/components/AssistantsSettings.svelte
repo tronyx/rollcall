@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
+	import { viewOnly } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
 
 	let write = $state<boolean | null>(null);
@@ -77,7 +78,12 @@
 	</Notice>
 {/if}
 
-<label class="mb-4 flex items-start gap-2 text-sm">
+{#if viewOnly()}
+	<p class="mb-4 text-sm text-slate-600 dark:text-slate-300">
+		Your account is view only, so an assistant can look and can't change anything.
+	</p>
+{/if}
+<label class="mb-4 flex items-start gap-2 text-sm" data-write>
 	<input
 		type="checkbox"
 		class="mt-0.5 size-4 accent-orange-600"
@@ -87,7 +93,8 @@
 	/>
 	<span>
 		<strong>Allow changes</strong>: log prints, set what's left on a spool, and pick the spool for a
-		waiting print. Off, assistants can only look.
+		waiting print. Off, assistants can only look. An assistant with a read-only token only looks
+		either way.
 	</span>
 </label>
 

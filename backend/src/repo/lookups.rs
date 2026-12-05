@@ -814,8 +814,18 @@ pub async fn share_all(
     })
 }
 
-/// Stops sharing every location you own with an account.
-pub async fn unshare_all(pool: &Db, me: Uuid, user: Uuid) -> AppResult<()> {
+/// Stops sharing every location you own with an account, named by its id
+/// or its username.
+pub async fn unshare_all(pool: &Db, me: Uuid, user: &str) -> AppResult<()> {
+    let user: Uuid = match user.parse() {
+        Ok(id) => id,
+        Err(_) => pool
+            .scalar_opt(
+                q("SELECT id FROM users WHERE lower(username) = lower($1)").bind(user.trim()),
+            )
+            .await?
+            .ok_or(AppError::NotFound("share"))?,
+    };
     let n = pool
         .run(
             q(r#"

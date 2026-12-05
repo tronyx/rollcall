@@ -16,9 +16,12 @@ import type {
 	CatalogSearch,
 	SaveLabelTemplate,
 	ApiToken,
+	CreateApiToken,
 	AuthStatus,
 	Credentials,
 	NewApiToken,
+	NewUser,
+	Role,
 	User,
 	AppSettings,
 	Brand,
@@ -301,6 +304,9 @@ async function request<T>(
 	}
 	if (!res.ok) {
 		const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+		// A view-only account tried to change something: said once, by the
+		// layout, however the page that asked shows its own errors.
+		if (res.status === 403 && err?.code === VIEW_ONLY_CODE) onViewOnly();
 		throw new ApiError(
 			res.status,
 			err?.code ?? 'unknown',
@@ -351,6 +357,16 @@ export function latestOnly() {
 
 let onSignedOut = () => {};
 
+/** The error code the server refuses a view-only account's changes with. */
+export const VIEW_ONLY_CODE = 'view_only';
+
+let onViewOnly = () => {};
+
+/** Sets what happens when the server refuses a change because the account is view only. */
+export function handleViewOnly(fn: () => void) {
+	onViewOnly = fn;
+}
+
 /** Sets what happens when the server says the session is gone. */
 export function handleSignedOut(fn: () => void) {
 	onSignedOut = fn;
@@ -385,11 +401,11 @@ export const api = {
 	changePassword: (current_password: string, new_password: string) =>
 		request<void>('PUT', '/account/password', { current_password, new_password }),
 	tokens: () => request<ApiToken[]>('GET', '/account/tokens'),
-	createToken: (name: string) => request<NewApiToken>('POST', '/account/tokens', { name }),
+	createToken: (body: CreateApiToken) => request<NewApiToken>('POST', '/account/tokens', body),
 	deleteToken: (id: string) => request<void>('DELETE', `/account/tokens/${id}`),
 	users: () => request<User[]>('GET', '/users'),
-	addUser: (body: Credentials) => request<User>('POST', '/users', body),
-	setAdmin: (id: string, is_admin: boolean) => request<User>('PUT', `/users/${id}`, { is_admin }),
+	addUser: (body: NewUser) => request<User>('POST', '/users', body),
+	setRole: (id: string, role: Role) => request<User>('PUT', `/users/${id}`, { role }),
 	resetPassword: (id: string, password: string) =>
 		request<void>('PUT', `/users/${id}/password`, { password }),
 	deleteUser: (id: string) => request<void>('DELETE', `/users/${id}`),
@@ -529,6 +545,12 @@ export const api = {
 		request<LocationShare[]>('PUT', `/locations/${id}/shares`, { username, access }),
 	unshareLocation: (id: string, userId: string) =>
 		request<void>('DELETE', `/locations/${id}/shares/${userId}`),
+	/** Shares every location you own with an account at once. */
+	shareAllLocations: (username: string, access: ShareAccess) =>
+		request<{ locations: number }>('PUT', '/locations/shares', { username, access }),
+	/** Stops sharing every location you own with an account. */
+	unshareAllLocations: (username: string) =>
+		request<void>('DELETE', `/locations/shares/${encodeURIComponent(username)}`),
 	printers: () => request<Printer[]>('GET', '/printers'),
 	createPrinter: (body: NewPrinter) => request<Printer>('POST', '/printers', body),
 	updatePrinter: (id: string, body: NewPrinter) => request<Printer>('PUT', `/printers/${id}`, body),

@@ -897,11 +897,21 @@ export interface SlicerProfile {
 	filament_id: string;
 }
 
+/** What an account may do: everything, its own inventory, or look only. */
+export type Role = 'admin' | 'member' | 'viewer';
+
 export interface User {
 	id: string;
 	username: string;
+	role: Role;
+	/** Whether the role is `admin`. */
 	is_admin: boolean;
 	created_at: string;
+}
+
+/** An account an admin adds. A member unless `role` says otherwise. */
+export interface NewUser extends Credentials {
+	role?: Role;
 }
 
 export interface AuthStatus {
@@ -916,11 +926,30 @@ export interface Credentials {
 	password: string;
 }
 
+/**
+ * What an API token may do: look only, what a member can do, or whatever
+ * its account can. It never does more than its account's role allows.
+ */
+export type TokenScope = 'read' | 'write' | 'full';
+
 export interface ApiToken {
 	id: string;
 	name: string;
+	scope: TokenScope;
 	created_at: string;
 	last_used_at: string | null;
+	/** When it stops working; null for never. */
+	expires_at: string | null;
+	/** Past `expires_at`: it is refused until it is replaced. */
+	expired: boolean;
+}
+
+export interface CreateApiToken {
+	name: string;
+	/** `write` when left out. */
+	scope?: TokenScope;
+	/** How many days it works for; left out, it doesn't expire. */
+	expires_in_days?: number;
 }
 
 /** A new token with its secret, which is only shown once. */

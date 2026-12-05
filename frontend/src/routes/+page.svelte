@@ -21,7 +21,7 @@
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
 	import MoveDialog from '#lib/components/MoveDialog.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
-	import { session } from '#lib/state/session.svelte.ts';
+	import { canWrite, session } from '#lib/state/session.svelte.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
@@ -388,6 +388,7 @@
 	onkeydown={(e) => {
 		if (typing(e) || addOpen || orderOpen || refillOpen || severalOpen || swapOpen) return;
 		if (e.key === 'n') {
+			if (!canWrite()) return;
 			e.preventDefault();
 			addOpen = true;
 		} else if (e.key === 'v') compact = !compact;
@@ -412,6 +413,7 @@
 		/>
 		<button
 			type="button"
+			data-write
 			onclick={() => (addOpen = true)}
 			class="hidden rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-orange-800 sm:block"
 		>
@@ -451,6 +453,7 @@
 						</span>
 						<button
 							type="button"
+							data-write
 							class="tap-pad ml-auto shrink-0 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
 							disabled={reorderBusy !== null}
 							onclick={() => buyAgainFilament(r)}
@@ -509,6 +512,7 @@
 				{#if spools.length}
 					<button
 						type="button"
+						data-write
 						onclick={toggleSelecting}
 						aria-pressed={selecting}
 						class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-slate-300 dark:ring-slate-700 {selecting
@@ -555,6 +559,12 @@
 				<p class="font-medium">No spools match.</p>
 				<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
 					Try fewer filters, or Clear filters above.
+				</p>
+			{:else if !canWrite()}
+				<p class="font-medium">Nothing is shared with you yet</p>
+				<p class="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
+					Your account is view only. Ask the person whose spools you want to see to share their
+					locations with you, under Settings › Locations.
 				</p>
 			{:else}
 				<p class="font-medium">No spools yet</p>
@@ -795,6 +805,7 @@
      under menus, dialogs and toasts. The list leaves room below the last card. -->
 <button
 	type="button"
+	data-write
 	onclick={() => (addOpen = true)}
 	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 rounded-full bg-orange-700 px-5 py-3.5 font-semibold text-white shadow-lg hover:bg-orange-800 sm:hidden"
 	class:hidden={selecting}

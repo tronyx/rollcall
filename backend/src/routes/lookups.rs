@@ -42,7 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/locations/{id}/shares", get(shares).put(share))
         .route("/locations/{id}/shares/{user_id}", delete(unshare))
         .route("/locations/shares", axum::routing::put(share_all))
-        .route("/locations/shares/{user_id}", delete(unshare_all))
+        .route("/locations/shares/{user}", delete(unshare_all))
 }
 
 async fn brands(State(s): State<AppState>) -> AppResult<Json<Vec<Brand>>> {
@@ -213,12 +213,13 @@ async fn share_all(
     Ok(Json(lookups::share_all(&s.pool, me.id, body).await?))
 }
 
-/// `DELETE /api/locations/shares/{user_id}`: stop sharing all of them.
+/// `DELETE /api/locations/shares/{user}`: stop sharing all of them with an
+/// account, named by its id or its username.
 async fn unshare_all(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
-    Path(user_id): Path<Uuid>,
+    Path(user): Path<String>,
 ) -> AppResult<StatusCode> {
-    lookups::unshare_all(&s.pool, me.id, user_id).await?;
+    lookups::unshare_all(&s.pool, me.id, &user).await?;
     Ok(StatusCode::NO_CONTENT)
 }

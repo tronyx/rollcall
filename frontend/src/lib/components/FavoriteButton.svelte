@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool } from '#lib/api/types.ts';
+	import { canEdit } from '#lib/state/session.svelte.ts';
 
 	let {
 		spool,
@@ -31,7 +32,7 @@
 <button
 	type="button"
 	onclick={toggle}
-	disabled={busy || spool.access === 'view'}
+	disabled={busy || !canEdit(spool)}
 	aria-pressed={spool.favorite}
 	aria-label={label}
 	title={error ?? label}

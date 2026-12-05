@@ -19,6 +19,7 @@
 	import Notice from './Notice.svelte';
 	import ConfirmInline from './ConfirmInline.svelte';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import { canEdit, canWrite } from '#lib/state/session.svelte.ts';
 	import { checkDeduct, maxDeduct, quickLabel } from '#lib/util/deduct.ts';
 
 	let {
@@ -272,7 +273,7 @@
 			{/if}
 		</div>
 		<!-- A star is the owner's (or an editor's) to give: not offered to look-only. -->
-		{#if !selecting && spool.access !== 'view'}
+		{#if !selecting && canEdit(spool)}
 			<FavoriteButton {spool} {onChanged} class="-mt-1 -mr-1" />
 		{/if}
 	</header>
@@ -411,6 +412,8 @@
 				Cancel
 			</button>
 		</form>
+	{:else if !canWrite()}
+		<!-- A view-only account: the bar already says so, so the card stays quiet. -->
 	{:else if spool.access === 'view'}
 		<!-- Nothing to press: say why, instead of leaving a gap. -->
 		<p class="text-xs text-slate-600 dark:text-slate-400">

@@ -2,7 +2,10 @@
 //! an AI assistant can look at your inventory: spools, prints, usage and
 //! printers. Changing anything (logging a print, setting what's left,
 //! picking a print's spool) needs **Allow changes** in Settings, which is
-//! off until you turn it on. It signs in like the API, with a token.
+//! off until you turn it on. It signs in like the API, with a token, and
+//! does no more than the token may: a `read` token's assistant, or a
+//! view-only account's, is never offered the tools that change things and
+//! is refused if it calls one, whatever the setting says.
 
 use crate::{
     AppState,

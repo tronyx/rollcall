@@ -308,7 +308,7 @@
 	<h1 class="text-xl font-bold tracking-tight">Models</h1>
 	<div class="flex flex-wrap gap-2">
 		{#if session.user?.is_admin}
-			<button type="button" class={button} disabled={scanning} onclick={runScan}>
+			<button type="button" data-write class={button} disabled={scanning} onclick={runScan}>
 				{scanning ? 'Scanning…' : 'Scan library folder'}
 			</button>
 		{/if}
@@ -330,13 +330,16 @@
 		</button>
 		<button
 			type="button"
+			data-write
 			class={button}
 			aria-pressed={selecting}
 			onclick={() => (selecting ? stopSelecting() : (selecting = true))}
 		>
 			{selecting ? 'Done' : 'Select'}
 		</button>
-		<button type="button" class={primary} onclick={() => fileInput?.click()}>Add models</button>
+		<button type="button" data-write class={primary} onclick={() => fileInput?.click()}>
+			Add models
+		</button>
 	</div>
 	<input
 		bind:this={fileInput}

@@ -13955,6 +13955,36 @@ async fn roles_decide_who_can_change_things() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    // By username as well, which is what the page has.
+    let (status, _, shared) = send(
+        &app,
+        Method::PUT,
+        "/locations/shares",
+        Some(json!({ "username": "Vic" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    let (_, _, seen) = send(&app, Method::GET, "/spools", None, Some(vic.clone())).await;
+    assert_eq!(seen[0]["access"], "view", "view unless it says edit");
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        "/locations/shares/VIC",
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        "/locations/shares/nobody",
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _, body) = send(
         &app,
         Method::PUT,

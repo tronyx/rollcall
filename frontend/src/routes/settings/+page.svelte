@@ -17,7 +17,7 @@
 	import ReusableSpoolsSettings from '#lib/components/ReusableSpoolsSettings.svelte';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
-	import { session } from '#lib/state/session.svelte.ts';
+	import { session, viewOnly } from '#lib/state/session.svelte.ts';
 	import MqttSensorsSettings from '#lib/components/MqttSensorsSettings.svelte';
 	import { onMount } from 'svelte';
 
@@ -100,8 +100,14 @@
 		{ id: 'ai', label: 'AI', icon: 'sparkle' },
 		{ id: 'integrations', label: 'Email and Home Assistant', icon: 'mail' }
 	];
+	// A view-only account gets the sections it can use: the rest only change
+	// things, which it can't. In Locations it sees what is shared with it.
+	const FOR_VIEWERS = ['appearance', 'locations', 'account', 'assistants'];
 	const groups = $derived([
-		{ title: 'Your settings', items: mine },
+		{
+			title: 'Your settings',
+			items: viewOnly() ? mine.filter((s) => FOR_VIEWERS.includes(s.id)) : mine
+		},
 		...(session.user?.is_admin ? [{ title: 'Server', items: server }] : [])
 	]);
 	const all = $derived(groups.flatMap((g) => g.items));
@@ -109,7 +115,7 @@
 	let active = $state('general');
 	function fromHash() {
 		const id = decodeURIComponent(location.hash.slice(1));
-		active = all.some((s) => s.id === id) ? id : 'general';
+		active = all.some((s) => s.id === id) ? id : (all[0]?.id ?? 'general');
 	}
 	onMount(() => {
 		fromHash();
@@ -125,7 +131,7 @@
 		location.hash = id;
 		window.scrollTo({ top: 0 });
 	}
-	const current = $derived(all.find((s) => s.id === active) ?? mine[0]);
+	const current = $derived(all.find((s) => s.id === active) ?? all[0] ?? mine[0]);
 </script>
 
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
@@ -301,7 +307,7 @@
 			{:else if active === 'appearance'}
 				<section class={card}><AppearanceSettings /></section>
 			{:else if active === 'locations'}
-				<section class={card}><LocationsSettings bind:locations /></section>
+				<section class={card} data-write-all><LocationsSettings bind:locations /></section>
 			{:else if active === 'account'}
 				<section class={card}><AccountSettings /></section>
 			{:else if active === 'notifications'}
