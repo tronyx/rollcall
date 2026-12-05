@@ -8150,6 +8150,32 @@ async fn model_prints() {
     let (_, plain) = post_files(&app, "/models", &[], &[("Other.stl", b"solid o")]).await;
     assert_eq!(plain["files"][0]["plates"], json!([]));
 
+    // A project saved without slicing says which filaments, with no grams.
+    let project = zip_of(&[
+        ("3D/3dmodel.model", b"<model/>"),
+        (
+            "Metadata/project_settings.config",
+            br##"{"filament_type": ["PLA", "PETG"], "filament_colour": ["#FF0000", "#FFFFFF"]}"##,
+        ),
+        (
+            "Metadata/model_settings.config",
+            br#"<config><object id="2"><metadata key="extruder" value="2"/></object>
+            <plate><metadata key="plater_id" value="1"/><model_instance>
+            <metadata key="object_id" value="2"/></model_instance></plate></config>"#,
+        ),
+    ]);
+    let (status, unsliced) = post_files(&app, "/models", &[], &[("Lid.3mf", &project)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{unsliced}");
+    let plates = &unsliced["files"][0]["plates"];
+    assert_eq!(plates.as_array().unwrap().len(), 1, "{unsliced}");
+    assert_eq!(plates[0]["sliced"], false);
+    assert_eq!(plates[0]["grams"], 0.0);
+    assert_eq!(
+        plates[0]["filaments"],
+        json!([{"filament_type": "PETG", "color_hex": "#FFFFFF", "grams": 0.0}])
+    );
+    assert_eq!(m["files"][0]["plates"][0]["sliced"], true);
+
     // A print named for the model is linked to it.
     let (status, p) = post_gcode(&app, "Benchy_plate_1.gcode", &gcode).await;
     assert_eq!(status, StatusCode::CREATED, "{p}");

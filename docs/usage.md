@@ -524,11 +524,12 @@ A model's page shows its files in 3D: drag to turn, pinch or scroll to zoom, and
 
 ![A model's page, showing its file in 3D](images/model-page.png)
 
-A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials.
+A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials. One never sliced says **Not sliced** with its plates and materials.
 
 **What it takes** on a model's page lists each filament it needs, by material and color, with the grams, and whether you have it:
 
 - It reads a sliced 3MF, all plates added up or one plate, or failing that the model's last print. Pick which above the list when there's more than one.
+- A 3MF project saved without slicing (as most MakerWorld downloads are) still lists the filaments it's set to print with, plate by plate, including colors painted onto the model, and whether you have them. It can't say how much without slicing: slice it, save it, and upload it again with **Replace** for the grams and cost.
 - **✓** names the spool in stock that matches the material and color (within a few shades), and how much is left. **Only … left** means you have that color but not enough; **None in stock** means you have none.
 - The cost comes from that spool's price per gram. When no spool of that color has a price, it's **≈** your average price for that material. Spools without a price leave their filament out.
 - Without a sliced 3MF or a print, it says what to add. **Open in Bambu Studio** and **Open in OrcaSlicer** hand a file to the slicer on this computer through a link that works for 15 minutes, so the slicer can fetch it without signing in.

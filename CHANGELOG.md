@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **What it takes** reads 3MF projects saved without slicing, such as MakerWorld downloads: the filaments and colors each plate is set to print with (painted colors too) and whether you have them, without grams or cost until it's sliced (`sliced` on a model file's plates).
 - Marswork's reusable spool (203 g empty) is on the starting list of reusable spools. It's skipped when your list already has a Marswork spool.
 
 ### Changed
