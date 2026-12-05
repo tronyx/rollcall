@@ -17,6 +17,11 @@ The slicer adds the G-code file's path at the end. The script sends Rollcall
 only the slicer's comment lines (the grams of each filament and the preset
 names, a few kilobytes) and never changes the G-code. It needs only Python 3.
 
+Each slice waits on Rollcall's Prints page, taking no filament, until a
+connected printer reports that print or you tap Printed it there. Slicing the
+same model again replaces the waiting slice. Add --printed to take the
+filament straight away instead, if you only export what you print.
+
 If Rollcall can't be reached, the script says so and exits without an error,
 so the slicer still exports the file.
 """
@@ -63,12 +68,20 @@ def main():
     parser.add_argument("--token", help="An API token from Rollcall's Settings (or set ROLLCALL_TOKEN)")
     parser.add_argument("--name", help="The print's name (default: the exported file's name)")
     parser.add_argument("--timeout", type=float, default=10, help="Seconds to wait for Rollcall")
+    parser.add_argument(
+        "--printed",
+        action="store_true",
+        help="Take the filament now, rather than waiting until the print is reported or marked printed",
+    )
     parser.add_argument("gcode", help="The G-code file (the slicer passes it)")
     args = parser.parse_args()
 
     # The slicer works on a temporary file; this variable has the real name.
     name = args.name or os.environ.get("SLIC3R_PP_OUTPUT_NAME") or args.gcode
-    url = args.url.rstrip("/") + "/api/prints?" + urllib.parse.urlencode({"name": os.path.basename(name)})
+    query = {"name": os.path.basename(name)}
+    if args.printed:
+        query["printed"] = "true"
+    url = args.url.rstrip("/") + "/api/prints?" + urllib.parse.urlencode(query)
     try:
         body = summary(args.gcode).encode("utf-8")
         headers = {"Content-Type": "text/plain; charset=utf-8"}
@@ -77,7 +90,10 @@ def main():
             headers["Authorization"] = f"Bearer {token}"
         req = urllib.request.Request(url, data=body, method="POST", headers=headers)
         with urllib.request.urlopen(req, timeout=args.timeout) as resp:
-            print(f"Rollcall: logged the print (HTTP {resp.status}).")
+            if args.printed:
+                print(f"Rollcall: logged the print (HTTP {resp.status}).")
+            else:
+                print(f"Rollcall: the slice is waiting to be printed (HTTP {resp.status}).")
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "replace")[:300]
         if e.code == 401:

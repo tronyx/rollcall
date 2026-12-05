@@ -175,7 +175,7 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32) -> AppResult<UsageStats> {
         .scalar(
             q(r#"
         SELECT count(*) FROM prints p
-        WHERE p.owner_id = $1 AND p.created_at >= $2
+        WHERE p.owner_id = $1 AND p.created_at >= $2 AND NOT p.awaiting_print
           AND EXISTS (SELECT 1 FROM print_slots ps WHERE ps.print_id = p.id AND ps.status = 'pending')
         "#)
             .bind(me)

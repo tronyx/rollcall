@@ -13,6 +13,9 @@ pub struct Print {
     pub slicer: Option<String>,
     pub printer_preset: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// Sliced but not printed yet: it takes no filament until a connected
+    /// printer reports it or it's marked printed, and goes after 7 days.
+    pub awaiting_print: bool,
     /// The connected printer that reported it; None for a slicer upload.
     pub printer_id: Option<Uuid>,
     pub printer_name: Option<String>,

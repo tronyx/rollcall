@@ -2039,6 +2039,23 @@ async fn photos() {
 async fn post_gcode(app: &Router, name: &str, gcode: &str) -> (StatusCode, Value) {
     let req = Request::builder()
         .method(Method::POST)
+        .uri(format!("/prints?name={name}&printed=true"))
+        .header("content-type", "text/plain")
+        .body(Body::from(gcode.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// A slice from the slicer script, which waits to be printed.
+async fn post_slice(app: &Router, name: &str, gcode: &str) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(Method::POST)
         .uri(format!("/prints?name={name}"))
         .header("content-type", "text/plain")
         .body(Body::from(gcode.to_string()))
@@ -2050,6 +2067,93 @@ async fn post_gcode(app: &Router, name: &str, gcode: &str) -> (StatusCode, Value
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+/// Slices wait until they're printed, and slicing again replaces them.
+#[tokio::test]
+async fn slices_wait_until_printed() {
+    let pool = test_db().await;
+    let app = signed_in(state(pool.clone())).await;
+    let mut body = new_spool("Red", "#FF0000", 1000.0);
+    body["status"] = json!("active");
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let start = spool["remaining_weight_g"].as_f64().unwrap();
+    let filament_id = spool["filament_id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({"name": "Generic PLA", "filament_id": filament_id})),
+    )
+    .await;
+    assert!(status.is_success());
+    let weight = || async {
+        let (_, s) = call(&app, Method::GET, &format!("/spools/{spool_id}"), None).await;
+        s["remaining_weight_g"].as_f64().unwrap()
+    };
+
+    // A slice takes nothing yet, and isn't a print that needs a spool.
+    let (status, first) = post_slice(&app, "Dragon", &orca_gcode(&[("Generic PLA", "40")])).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    assert_eq!(first["awaiting_print"], true);
+    assert_eq!(first["slots"][0]["status"], "pending");
+    assert_eq!(weight().await, start);
+    let (_, pending) = call(&app, Method::GET, "/prints?pending=true", None).await;
+    assert_eq!(pending, json!([]));
+    let (_, stats) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(stats["totals"]["pending_prints"], 0, "{stats}");
+
+    // Slicing it again with other settings replaces it; another model doesn't.
+    let (_, second) = post_slice(&app, "dragon", &orca_gcode(&[("Generic PLA", "55")])).await;
+    assert_eq!(second["awaiting_print"], true);
+    post_slice(&app, "Vase", &orca_gcode(&[("Generic PLA", "12")])).await;
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Vase", "dragon"], "{list}");
+    assert_eq!(weight().await, start);
+
+    // Printed: its grams come off the spool its preset is known to be.
+    let id = second["id"].as_str().unwrap();
+    let (status, done) = call(&app, Method::POST, &format!("/prints/{id}/printed"), None).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["awaiting_print"], false);
+    assert_eq!(done["slots"][0]["status"], "logged", "{done}");
+    assert_eq!(done["slots"][0]["spool_id"], spool_id.as_str());
+    assert_eq!(weight().await, start - 55.0);
+    // Only once.
+    let (status, _) = call(&app, Method::POST, &format!("/prints/{id}/printed"), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    // A new slice of a printed model doesn't replace the print.
+    post_slice(&app, "Dragon", &orca_gcode(&[("Generic PLA", "60")])).await;
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 3);
+
+    // `printed=true` takes it straight away, as before.
+    let (_, now) = post_gcode(&app, "Bracket", &orca_gcode(&[("Generic PLA", "8")])).await;
+    assert_eq!(now["awaiting_print"], false);
+    assert_eq!(weight().await, start - 63.0);
+
+    // A slice never printed goes after a week.
+    pool.run(
+        rollcall::db::q("UPDATE prints SET created_at = $1 WHERE name = 'Vase'")
+            .bind(rollcall::db::now() - chrono::Duration::days(8)),
+    )
+    .await
+    .unwrap();
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Bracket", "Dragon", "dragon"], "{list}");
 }
 
 fn orca_gcode(slots: &[(&str, &str)]) -> String {
@@ -5365,6 +5469,47 @@ async fn prints_from_a_bambu_printer() {
     let list = prints().await;
     assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
     assert_eq!(list[0]["name"], "Ornament");
+
+    // A slice waiting to be printed is printed when the printer reports it:
+    // its grams come off the spool in the tray it fed from.
+    let (_, before) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    let (status, slice) =
+        post_slice(&app, "Snowflake", &orca_gcode(&[("Generic PETG", "7")])).await;
+    assert_eq!(status, StatusCode::CREATED, "{slice}");
+    assert_eq!(slice["awaiting_print"], true);
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Snowflake_plate_1", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764514400"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let mut done = Value::Null;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (_, p) = call(
+            &app,
+            Method::GET,
+            &format!("/prints/{}", slice["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+        if p["awaiting_print"] == false {
+            done = p;
+            break;
+        }
+    }
+    assert_eq!(done["awaiting_print"], false, "the slice wasn't printed");
+    assert_eq!(done["printer_id"], printer_id.as_str());
+    assert_eq!(done["slots"][0]["status"], "logged", "{done}");
+    assert_eq!(done["slots"][0]["spool_id"], red_id.as_str());
+    let (_, after) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(
+        before["remaining_weight_g"].as_f64().unwrap()
+            - after["remaining_weight_g"].as_f64().unwrap(),
+        7.0
+    );
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 5, "{list}");
     task.abort();
 
     // The connection list shows it without its secret.

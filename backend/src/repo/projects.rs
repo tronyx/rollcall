@@ -29,7 +29,8 @@ struct ProjectRow {
 
 const SELECT: &str = r#"
     SELECT pj.id, pj.name, pj.notes, pj.archived, pj.created_at,
-           (SELECT count(*) FROM prints p WHERE p.project_id = pj.id) AS print_count,
+           (SELECT count(*) FROM prints p
+            WHERE p.project_id = pj.id AND NOT p.awaiting_print) AS print_count,
            (SELECT count(*) FROM prints p
             WHERE p.project_id = pj.id AND p.outcome = 'failed') AS failed_count
     FROM projects pj

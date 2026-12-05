@@ -15,16 +15,25 @@ use uuid::Uuid;
 /// The same upload within this many minutes is the same print.
 const DUPLICATE_MINUTES: i64 = 10;
 
-/// Records a print and logs each slot whose spool is known.
-/// Returns the print and whether it is new (false for a repeated upload).
+/// A slice that isn't printed within this many days is dropped.
+const WAIT_DAYS: i64 = 7;
+
+/// Records a print from the slicer. Unless `printed`, it waits: it takes
+/// no filament until a connected printer reports it or it's marked printed,
+/// and it replaces a waiting slice of the same name, so slicing again while
+/// you tweak a model counts once. A `printed` one logs each slot whose spool
+/// is known straight away. Returns the print and whether it is new (false
+/// for a repeated upload).
 pub async fn create(
     pool: &Db,
     me: Uuid,
     name: &str,
     sliced: &SlicedPrint,
+    printed: bool,
 ) -> AppResult<(Print, bool)> {
+    drop_old_slices(pool, me).await?;
     let fingerprint = fingerprint(name, sliced);
-    insert(
+    let created = insert(
         pool,
         me,
         name,
@@ -34,8 +43,168 @@ pub async fn create(
         &HashMap::new(),
         PrintOutcome::Success,
         "Logged from the slicer",
+        !printed,
     )
-    .await
+    .await?;
+    if created.1 && !printed {
+        // An earlier slice of the same model, never printed, is replaced.
+        let older: Vec<Uuid> = pool
+            .column(
+                q(
+                    "SELECT id FROM prints WHERE owner_id = $1 AND awaiting_print \
+                   AND lower(name) = lower($2) AND id <> $3",
+                )
+                .bind(me)
+                .bind(name)
+                .bind(created.0.id),
+            )
+            .await?;
+        for id in older {
+            pool.run(q("DELETE FROM prints WHERE id = $1").bind(id))
+                .await?;
+        }
+    }
+    Ok(created)
+}
+
+/// Drops your slices that waited longer than [`WAIT_DAYS`] without printing.
+async fn drop_old_slices(pool: &Db, me: Uuid) -> AppResult<()> {
+    pool.run(
+        q("DELETE FROM prints WHERE owner_id = $1 AND awaiting_print AND created_at < $2")
+            .bind(me)
+            .bind(now() - chrono::Duration::days(WAIT_DAYS)),
+    )
+    .await?;
+    Ok(())
+}
+
+/// A print's name as compared with a printer's job name: letters and
+/// digits only, lower case.
+fn plain(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Whether a printer's job and a slice are the same print, by name: one
+/// starts with the other (a printer adds "_plate_1" and the like).
+fn same_job(job: &str, slice: &str) -> bool {
+    let (j, n) = (plain(job), plain(slice));
+    !j.is_empty() && n.len() >= 3 && (j.starts_with(&n) || n.starts_with(&j))
+}
+
+/// Your newest slice waiting to be printed whose name matches a printer's
+/// job, if any.
+async fn waiting_slice(pool: &Db, me: Uuid, job_name: &str) -> AppResult<Option<Uuid>> {
+    drop_old_slices(pool, me).await?;
+    let waiting: Vec<(Uuid, String)> = pool
+        .all(
+            q(
+                "SELECT id, name FROM prints WHERE owner_id = $1 AND awaiting_print \
+               ORDER BY created_at DESC",
+            )
+            .bind(me),
+        )
+        .await?;
+    Ok(waiting
+        .into_iter()
+        .find(|(_, n)| same_job(job_name, n))
+        .map(|(id, _)| id))
+}
+
+/// Marks a waiting slice printed, now: each slot takes its grams from the
+/// spool in `spools`, else the one its slicer preset is known to be, else
+/// waits for a spool on the Prints page. `printer` is the printer that
+/// reported it, with its job (so that job isn't logged twice).
+pub async fn printed(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    printer: Option<(Uuid, &str)>,
+    spools: &HashMap<i16, Uuid>,
+    finished: bool,
+) -> AppResult<Print> {
+    let print = get(pool, me, id).await?;
+    if !print.awaiting_print {
+        return Err(AppError::Conflict(format!(
+            "{} is already printed",
+            print.name
+        )));
+    }
+    let seconds = match printer {
+        Some((printer_id, _)) => super::connections::job_seconds(pool, printer_id).await?,
+        None => None,
+    };
+    pool.run(
+        q(r#"
+        UPDATE prints SET awaiting_print = false, created_at = $2,
+               printer_id = coalesce($3, printer_id), fingerprint = coalesce($4, fingerprint),
+               outcome = $5, duration_s = coalesce($6, duration_s)
+        WHERE id = $1
+        "#)
+        .bind(id)
+        .bind(now())
+        .bind(printer.map(|(p, _)| p))
+        .bind(printer.map(|(p, job)| format!("printer:{p}:{job}")))
+        .bind(if finished {
+            PrintOutcome::Success
+        } else {
+            PrintOutcome::Failed
+        })
+        .bind(seconds.and_then(|d| i32::try_from(d).ok())),
+    )
+    .await?;
+    let note = if printer.is_some() {
+        "Logged from the printer"
+    } else {
+        "Logged from the slicer"
+    };
+    log_known_slots(pool, me, id, spools, note).await?;
+    let print = get(pool, me, id).await?;
+    let from = match (&print.printer_name, printer) {
+        (Some(n), Some(_)) => format!("from {n}"),
+        (None, Some(_)) => "from the printer".into(),
+        (_, None) => "from the slicer".into(),
+    };
+    // Marked printed by hand is your doing; a printer's report isn't.
+    let by = printer.is_none().then_some(me);
+    super::activity::print(pool, me, by, &print, &from).await;
+    Ok(print)
+}
+
+/// Takes each pending slot's grams from the spool `spools` gives for it,
+/// or the one its slicer preset is known to be.
+async fn log_known_slots(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    spools: &HashMap<i16, Uuid>,
+    note: &str,
+) -> AppResult<()> {
+    let slots: Vec<(i16, Option<String>, Option<String>)> = pool
+        .all(
+            q("SELECT slot, profile_name, color_hex FROM print_slots \
+               WHERE print_id = $1 AND status = 'pending' AND grams IS NOT NULL ORDER BY slot")
+            .bind(id),
+        )
+        .await?;
+    for (slot, profile, color) in slots {
+        let spool = match (spools.get(&slot), &profile) {
+            (Some(id), _) => Some(*id),
+            (None, Some(profile)) => match_spool(pool, me, profile, color.as_deref()).await?,
+            (None, None) => None,
+        };
+        if let Some(spool_id) = spool {
+            // A spool that's gone or no longer yours leaves the slot waiting.
+            match log_slot(pool, me, id, slot, spool_id, note).await {
+                Ok(_) => {}
+                Err(AppError::NotFound(_) | AppError::Forbidden(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Records a print a connected printer finished (or stopped). `spools` has
@@ -55,6 +224,12 @@ pub async fn create_from_printer(
     finished: bool,
 ) -> AppResult<(Print, bool)> {
     let fingerprint = format!("printer:{printer_id}:{job}");
+    // The printer read its own file, so its record wins over a slice of
+    // the same print waiting here.
+    if let Some(slice) = waiting_slice(pool, me, name).await? {
+        pool.run(q("DELETE FROM prints WHERE id = $1").bind(slice))
+            .await?;
+    }
     let outcome = if finished {
         PrintOutcome::Success
     } else {
@@ -78,6 +253,7 @@ pub async fn create_from_printer(
         spools,
         outcome,
         "Logged from the printer",
+        false,
     )
     .await?;
     if created.1 {
@@ -101,6 +277,7 @@ async fn insert(
     spools: &HashMap<i16, Uuid>,
     outcome: PrintOutcome,
     note: &str,
+    awaiting: bool,
 ) -> AppResult<(Print, bool)> {
     if sliced.slots.is_empty() {
         return Err(AppError::BadRequest(
@@ -128,8 +305,8 @@ async fn insert(
     tx.run(
         q(r#"
         INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at,
-                            printer_id, outcome, duration_s)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                            printer_id, outcome, duration_s, awaiting_print)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         "#)
         .bind(id)
         .bind(name)
@@ -140,7 +317,8 @@ async fn insert(
         .bind(now())
         .bind(printer_id)
         .bind(outcome)
-        .bind(sliced.duration_s.and_then(|d| i32::try_from(d).ok())),
+        .bind(sliced.duration_s.and_then(|d| i32::try_from(d).ok()))
+        .bind(awaiting),
     )
     .await?;
     for s in &sliced.slots {
@@ -160,20 +338,8 @@ async fn insert(
     }
     tx.commit().await?;
 
-    for s in &sliced.slots {
-        let spool = match (spools.get(&s.slot), &s.profile) {
-            (Some(id), _) => Some(*id),
-            (None, Some(profile)) => match_spool(pool, me, profile, s.color_hex.as_deref()).await?,
-            (None, None) => None,
-        };
-        if let Some(spool_id) = spool {
-            // A spool that's gone or no longer yours leaves the slot waiting.
-            match log_slot(pool, me, id, s.slot, spool_id, note).await {
-                Ok(_) => {}
-                Err(AppError::NotFound(_) | AppError::Forbidden(_)) => {}
-                Err(e) => return Err(e),
-            }
-        }
+    if !awaiting {
+        log_known_slots(pool, me, id, spools, note).await?;
     }
     super::library::link_print(pool, me, id, name).await?;
     Ok((get(pool, me, id).await?, true))
@@ -219,6 +385,7 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
         &spools,
         PrintOutcome::Success,
         "Printed again",
+        false,
     )
     .await?;
     pool.run(
@@ -552,31 +719,6 @@ pub async fn create_needing_grams(
     trays: &[UsedTray],
     finished: bool,
 ) -> AppResult<Option<Print>> {
-    let plain = |s: &str| -> String {
-        s.chars()
-            .filter(|c| c.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect()
-    };
-    let job_name = plain(name);
-    let recent: Vec<String> = pool
-        .column(
-            q(
-                "SELECT name FROM prints WHERE owner_id = $1 AND printer_id IS NULL \
-               AND fingerprint NOT LIKE 'by-hand:%' AND created_at > $2",
-            )
-            .bind(me)
-            .bind(now() - chrono::Duration::hours(24)),
-        )
-        .await?;
-    if !job_name.is_empty()
-        && recent.iter().any(|n| {
-            let n = plain(n);
-            n.len() >= 3 && (job_name.starts_with(&n) || n.starts_with(&job_name))
-        })
-    {
-        return Ok(None);
-    }
     let fingerprint = format!("printer:{printer_id}:{job}");
     let existing: Option<Uuid> = pool
         .scalar_opt(
@@ -586,6 +728,35 @@ pub async fn create_needing_grams(
         )
         .await?;
     if existing.is_some() {
+        return Ok(None);
+    }
+    // The slice waiting for this print has its grams: it's printed now.
+    if let Some(slice) = waiting_slice(pool, me, name).await? {
+        let print = get(pool, me, slice).await?;
+        // With one filament, the tray it fed from is its spool.
+        let mut spools = HashMap::new();
+        if let ([slot], [tray]) = (print.slots.as_slice(), trays)
+            && let Some(spool) = tray.spool_id
+        {
+            spools.insert(slot.slot, spool);
+        }
+        return Ok(Some(
+            printed(pool, me, slice, Some((printer_id, job)), &spools, finished).await?,
+        ));
+    }
+    // A slice logged as printed straight away (`printed=true`) in the
+    // last day is this print too.
+    let recent: Vec<String> = pool
+        .column(
+            q(
+                "SELECT name FROM prints WHERE owner_id = $1 AND printer_id IS NULL \
+               AND NOT awaiting_print AND fingerprint NOT LIKE 'by-hand:%' AND created_at > $2",
+            )
+            .bind(me)
+            .bind(now() - chrono::Duration::hours(24)),
+        )
+        .await?;
+    if recent.iter().any(|n| same_job(name, n)) {
         return Ok(None);
     }
     let trays: Vec<UsedTray> = if trays.is_empty() {
@@ -866,6 +1037,7 @@ pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
 }
 
 pub async fn list(pool: &Db, me: Uuid, f: &PrintFilter) -> AppResult<Vec<Print>> {
+    drop_old_slices(pool, me).await?;
     load(
         pool,
         me,
@@ -894,6 +1066,7 @@ struct PrintRow {
     outcome: PrintOutcome,
     duration_s: Option<i32>,
     power_w: Option<i32>,
+    awaiting_print: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -938,7 +1111,7 @@ async fn load(
             q(r#"
         SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.printer_id,
                pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
-               md.name AS model_name, p.outcome, p.duration_s, pr.power_w
+               md.name AS model_name, p.outcome, p.duration_s, pr.power_w, p.awaiting_print
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
         LEFT JOIN projects pj ON pj.id = p.project_id
@@ -946,8 +1119,9 @@ async fn load(
         WHERE p.owner_id = $4 AND ($1 IS NULL OR p.id = $1)
           AND ($5 IS NULL OR p.project_id = $5)
           AND ($6 IS NULL OR p.model_id = $6)
-          AND (NOT $2 OR EXISTS (SELECT 1 FROM print_slots ps
-                                 WHERE ps.print_id = p.id AND ps.status = 'pending'))
+          AND (NOT $2 OR (NOT p.awaiting_print
+                          AND EXISTS (SELECT 1 FROM print_slots ps
+                                      WHERE ps.print_id = p.id AND ps.status = 'pending')))
         ORDER BY p.created_at DESC, p.id DESC
         LIMIT $3
         "#)
@@ -1042,6 +1216,7 @@ async fn load(
             slicer: p.slicer,
             printer_preset: p.printer_preset,
             created_at: p.created_at,
+            awaiting_print: p.awaiting_print,
             printer_id: p.printer_id,
             printer_name: p.printer_name,
             project_id: p.project_id,

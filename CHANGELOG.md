@@ -6,6 +6,10 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ## Unreleased
 
+### Changed
+
+- Slices wait until they're printed: a print from the slicer script takes no filament until a connected printer reports it (which also gives a Bambu Lab printer without file access its grams) or you tap **Printed it**. Slicing the same model again replaces the waiting slice, and one never printed goes after 7 days. `--printed` on the script, or `printed=true` on `POST /api/prints`, takes the filament straight away as before (`POST /api/prints/{id}/printed`, `awaiting_print` on prints).
+
 ### Added
 
 - Duplicate check on model uploads: an upload with a file you already have, or a model's name, asks whether to **Add as new model** under a free name, **Replace** that model's files (keeping its details, tags and prints), or **Cancel this upload** (`duplicates` and `replace` fields on `POST /api/models`).

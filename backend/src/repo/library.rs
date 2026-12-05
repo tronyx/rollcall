@@ -113,7 +113,8 @@ async fn finish(pool: &Db, me: Uuid, rows: Vec<ModelRow>) -> AppResult<Vec<Libra
     let printed: Vec<PrintCount> = pool
         .all(
             q("SELECT model_id, count(*) AS n FROM prints \
-               WHERE owner_id = $1 AND model_id IS NOT NULL GROUP BY model_id")
+               WHERE owner_id = $1 AND model_id IS NOT NULL AND NOT awaiting_print \
+               GROUP BY model_id")
             .bind(me),
         )
         .await?;
