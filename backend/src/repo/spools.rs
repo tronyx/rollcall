@@ -335,31 +335,6 @@ pub async fn update_spool(
     id: Uuid,
     mut input: UpdateSpool,
 ) -> AppResult<SpoolView> {
-    // Opening (or drying) a spool of a sealed entry of several takes that
-    // spool out into its own entry, which gets the changes; the rest stay
-    // sealed where they were. The view returned is the new entry's.
-    if matches!(input.status, SpoolStatus::Active | SpoolStatus::Drying) {
-        require_edit(pool, me, id).await?;
-        let cur: (SpoolStatus, i32) = pool
-            .one(q("SELECT status, spool_count FROM spools WHERE id = $1").bind(id))
-            .await?;
-        if cur.0 == SpoolStatus::Sealed && cur.1 > 1 && input.spool_count == cur.1 as u32 {
-            let mut tx = pool.begin().await?;
-            if let Some(new) = split_off(&mut tx, id, Take::Unopened, None).await? {
-                tx.commit().await?;
-                let made = get_spool(pool, me, new).await?;
-                input.spool_count = 1;
-                input.initial_weight_g = made.initial_weight_g;
-                input.purchase_price = made.purchase_price;
-                input.label_code = None;
-                return apply_update(pool, me, new, input).await;
-            }
-        }
-    }
-    apply_update(pool, me, id, input).await
-}
-
-async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppResult<SpoolView> {
     let owner = require_edit(pool, me, id).await?;
     check_filament_owner(pool, input.filament_id, owner).await?;
     match input.location_id {
@@ -378,7 +353,45 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
         None => {}
     }
     check_spool_count(input.spool_count)?;
+
     let mut tx = pool.begin().await?;
+    let mut target = id;
+    // Opening (or drying) a spool of a sealed entry of several takes that
+    // spool out into its own entry, which gets the changes; the rest stay
+    // sealed where they were. The view returned is the new entry's. Taking
+    // it out and changing it are one transaction: if the changes are
+    // refused, the entry is left whole.
+    if matches!(input.status, SpoolStatus::Active | SpoolStatus::Drying) {
+        lock(&mut tx, id).await?;
+        let cur: (SpoolStatus, i32) = tx
+            .one(q("SELECT status, spool_count FROM spools WHERE id = $1").bind(id))
+            .await?;
+        if cur.0 == SpoolStatus::Sealed
+            && cur.1 > 1
+            && input.spool_count == cur.1 as u32
+            && let Some(new) = split_off(&mut tx, id, Take::Unopened, None).await?
+        {
+            let made: (Dec, OptDec) = tx
+                .one(
+                    q("SELECT initial_weight_g, purchase_price FROM spools WHERE id = $1")
+                        .bind(new),
+                )
+                .await?;
+            input.spool_count = 1;
+            input.initial_weight_g = made.0.0;
+            input.purchase_price = made.1.0;
+            input.label_code = None;
+            target = new;
+        }
+    }
+    apply_update(&mut tx, target, input).await?;
+    tx.commit().await?;
+    get_spool(pool, me, target).await
+}
+
+/// Writes an update inside the caller's transaction. The caller has checked
+/// that the account may make it.
+async fn apply_update(tx: &mut Tx, id: Uuid, input: UpdateSpool) -> AppResult<()> {
     let at = now();
     // Writing the row first locks it until the transaction ends.
     let n = tx
@@ -484,7 +497,7 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
             first.make_ascii_uppercase();
         }
         log_event(
-            &mut tx,
+            tx,
             id,
             WeightEventKind::Correction,
             delta,
@@ -495,8 +508,7 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
         )
         .await?;
     }
-    tx.commit().await?;
-    get_spool(pool, me, id).await
+    Ok(())
 }
 
 /// Forgets the printer RFID tag linked to a spool.

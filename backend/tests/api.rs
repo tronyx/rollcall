@@ -7562,6 +7562,29 @@ async fn taking_one_spool_out() {
     assert_eq!(history[0]["delta_g"], -1000.0, "{history}");
     assert_eq!(history[0]["note"], "Took one spool out into its own entry");
 
+    // When the changes are refused, nothing is taken out: no stray entry,
+    // and the three are still together with their history as it was.
+    let refused = json!({
+        "filament_id": four["filament_id"], "status": "active", "initial_weight_g": 3000,
+        "tare_weight_g": -5, "currency": "USD", "spool_count": 3
+    });
+    let (status, body) = call(&app, Method::PUT, &format!("/spools/{id}"), Some(refused)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (_, all) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(all.as_array().unwrap().len(), 2, "{all}");
+    let (_, rest) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(rest["spool_count"], 3, "{rest}");
+    assert_eq!(rest["status"], "sealed");
+    assert_eq!(rest["remaining_weight_g"], 3000.0);
+    let (_, after) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(after, history);
+
     // Take one out by hand: of an entry with one in use, that one goes, with
     // what's left of it, and the rest are sealed.
     let mut two = new_spool("Black", "000", 1600.0);
