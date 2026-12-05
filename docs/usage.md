@@ -62,7 +62,7 @@ You can also select **Enter manually** and fill in the form by hand. A second sp
 
 Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. A refill is filament sold without a spool of its own, to put on a reusable spool. For a refill, the empty spool weight is that reusable spool's, for weighing it on one, and the catalog's spool weight isn't filled in. Refills have a **refill** tag on their card.
 
-For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Bambu Lab's reusable spool at 255 g (with its cardboard core) and Sunlu's at 180 g. These are typical weights; a maker can change its spools, so weigh one of yours and correct the entry if it differs.
+For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Bambu Lab's reusable spool at 255 g (with its cardboard core), Marswork's at 203 g and Sunlu's at 180 g. These are typical weights; a maker can change its spools, so weigh one of yours and correct the entry if it differs.
 
 For a regular spool, Rollcall suggests the empty weights other people measured for that brand's spools, under **Empty spool weight (g)**. Tap one to fill it in. The weights come from [spoolz](https://github.com/jtrmal/spoolz), a public domain list built into Rollcall; weighing one of your own empty spools is still the surest.
 
@@ -281,7 +281,18 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
 
 - **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer. A Bambu Lab printer that doesn't share the print's file, such as one printing from internal storage, logs the print without grams, and you enter them on the Prints page.
-- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
+- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they slice, export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer, and with both together the printer and the slicer each fill in what the other can't.
+
+### ⏳ Slices wait until they're printed
+
+You often slice a model several times while you change colors, supports or settings, so a slice from the script takes no filament yet. It waits on the Prints page as **sliced, not printed yet**:
+
+- **When a connected printer reports the print**, by the same name (a printer's "Dragon_plate_1" is the slice "Dragon"), the waiting slice is printed: its grams come off the spools, from the tray the printer fed from when it used one filament, otherwise by slicer preset. This also gives a Bambu Lab printer that doesn't share its file the grams it can't read.
+- **Printed it** on the Prints page does the same by hand, for a printer that isn't connected.
+- **Slicing the same model again** replaces the slice that's waiting, so only the version you print counts. A model's name is compared without case.
+- **Remove** drops a slice you won't print, and a slice that isn't printed within 7 days goes by itself.
+
+Waiting slices don't count as prints anywhere else: not under **Needs a spool**, on the Stats page, in projects or on a model's page. If you only export what you print, add `--printed` to the script's line in the slicer, and each print takes its filament straight away, as before.
 
 A print with more than one filament waiting gets **Take all**, which takes each from the spool shown for it. Prints show what their filament cost when the spools have a purchase price.
 
@@ -310,7 +321,7 @@ Spools from other makers usually have no tag, or one the AMS can't read, so you 
 
 For each filament a print used, Rollcall takes the grams from the spool in the slot the printer fed it from. When it can't tell the slot, it falls back to the slicer preset, as the script does, or the print waits under **Needs a spool**.
 
-Some printers don't share the print's file, for example one printing from internal storage, or a print started on its screen or from MakerWorld. Rollcall then logs the print anyway, with the printer, the AMS slots it used and the spools in them, and it waits on the Prints page with a **needs grams** tag. Enter the grams the print used (the slicer or MakerWorld shows them), and **Take** subtracts them from the spool. If the slicer script logged the same print in the last day, Rollcall doesn't add it again.
+Some printers don't share the print's file, for example one printing from internal storage, or a print started on its screen or from MakerWorld. Rollcall then logs the print anyway, with the printer, the AMS slots it used and the spools in them, and it waits on the Prints page with a **needs grams** tag. Enter the grams the print used (the slicer or MakerWorld shows them), and **Take** subtracts them from the spool. If the slicer script sent the same print, its [waiting slice](#-slices-wait-until-theyre-printed) is printed instead, with its grams, so there's nothing to enter. A print the script logged with `--printed` in the last day isn't added again.
 
 **+ Add filament** on any print adds one it used that isn't listed, such as a second color the printer didn't report. Enter its grams and pick the spool, as above. **Remove** takes off a filament that isn't logged yet.
 
@@ -393,9 +404,9 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 
 - For each filament the print uses, Rollcall looks up the slicer preset in the print's color, [as above](#-how-rollcall-picks-the-spool). If that gives one spool, the grams are taken from it, as a **print** in its weight history.
 - Otherwise the print waits under **Needs a spool**, and the dashboard says how many prints are waiting. Pick the spool, or **Skip** a filament you didn't use. The list puts the likeliest spools first: the preset's filament, then the same material, then the closest color.
-- **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took. The slicer runs the script when you export or send, so use this for a print you didn't make.
+- **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took.
 - The same upload twice within 10 minutes counts once. A connected printer's prints show which printer they came from.
-- **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer.
+- **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer. It counts as printed, so it takes its filament straight away.
 
 ### 📁 Projects and failed prints
 
@@ -407,7 +418,7 @@ Under each print, pick a project for it, or **+ New project…** to start one. P
 
 ### ⚡ Power costs
 
-Give each printer its **Power while printing (W)** on the Printers page, and **Electricity per kWh** under **Settings › General** (in your default currency, up to five decimal places as on your bill, such as 0.10263). Each print then shows how long it ran and what that cost in power, next to its filament cost, and projects and the Stats page add it up. A print from the slicer uses the default printer's watts.
+Give each printer its **Power while printing (W)** on the Printers page, and **Electricity per kWh** under **Settings › General** (in your default currency, up to five decimal places as on your bill, such as 0.10263). Each print then shows how long it ran and what that cost in power next to its filament cost, with the two added up as its total, and projects and the Stats page add it up. A print from the slicer uses the default printer's watts.
 
 The time comes from the printer when it's connected and Rollcall saw the print start, and otherwise from the slicer's estimate in the G-code (OrcaSlicer, PrusaSlicer and Bambu Studio write one; update `rollcall-print.py` to send it). **Add time** or **Change time** on a print sets it by hand.
 
@@ -417,7 +428,7 @@ A project shows **Planned filament** when you pick it. **+ Plan a filament** add
 
 ## 📊 Stats
 
-The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. Cost comes from each spool's purchase price, so spools without one add grams but no cost. With power costs set up, the cost adds the electricity and the hours printed. A print waiting for a spool counts once you pick it.
+The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
 
 ## 🔔 Notifications
 
@@ -513,13 +524,15 @@ A model's page shows its files in 3D: drag to turn, pinch or scroll to zoom, and
 
 ![A model's page, showing its file in 3D](images/model-page.png)
 
-A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials.
+A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials. One never sliced says **Not sliced** with its plates and materials.
 
 **What it takes** on a model's page lists each filament it needs, by material and color, with the grams, and whether you have it:
 
 - It reads a sliced 3MF, all plates added up or one plate, or failing that the model's last print. Pick which above the list when there's more than one.
+- A 3MF project saved without slicing (as most MakerWorld downloads are) still lists the filaments it's set to print with, plate by plate, including colors painted onto the model, and whether you have them. It can't say how much without slicing: slice it, save it, and upload it again with **Replace** for the grams and cost.
 - **✓** names the spool in stock that matches the material and color (within a few shades), and how much is left. **Only … left** means you have that color but not enough; **None in stock** means you have none.
 - The cost comes from that spool's price per gram. When no spool of that color has a price, it's **≈** your average price for that material. Spools without a price leave their filament out.
+- Below the list: the filament's grams and cost, the **Electricity** it takes (kWh over the slicer's time, or the print's, at your printer's watts and rate per kWh), and the **Total**. **Power for printer** picks whose watts to use when you have more than one. The grams and time come from the file, which was sliced for one printer; slice it for another and add that 3MF to compare.
 - Without a sliced 3MF or a print, it says what to add. **Open in Bambu Studio** and **Open in OrcaSlicer** hand a file to the slicer on this computer through a link that works for 15 minutes, so the slicer can fetch it without signing in.
 
 Prints are linked to a model by name: a print called `Benchy_plate_1` from the slicer or a printer goes with the model, or the model file, called Benchy, when only one matches. Pick a model for any print on the Prints page. The model's page then says how many times it was printed and lists its prints, and **Surprise me** on the Models page opens a random model from the list when you can't decide what to print.
@@ -662,7 +675,8 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories. Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
-| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body |
+| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body. It waits to be printed (`awaiting_print: true`) unless you add `printed=true` |
+| `POST /api/prints/{id}/printed` | A waiting slice was printed: take its filament now (`409` if it already was) |
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, and `grams` for one that has none yet) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome", "duration_s" }`, where `outcome` is `success` or `failed` and `duration_s` (seconds; left out, it stays) how long it ran. Prints have `duration_s`, `power_cost` and `power_currency` |
 | `POST /api/prints/{id}/again` | Log a print once more, from the same spools |
 | `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is, in each color (`color_hex`, empty for any color) |

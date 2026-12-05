@@ -447,6 +447,7 @@ pub const TABLES: &[Table] = &[
             ("outcome", Kind::Text),
             ("duration_s", Kind::I32),
             ("model_id", Kind::Uuid),
+            ("awaiting_print", Kind::Bool),
         ],
     },
     Table {

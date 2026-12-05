@@ -124,3 +124,25 @@ export function printCost(p: Print): { amount: number; currency: string; partial
 		partial: priced.length < p.slots.filter((s) => s.status !== 'skipped').length
 	};
 }
+
+/**
+ * A print's filament and electricity together, when both are known and in
+ * the same currency. `partial` when some of its filament has no price.
+ */
+export function printTotal(
+	p: Print
+): { amount: number; currency: string; partial: boolean } | null {
+	const filament = printCost(p);
+	if (!filament || p.power_cost == null || p.power_currency !== filament.currency) return null;
+	return {
+		amount: Math.round((filament.amount + p.power_cost) * 100) / 100,
+		currency: filament.currency,
+		partial: filament.partial
+	};
+}
+
+/** Whether a print's name is the slicer's temporary file name, like `.46884.0`. */
+export function tempName(name: string): boolean {
+	const n = name.trim();
+	return /^\.[\d.]*\d[\d.]*$/.test(n);
+}

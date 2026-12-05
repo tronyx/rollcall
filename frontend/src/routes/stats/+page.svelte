@@ -34,6 +34,15 @@
 	});
 
 	const top = $derived(Math.max(1, ...(usage?.months.map((m) => m.grams) ?? [])));
+	/** Filament and electricity together, per currency. */
+	const totalCosts = $derived.by(() => {
+		const out: Record<string, number> = { ...(usage?.totals.costs ?? {}) };
+		const t = usage?.totals;
+		if (t?.power_cost != null && t.power_currency) {
+			out[t.power_currency] = Math.round(((out[t.power_currency] ?? 0) + t.power_cost) * 100) / 100;
+		}
+		return out;
+	});
 	const failedShare = $derived(
 		usage && usage.totals.grams > 0
 			? Math.round((usage.totals.failed_grams / usage.totals.grams) * 100)
@@ -175,30 +184,19 @@
 			</Notice>
 		{/if}
 
-		<div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+		<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
 			<div class={tile}>
 				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Prints</div>
 				<div class="mt-1 text-2xl font-semibold tabular-nums">{t.prints}</div>
+				{#if t.hours}
+					<div class="mt-0.5 {muted}">{t.hours} h printing</div>
+				{/if}
 			</div>
 			<div class={tile}>
 				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Filament used</div>
 				<div class="mt-1 text-2xl font-semibold tabular-nums">
 					{t.grams >= 1000 ? `${(t.grams / 1000).toFixed(2)} kg` : grams(t.grams)}
 				</div>
-			</div>
-			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Cost</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{costs(t.costs) || '–'}</div>
-				{#if !costs(t.costs) && t.grams}
-					<div class="mt-0.5 {muted}">Add purchase prices to spools to see it</div>
-				{/if}
-				{#if t.power_cost != null && t.power_currency}
-					<div class="mt-0.5 {muted}">
-						+ {money(t.power_cost, t.power_currency)} power over {t.hours} h
-					</div>
-				{:else if t.hours}
-					<div class="mt-0.5 {muted}">{t.hours} h printing</div>
-				{/if}
 			</div>
 			<div class={tile}>
 				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Failed prints</div>
@@ -209,6 +207,34 @@
 								t.failed_costs
 							)}{/if}
 					</div>
+				{/if}
+			</div>
+			<div class={tile}>
+				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Filament cost</div>
+				<div class="mt-1 text-2xl font-semibold tabular-nums">{costs(t.costs) || '–'}</div>
+				{#if !costs(t.costs) && t.grams}
+					<div class="mt-0.5 {muted}">Add purchase prices to spools to see it</div>
+				{/if}
+			</div>
+			<div class={tile}>
+				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Electricity cost</div>
+				<div class="mt-1 text-2xl font-semibold tabular-nums">
+					{t.power_cost != null && t.power_currency ? money(t.power_cost, t.power_currency) : '–'}
+				</div>
+				{#if t.power_cost != null && t.power_currency}
+					<div class="mt-0.5 {muted}">Over {t.hours} h</div>
+				{:else}
+					<div class="mt-0.5 {muted}">
+						<a href={resolve('/settings')} class="underline">Set a rate per kWh</a> and your printers'
+						watts to see it
+					</div>
+				{/if}
+			</div>
+			<div class={tile}>
+				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Total cost</div>
+				<div class="mt-1 text-2xl font-semibold tabular-nums">{costs(totalCosts) || '–'}</div>
+				{#if costs(totalCosts)}
+					<div class="mt-0.5 {muted}">Filament and electricity</div>
 				{/if}
 			</div>
 		</div>

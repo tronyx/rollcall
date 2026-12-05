@@ -11,7 +11,14 @@
 	import ProjectPlan from '#lib/components/ProjectPlan.svelte';
 	import { costs, dateTime, duration, grams, money } from '#lib/util/format.ts';
 	import { replaceState } from '$app/navigation';
-	import { gcodeSummary, printCost, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
+	import {
+		gcodeSummary,
+		printCost,
+		printTotal,
+		spoolChoices,
+		spoolLabel,
+		tempName
+	} from '#lib/util/prints.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
 
@@ -281,6 +288,19 @@
 		});
 	}
 
+	function markPrinted(p: Print) {
+		notice = null;
+		act(p.id, async () => {
+			const done = await api.markPrinted(p.id);
+			const taken = done.slots.filter((s) => s.status === 'logged').length;
+			notice =
+				taken === done.slots.length
+					? `Took ${p.name}'s filament off your spools.`
+					: `Logged ${p.name}. Pick the spool for what's left below.`;
+			return done;
+		});
+	}
+
 	async function removePrint(p: Print) {
 		await act(p.id, async () => {
 			await api.deletePrint(p.id);
@@ -363,9 +383,10 @@
 	</summary>
 	<div class="mt-3 space-y-3 text-sm text-slate-700 dark:text-slate-300">
 		<p>
-			OrcaSlicer and Bambu Studio can run a script each time they export G-code. Rollcall's script
-			sends the grams of each filament here and deducts them from the right spool. It needs Python
-			3.
+			OrcaSlicer and Bambu Studio can run a script each time they slice or export G-code. Rollcall's
+			script sends the grams of each filament here, where the slice waits until it's printed: a
+			connected printer reporting it, or <strong>Printed it</strong>, takes them from the right
+			spool. Slicing again replaces the waiting slice. It needs Python 3.
 		</p>
 		<ol class="list-decimal space-y-2 pl-5">
 			<li>
@@ -404,8 +425,9 @@
 		</ol>
 		<p class="text-xs text-slate-500 dark:text-slate-400">
 			A preset is logged by itself when its filament has one open spool (or one sealed spool).
-			Otherwise the print waits here for you to pick one. The script runs when you export or send a
-			print, so if you don't print it after all, delete it here to put the filament back.
+			Otherwise the print waits here for you to pick one. If you only export what you print, add
+			<code>--printed</code> to the line to take the filament straight away. A slice that isn't printed
+			goes after 7 days.
 		</p>
 	</div>
 </details>
@@ -590,6 +612,13 @@
 									failed
 								</span>
 							{/if}
+							{#if p.awaiting_print}
+								<span
+									class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 align-middle text-xs font-medium text-orange-900 dark:bg-orange-950 dark:text-orange-100"
+								>
+									sliced, not printed yet
+								</span>
+							{/if}
 						</h2>
 						<p class="text-xs text-slate-500 dark:text-slate-400">
 							{dateTime(p.created_at)}
@@ -602,7 +631,7 @@
 								{@const c = printCost(p)!}
 								·
 								<span title={c.partial ? 'Only the filament with a price' : undefined}>
-									{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)}
+									{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)} filament
 								</span>
 							{/if}
 							{#if p.power_cost != null && p.power_currency}
@@ -611,15 +640,43 @@
 									{money(p.power_cost, p.power_currency)} power
 								</span>
 							{/if}
+							{#if printTotal(p)}
+								{@const c = printTotal(p)!}
+								·
+								<span class="font-medium text-slate-700 dark:text-slate-200">
+									{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)} total
+								</span>
+							{/if}
 						</p>
 					</div>
 					{#if confirmDelete === p.id}
 						<ConfirmInline
-							message="Delete and put the filament back?"
+							message={p.awaiting_print
+								? 'Remove this slice? It took no filament.'
+								: 'Delete and put the filament back?'}
 							busy={busy === p.id}
 							onconfirm={() => removePrint(p)}
 							oncancel={() => (confirmDelete = null)}
 						/>
+					{:else if p.awaiting_print}
+						<div class="flex flex-wrap items-center gap-2">
+							<button
+								type="button"
+								class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
+								disabled={busy !== null}
+								title="Take its filament off the spools now."
+								onclick={() => markPrinted(p)}
+							>
+								Printed it
+							</button>
+							<button
+								type="button"
+								class="-my-1 rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+								onclick={() => (confirmDelete = p.id)}
+							>
+								Remove
+							</button>
+						</div>
 					{:else}
 						<div class="flex flex-wrap items-center gap-2">
 							{#if ready(p).length > 1}
@@ -643,6 +700,19 @@
 					{/if}
 				</div>
 
+				{#if p.awaiting_print}
+					<p class="mt-2 text-sm text-slate-600 dark:text-slate-400">
+						When a connected printer reports it, or you tap Printed it, its filament comes off your
+						spools. Slicing it again replaces it, and it goes after 7 days if it isn't printed.
+					</p>
+					{#if tempName(p.name)}
+						<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+							The slicer gave it a temporary file name, so it can't be matched by name: the next
+							print a connected printer reports within a day is taken as this one, under that
+							print's name.
+						</p>
+					{/if}
+				{/if}
 				<ul class="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
 					{#each p.slots as s (s.slot)}
 						{@const k = key(p, s)}
@@ -703,7 +773,7 @@
 										Undo
 									</button>
 								</div>
-							{:else}
+							{:else if !p.awaiting_print}
 								{@const choices = spoolChoices(s, spools)}
 								{@const g = gramsOf(p, s)}
 								<div class="mt-2 space-y-2 pl-9">
@@ -725,7 +795,7 @@
 														const v = e.currentTarget.valueAsNumber;
 														typed[k] = Number.isNaN(v) ? null : v;
 													}}
-													class="w-28 rounded-lg border-0 bg-white py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+													class="w-28 rounded-lg border-0 bg-white px-3 py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
 												/>
 												g
 											</span>
@@ -906,46 +976,48 @@
 								</a>
 							{/if}
 						{/if}
-						<button
-							type="button"
-							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-							disabled={busy === p.id || p.slots.length >= 32}
-							title="Add a filament this print used that isn't listed, then enter its grams and spool."
-							onclick={() => act(p.id, () => api.addPrintSlot(p.id))}
-						>
-							+ Add filament
-						</button>
-						<button
-							type="button"
-							aria-pressed={p.outcome === 'failed'}
-							class="rounded-lg px-3 py-1.5 font-medium ring-1 disabled:opacity-50 {p.outcome ===
-							'failed'
-								? 'bg-slate-700 text-white ring-slate-700 dark:bg-slate-200 dark:text-slate-900'
-								: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
-							disabled={busy === p.id}
-							title="A failed print still used its filament; Stats shows how much went to waste."
-							onclick={() => setPrint(p, { failed: p.outcome !== 'failed' })}
-						>
-							{p.outcome === 'failed' ? '✕ Failed' : 'Mark failed'}
-						</button>
-						<button
-							type="button"
-							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-							disabled={busy === p.id}
-							title="Log this print once more, taking the same filament from the same spools."
-							onclick={() => printAgain(p)}
-						>
-							Print again
-						</button>
-						<button
-							type="button"
-							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-							disabled={busy === p.id}
-							title="How long it ran, for what it cost in power."
-							onclick={() => (timing === p.id ? (timing = null) : startTiming(p))}
-						>
-							{p.duration_s == null ? 'Add time' : 'Change time'}
-						</button>
+						{#if !p.awaiting_print}
+							<button
+								type="button"
+								class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+								disabled={busy === p.id || p.slots.length >= 32}
+								title="Add a filament this print used that isn't listed, then enter its grams and spool."
+								onclick={() => act(p.id, () => api.addPrintSlot(p.id))}
+							>
+								+ Add filament
+							</button>
+							<button
+								type="button"
+								aria-pressed={p.outcome === 'failed'}
+								class="rounded-lg px-3 py-1.5 font-medium ring-1 disabled:opacity-50 {p.outcome ===
+								'failed'
+									? 'bg-slate-700 text-white ring-slate-700 dark:bg-slate-200 dark:text-slate-900'
+									: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+								disabled={busy === p.id}
+								title="A failed print still used its filament; Stats shows how much went to waste."
+								onclick={() => setPrint(p, { failed: p.outcome !== 'failed' })}
+							>
+								{p.outcome === 'failed' ? '✕ Failed' : 'Mark failed'}
+							</button>
+							<button
+								type="button"
+								class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+								disabled={busy === p.id}
+								title="Log this print once more, taking the same filament from the same spools."
+								onclick={() => printAgain(p)}
+							>
+								Print again
+							</button>
+							<button
+								type="button"
+								class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+								disabled={busy === p.id}
+								title="How long it ran, for what it cost in power."
+								onclick={() => (timing === p.id ? (timing = null) : startTiming(p))}
+							>
+								{p.duration_s == null ? 'Add time' : 'Change time'}
+							</button>
+						{/if}
 					{/if}
 				</div>
 				{#if timing === p.id}

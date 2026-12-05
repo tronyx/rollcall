@@ -238,7 +238,8 @@ pub fn threemf_thumbnail(path: &Path) -> Option<Vec<u8>> {
 const MAX_SLICED_BYTES: u64 = 256 * 1024 * 1024;
 
 /// What a sliced 3MF (from Bambu Studio or OrcaSlicer) says each plate
-/// takes. Empty for one that was never sliced.
+/// takes, or for a project never sliced, the filaments each plate is set
+/// to print with. Empty for any other 3MF.
 pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
     use crate::models::{SlicedFilament, SlicedPlate};
     use regex::Regex;
@@ -281,12 +282,13 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
     } else {
         numbers.into_iter().map(Some).collect()
     };
-    plates
+    let sliced: Vec<SlicedPlate> = plates
         .into_iter()
         .filter_map(|p| {
             let sliced = crate::connect::threemf::parse(&bytes, p)?;
             Some(SlicedPlate {
                 plate: p.unwrap_or(1),
+                sliced: true,
                 grams: sliced
                     .slots
                     .iter()
@@ -304,6 +306,27 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
                     })
                     .collect(),
             })
+        })
+        .collect();
+    if !sliced.is_empty() {
+        return sliced;
+    }
+    // Never sliced: the filaments each plate is set to print with.
+    crate::connect::threemf::project_plates(&bytes)
+        .into_iter()
+        .map(|(plate, filaments)| SlicedPlate {
+            plate,
+            sliced: false,
+            grams: rust_decimal::Decimal::ZERO,
+            seconds: None,
+            filaments: filaments
+                .into_iter()
+                .map(|f| SlicedFilament {
+                    filament_type: f.filament_type,
+                    color_hex: f.color_hex,
+                    grams: rust_decimal::Decimal::ZERO,
+                })
+                .collect(),
         })
         .collect()
 }

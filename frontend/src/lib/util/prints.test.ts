@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { PrintSlot, Spool } from '../api/types';
-import { colorDistance, gcodeSummary, sortByName, spoolChoices, spoolLabel } from './prints';
+import type { Print, PrintSlot, Spool } from '../api/types';
+import {
+	colorDistance,
+	gcodeSummary,
+	printTotal,
+	sortByName,
+	spoolChoices,
+	spoolLabel,
+	tempName
+} from './prints';
 
 describe('gcodeSummary', () => {
 	it('keeps the header, the config and the totals', () => {
@@ -135,5 +143,36 @@ describe('sortByName', () => {
 		expect(
 			sortByName(list).map((x) => `${x.brand_name} ${x.color_name} ${x.label_code ?? ''}`.trim())
 		).toEqual(['Bambu Lab Black', 'bambu lab White A2', 'Bambu Lab White A10', 'eSun Red']);
+	});
+});
+
+describe('printTotal', () => {
+	const print = (power: number | null, currency = 'USD') =>
+		({
+			power_cost: power,
+			power_currency: power == null ? null : currency,
+			slots: [
+				{ status: 'logged', spool: { cost: 1.2, currency: 'USD' } },
+				{ status: 'logged', spool: { cost: 0.31, currency: 'USD' } }
+			]
+		}) as unknown as Print;
+
+	it('adds the filament and the electricity', () => {
+		expect(printTotal(print(0.18))).toEqual({ amount: 1.69, currency: 'USD', partial: false });
+	});
+
+	it('needs both, in one currency', () => {
+		expect(printTotal(print(null))).toBeNull();
+		expect(printTotal(print(0.18, 'EUR'))).toBeNull();
+	});
+});
+
+describe('tempName', () => {
+	it("spots the slicer's temporary file names", () => {
+		expect(tempName('.46884.0')).toBe(true);
+		expect(tempName('Santa Puzzle_Santa Base')).toBe(false);
+		// A model really called 90160 is a name.
+		expect(tempName('90160')).toBe(false);
+		expect(tempName('...')).toBe(false);
 	});
 });

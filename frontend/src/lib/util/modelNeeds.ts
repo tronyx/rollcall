@@ -1,14 +1,15 @@
 // What a model takes to print, from a sliced 3MF or its last print, and
 // whether the spools in stock cover it. Doesn't need a browser.
 
-import type { ModelFile, Print, Spool } from '#lib/api/types.ts';
+import type { ModelFile, Print, Printer, Spool } from '#lib/api/types.ts';
 import { colorDistance } from '#lib/util/prints.ts';
 
 /** One filament a model needs. */
 export interface Need {
 	filament_type: string | null;
 	color_hex: string | null;
-	grams: number;
+	/** Null for a 3MF that wasn't sliced: it says which filaments, not how much. */
+	grams: number | null;
 }
 
 /** A need, with the spools that can print it. */
@@ -17,7 +18,8 @@ export interface NeedInStock extends Need {
 	spools: Spool[];
 	/** Grams left across them. */
 	have: number;
-	/** 'yes' when there's enough, 'short' when some but not enough, 'no' when none. */
+	/** 'yes' when there's enough (or any, when the grams aren't known),
+	 *  'short' when some but not enough, 'no' when none. */
 	stock: 'yes' | 'short' | 'no';
 	/** What the grams cost, from the first spool with a price (or the
 	 *  material's average when none in this color has one). */
@@ -33,18 +35,26 @@ const IN_STOCK = new Set(['active', 'drying', 'sealed']);
 export type NeedsSource =
 	{ kind: 'plates'; file: ModelFile; plate: number | null } | { kind: 'print'; print: Print };
 
+/** Whether a 3MF's plates came from slicing it, with grams. */
+export function isSliced(f: ModelFile): boolean {
+	return f.plates.some((p) => p.sliced);
+}
+
 /**
  * The sliced 3MF files of a model and the plates in each, then the model's
- * last print with grams, as places its needs can come from.
+ * last print with grams, then 3MF projects saved without slicing (which say
+ * only which filaments), as places its needs can come from.
  */
 export function needsSources(files: ModelFile[], prints: Print[]): NeedsSource[] {
 	const out: NeedsSource[] = [];
 	for (const f of files) {
-		if (!f.plates.length) continue;
-		out.push({ kind: 'plates', file: f, plate: null });
+		if (isSliced(f)) out.push({ kind: 'plates', file: f, plate: null });
 	}
 	const last = prints.find((p) => p.slots.some((s) => s.grams != null && s.status !== 'skipped'));
 	if (last) out.push({ kind: 'print', print: last });
+	for (const f of files) {
+		if (f.plates.length && !isSliced(f)) out.push({ kind: 'plates', file: f, plate: null });
+	}
 	return out;
 }
 
@@ -54,7 +64,7 @@ export function needsOf(source: NeedsSource): Need[] {
 		source.kind === 'plates'
 			? source.file.plates
 					.filter((p) => source.plate == null || p.plate === source.plate)
-					.flatMap((p) => p.filaments)
+					.flatMap((p) => p.filaments.map((f) => ({ ...f, grams: p.sliced ? f.grams : null })))
 			: source.print.slots
 					.filter((s) => s.grams != null && s.status !== 'skipped')
 					.map((s) => ({
@@ -69,11 +79,11 @@ export function needsOf(source: NeedsSource): Need[] {
 				(o.filament_type ?? '').toUpperCase() === (n.filament_type ?? '').toUpperCase() &&
 				(o.color_hex ?? '').toUpperCase() === (n.color_hex ?? '').toUpperCase()
 		);
-		if (same) same.grams += n.grams;
-		else out.push({ ...n });
+		if (!same) out.push({ ...n });
+		else if (same.grams != null && n.grams != null) same.grams += n.grams;
 	}
-	for (const n of out) n.grams = Math.round(n.grams * 100) / 100;
-	return out.filter((n) => n.grams > 0);
+	for (const n of out) if (n.grams != null) n.grams = Math.round(n.grams * 100) / 100;
+	return out.filter((n) => n.grams == null || n.grams > 0);
 }
 
 function sameMaterial(type: string | null, s: Spool): boolean {
@@ -106,8 +116,11 @@ export function checkStock(needs: Need[], spools: Spool[]): NeedInStock[] {
 		const have = Math.round(matching.reduce((g, s) => g + s.remaining_weight_g, 0) * 10) / 10;
 		const priced = matching.find((s) => perGram(s) != null);
 		let cost: NeedInStock['cost'] = null;
-		if (priced) {
-			cost = { amount: perGram(priced)! * n.grams, currency: priced.currency, estimate: false };
+		const grams = n.grams;
+		if (grams == null) {
+			// No grams, no cost.
+		} else if (priced) {
+			cost = { amount: perGram(priced)! * grams, currency: priced.currency, estimate: false };
 		} else {
 			// No spool of this color has a price: the material's average.
 			const withPrice = material.filter((s) => perGram(s) != null);
@@ -115,7 +128,7 @@ export function checkStock(needs: Need[], spools: Spool[]): NeedInStock[] {
 			const same = withPrice.filter((s) => s.currency === currency);
 			if (same.length) {
 				const avg = same.reduce((t, s) => t + perGram(s)!, 0) / same.length;
-				cost = { amount: avg * n.grams, currency, estimate: true };
+				cost = { amount: avg * grams, currency, estimate: true };
 			}
 		}
 		if (cost) cost.amount = Math.round(cost.amount * 100) / 100;
@@ -123,7 +136,7 @@ export function checkStock(needs: Need[], spools: Spool[]): NeedInStock[] {
 			...n,
 			spools: matching,
 			have,
-			stock: have >= n.grams ? 'yes' : have > 0 ? 'short' : 'no',
+			stock: have > 0 && (n.grams == null || have >= n.grams) ? 'yes' : have > 0 ? 'short' : 'no',
 			cost
 		};
 	});
@@ -137,4 +150,50 @@ export function totalCost(needs: NeedInStock[]): Record<string, number> {
 		out[n.cost.currency] = Math.round(((out[n.cost.currency] ?? 0) + n.cost.amount) * 100) / 100;
 	}
 	return out;
+}
+
+/** What printing a source takes in electricity. */
+export interface PowerNeed {
+	seconds: number;
+	/** Null without the printer's watts. */
+	kwh: number | null;
+	/** Null without the watts or a rate per kWh. */
+	cost: number | null;
+}
+
+/**
+ * The electricity a source takes: the slicer's time for the plates (or the
+ * print's own time), at its printer's watts (or the default printer's) and
+ * your rate per kWh. Null when the time isn't known.
+ */
+export function powerOf(
+	source: NeedsSource,
+	printers: Printer[],
+	ratePerKwh: number | null,
+	/** A printer to use instead of the print's own or the default. */
+	printerId: string | null = null
+): PowerNeed | null {
+	let seconds: number | null;
+	if (source.kind === 'plates') {
+		const plates = source.file.plates.filter(
+			(p) => p.sliced && (source.plate == null || p.plate === source.plate)
+		);
+		seconds = plates.some((p) => p.seconds)
+			? plates.reduce((t, p) => t + (p.seconds ?? 0), 0)
+			: null;
+	} else {
+		seconds = source.print.duration_s;
+		printerId ??= source.print.printer_id;
+	}
+	if (!seconds) return null;
+	const watts =
+		printers.find((p) => p.id === printerId)?.power_w ??
+		printers.find((p) => p.is_default)?.power_w ??
+		null;
+	const kwh = watts ? Math.round(((seconds / 3600) * watts) / 10) / 100 : null;
+	const cost =
+		watts && ratePerKwh != null
+			? Math.round((seconds / 3600) * (watts / 1000) * ratePerKwh * 100) / 100
+			: null;
+	return { seconds, kwh, cost };
 }
