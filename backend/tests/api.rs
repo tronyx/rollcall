@@ -7372,6 +7372,118 @@ async fn notifications_tell_once() {
     st.notify.scan(me).await.unwrap();
     assert_eq!(got.lock().unwrap().len(), 3);
 
+    // A channel that's down holds the news back: it's told when it's back,
+    // once, and the channel isn't tried again on every check meanwhile.
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let flaky = {
+        let (up, hits, got) = (up.clone(), hits.clone(), got.clone());
+        let app = Router::new().route(
+            "/hook",
+            axum::routing::post(move |headers: HeaderMap, body: String| {
+                let (up, hits, got) = (up.clone(), hits.clone(), got.clone());
+                async move {
+                    hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if !up.load(std::sync::atomic::Ordering::SeqCst) {
+                        return StatusCode::BAD_GATEWAY;
+                    }
+                    let v = serde_json::from_str(&body).unwrap_or(Value::String(body));
+                    got.lock().unwrap().push((headers, v));
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}/hook")
+    };
+    let hit = || hits.load(std::sync::atomic::Ordering::SeqCst);
+    let (status, down) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Down", "url": flaky })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{down}");
+    let down = down["id"].as_str().unwrap().to_string();
+    let (_, second) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Teal", "#008080", 90.0)),
+    )
+    .await;
+    let second = second["id"].as_str().unwrap().to_string();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(hit(), 1, "tried");
+    assert_eq!(got.lock().unwrap().len(), 3, "and refused");
+    let (_, list) = call(&app, Method::GET, "/notifications/channels", None).await;
+    assert!(
+        list[1]["last_error"].as_str().unwrap().contains("502"),
+        "{list}"
+    );
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(hit(), 1, "left alone for a while after failing");
+    up.store(true, std::sync::atomic::Ordering::SeqCst);
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(hit(), 1, "still resting");
+    // A test that gets through ends the rest: the low spool is told now.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/notifications/channels/{down}/test"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    {
+        let got = got.lock().unwrap();
+        assert_eq!(hit(), 3, "the failure, the test, the low spool");
+        assert_eq!(got.len(), 5);
+        assert_eq!(got[4].1["event"], "low_stock");
+        assert_eq!(got[4].1["items"].as_array().unwrap().len(), 1);
+        assert_eq!(got[4].1["items"][0]["id"], second.as_str());
+    }
+    // Down again, then set to another address: tried there straight away.
+    up.store(false, std::sync::atomic::Ordering::SeqCst);
+    let (_, third) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Plum", "#8e4585", 80.0)),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!((hit(), got.lock().unwrap().len()), (4, 5));
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/notifications/channels/{down}"),
+        Some(json!({ "kind": "webhook", "name": "Down", "url": url })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    {
+        let got = got.lock().unwrap();
+        assert_eq!((hit(), got.len()), (4, 6));
+        assert_eq!(got[5].1["items"][0]["id"], third["id"]);
+    }
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/notifications/channels/{down}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
     // A failing channel says why.
     let (_, dead) = call(
         &app,

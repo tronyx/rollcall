@@ -432,7 +432,7 @@ The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, h
 
 ## 🔔 Notifications
 
-Under **Settings › Notifications**, add where Rollcall should tell you about a spool running low, a filament to reorder, a print that needs a spool picked, or an open spool due for drying. Each is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true.
+Under **Settings › Notifications**, add where Rollcall should tell you about a spool running low, a filament to reorder, a print that needs a spool picked, or an open spool due for drying. Each is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true. If nothing could be delivered (the server was down, say), Rollcall keeps the notification and tries again, a minute later at first and then less often, up to every 15 minutes; a **Send test** that arrives sends what's waiting straight away. With several places set up, one that's down misses what another has delivered.
 
 | Send with | What to give it |
 | --- | --- |
