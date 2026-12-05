@@ -6,7 +6,8 @@ import {
 	printTotal,
 	sortByName,
 	spoolChoices,
-	spoolLabel
+	spoolLabel,
+	tempName
 } from './prints';
 
 describe('gcodeSummary', () => {
@@ -163,5 +164,15 @@ describe('printTotal', () => {
 	it('needs both, in one currency', () => {
 		expect(printTotal(print(null))).toBeNull();
 		expect(printTotal(print(0.18, 'EUR'))).toBeNull();
+	});
+});
+
+describe('tempName', () => {
+	it("spots the slicer's temporary file names", () => {
+		expect(tempName('.46884.0')).toBe(true);
+		expect(tempName('Santa Puzzle_Santa Base')).toBe(false);
+		// A model really called 90160 is a name.
+		expect(tempName('90160')).toBe(false);
+		expect(tempName('...')).toBe(false);
 	});
 });

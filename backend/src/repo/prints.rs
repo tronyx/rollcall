@@ -48,17 +48,19 @@ pub async fn create(
     .await?;
     if created.1 && !printed {
         // An earlier slice of the same model, never printed, is replaced.
-        let older: Vec<Uuid> = pool
-            .column(
-                q(
-                    "SELECT id FROM prints WHERE owner_id = $1 AND awaiting_print \
-                   AND lower(name) = lower($2) AND id <> $3",
-                )
-                .bind(me)
-                .bind(name)
-                .bind(created.0.id),
+        // Slices under the slicer's temporary file names are all taken as
+        // the same model: the newest is the one about to print.
+        let waiting: Vec<(Uuid, String)> = pool
+            .all(
+                q("SELECT id, name FROM prints WHERE owner_id = $1 AND awaiting_print AND id <> $2")
+                    .bind(me)
+                    .bind(created.0.id),
             )
             .await?;
+        let older = waiting.into_iter().filter_map(|(id, n)| {
+            (n.to_lowercase() == name.to_lowercase() || (temp_name(&n) && temp_name(name)))
+                .then_some(id)
+        });
         for id in older {
             pool.run(q("DELETE FROM prints WHERE id = $1").bind(id))
                 .await?;
@@ -94,23 +96,54 @@ fn same_job(job: &str, slice: &str) -> bool {
     !j.is_empty() && n.len() >= 3 && (j.starts_with(&n) || n.starts_with(&j))
 }
 
+/// Whether a print's name is the slicer's temporary file name, like
+/// `.46884.0`, which Bambu Studio hands a script when it slices to send
+/// to a printer rather than export: a dot, then dots and digits only.
+pub fn temp_name(name: &str) -> bool {
+    let n = name.trim();
+    n.starts_with('.')
+        && n.chars().any(|c| c.is_ascii_digit())
+        && n.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+/// How long a slice under a temporary name waits to be taken as the next
+/// print a printer reports.
+const TEMP_HOURS: i64 = 24;
+
 /// Your newest slice waiting to be printed whose name matches a printer's
-/// job, if any.
+/// job, if any. Failing that, your newest slice of the last day under a
+/// temporary file name, which can't be matched by name: it takes the job's
+/// name.
 async fn waiting_slice(pool: &Db, me: Uuid, job_name: &str) -> AppResult<Option<Uuid>> {
     drop_old_slices(pool, me).await?;
-    let waiting: Vec<(Uuid, String)> = pool
+    let waiting: Vec<(Uuid, String, chrono::DateTime<chrono::Utc>)> = pool
         .all(
             q(
-                "SELECT id, name FROM prints WHERE owner_id = $1 AND awaiting_print \
+                "SELECT id, name, created_at FROM prints WHERE owner_id = $1 AND awaiting_print \
                ORDER BY created_at DESC",
             )
             .bind(me),
         )
         .await?;
-    Ok(waiting
-        .into_iter()
-        .find(|(_, n)| same_job(job_name, n))
-        .map(|(id, _)| id))
+    if let Some((id, _, _)) = waiting.iter().find(|(_, n, _)| same_job(job_name, n)) {
+        return Ok(Some(*id));
+    }
+    let since = now() - chrono::Duration::hours(TEMP_HOURS);
+    let Some((id, _, _)) = waiting
+        .iter()
+        .find(|(_, n, at)| temp_name(n) && *at >= since)
+    else {
+        return Ok(None);
+    };
+    if !job_name.trim().is_empty() {
+        pool.run(
+            q("UPDATE prints SET name = $2 WHERE id = $1")
+                .bind(*id)
+                .bind(job_name.trim()),
+        )
+        .await?;
+    }
+    Ok(Some(*id))
 }
 
 /// Marks a waiting slice printed, now: each slot takes its grams from the
@@ -1307,6 +1340,14 @@ pub async fn delete_profile(pool: &Db, me: Uuid, name: &str) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn temp_names() {
+        assert!(super::temp_name(".46884.0"));
+        assert!(!super::temp_name("90160"));
+        assert!(!super::temp_name("Santa Puzzle_Santa Base"));
+        assert!(!super::temp_name("..."));
+    }
+
     use rust_decimal_macros::dec;
 
     #[test]
