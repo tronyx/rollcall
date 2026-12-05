@@ -7,7 +7,7 @@ use crate::{
     model_files,
     models::{
         DuplicateFiles, LibraryModel, LibraryModelDetail, LibraryScan, ModelBatch, ModelFacets,
-        ModelFilter, OpenLink, SaveModel, sniff_image,
+        ModelFilter, OpenLink, SaveModel, UploadConflict, sniff_image,
     },
     repo::library::{self, NewFile},
 };
@@ -316,8 +316,18 @@ async fn save_field(
     result
 }
 
-/// Reads an upload's files, and its `name` field if there is one.
-async fn read_upload(dir: PathBuf, mut form: Multipart) -> AppResult<(Saved, Option<String>)> {
+/// An upload's text fields.
+#[derive(Default)]
+struct Fields {
+    name: Option<String>,
+    /// `ask`, `replace` or `keep` (the default).
+    duplicates: Option<String>,
+    /// With `duplicates=replace`, the model whose files these replace.
+    replace: Option<String>,
+}
+
+/// Reads an upload's files and its text fields.
+async fn read_upload(dir: PathBuf, mut form: Multipart) -> AppResult<(Saved, Fields)> {
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| AppError::Internal(e.into()))?;
@@ -325,16 +335,24 @@ async fn read_upload(dir: PathBuf, mut form: Multipart) -> AppResult<(Saved, Opt
         dir,
         ..Default::default()
     };
-    let mut name = None;
+    let mut fields = Fields::default();
     let result: AppResult<()> = async {
         while let Some(mut field) = form
             .next_field()
             .await
             .map_err(|e| bad(format!("could not read the upload: {e}")))?
         {
-            match field.name().unwrap_or_default() {
+            let key = field.name().unwrap_or_default().to_string();
+            match key.as_str() {
                 "file" | "files" => save_field(&mut field, &mut saved).await?,
-                "name" => name = Some(field.text().await.map_err(|e| bad(e.to_string()))?),
+                "name" | "duplicates" | "replace" => {
+                    let v = Some(field.text().await.map_err(|e| bad(e.to_string()))?);
+                    match key.as_str() {
+                        "name" => fields.name = v,
+                        "duplicates" => fields.duplicates = v,
+                        _ => fields.replace = v,
+                    }
+                }
                 _ => {}
             }
         }
@@ -348,7 +366,7 @@ async fn read_upload(dir: PathBuf, mut form: Multipart) -> AppResult<(Saved, Opt
     if saved.files.is_empty() {
         return Err(bad("no files were uploaded"));
     }
-    Ok((saved, name))
+    Ok((saved, fields))
 }
 
 /// The picture for new files: one from a ZIP, or the one inside a 3MF.
@@ -362,18 +380,81 @@ async fn picture(s: &AppState, saved: &Saved) -> Option<String> {
 /// `POST /api/models` as `multipart/form-data`: one or more `file` fields
 /// (STL, 3MF, OBJ, STEP, or a ZIP of them) and an optional `name`. They
 /// become one new model.
+///
+/// `duplicates` says what to do when you already have a model with a file
+/// of the same contents or the same name: `keep` (the default) adds the new
+/// one anyway, `ask` answers `409` with the models it repeats and a free
+/// name, and `replace` (with `replace` set to a model's id) puts the new
+/// files in place of that model's files instead.
 async fn upload(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     form: Multipart,
-) -> AppResult<(StatusCode, Json<LibraryModelDetail>)> {
-    let (saved, name) = read_upload(library::dir(&s.uploads), form).await?;
-    let name = name
+) -> AppResult<Response> {
+    let (saved, fields) = read_upload(library::dir(&s.uploads), form).await?;
+    let name = fields
+        .name
         .filter(|n| !n.trim().is_empty())
         .unwrap_or_else(|| model_files::model_name(saved.first_name.as_deref().unwrap_or("")));
+    let mode = fields.duplicates.as_deref().unwrap_or("keep");
+    let replace = match mode {
+        "keep" | "ask" => None,
+        "replace" => match fields.replace.as_deref().map(|v| v.trim().parse::<Uuid>()) {
+            Some(Ok(id)) => Some(id),
+            _ => {
+                saved.discard().await;
+                return Err(bad(
+                    "duplicates=replace needs the id of the model to replace",
+                ));
+            }
+        },
+        other => {
+            saved.discard().await;
+            return Err(bad(format!(
+                "duplicates must be ask, replace or keep, not {other}"
+            )));
+        }
+    };
+    if mode == "ask" {
+        let hashes: Vec<&str> = saved.files.iter().map(|f| f.sha256.as_str()).collect();
+        let found = library::upload_duplicates(&s.pool, me.id, &name, &hashes).await;
+        match found {
+            Ok(d) if d.is_empty() => {}
+            Ok(duplicates) => {
+                saved.discard().await;
+                let suggested_name = library::free_name(&s.pool, me.id, &name).await?;
+                let message = match duplicates.as_slice() {
+                    [one] if one.same_file => {
+                        format!("You already have this file in {}.", one.name)
+                    }
+                    [one] => format!("You already have a model named {}.", one.name),
+                    many => format!("This repeats {} of your models.", many.len()),
+                };
+                let body = serde_json::json!({
+                    "error": { "code": "duplicate", "message": message },
+                    "duplicate": UploadConflict { name, suggested_name, duplicates },
+                });
+                return Ok((StatusCode::CONFLICT, Json(body)).into_response());
+            }
+            Err(e) => {
+                saved.discard().await;
+                return Err(e);
+            }
+        }
+    }
     let thumb = picture(&s, &saved).await;
-    match library::create(&s.pool, me.id, &name, &saved.files, thumb.clone(), None).await {
-        Ok(id) => Ok((StatusCode::CREATED, Json(detail(&s, me.id, id).await?))),
+    let done = match replace {
+        Some(id) => {
+            library::replace_files(&s.pool, me.id, &s.uploads, id, &saved.files, thumb.clone())
+                .await
+                .map(|()| (id, StatusCode::OK))
+        }
+        None => library::create(&s.pool, me.id, &name, &saved.files, thumb.clone(), None)
+            .await
+            .map(|id| (id, StatusCode::CREATED)),
+    };
+    match done {
+        Ok((id, status)) => Ok((status, Json(detail(&s, me.id, id).await?)).into_response()),
         Err(e) => {
             saved.discard().await;
             if let Some(t) = thumb {

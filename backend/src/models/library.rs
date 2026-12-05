@@ -160,6 +160,30 @@ pub struct DuplicateFile {
     pub sha256: String,
 }
 
+/// A model of yours that an upload would repeat.
+#[derive(Debug, Clone, Serialize)]
+pub struct UploadDuplicate {
+    pub id: Uuid,
+    pub name: String,
+    /// It has a file with the same contents as one uploaded.
+    pub same_file: bool,
+    /// It has the name the new model would get.
+    pub same_name: bool,
+    /// Its files with the same contents.
+    pub files: Vec<String>,
+    /// It has files from the library folder, which an upload can't replace.
+    pub in_library_folder: bool,
+}
+
+/// The body of a `409` from `POST /api/models` with `duplicates=ask`.
+#[derive(Debug, Clone, Serialize)]
+pub struct UploadConflict {
+    pub name: String,
+    /// A free name for keeping both, like `Benchy (2)`.
+    pub suggested_name: String,
+    pub duplicates: Vec<UploadDuplicate>,
+}
+
 /// `POST /api/models/batch`: one change to many models.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelBatch {

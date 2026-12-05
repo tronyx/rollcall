@@ -100,7 +100,9 @@ export class ApiError extends Error {
 	constructor(
 		public status: number,
 		public code: string,
-		message: string
+		message: string,
+		/** The rest of the error's body, for errors that say more. */
+		public data: Record<string, unknown> | null = null
 	) {
 		super(message);
 	}
@@ -129,7 +131,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 		throw new ApiError(
 			res.status,
 			data?.error?.code ?? 'unknown',
-			data?.error?.message ?? `Request failed (${res.status})`
+			data?.error?.message ?? `Request failed (${res.status})`,
+			data && typeof data === 'object' ? data : null
 		);
 	}
 	return data as T;
@@ -336,9 +339,20 @@ export const api = {
 	models: (filter: ModelFilter = {}) => request<LibraryModel[]>('GET', `/models${toQuery(filter)}`),
 	model: (id: string) => request<LibraryModelDetail>('GET', `/models/${id}`),
 	/** Files (STL, 3MF, OBJ, STEP or a ZIP of them) as one new model. */
-	uploadModel: (files: File[], name?: string) => {
+	/**
+	 * A new model from these files. With `duplicates: 'ask'`, a model that
+	 * repeats one you have fails with a `duplicate` ApiError whose
+	 * `data.duplicate` is an UploadConflict; `replace` puts the files in
+	 * place of model `replace`'s instead.
+	 */
+	uploadModel: (
+		files: File[],
+		opts: { name?: string; duplicates?: 'ask' | 'keep' | 'replace'; replace?: string } = {}
+	) => {
 		const form = new FormData();
-		if (name) form.append('name', name);
+		if (opts.name) form.append('name', opts.name);
+		if (opts.duplicates) form.append('duplicates', opts.duplicates);
+		if (opts.replace) form.append('replace', opts.replace);
 		for (const f of files) form.append('file', f, f.name);
 		return request<LibraryModelDetail>('POST', '/models', form);
 	},

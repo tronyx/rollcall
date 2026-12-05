@@ -1167,6 +1167,28 @@ export interface DuplicateFiles {
 	files: { id: string; model_id: string; model_name: string; original_name: string }[];
 }
 
+/** A model of yours that an upload would repeat. */
+export interface UploadDuplicate {
+	id: string;
+	name: string;
+	/** It has a file with the same contents. */
+	same_file: boolean;
+	/** It has the name the new model would get. */
+	same_name: boolean;
+	/** Its files with the same contents. */
+	files: string[];
+	/** It has files from the library folder, which an upload can't replace. */
+	in_library_folder: boolean;
+}
+
+/** What `POST /api/models` with `duplicates=ask` found. */
+export interface UploadConflict {
+	name: string;
+	/** A free name for keeping both, like `Benchy (2)`. */
+	suggested_name: string;
+	duplicates: UploadDuplicate[];
+}
+
 export interface ModelBatch {
 	ids: string[];
 	add_tags?: string[];

@@ -8,6 +8,7 @@ The project doesn't use version numbers. Each entry is one merge into `main`, wh
 
 ### Added
 
+- Duplicate check on model uploads: an upload with a file you already have, or a model's name, asks whether to **Add as new model** under a free name, **Replace** that model's files (keeping its details, tags and prints), or **Cancel this upload** (`duplicates` and `replace` fields on `POST /api/models`).
 - **What it takes** on a model's page: the filament it needs by material and color with the grams, from a sliced 3MF (all plates or one) or its last print, whether you have each in stock (and which spool), and what it costs from your spools' prices.
 - **+ Add filament** on a print adds a filament it used that the slicer or printer didn't list, to enter the grams and spool for, and **Remove** takes one off before it's logged (`POST /api/prints/{id}/slots`, `DELETE /api/prints/{id}/slots/{slot}`).
 - Prints of a model: a print is linked to the model of the same name, or picked on the Prints page (`PUT /api/prints/{id}/model`, `model_id` on prints and `?model_id=`), and a model's page counts and lists its prints. A sliced 3MF shows each plate's grams, time and materials. **Open in Bambu Studio** and **Open in OrcaSlicer** send a file to the slicer through a 15-minute link (`POST /api/model-files/{id}/open-link`, `/api/open/{token}/{name}`). **Surprise me** opens a random model.
