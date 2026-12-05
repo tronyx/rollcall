@@ -278,7 +278,7 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 
 Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
 
-- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer.
+- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer. A Bambu Lab printer that doesn't share the print's file, such as one printing from internal storage, logs the print without grams, and you enter them on the Prints page.
 - **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer.
 
 A print with more than one filament waiting gets **Take all**, which takes each from the spool shown for it. Prints show what their filament cost when the spools have a purchase price.
@@ -359,7 +359,7 @@ Things to know:
 
 ### Set up the slicer script once
 
-1. On the **Prints** page, open **Or log prints from your slicer with a script** and download `rollcall-print.py`. It needs Python 3 and nothing else.
+1. On the **Prints** page, open **Log prints from your slicer with a script** and download `rollcall-print.py`. It needs Python 3 and nothing else.
 2. Create an [API token](#-accounts-and-signing-in) under **Settings › Your account**, and copy it.
 3. In the slicer's process settings, under **Others › Post-processing Scripts**, add the line the page shows, with the script's path and your token. For example:
 
