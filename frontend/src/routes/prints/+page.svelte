@@ -360,15 +360,9 @@
 	/>
 </header>
 
-<p class="{card} mb-4 text-sm text-slate-700 dark:text-slate-300">
-	<strong>Have a Bambu Lab, Klipper or Prusa printer?</strong>
-	<a href={resolve('/equipment')} class={small}>Connect it on the Printers page</a> and Rollcall logs
-	each print straight from the printer.
-</p>
-
 <details class="{card} mb-4">
 	<summary class="cursor-pointer font-semibold">
-		Or log prints from your slicer with a script
+		Log prints from your slicer with a script
 	</summary>
 	<div class="mt-3 space-y-3 text-sm text-slate-700 dark:text-slate-300">
 		<p>
