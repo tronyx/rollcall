@@ -1,7 +1,9 @@
 //! Notifications: tells you, through ntfy, a webhook, email or Home
 //! Assistant, when a spool runs low, a print needs a spool picked, or an open
 //! spool is due for drying. Each is told once; when it clears it can be
-//! told again. Also runs the Home Assistant MQTT sensors (`homeassistant`).
+//! told again. It counts as told once a channel has taken it, so an outage
+//! holds it back instead of losing it. Also runs the Home Assistant MQTT
+//! sensors (`homeassistant`).
 
 pub mod homeassistant;
 
@@ -17,7 +19,8 @@ use crate::{
 };
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
+    hash::{Hash, Hasher},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -28,6 +31,29 @@ use uuid::Uuid;
 const SWEEP: Duration = Duration::from_secs(15 * 60);
 /// How long after a change to check, so a burst of changes is one check.
 const SETTLE: Duration = Duration::from_secs(5);
+/// How long a channel that failed is left alone; doubles with each failure
+/// in a row, up to `SWEEP`. Also how often the ones left alone are looked at.
+const REST: Duration = Duration::from_secs(60);
+
+/// A channel that failed, and when to try it again.
+struct Rest {
+    owner: Uuid,
+    failures: u32,
+    until: Instant,
+    /// What it was set to when it failed: changed, it's tried straight away.
+    settings: u64,
+}
+
+fn rest_after(failures: u32) -> Duration {
+    REST.saturating_mul(1 << failures.saturating_sub(1).min(10))
+        .min(SWEEP)
+}
+
+fn settings(c: &Channel) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&c.kind, &c.url, &c.token, &c.target).hash(&mut h);
+    h.finish()
+}
 /// Changes under these API paths can start or clear an event.
 const TOPICS: &[&str] = &[
     "spools",
@@ -118,6 +144,10 @@ pub struct Notifier {
     public_url: Option<String>,
     mqtt_status: Mutex<String>,
     mqtt_reload: tokio::sync::Notify,
+    /// Channels that failed, by id, until they deliver again.
+    resting: Mutex<HashMap<Uuid, Rest>>,
+    /// One check at a time, so two can't tell the same thing.
+    scanning: tokio::sync::Mutex<()>,
 }
 
 fn spool_name(s: &SpoolView) -> String {
@@ -170,6 +200,8 @@ impl Notifier {
             public_url: public_url.map(|u| u.trim_end_matches('/').to_string()),
             mqtt_status: Mutex::new("off".into()),
             mqtt_reload: tokio::sync::Notify::new(),
+            resting: Mutex::new(HashMap::new()),
+            scanning: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -177,13 +209,30 @@ impl Notifier {
     pub fn start(self: &Arc<Self>, events: &Events) {
         let me = self.clone();
         let mut rx = events.subscribe();
+        let events_ = events.clone();
         tokio::spawn(async move {
+            // The server shutting down: a check that's running finishes, no
+            // other starts.
+            let closed = events_.closed();
+            tokio::pin!(closed);
             let mut dirty: HashSet<Uuid> = HashSet::new();
             let mut flush: Option<Instant> = None;
             let mut sweep = tokio::time::interval(SWEEP);
+            let mut retry = tokio::time::interval(REST);
+            // After a long check, one look, not one for each minute missed.
+            retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tokio::select! {
+                    _ = &mut closed => break,
                     _ = sweep.tick() => me.scan_all().await,
+                    // Something is held back for a channel that failed.
+                    _ = retry.tick() => {
+                        for user in me.rested() {
+                            if let Err(e) = me.scan(user).await {
+                                tracing::warn!("notifications: {e}");
+                            }
+                        }
+                    }
                     change = rx.recv() => match change {
                         Ok(c) if TOPICS.contains(&c.topic.as_str()) => {
                             dirty.extend(c.users.iter().copied());
@@ -204,7 +253,7 @@ impl Notifier {
                 }
             }
         });
-        homeassistant::spawn(self.clone(), events.subscribe());
+        homeassistant::spawn(self.clone(), events);
     }
 
     async fn scan_all(&self) {
@@ -304,10 +353,72 @@ impl Notifier {
         Ok(now)
     }
 
-    /// Tells an account's channels what's new since the last check.
+    /// Whether a channel failed a moment ago and is being left alone.
+    fn resting(&self, c: &Channel) -> bool {
+        self.resting.lock().is_ok_and(|r| {
+            r.get(&c.id)
+                .is_some_and(|r| r.settings == settings(c) && r.until > Instant::now())
+        })
+    }
+
+    /// Notes how a send went: a failure rests the channel, longer each time.
+    fn went(&self, c: &Channel, ok: bool) {
+        let Ok(mut resting) = self.resting.lock() else {
+            return;
+        };
+        if ok {
+            resting.remove(&c.id);
+            return;
+        }
+        let settings = settings(c);
+        let failures = match resting.get(&c.id) {
+            Some(r) if r.settings == settings => r.failures + 1,
+            _ => 1,
+        };
+        resting.insert(
+            c.id,
+            Rest {
+                owner: c.owner_id,
+                failures,
+                until: Instant::now() + rest_after(failures),
+                settings,
+            },
+        );
+    }
+
+    /// The accounts with a channel whose rest is over.
+    fn rested(&self) -> HashSet<Uuid> {
+        let now = Instant::now();
+        self.resting
+            .lock()
+            .map(|r| {
+                r.values()
+                    .filter(|r| r.until <= now)
+                    .map(|r| r.owner)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Forgets the failures of an account's channels, but for `held`, the
+    /// ones something is held back for: the rest get the next thing straight
+    /// away, and nothing is looked at again on their account.
+    fn wake(&self, owner: Uuid, held: &HashSet<Uuid>) {
+        if let Ok(mut resting) = self.resting.lock() {
+            resting.retain(|id, r| r.owner != owner || held.contains(id));
+        }
+    }
+
+    /// Tells an account's channels what's new since the last check. Something
+    /// is remembered as told once a channel took it (or none wants it), so
+    /// with every channel down it's told when one is back. A channel that
+    /// failed is left alone for a while (`REST`) instead of tried on every
+    /// change.
     pub async fn scan(&self, owner: Uuid) -> AppResult<()> {
+        let _one = self.scanning.lock().await;
         let channels = notifications::enabled(&self.pool, Some(owner)).await?;
         if channels.is_empty() {
+            self.wake(owner, &HashSet::new());
             return Ok(());
         }
         let now = self.current(owner).await?;
@@ -321,26 +432,53 @@ impl Notifier {
             .cloned()
             .collect();
         notifications::forget(&self.pool, owner, &gone).await?;
-        let new: Vec<(&String, &(Event, Item))> =
-            now.iter().filter(|(k, _)| !told.contains(*k)).collect();
-        if new.is_empty() {
-            return Ok(());
+        let mut by_event: BTreeMap<Event, (Vec<String>, Vec<Item>)> = BTreeMap::new();
+        for (key, (event, item)) in now.iter().filter(|(k, _)| !told.contains(*k)) {
+            let (keys, items) = by_event.entry(*event).or_default();
+            keys.push(key.clone());
+            items.push(item.clone());
         }
-        let keys: Vec<String> = new.iter().map(|(k, _)| (*k).clone()).collect();
-        notifications::remember(&self.pool, owner, &keys).await?;
 
-        let mut by_event: BTreeMap<Event, Vec<Item>> = BTreeMap::new();
-        for (_, (event, item)) in new {
-            by_event.entry(*event).or_default().push(item.clone());
-        }
-        for (event, items) in by_event {
+        // Decided once, so a channel that fails one message still gets the others.
+        let awake: HashSet<Uuid> = channels
+            .iter()
+            .filter(|c| !self.resting(c))
+            .map(|c| c.id)
+            .collect();
+        let mut tried: HashSet<Uuid> = HashSet::new();
+        let mut failed: HashSet<Uuid> = HashSet::new();
+        let mut held: HashSet<Uuid> = HashSet::new();
+        for (event, (keys, items)) in by_event {
             let msg = message(event, items);
-            for c in channels.iter().filter(|c| event.wanted(c)) {
+            let wanted: Vec<&Channel> = channels.iter().filter(|c| event.wanted(c)).collect();
+            // Nobody wants it: it's not kept for a channel that might, later.
+            let mut delivered = wanted.is_empty();
+            for c in wanted.iter().filter(|c| awake.contains(&c.id)) {
                 let result = self.send(c, &msg).await;
-                notifications::sent(&self.pool, c.id, result.as_ref().err().map(String::as_str))
-                    .await?;
+                tried.insert(c.id);
+                match &result {
+                    Ok(()) => delivered = true,
+                    Err(_) => {
+                        failed.insert(c.id);
+                    }
+                }
+                if let Err(e) =
+                    notifications::sent(&self.pool, c.id, result.as_ref().err().map(String::as_str))
+                        .await
+                {
+                    tracing::warn!("notifications: {e}");
+                }
+            }
+            if delivered {
+                notifications::remember(&self.pool, owner, &keys).await?;
+            } else {
+                held.extend(wanted.iter().map(|c| c.id));
             }
         }
+        for c in channels.iter().filter(|c| tried.contains(&c.id)) {
+            self.went(c, !failed.contains(&c.id));
+        }
+        self.wake(owner, &held);
         Ok(())
     }
 
@@ -353,6 +491,10 @@ impl Notifier {
             path: "/settings#notifications".into(),
         };
         let result = self.send(c, &msg).await;
+        if result.is_ok() {
+            // It works again: what was held back for it goes on the next check.
+            self.went(c, true);
+        }
         notifications::sent(&self.pool, c.id, result.as_ref().err().map(String::as_str))
             .await
             .map_err(|e| e.to_string())?;
@@ -657,4 +799,18 @@ async fn send_email(
         .await
         .map(|_| ())
         .map_err(|e| format!("the mail server said: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failing_channel_rests_longer_each_time() {
+        assert_eq!(rest_after(1), REST);
+        assert_eq!(rest_after(2), REST * 2);
+        assert_eq!(rest_after(4), REST * 8);
+        assert_eq!(rest_after(5), SWEEP, "never longer than a sweep");
+        assert_eq!(rest_after(u32::MAX), SWEEP);
+    }
 }

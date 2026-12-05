@@ -34,7 +34,8 @@ pub async fn rate(pool: &Db, me: Uuid) -> AppResult<Rate> {
             q(r#"
         SELECT us.electricity_rate, us.default_currency,
                (SELECT pr.power_w FROM printers pr
-                WHERE pr.owner_id = us.user_id AND pr.is_default) AS default_w
+                WHERE pr.owner_id = us.user_id AND pr.is_default
+                ORDER BY pr.id LIMIT 1) AS default_w
         FROM user_settings us WHERE us.user_id = $1
         "#)
             .bind(me),

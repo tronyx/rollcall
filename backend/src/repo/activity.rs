@@ -1,7 +1,7 @@
 //! The activity feed: who added, changed, moved, weighed or deleted what.
 
 use crate::{
-    db::{Db, new_id, now, q},
+    db::{Db, Tx, new_id, now, q},
     error::AppResult,
 };
 use chrono::{DateTime, Utc};
@@ -152,7 +152,7 @@ pub async fn list(
 // Describing changes
 // -----------------------------------------------------------------------------
 
-use crate::models::{Print, PrintSlotStatus, SpoolView, WeightEvent, WeightEventKind};
+use crate::models::{Print, PrintSlotStatus, SpoolStatus, SpoolView, WeightEvent, WeightEventKind};
 use rust_decimal::Decimal;
 
 /// "Bambu Lab PLA Basic · Black (A12)".
@@ -205,6 +205,38 @@ pub fn added(s: &SpoolView) -> String {
     d
 }
 
+/// Between the old status and the new one in a change's detail.
+const STATUS_ARROW: &str = " → ";
+
+/// When a spool's status last changed to `status`, as far as the feed
+/// knows: None when it never did, or the feed has no entry for it (the
+/// spool was added that way, or the entry couldn't be written).
+pub(crate) async fn status_since(
+    tx: &mut Tx,
+    spool_id: Uuid,
+    status: SpoolStatus,
+) -> AppResult<Option<DateTime<Utc>>> {
+    let rows: Vec<(Option<String>, DateTime<Utc>)> = tx
+        .all(
+            q("SELECT detail, created_at FROM activity \
+               WHERE spool_id = $1 AND action = $2 ORDER BY created_at DESC, id DESC LIMIT 50")
+            .bind(spool_id)
+            .bind(Action::Changed.as_str()),
+        )
+        .await?;
+    let to = format!("{STATUS_ARROW}{}", status.as_str());
+    Ok(rows
+        .into_iter()
+        .find(|(detail, _)| {
+            // The part of the detail that `changes` writes for a status.
+            detail.as_deref().unwrap_or("").split(", ").any(|part| {
+                part.strip_suffix(&to)
+                    .is_some_and(|from| from.parse::<SpoolStatus>().is_ok())
+            })
+        })
+        .map(|(_, at)| at))
+}
+
 /// What an edit changed: a move on its own is a move, anything else a change.
 pub fn changes(before: &SpoolView, after: &SpoolView) -> Option<(Action, String)> {
     let mut parts = Vec::new();
@@ -219,7 +251,7 @@ pub fn changes(before: &SpoolView, after: &SpoolView) -> Option<(Action, String)
     }
     if before.status != after.status {
         parts.push(format!(
-            "{} → {}",
+            "{}{STATUS_ARROW}{}",
             before.status.as_str(),
             after.status.as_str()
         ));

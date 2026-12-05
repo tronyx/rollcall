@@ -70,7 +70,8 @@ struct Imported {
 }
 
 /// Adds spools from a CSV file sent as the request body. All or nothing:
-/// a problem in any row adds none and names the lines.
+/// the rows are checked first and then added in one transaction, so a
+/// problem in any row, whenever it shows, adds none and names the line.
 async fn import_csv(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

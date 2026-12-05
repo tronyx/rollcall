@@ -138,7 +138,7 @@ Select a spool's color name to open its page. It has:
 - **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
 - **Filament**: edit the brand, material, color, swatch, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
 - **Humidity**: hygrometer readings for this spool. See below.
-- **Dry by**: for an open spool, when its material says it's due for drying, counted from when it was opened or last dried. Past that, the spool gets a **needs drying** tag; **Dried it today** starts the count again. Admins set the days per material under **Settings › Materials**, along with the default temperatures, drying settings and density that new filaments start from.
+- **Dry by**: for an open spool, when its material says it's due for drying, counted from when it was opened or last dried. Past that, the spool gets a **needs drying** tag; **Dried it today** starts the count again, and so does taking a spool out of the dryer: changing its status from **Drying** to anything else sets its last drying date to that moment, unless you set the date yourself. Admins set the days per material under **Settings › Materials**, along with the default temperatures, drying settings and density that new filaments start from.
 - **Abrasive**: carbon and glass fibre filaments wear out brass nozzles. They're marked from their material (change it under the filament's **Abrasive**), and Rollcall warns when one goes in a printer slot of a printer without **Hardened nozzle** ticked.
 - How many metres are left, worked out from the filament's density and diameter.
 - **Tuned settings**: what you've dialed in for this filament on each printer. See below.
@@ -432,7 +432,7 @@ The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, h
 
 ## 🔔 Notifications
 
-Under **Settings › Notifications**, add where Rollcall should tell you about a spool running low, a filament to reorder, a print that needs a spool picked, or an open spool due for drying. Each is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true.
+Under **Settings › Notifications**, add where Rollcall should tell you about a spool running low, a filament to reorder, a print that needs a spool picked, or an open spool due for drying. Each is sent once, and again only after it clears (you top up the spool, pick the print's spool, dry it) and comes back. **Send test** checks that it arrives. The first time, you hear about everything that's already true. If nothing could be delivered (the server was down, say), Rollcall keeps the notification and tries again, a minute later at first and then less often, up to every 15 minutes; a **Send test** that arrives sends what's waiting straight away. With several places set up, one that's down misses what another has delivered.
 
 | Send with | What to give it |
 | --- | --- |
@@ -600,11 +600,11 @@ To add many spools at once, fill in a CSV file with the same columns and choose 
 | `acquisition`, `discounted`, `discount_note` | `bought` (the default), `gift` or `other`; `discounted` is `true` or `false` |
 | `label_code`, `lot_number`, `notes` | |
 
-Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added, and the message lists the lines to fix.
+Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added (no spools and none of the locations the file names), and the message lists the lines to fix. A label code can be on only one row, and not on a spool you already have.
 
 ## 📊 Dashboard
 
-The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search and filter by material, brand, color, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
+The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search takes several words in any order, such as `red petg` or `bambu red`, and finds the spools that have every word somewhere in their brand, material, color, product name, label code, lot number, notes or location (for your own spools, the locations it is inside count too). Filter by material, brand, color, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
 
 The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories, with each spool's status, how much is left in grams and percent and, where there's room, in metres; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
@@ -656,7 +656,7 @@ The main endpoints are:
 | `PUT /api/filaments/{id}/reorder`; `GET /api/reorder` | Keep at least `{ "reorder_below": n }` spools of a filament (`null` turns it off); the filaments with fewer left |
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
 | `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
-| `GET /api/catalog?q=` | Search the community filament catalog |
+| `GET /api/catalog?q=` | Search the community filament catalog. The answer has `enabled`, which is `false` (with no results) when the catalog is turned off |
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |

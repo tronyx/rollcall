@@ -7,6 +7,7 @@ use crate::{
         WeightAdjustment, WeightEvent, WeightEventKind, trim_opt,
     },
 };
+use chrono::{DateTime, Utc};
 use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 use uuid::Uuid;
 
@@ -19,10 +20,15 @@ async fn query_spools(
     id: Option<Uuid>,
     f: &SpoolFilter,
 ) -> AppResult<Vec<SpoolView>> {
-    let pattern = f.q.as_deref().and_then(contains_pattern);
+    let terms = search_terms(f.q.as_deref());
     let color = f.color.as_deref().and_then(contains_pattern);
-    let access = spool_access("s.owner_id", "s.location_id", "$11");
-    let (custom_sql, custom_binds) = super::custom::filter_sql(pool, me, &f.fields, 12).await?;
+    let access = spool_access("s.owner_id", "s.location_id", "$10");
+    // The search words are $11 onwards, then the custom field filters.
+    let search_sql: String = (0..terms.len())
+        .map(|i| term_sql(&format!("${}", 11 + i), "$10"))
+        .collect();
+    let (custom_sql, custom_binds) =
+        super::custom::filter_sql(pool, me, &f.fields, 11 + terms.len()).await?;
     let sql = format!(
         r#"
         SELECT
@@ -42,7 +48,7 @@ async fn query_spools(
             l.id AS location_id, l.name AS location_name,
             l.kind AS location_kind,
             {access} AS access,
-            CASE WHEN s.owner_id = $11 THEN NULL ELSE u.username END AS owner_username,
+            CASE WHEN s.owner_id = $10 THEN NULL ELSE u.username END AS owner_username,
             s.owner_id,
             coalesce(f.is_abrasive, m.is_abrasive) AS is_abrasive,
             m.dry_after_days,
@@ -53,6 +59,8 @@ async fn query_spools(
         JOIN brands b         ON b.id = f.brand_id
         JOIN materials m      ON m.id = f.material_id
         LEFT JOIN locations l ON l.id = s.location_id
+        LEFT JOIN locations lp  ON lp.id = l.parent_id
+        LEFT JOIN locations lpp ON lpp.id = lp.parent_id
         JOIN user_settings st ON st.user_id = s.owner_id
         WHERE {access} IS NOT NULL
           AND ($1 IS NULL OR s.id = $1)
@@ -66,13 +74,7 @@ async fn query_spools(
                           AND s.remaining_weight_g < st.low_stock_threshold_g))
           AND ($9 OR $1 IS NOT NULL OR $6 IS NOT NULL
                OR s.status NOT IN ('empty', 'archived'))
-          AND ($10 IS NULL
-               OR {brand_like}
-               OR {color_like10}
-               OR {product_like}
-               OR {code_like}
-               OR {label_like}
-               OR {notes_like})
+          {search_sql}
           {custom_sql}
         ORDER BY
             CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
@@ -80,12 +82,6 @@ async fn query_spools(
             lower(b.name), m.code, lower(f.color_name), s.created_at
         "#,
         color_like = ilike("f.color_name", "$7"),
-        brand_like = ilike("b.name", "$10"),
-        color_like10 = ilike("f.color_name", "$10"),
-        product_like = ilike("coalesce(f.product_name, '')", "$10"),
-        code_like = ilike("m.code", "$10"),
-        label_like = ilike("coalesce(s.label_code, '')", "$10"),
-        notes_like = ilike("coalesce(s.notes, '')", "$10"),
     );
     let mut query = q(sql)
         .bind(id)
@@ -97,8 +93,10 @@ async fn query_spools(
         .bind(color)
         .bind(f.low_stock)
         .bind(f.include_empty)
-        .bind(pattern)
         .bind(me);
+    for term in terms {
+        query = query.bind(term);
+    }
     for (field, value) in custom_binds {
         query = query.bind(field).bind(value);
     }
@@ -123,6 +121,47 @@ async fn query_spools(
             s
         })
         .collect())
+}
+
+/// The most words of a search that count. Each adds a condition over every
+/// searched column, and nobody types more to find a spool.
+const MAX_SEARCH_TERMS: usize = 8;
+
+/// A search as `LIKE` patterns, one for each word: a spool matches when
+/// every word is somewhere in it, in any order ("red petg", "bambu red").
+fn search_terms(q: Option<&str>) -> Vec<String> {
+    q.unwrap_or_default()
+        .split_whitespace()
+        .filter_map(contains_pattern)
+        .take(MAX_SEARCH_TERMS)
+        .collect()
+}
+
+/// The condition for one search word, bound as `term`: it is in the brand,
+/// material (code or name), color, product, label code, lot number, notes
+/// or location. For the account's own spools (`me`) the two locations
+/// above count too ("garage" finds what's in a box on a shelf there); for
+/// shared ones they don't, since those may not be shared with the account.
+fn term_sql(term: &str, me: &str) -> String {
+    let any = |columns: &[&str]| -> String {
+        let likes: Vec<String> = columns.iter().map(|c| ilike(c, term)).collect();
+        likes.join(" OR ")
+    };
+    format!(
+        " AND ({} OR (s.owner_id = {me} AND ({})))",
+        any(&[
+            "b.name",
+            "m.code",
+            "m.display_name",
+            "f.color_name",
+            "coalesce(f.product_name, '')",
+            "coalesce(s.label_code, '')",
+            "coalesce(s.lot_number, '')",
+            "coalesce(s.notes, '')",
+            "coalesce(l.name, '')",
+        ]),
+        any(&["coalesce(lp.name, '')", "coalesce(lpp.name, '')"]),
+    )
 }
 
 /// When an open spool is due for drying: its material's days after it was
@@ -238,21 +277,32 @@ async fn check_filament_owner(pool: &Db, filament_id: Uuid, owner: Uuid) -> AppR
     Ok(())
 }
 
-/// A spool in a location shared with you to edit belongs to the location's
-/// owner; any other new spool is yours.
-pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<SpoolView> {
+/// The label codes on an account's spools, in lower case (they are unique
+/// whatever their case).
+pub(crate) async fn label_codes(pool: &Db, owner: Uuid) -> AppResult<Vec<String>> {
+    let codes: Vec<String> = pool
+        .column(
+            q("SELECT label_code FROM spools WHERE owner_id = $1 AND label_code IS NOT NULL")
+                .bind(owner),
+        )
+        .await?;
+    Ok(codes.iter().map(|c| c.to_lowercase()).collect())
+}
+
+/// What a new spool must have whatever else is checked.
+fn check_new_spool(input: &CreateSpool) -> AppResult<()> {
     if input.initial_weight_g <= Decimal::ZERO {
         return Err(AppError::BadRequest(
             "initial_weight_g must be positive".into(),
         ));
     }
-    check_spool_count(input.spool_count)?;
-    let remaining = input.remaining_weight_g.unwrap_or(input.initial_weight_g);
-    let currency = input
-        .currency
-        .map(|c| c.trim().to_ascii_uppercase())
-        .filter(|c| !c.is_empty());
+    check_spool_count(input.spool_count)
+}
 
+/// A spool in a location shared with you to edit belongs to the location's
+/// owner; any other new spool is yours.
+pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<SpoolView> {
+    check_new_spool(&input)?;
     let owner = match input.location_id {
         Some(loc) => lookups::editable_location_owner(pool, me, loc).await?,
         None => me,
@@ -262,9 +312,30 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
     }
 
     let mut tx = pool.begin().await?;
+    let spool_id = create_spool_in(&mut tx, owner, input).await?;
+    tx.commit().await?;
+    get_spool(pool, me, spool_id).await
+}
+
+/// Adds a spool for `owner` inside the caller's transaction, so several can
+/// be added together or not at all, and returns its id. The caller has
+/// checked that the account may add to the spool's location for that
+/// owner, and that a `filament_id` given is the owner's.
+pub(crate) async fn create_spool_in(
+    tx: &mut Tx,
+    owner: Uuid,
+    input: CreateSpool,
+) -> AppResult<Uuid> {
+    check_new_spool(&input)?;
+    let remaining = input.remaining_weight_g.unwrap_or(input.initial_weight_g);
+    let currency = input
+        .currency
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| !c.is_empty());
+
     let filament_id = match (input.filament_id, input.filament) {
         (Some(id), None) => id,
-        (None, Some(new)) => filaments::find_or_create(&mut tx, owner, new).await?,
+        (None, Some(new)) => filaments::find_or_create(tx, owner, new).await?,
         _ => {
             return Err(AppError::BadRequest(
                 "provide exactly one of filament_id or filament".into(),
@@ -323,9 +394,7 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
         .bind(now()),
     )
     .await?;
-
-    tx.commit().await?;
-    get_spool(pool, me, spool_id).await
+    Ok(spool_id)
 }
 
 /// Someone with edit access can move a spool only between the owner's
@@ -336,31 +405,6 @@ pub async fn update_spool(
     id: Uuid,
     mut input: UpdateSpool,
 ) -> AppResult<SpoolView> {
-    // Opening (or drying) a spool of a sealed entry of several takes that
-    // spool out into its own entry, which gets the changes; the rest stay
-    // sealed where they were. The view returned is the new entry's.
-    if matches!(input.status, SpoolStatus::Active | SpoolStatus::Drying) {
-        require_edit(pool, me, id).await?;
-        let cur: (SpoolStatus, i32) = pool
-            .one(q("SELECT status, spool_count FROM spools WHERE id = $1").bind(id))
-            .await?;
-        if cur.0 == SpoolStatus::Sealed && cur.1 > 1 && input.spool_count == cur.1 as u32 {
-            let mut tx = pool.begin().await?;
-            if let Some(new) = split_off(&mut tx, id, Take::Unopened, None).await? {
-                tx.commit().await?;
-                let made = get_spool(pool, me, new).await?;
-                input.spool_count = 1;
-                input.initial_weight_g = made.initial_weight_g;
-                input.purchase_price = made.purchase_price;
-                input.label_code = None;
-                return apply_update(pool, me, new, input).await;
-            }
-        }
-    }
-    apply_update(pool, me, id, input).await
-}
-
-async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppResult<SpoolView> {
     let owner = require_edit(pool, me, id).await?;
     check_filament_owner(pool, input.filament_id, owner).await?;
     match input.location_id {
@@ -379,7 +423,45 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
         None => {}
     }
     check_spool_count(input.spool_count)?;
+
     let mut tx = pool.begin().await?;
+    let mut target = id;
+    // Opening (or drying) a spool of a sealed entry of several takes that
+    // spool out into its own entry, which gets the changes; the rest stay
+    // sealed where they were. The view returned is the new entry's. Taking
+    // it out and changing it are one transaction: if the changes are
+    // refused, the entry is left whole.
+    if matches!(input.status, SpoolStatus::Active | SpoolStatus::Drying) {
+        lock(&mut tx, id).await?;
+        let cur: (SpoolStatus, i32) = tx
+            .one(q("SELECT status, spool_count FROM spools WHERE id = $1").bind(id))
+            .await?;
+        if cur.0 == SpoolStatus::Sealed
+            && cur.1 > 1
+            && input.spool_count == cur.1 as u32
+            && let Some(new) = split_off(&mut tx, id, Take::Unopened, None).await?
+        {
+            let made: (Dec, OptDec) = tx
+                .one(
+                    q("SELECT initial_weight_g, purchase_price FROM spools WHERE id = $1")
+                        .bind(new),
+                )
+                .await?;
+            input.spool_count = 1;
+            input.initial_weight_g = made.0.0;
+            input.purchase_price = made.1.0;
+            input.label_code = None;
+            target = new;
+        }
+    }
+    apply_update(&mut tx, target, input).await?;
+    tx.commit().await?;
+    get_spool(pool, me, target).await
+}
+
+/// Writes an update inside the caller's transaction. The caller has checked
+/// that the account may make it.
+async fn apply_update(tx: &mut Tx, id: Uuid, input: UpdateSpool) -> AppResult<()> {
     let at = now();
     // Writing the row first locks it until the transaction ends.
     let n = tx
@@ -427,6 +509,18 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
         SpoolStatus::Empty => SpoolStatus::Active,
         other => other,
     };
+    // Coming out of the dryer is when it was last dried, unless the update
+    // says when itself, or the time was already set while it was drying.
+    let mut last_dried_at = input.last_dried_at;
+    if cur.status == SpoolStatus::Drying && status != SpoolStatus::Drying {
+        let (stored,): (Option<DateTime<Utc>>,) = tx
+            .one(q("SELECT last_dried_at FROM spools WHERE id = $1").bind(id))
+            .await?;
+        let began = super::activity::status_since(tx, id, SpoolStatus::Drying).await?;
+        if stamp_dried(stored, input.last_dried_at, began) {
+            last_dried_at = Some(at);
+        }
+    }
     tx.run(
         q(r#"
         UPDATE spools SET
@@ -467,7 +561,7 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
         .bind(input.purchase_date)
         .bind(trim_opt(input.vendor))
         .bind(trim_opt(input.lot_number))
-        .bind(input.last_dried_at)
+        .bind(last_dried_at)
         .bind(trim_opt(input.notes))
         .bind(input.acquisition)
         .bind(input.discounted)
@@ -485,7 +579,7 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
             first.make_ascii_uppercase();
         }
         log_event(
-            &mut tx,
+            tx,
             id,
             WeightEventKind::Correction,
             delta,
@@ -496,11 +590,25 @@ async fn apply_update(pool: &Db, me: Uuid, id: Uuid, input: UpdateSpool) -> AppR
         )
         .await?;
     }
-    tx.commit().await?;
-    get_spool(pool, me, id).await
+    Ok(())
 }
 
-/// Forgets the printer RFID tag linked to a spool.
+/// Whether a spool leaving the dryer gets "last dried" set to now. Not when
+/// the update gives another time than the one `stored` (compared to the
+/// minute, which is all the edit form sends), and not when the stored time
+/// was set after the drying `began`, as far as the activity feed knows.
+fn stamp_dried(
+    stored: Option<DateTime<Utc>>,
+    sent: Option<DateTime<Utc>>,
+    began: Option<DateTime<Utc>>,
+) -> bool {
+    let minute = |t: Option<DateTime<Utc>>| t.map(|t| t.timestamp().div_euclid(60));
+    if minute(sent) != minute(stored) {
+        return false;
+    }
+    !matches!((stored, began), (Some(dried), Some(began)) if dried > began)
+}
+
 /// Stars a spool, or takes its star off.
 pub async fn set_favorite(pool: &Db, me: Uuid, id: Uuid, favorite: bool) -> AppResult<SpoolView> {
     require_edit(pool, me, id).await?;
@@ -593,6 +701,43 @@ pub async fn adjust_weight(
 ) -> AppResult<WeightChange> {
     require_edit(pool, me, spool_id).await?;
     let mut tx = pool.begin().await?;
+    let event = adjust_weight_in(&mut tx, spool_id, input).await?;
+    tx.commit().await?;
+    Ok(WeightChange {
+        spool: get_spool(pool, me, spool_id).await?,
+        event,
+    })
+}
+
+/// Locks a spool's row until the transaction ends, by writing it. A
+/// transaction that changes a spool and something that points at it (a
+/// print's slot) takes this lock first and the other row second, always in
+/// that order, so two of them can't wait on each other. On SQLite it also
+/// makes the transaction a writer from its first statement, so it queues
+/// behind another writer rather than failing when it tries to become one.
+pub(crate) async fn lock(tx: &mut Tx, spool_id: Uuid) -> AppResult<()> {
+    let n = tx
+        .run(
+            q("UPDATE spools SET updated_at = $2 WHERE id = $1")
+                .bind(spool_id)
+                .bind(now()),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("spool"));
+    }
+    Ok(())
+}
+
+/// [`adjust_weight`] inside the caller's transaction, so the weight changes
+/// together with whatever else the caller writes, or not at all. The caller
+/// checks that the account may change the spool, commits, and reads the
+/// spool afterwards. Returns the logged event.
+pub(crate) async fn adjust_weight_in(
+    tx: &mut Tx,
+    spool_id: Uuid,
+    input: WeightAdjustment,
+) -> AppResult<WeightEvent> {
     let at = now();
     // Writing the row first locks it until the transaction ends.
     tx.run(
@@ -656,7 +801,7 @@ pub async fn adjust_weight(
     .await?;
 
     let event_id = log_event(
-        &mut tx,
+        tx,
         spool_id,
         input.kind,
         delta,
@@ -666,20 +811,14 @@ pub async fn adjust_weight(
         trim_opt(input.note),
     )
     .await?;
-    let event = tx
+    Ok(tx
         .one(
             q(format!(
                 "SELECT {EVENT_COLUMNS} FROM spool_weight_events WHERE id = $1"
             ))
             .bind(event_id),
         )
-        .await?;
-
-    tx.commit().await?;
-    Ok(WeightChange {
-        spool: get_spool(pool, me, spool_id).await?,
-        event,
-    })
+        .await?)
 }
 
 /// Adds a row to the weight log and returns its id. Call inside the
@@ -713,6 +852,18 @@ pub(crate) async fn log_event(
     .await?;
     Ok(tx
         .scalar(q("SELECT max(id) FROM spool_weight_events WHERE spool_id = $1").bind(spool_id))
+        .await?)
+}
+
+/// One row of the weight log.
+pub(crate) async fn weight_event(pool: &Db, id: i64) -> AppResult<Option<WeightEvent>> {
+    Ok(pool
+        .opt(
+            q(format!(
+                "SELECT {EVENT_COLUMNS} FROM spool_weight_events WHERE id = $1"
+            ))
+            .bind(id),
+        )
         .await?)
 }
 
@@ -1373,6 +1524,42 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn a_search_is_split_into_words() {
+        assert_eq!(search_terms(Some("  Red   PETG ")), ["%red%", "%petg%"]);
+        assert_eq!(search_terms(Some("50%_off!")), ["%50!%!_off!!%"]);
+        assert!(search_terms(Some("   ")).is_empty());
+        assert!(search_terms(None).is_empty());
+        let many = "a b c d e f g h i j k";
+        assert_eq!(search_terms(Some(many)).len(), MAX_SEARCH_TERMS);
+        // Each word gets its own placeholder, and parents count for `me` only.
+        let sql = term_sql("$12", "$10");
+        assert!(sql.contains("lower(b.name) LIKE $12 ESCAPE '!'"), "{sql}");
+        assert!(
+            sql.contains("s.owner_id = $10 AND (lower(coalesce(lp.name, ''))"),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn leaving_the_dryer_sets_last_dried() {
+        let at = |h: u32| {
+            Some(chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, 1, h, 30, 20).unwrap())
+        };
+        // Never dried, or dried before this drying began: now is the time.
+        assert!(stamp_dried(None, None, None));
+        assert!(stamp_dried(at(8), at(8), at(10)));
+        assert!(stamp_dried(at(8), at(8), None));
+        // The edit form sends the stored time back without its seconds.
+        let to_the_minute = at(8).map(|t| t - chrono::Duration::seconds(20));
+        assert!(stamp_dried(at(8), to_the_minute, at(10)));
+        // The update names another time, or clears it: that's kept.
+        assert!(!stamp_dried(at(8), at(12), at(10)));
+        assert!(!stamp_dried(at(8), None, at(10)));
+        // Set while it was drying: kept.
+        assert!(!stamp_dried(at(11), at(11), at(10)));
     }
 
     #[test]

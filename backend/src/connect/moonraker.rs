@@ -180,6 +180,11 @@ impl Client {
         Self { http, target }
     }
 
+    /// How often the printer is asked; also the wait before trying again.
+    pub fn every(&self) -> std::time::Duration {
+        self.target.every
+    }
+
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<reqwest::Response, Error> {
         let mut req = self
             .http

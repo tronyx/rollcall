@@ -1,6 +1,7 @@
 //! Live updates: after a change through the API, the accounts that can see it
 //! are told which part changed, over server-sent events, so open pages can
-//! reload it.
+//! reload it. It also carries the word that the server is shutting down, to
+//! the streams and the background jobs, which stop then.
 
 use crate::{AppState, auth::CurrentUser, db::q, error::AppResult};
 use axum::{
@@ -15,7 +16,10 @@ use axum::{
 use futures_util::stream::{self, Stream};
 use serde::Serialize;
 use std::{convert::Infallible, sync::Arc, time::Duration};
-use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::{
+    broadcast::{self, error::RecvError},
+    watch,
+};
 use uuid::Uuid;
 
 /// The header a browser tab sends with its own id, so it can skip the
@@ -44,23 +48,63 @@ struct Payload<'a> {
 
 /// Where changes are announced.
 #[derive(Clone)]
-pub struct Events(broadcast::Sender<Arc<Change>>);
+pub struct Events {
+    changes: broadcast::Sender<Arc<Change>>,
+    /// True once the server is shutting down.
+    closing: Arc<watch::Sender<bool>>,
+}
 
 impl Default for Events {
     fn default() -> Self {
-        Self(broadcast::channel(256).0)
+        Self {
+            changes: broadcast::channel(256).0,
+            closing: Arc::new(watch::channel(false).0),
+        }
     }
 }
 
 impl Events {
     pub fn send(&self, change: Change) {
         // No one listening is fine.
-        let _ = self.0.send(Arc::new(change));
+        let _ = self.changes.send(Arc::new(change));
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<Change>> {
-        self.0.subscribe()
+        self.changes.subscribe()
     }
+
+    /// The server is shutting down: the open streams end, so the server
+    /// isn't kept up by a page left open, and the background jobs stop.
+    pub fn close(&self) {
+        self.closing.send_replace(true);
+    }
+
+    /// Waits until the server is shutting down.
+    pub async fn closed(&self) {
+        closed(&mut self.closing.subscribe()).await
+    }
+
+    /// Runs a background job until it ends or the server is shutting down.
+    /// It's dropped where it waits then, so use it for jobs that can be cut
+    /// off: the ones that should finish what they're doing wait for
+    /// `closed` themselves, between two rounds.
+    pub fn spawn(
+        &self,
+        job: impl Future<Output = ()> + Send + 'static,
+    ) -> tokio::task::JoinHandle<()> {
+        let events = self.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = job => {}
+                _ = events.closed() => {}
+            }
+        })
+    }
+}
+
+async fn closed(closing: &mut watch::Receiver<bool>) {
+    // An error is the sender gone, which is the server gone.
+    let _ = closing.wait_for(|closing| *closing).await;
 }
 
 /// Topics whose changes no page shows.
@@ -137,11 +181,12 @@ pub async fn announce(State(state): State<AppState>, req: Request, next: Next) -
 
 /// `GET /api/events`: the changes the signed-in account can see, as
 /// server-sent `change` events with `{"topic", "client"}`. A `change` with
-/// topic `*` means some were missed, so reload everything.
+/// topic `*` means some were missed, so reload everything. The stream ends
+/// when the server shuts down.
 pub async fn stream(State(state): State<AppState>, CurrentUser(user): CurrentUser) -> Response {
     let rx = state.events.subscribe();
     let until = tokio::time::Instant::now() + STREAM_LIFETIME;
-    let events = changes(rx, user.id, until);
+    let events = changes(rx, state.events.closing.subscribe(), user.id, until);
     let mut res = Sse::new(events)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
         .into_response();
@@ -155,12 +200,16 @@ pub async fn stream(State(state): State<AppState>, CurrentUser(user): CurrentUse
 
 fn changes(
     rx: broadcast::Receiver<Arc<Change>>,
+    closing: watch::Receiver<bool>,
     me: Uuid,
     until: tokio::time::Instant,
 ) -> impl Stream<Item = Result<Event, Infallible>> {
-    stream::unfold(rx, move |mut rx| async move {
+    stream::unfold((rx, closing), move |(mut rx, mut closing)| async move {
         loop {
-            let next = tokio::time::timeout_at(until, rx.recv()).await.ok()?;
+            let next = tokio::select! {
+                next = tokio::time::timeout_at(until, rx.recv()) => next.ok()?,
+                _ = closed(&mut closing) => return None,
+            };
             let payload = match &next {
                 Ok(change) if change.users.contains(&me) => Payload {
                     topic: &change.topic,
@@ -177,7 +226,7 @@ fn changes(
                 .event("change")
                 .json_data(payload)
                 .unwrap_or_default();
-            return Some((Ok(event), rx));
+            return Some((Ok(event), (rx, closing)));
         }
     })
 }
@@ -196,5 +245,26 @@ mod tests {
         assert_eq!(client_id(&h), None);
         h.insert(CLIENT_HEADER, "x".repeat(65).parse().unwrap());
         assert_eq!(client_id(&h), None);
+    }
+
+    #[tokio::test]
+    async fn background_jobs_stop_with_the_server() {
+        let events = Events::default();
+        let job = events.spawn(std::future::pending());
+        let done = events.spawn(async {});
+        tokio::time::timeout(Duration::from_secs(2), done)
+            .await
+            .expect("a job that ends is over")
+            .unwrap();
+        assert!(!job.is_finished());
+        events.close();
+        tokio::time::timeout(Duration::from_secs(2), job)
+            .await
+            .expect("stopped with the server")
+            .unwrap();
+        // Asked afterwards, it's known at once.
+        tokio::time::timeout(Duration::from_secs(2), events.closed())
+            .await
+            .expect("closed");
     }
 }

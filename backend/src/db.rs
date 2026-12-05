@@ -649,6 +649,31 @@ impl Db {
         })
     }
 
+    /// A read-only transaction that sees every table as it was at one
+    /// moment, whatever is written while it reads: for a backup, where rows
+    /// in one table point at rows in another.
+    pub async fn begin_snapshot(&self) -> Result<Tx, sqlx::Error> {
+        Ok(match self {
+            // The default level, READ COMMITTED, looks again for every
+            // statement, so each table would be read at a different moment.
+            Db::Pg(p) => Tx::Pg(
+                p.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    .await?,
+            ),
+            // A transaction here reads from its first read on as of that
+            // read, until it ends: that is already one moment.
+            Db::Sqlite(p) => Tx::Sqlite(p.begin().await?),
+            // InnoDB at its default level, REPEATABLE READ, which this asks
+            // to take its snapshot now rather than at the first read. (A
+            // server set to another level ignores that part and reads each
+            // statement on its own, as a plain transaction would.)
+            Db::MySql(p) => Tx::MySql(
+                p.begin_with("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
+                    .await?,
+            ),
+        })
+    }
+
     fn pooled(&self) -> PoolRef<'_> {
         PoolRef(self)
     }

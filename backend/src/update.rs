@@ -75,8 +75,9 @@ pub fn status() -> UpdateStatus {
     state().read().map(|s| s.clone()).unwrap_or_default()
 }
 
-/// Starts the daily check, unless it's off or this build can't tell.
-pub fn spawn(enabled: bool) {
+/// Starts the daily check, unless it's off or this build can't tell. It
+/// stops when the server shuts down.
+pub fn spawn(enabled: bool, events: &crate::events::Events) {
     let channel = branch().filter(|b| tag(b).is_some());
     {
         let mut s = state().write().expect("update state");
@@ -87,7 +88,7 @@ pub fn spawn(enabled: bool) {
     let (Some(commit), Some(branch), true) = (commit(), channel, enabled) else {
         return;
     };
-    tokio::spawn(async move {
+    events.spawn(async move {
         let http = match reqwest::Client::builder()
             .user_agent(concat!("Rollcall/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))

@@ -6,7 +6,7 @@ use super::Notifier;
 use crate::{
     connect::mqtt::{Client, Packet},
     db::q,
-    events::Change,
+    events::{Change, Events},
     models::{PrintFilter, SpoolFilter, SpoolStatus, SpoolView},
     repo::{notifications, prints, spools, stats},
 };
@@ -28,8 +28,10 @@ const REFRESH: Duration = Duration::from_secs(5 * 60);
 const SETTLE: Duration = Duration::from_secs(3);
 const RETRY: Duration = Duration::from_secs(30);
 
-pub fn spawn(n: Arc<Notifier>, mut rx: Receiver<Arc<Change>>) {
-    tokio::spawn(async move {
+/// Runs until the server shuts down.
+pub fn spawn(n: Arc<Notifier>, events: &Events) {
+    let mut rx = events.subscribe();
+    events.spawn(async move {
         loop {
             let settings = match notifications::server(n.pool()).await {
                 Ok(s) => s,

@@ -284,6 +284,11 @@ impl Client {
         }
     }
 
+    /// How often the printer is asked; also the wait before trying again.
+    pub fn every(&self) -> std::time::Duration {
+        self.target.every
+    }
+
     fn request(&self, path: &str) -> reqwest::RequestBuilder {
         let mut req = self.http.get(format!("{}{path}", self.target.base));
         match (&self.target.username, &self.target.secret) {

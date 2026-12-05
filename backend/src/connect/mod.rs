@@ -155,21 +155,22 @@ impl Connections {
             return self.park(row.printer_id, live, message).await;
         }
         let task = match row.kind() {
-            Some(ConnectionKind::Bambu) => tokio::spawn(run_bambu(
+            // Each stops when the server shuts down.
+            Some(ConnectionKind::Bambu) => self.events.spawn(run_bambu(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
                 reach,
             )),
-            Some(ConnectionKind::Moonraker) => tokio::spawn(run_moonraker(
+            Some(ConnectionKind::Moonraker) => self.events.spawn(run_moonraker(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
                 live.clone(),
                 reach,
             )),
-            Some(ConnectionKind::PrusaLink) => tokio::spawn(run_prusalink(
+            Some(ConnectionKind::PrusaLink) => self.events.spawn(run_prusalink(
                 self.pool.clone(),
                 self.events.clone(),
                 row.clone(),
@@ -252,6 +253,47 @@ async fn announce_slots(pool: &Db, events: &Events, owner: Uuid) {
             client: None,
             users: users.clone(),
         });
+    }
+}
+
+/// How often logging a print that ended is tried before it's given up on.
+const LOG_TRIES: u32 = 3;
+/// How long a Bambu Lab printer's print waits between those tries; the
+/// polled printers wait one poll.
+const LOG_WAIT: Duration = Duration::from_secs(5);
+
+/// Runs a step of logging a print that can fail for a moment (the database
+/// busy, a download cut off), up to `LOG_TRIES` times. Every step is safe to
+/// run again: a print is logged once for its printer and job, whatever
+/// number of times it's asked for.
+async fn retried<T, F>(
+    printer_id: Uuid,
+    wait: Duration,
+    mut step: impl FnMut() -> F,
+) -> Result<T, String>
+where
+    F: Future<Output = Result<T, String>>,
+{
+    let mut tries = 1;
+    loop {
+        match step().await {
+            Ok(v) => return Ok(v),
+            Err(e) if tries >= LOG_TRIES => return Err(e),
+            Err(e) => {
+                tracing::info!("printer {printer_id}: {e}; trying again");
+                tries += 1;
+                tokio::time::sleep(wait).await;
+            }
+        }
+    }
+}
+
+/// Remembers that a printer's job is dealt with, after it was logged or
+/// couldn't be: it's not looked at again. When this fails after the print
+/// was logged, the job comes round again and `prints` finds it's there.
+async fn job_done(pool: &Db, printer_id: Uuid, key: &str) {
+    if let Err(e) = connections::set_job(pool, printer_id, key, true).await {
+        tracing::warn!("printer {printer_id}: {e}");
     }
 }
 
@@ -488,7 +530,10 @@ pub async fn follow_bambu(
 }
 
 /// Logs a print that ended. Ok(true) when a print was recorded, Ok(false)
-/// when there was nothing to do, Err with a message for the person.
+/// when there was nothing to do, Err with a message for the person. The job
+/// is marked as logged after that, not before, so a failure on the way
+/// doesn't lose the print; it's tried a few times, then marked all the same
+/// so it can't come round forever.
 #[allow(clippy::too_many_arguments)]
 async fn finish(
     pool: &Db,
@@ -500,9 +545,12 @@ async fn finish(
     owner: Uuid,
     (key, name, gcode_file, finished, percent): (&str, &str, Option<&str>, bool, u8),
 ) -> Result<bool, String> {
-    let (job, logged) = connections::job(pool, printer_id)
-        .await
-        .map_err(|e| e.to_string())?;
+    let (job, logged) = retried(printer_id, LOG_WAIT, || async {
+        connections::job(pool, printer_id)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await?;
     // Only a print Rollcall saw start, and only once.
     if job.as_deref() != Some(key) || logged {
         tracing::info!(
@@ -529,22 +577,39 @@ async fn finish(
                     break;
                 }
                 Err(e) if attempt == 2 => {
-                    connections::set_job(pool, printer_id, key, true)
-                        .await
-                        .map_err(|e| e.to_string())?;
                     tracing::info!("printer {printer_id}: downloading {name:?}: {e}");
-                    return needing_grams(pool, tracker, printer_id, owner, key, name, finished)
-                        .await;
                 }
                 Err(_) => tokio::time::sleep(Duration::from_secs(5)).await,
             }
         }
     }
-    connections::set_job(pool, printer_id, key, true)
-        .await
-        .map_err(|e| e.to_string())?;
+    let result = log_bambu_job(
+        pool,
+        tracker,
+        printer_id,
+        owner,
+        sliced,
+        (key, name, finished, percent),
+    )
+    .await;
+    job_done(pool, printer_id, key).await;
+    result
+}
+
+/// The part of `finish` that writes the print.
+async fn log_bambu_job(
+    pool: &Db,
+    tracker: &bambu::Tracker,
+    printer_id: Uuid,
+    owner: Uuid,
+    sliced: Option<SlicedPrint>,
+    (key, name, finished, percent): (&str, &str, bool, u8),
+) -> Result<bool, String> {
     let Some(sliced) = sliced else {
-        return needing_grams(pool, tracker, printer_id, owner, key, name, finished).await;
+        return retried(printer_id, LOG_WAIT, || async {
+            needing_grams(pool, tracker, printer_id, owner, key, name, finished).await
+        })
+        .await;
     };
     let used = part_of(&sliced, percent);
     if used.slots.is_empty() {
@@ -555,18 +620,6 @@ async fn finish(
         }
         return Ok(false);
     }
-    let slots = connections::slots(pool, printer_id)
-        .await
-        .map_err(|e| e.to_string())?;
-    let spools: HashMap<i16, Uuid> = used
-        .slots
-        .iter()
-        .filter_map(|s| {
-            let tray = tracker.tray_for(&sliced, s.slot)?;
-            let spool = slots.iter().find(|p| p.slot == tray)?.spool_id;
-            Some((s.slot, spool))
-        })
-        .collect();
     let title = if finished || name.is_empty() {
         if name.is_empty() {
             "Untitled print".to_string()
@@ -576,12 +629,27 @@ async fn finish(
     } else {
         format!("{name} (stopped at {percent}%)")
     };
-    prints::create_from_printer(
-        pool, owner, printer_id, key, &title, &used, &spools, finished,
-    )
+    retried(printer_id, LOG_WAIT, || async {
+        let slots = connections::slots(pool, printer_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let spools: HashMap<i16, Uuid> = used
+            .slots
+            .iter()
+            .filter_map(|s| {
+                let tray = tracker.tray_for(&sliced, s.slot)?;
+                let spool = slots.iter().find(|p| p.slot == tray)?.spool_id;
+                Some((s.slot, spool))
+            })
+            .collect();
+        prints::create_from_printer(
+            pool, owner, printer_id, key, &title, &used, &spools, finished,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(true)
+    })
     .await
-    .map_err(|e| e.to_string())?;
-    Ok(true)
 }
 
 /// `reach`: how far the owner may connect. Short of an admin's, every
@@ -740,10 +808,15 @@ async fn moonraker_history(
     }
     let mut logged = false;
     for job in todo {
+        // Remembered after it's logged, not before, so a failure on the way
+        // doesn't lose the print. One that still fails after its tries is
+        // remembered too: it mustn't hold up the prints after it.
+        let result = log_moonraker_job(pool, client, printer_id, owner, job).await;
         if let Err(e) = connections::set_job(pool, printer_id, &job.job_id, true).await {
+            // The next look comes back to this job, and finds it logged.
             return Ok(Err(e.to_string()));
         }
-        match log_moonraker_job(pool, client, printer_id, owner, job).await {
+        match result {
             Ok(l) => logged |= l,
             Err(m) => return Ok(Err(m)),
         }
@@ -759,12 +832,16 @@ async fn log_moonraker_job(
     job: &moonraker::Job,
 ) -> Result<bool, String> {
     let name = job.name();
+    let wait = client.every();
     let mut sliced = moonraker::sliced_from_metadata(&job.metadata);
     if sliced.is_none() && job.exists {
-        sliced = client
-            .download(&job.filename)
-            .await
-            .map_err(|e| format!("Couldn't download \"{name}\" to read its filament: {e}"))?;
+        sliced = retried(printer_id, wait, || async {
+            client
+                .download(&job.filename)
+                .await
+                .map_err(|e| format!("Couldn't download \"{name}\" to read its filament: {e}"))
+        })
+        .await?;
     }
     let Some(sliced) = sliced else {
         return Err(format!(
@@ -777,16 +854,19 @@ async fn log_moonraker_job(
             "\"{name}\" stopped early and Moonraker didn't say how far it got, so it wasn't logged."
         ));
     };
-    log_on_tools(
-        pool,
-        printer_id,
-        owner,
-        &job.job_id,
-        &name,
-        &sliced,
-        job.finished(),
-        percent,
-    )
+    retried(printer_id, wait, || async {
+        log_on_tools(
+            pool,
+            printer_id,
+            owner,
+            &job.job_id,
+            &name,
+            &sliced,
+            job.finished(),
+            percent,
+        )
+        .await
+    })
     .await
 }
 
@@ -1033,7 +1113,8 @@ async fn start_prusalink_job(
 }
 
 /// Logs a job that ended. `last` is the job as PrusaLink reported it after
-/// the end, when it still did.
+/// the end, when it still did. As in `finish`, the job is marked as logged
+/// after it was, or after its tries.
 async fn end_prusalink_job(
     pool: &Db,
     client: &prusalink::Client,
@@ -1044,16 +1125,34 @@ async fn end_prusalink_job(
     last: Option<prusalink::Job>,
 ) -> Result<bool, String> {
     let key = prev.key();
-    let (stored, logged) = connections::job(pool, printer_id)
-        .await
-        .map_err(|e| e.to_string())?;
+    let wait = client.every();
+    let (stored, logged) = retried(printer_id, wait, || async {
+        connections::job(pool, printer_id)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await?;
     // Only a print Rollcall saw start, and only once.
     if stored.as_deref() != Some(key.as_str()) || logged {
         return Ok(false);
     }
-    connections::set_job(pool, printer_id, &key, true)
-        .await
-        .map_err(|e| e.to_string())?;
+    let result = log_prusalink_job(pool, client, fetched, printer_id, owner, &prev, last).await;
+    job_done(pool, printer_id, &key).await;
+    result
+}
+
+/// The part of `end_prusalink_job` that reads the file and writes the print.
+async fn log_prusalink_job(
+    pool: &Db,
+    client: &prusalink::Client,
+    fetched: &Mutex<Option<(String, SlicedPrint)>>,
+    printer_id: Uuid,
+    owner: Uuid,
+    prev: &prusalink::Job,
+    last: Option<prusalink::Job>,
+) -> Result<bool, String> {
+    let key = prev.key();
+    let wait = client.every();
     let (finished, progress) = match &last {
         Some(j) => (j.state == "FINISHED", j.progress.max(prev.progress)),
         None => (prev.progress >= 99.5, prev.progress),
@@ -1069,10 +1168,13 @@ async fn end_prusalink_job(
     if sliced.is_none()
         && let Some(path) = &prev.download
     {
-        sliced = client
-            .download(path)
-            .await
-            .map_err(|e| format!("Couldn't download \"{name}\" to read its filament: {e}"))?;
+        sliced = retried(printer_id, wait, || async {
+            client
+                .download(path)
+                .await
+                .map_err(|e| format!("Couldn't download \"{name}\" to read its filament: {e}"))
+        })
+        .await?;
     }
     let Some(sliced) = sliced else {
         return Err(format!(
@@ -1080,16 +1182,19 @@ async fn end_prusalink_job(
              file says how much it needs."
         ));
     };
-    log_on_tools(
-        pool,
-        printer_id,
-        owner,
-        &key,
-        &name,
-        &sliced,
-        finished,
-        prusalink::percent(progress),
-    )
+    retried(printer_id, wait, || async {
+        log_on_tools(
+            pool,
+            printer_id,
+            owner,
+            &key,
+            &name,
+            &sliced,
+            finished,
+            prusalink::percent(progress),
+        )
+        .await
+    })
     .await
 }
 

@@ -352,6 +352,56 @@ async fn spool_lifecycle() {
         .map(|e| e["kind"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, ["print", "weigh_in", "quick_adjust", "initial"]);
+
+    // Coming out of the dryer sets when it was last dried.
+    let other = second["id"].as_str().unwrap().to_string();
+    let put = |status: &'static str, dried: Value| {
+        let (app, uri) = (app.clone(), format!("/spools/{other}"));
+        let body = json!({
+            "filament_id": second["filament_id"], "status": status, "initial_weight_g": 1000,
+            "currency": "USD", "last_dried_at": dried
+        });
+        async move { call(&app, Method::PUT, &uri, Some(body)).await.1 }
+    };
+    let time = |v: &Value| {
+        let text = v["last_dried_at"].as_str().unwrap_or_else(|| panic!("{v}"));
+        chrono::DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    };
+    let started = chrono::Utc::now() - chrono::Duration::seconds(1);
+    let drying = put("drying", Value::Null).await;
+    assert_eq!(drying["status"], "drying");
+    assert!(drying["last_dried_at"].is_null(), "{drying}");
+    let dried = put("active", Value::Null).await;
+    assert_eq!(dried["status"], "active");
+    assert!(time(&dried) >= started, "{dried}");
+
+    // A time given with the change is kept as given.
+    put("drying", dried["last_dried_at"].clone()).await;
+    let given = put("active", json!("2026-01-02T03:04:00Z")).await;
+    assert_eq!(time(&given).to_rfc3339(), "2026-01-02T03:04:00+00:00");
+
+    // Changing several at once does the same.
+    for status in ["drying", "active"] {
+        let (code, done) = call(
+            &app,
+            Method::POST,
+            "/spools/batch",
+            Some(json!({ "ids": [other], "action": "status", "status": status })),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{done}");
+        assert_eq!(done["changed"], 1, "{done}");
+    }
+    let (_, batched) = call(&app, Method::GET, &format!("/spools/{other}"), None).await;
+    assert!(time(&batched) >= started, "{batched}");
+
+    // A time set while it was drying is the one that stays.
+    put("drying", batched["last_dried_at"].clone()).await;
+    let later = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+    let set = put("drying", json!(later)).await;
+    let out = put("active", set["last_dried_at"].clone()).await;
+    assert_eq!(time(&out), time(&set));
+    assert!(time(&out) > chrono::Utc::now(), "{out}");
 }
 
 #[tokio::test]
@@ -678,6 +728,76 @@ async fn filters_and_search() {
     // Wildcards in user input are literal.
     let (_, r) = call(&app, Method::GET, "/spools?q=%25", None).await;
     assert_eq!(count(&r), 0);
+
+    // A search of several words finds the spools that have every word
+    // somewhere, in any order: brand, material, color, product, label code,
+    // lot number, notes or location.
+    let (_, garage) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Garage", "kind": "other" })),
+    )
+    .await;
+    let (status, bin) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Bin 7", "kind": "dry_box", "parent_id": garage["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{bin}");
+    let mut body = new_spool("Sky Blue", "#3090FF", 700.0);
+    body["location_id"] = bin["id"].clone();
+    body["filament"]["brand_name"] = json!("Polymaker");
+    body["filament"]["material_code"] = json!("ASA");
+    body["filament"]["product_name"] = json!("PolyLite");
+    body["lot_number"] = json!("LOT-77");
+    body["notes"] = json!("50%_off at the fair");
+    let (status, blue) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{blue}");
+    let found = |q: &'static str| {
+        let app = app.clone();
+        async move {
+            let (status, r) = call(&app, Method::GET, &format!("/spools?q={q}"), None).await;
+            assert_eq!(status, StatusCode::OK, "{q}: {r}");
+            let mut colors: Vec<String> = r
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["color_name"].as_str().unwrap().to_string())
+                .collect();
+            colors.sort();
+            colors
+        }
+    };
+    assert_eq!(found("red%20petg").await, ["Red"]);
+    assert_eq!(found("PETG%20%20red").await, ["Red"]);
+    assert_eq!(found("bambu%20red").await, ["Red"]);
+    assert_eq!(found("bambu+lab+hf").await, ["Jade White", "Red"]);
+    assert_eq!(found("blue%20asa%20polymaker").await, ["Sky Blue"]);
+    assert_eq!(found("red%20asa").await, [""; 0]);
+    // One word still works as before.
+    assert_eq!(found("bambu").await, ["Jade White", "Red"]);
+    // A location's name, and for your own spools the ones it is inside.
+    assert_eq!(found("ams").await, ["Jade White"]);
+    assert_eq!(found("slot%20jade").await, ["Jade White"]);
+    assert_eq!(found("ams%20red").await, [""; 0]);
+    assert_eq!(found("bin").await, ["Sky Blue"]);
+    assert_eq!(found("garage").await, ["Sky Blue"]);
+    assert_eq!(found("garage%20blue").await, ["Sky Blue"]);
+    assert_eq!(found("garage%20red").await, [""; 0]);
+    // Lot number and notes, with % and _ taken as typed.
+    assert_eq!(found("lot-77").await, ["Sky Blue"]);
+    assert_eq!(found("50%25_off").await, ["Sky Blue"]);
+    assert_eq!(found("%25%20fair").await, ["Sky Blue"]);
+    assert_eq!(found("5_%25").await, [""; 0]);
+    assert_eq!(found("50%25%25off").await, [""; 0]);
+    assert_eq!(found("_").await, ["Sky Blue"]);
+    // It combines with the other filters.
+    let (_, r) = call(&app, Method::GET, "/spools?q=bambu%20hf&material=pla", None).await;
+    assert_eq!(count(&r), 1);
+    assert_eq!(r[0]["color_name"], "Jade White");
 }
 
 #[tokio::test]
@@ -2792,6 +2912,176 @@ async fn prints_get_more_filaments_by_hand() {
     assert_eq!(status, StatusCode::OK);
     let (status, _) = call(&app, Method::DELETE, &format!("/prints/{id}/slots/1"), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
+}
+
+/// Sends these requests at the same moment, each from its own task.
+async fn at_once(app: &Router, requests: Vec<(Method, String, Option<Value>)>) -> Vec<StatusCode> {
+    let start = Arc::new(tokio::sync::Barrier::new(requests.len()));
+    let tasks: Vec<_> = requests
+        .into_iter()
+        .map(|(method, uri, body)| {
+            let (app, start) = (app.clone(), start.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                call(&app, method, &uri, body).await
+            })
+        })
+        .collect();
+    let mut statuses = Vec::new();
+    for t in tasks {
+        let (status, body) = t.await.unwrap();
+        // The one that loses is told so plainly: never a server error.
+        assert!(
+            status == StatusCode::OK || status == StatusCode::CONFLICT,
+            "{status}: {body}"
+        );
+        statuses.push(status);
+    }
+    statuses
+}
+
+/// Several requests for one print slot at the same moment (two tabs, an
+/// assistant and the page, a retry) take its filament once and give it back
+/// once. Runs on several threads so the requests really overlap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_print_slot_is_logged_and_undone_once() {
+    const AT_ONCE: usize = 6;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut ids = Vec::new();
+    for (color, hex) in [("Red", "#ff0000"), ("Blue", "#0000ff")] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(color, hex, 900.0)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    // What both spools hold, and their weight events of one kind.
+    let state = |kind: &'static str| {
+        let (app, ids) = (app.clone(), ids.clone());
+        async move {
+            let (mut grams, mut events) = (0.0, Vec::new());
+            for id in &ids {
+                let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+                grams += s["remaining_weight_g"].as_f64().unwrap();
+                let uri = format!("/spools/{id}/weight-events?limit=500");
+                let (_, list) = call(&app, Method::GET, &uri, None).await;
+                events.extend(
+                    list.as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|e| e["kind"] == kind)
+                        .cloned(),
+                );
+            }
+            (grams, events)
+        }
+    };
+
+    let gcode = orca_gcode(&[("Generic PETG @System", "10")]);
+    let (status, print) = post_gcode(&app, "Vase.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let print = print["id"].as_str().unwrap().to_string();
+    let slot = format!("/prints/{print}/slots/1");
+
+    // A few rounds, to give a race more than one chance to show.
+    for round in 1..=3 {
+        // Assigned from everywhere at once, to either spool: one wins.
+        let assigns = (0..AT_ONCE)
+            .map(|i| {
+                let body = json!({ "spool_id": ids[i % 2], "remember": false });
+                (Method::PUT, slot.clone(), Some(body))
+            })
+            .collect();
+        let statuses = at_once(&app, assigns).await;
+        let won = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+        assert_eq!(won, 1, "{statuses:?}");
+        let (grams, prints) = state("print").await;
+        assert_eq!(grams, 1790.0, "round {round}");
+        assert_eq!(prints.len(), round, "{prints:?}");
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+        assert_eq!(p["slots"][0]["status"], "logged", "{p}");
+        // The slot points at the one event that took its grams.
+        let event = prints
+            .iter()
+            .find(|e| e["id"] == p["slots"][0]["weight_event_id"])
+            .unwrap_or_else(|| panic!("{p} {prints:?}"));
+        assert_eq!(event["delta_g"], -10.0);
+        assert_eq!(event["spool_id"], p["slots"][0]["spool_id"]);
+
+        // A slot that's taken stays as it is: no skipping, new grams or
+        // removing it from under its spool.
+        for body in [json!({ "skip": true }), json!({ "grams": 500 })] {
+            let (status, _) = call(&app, Method::PUT, &slot, Some(body)).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+        }
+
+        // Undone from everywhere at once: the grams come back once. An undo
+        // that arrives after the others finds nothing left to do.
+        let undos = (0..AT_ONCE)
+            .map(|_| (Method::POST, format!("{slot}/undo"), None))
+            .collect();
+        let statuses = at_once(&app, undos).await;
+        assert!(statuses.contains(&StatusCode::OK), "{statuses:?}");
+        let (grams, corrections) = state("correction").await;
+        assert_eq!(grams, 1800.0, "round {round}");
+        assert_eq!(corrections.len(), round, "{corrections:?}");
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+        assert_eq!(p["slots"][0]["status"], "pending", "{p}");
+        assert!(p["slots"][0]["spool_id"].is_null());
+    }
+
+    // The same for a print logged on a spool's card and undone from there:
+    // the second undo of its event isn't taken for a plain correction.
+    let weight = format!("/spools/{}/weight", ids[0]);
+    let (status, change) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "print", "delta_g": -25, "print_name": "Clip" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{change}");
+    let undo = json!({ "kind": "correction", "delta_g": 25, "undoes": change["event"]["id"] });
+    let undos = (0..AT_ONCE)
+        .map(|_| (Method::POST, weight.clone(), Some(undo.clone())))
+        .collect();
+    let statuses = at_once(&app, undos).await;
+    let won = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+    assert_eq!(won, 1, "{statuses:?}");
+    let (status, again) = call(&app, Method::POST, &weight, Some(undo)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    let (grams, corrections) = state("correction").await;
+    assert_eq!(grams, 1800.0);
+    assert_eq!(corrections.len(), 4, "{corrections:?}");
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert!(list.as_array().unwrap().iter().all(|p| p["name"] != "Clip"));
+
+    // A print that took nothing, from a spool that was already empty, can
+    // still be undone and deleted.
+    let (_, empty) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Grey", "#808080", 0.0)),
+    )
+    .await;
+    let empty = empty["id"].as_str().unwrap().to_string();
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &slot,
+        Some(json!({ "spool_id": empty, "remember": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{print}"), None).await;
+    assert!(status.is_success(), "{status}");
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{empty}"), None).await;
+    assert_eq!(s["remaining_weight_g"], 0.0);
 }
 
 #[tokio::test]
@@ -5265,6 +5555,125 @@ async fn backup_and_restore() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup reads every table as of one moment: what's written while it
+/// reads isn't in one table and missing from another.
+#[tokio::test]
+async fn a_backup_reads_one_moment() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let mut snapshot = pool.begin_snapshot().await.unwrap();
+    // Its first read, where every database has settled on the moment.
+    let users: i64 = snapshot
+        .scalar(q("SELECT count(*) FROM users"))
+        .await
+        .unwrap();
+    assert_eq!(users, 1);
+
+    // A spool added meanwhile, with its filament and its first weight event.
+    let (status, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Black", "#000000", 1000.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    for table in ["filaments", "spools", "spool_weight_events"] {
+        let count = q(format!("SELECT count(*) FROM {table}"));
+        let then: i64 = snapshot.scalar(count.clone()).await.unwrap();
+        assert_eq!(then, 0, "{table} as the backup sees it");
+        let now: i64 = pool.scalar(count).await.unwrap();
+        assert_eq!(now, 1, "{table} as it is");
+    }
+    drop(snapshot);
+
+    // And a whole backup made after it has all three.
+    let (uploads, dir) = (test_upload_dir(), test_upload_dir());
+    let file = rollcall::backup::create(&pool, &uploads, &dir)
+        .await
+        .unwrap();
+    assert!(file.size_bytes > 0);
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Every table and column of the live schema is in a backup, or is left
+/// out on purpose (`backup::NOT_BACKED_UP`), so a column added by a
+/// migration can't go missing from backups unnoticed. And the lists name
+/// nothing the schema doesn't have.
+#[tokio::test]
+async fn backups_cover_the_schema() {
+    use rollcall::backup::{NOT_BACKED_UP, TABLES};
+    use rollcall::db::{Backend, q};
+    use std::collections::BTreeSet;
+    let pool = test_db().await;
+    // The tables (not views) of this database and their columns. MySQL's
+    // generated columns, which only back its indexes, hold no data.
+    let sql = match pool.backend() {
+        Backend::Postgres => {
+            "SELECT c.table_name::text, c.column_name::text FROM information_schema.columns c \
+             JOIN information_schema.tables t \
+               ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
+             WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE'"
+        }
+        Backend::MySql => {
+            "SELECT CAST(c.table_name AS CHAR), CAST(c.column_name AS CHAR) \
+             FROM information_schema.columns c \
+             JOIN information_schema.tables t \
+               ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
+             WHERE c.table_schema = database() AND t.table_type = 'BASE TABLE' \
+               AND coalesce(c.generation_expression, '') = ''"
+        }
+        Backend::Sqlite => {
+            "SELECT m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
+             WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite!_%' ESCAPE '!'"
+        }
+    };
+    let live: Vec<(String, String)> = pool.all(q(sql)).await.unwrap();
+    let live: BTreeSet<(String, String)> = live
+        .into_iter()
+        .map(|(t, c)| (t.to_lowercase(), c.to_lowercase()))
+        .collect();
+    assert!(live.len() > 100, "{live:?}");
+
+    let listed: BTreeSet<(String, String)> = TABLES
+        .iter()
+        .flat_map(|t| t.columns.iter().map(|(c, _)| (t.name.into(), (*c).into())))
+        .collect();
+    // A whole table left out is `(table, "*")`; else one column of a table.
+    let left_out = |table: &str, column: &str| {
+        NOT_BACKED_UP
+            .iter()
+            .any(|(t, c)| *t == table && (*c == "*" || *c == column))
+    };
+
+    let missing: Vec<_> = live
+        .iter()
+        .filter(|(t, c)| !listed.contains(&(t.clone(), c.clone())) && !left_out(t, c))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "in the schema but not in backups: add them to TABLES in backup.rs, or to \
+         NOT_BACKED_UP with the reason: {missing:?}"
+    );
+    let gone: Vec<_> = listed.iter().filter(|x| !live.contains(*x)).collect();
+    assert!(gone.is_empty(), "in TABLES but not in the schema: {gone:?}");
+    for (table, column) in NOT_BACKED_UP {
+        let real = live
+            .iter()
+            .any(|(t, c)| t == table && (*column == "*" || c == column));
+        assert!(
+            real,
+            "NOT_BACKED_UP names {table}.{column}, which isn't there"
+        );
+        let both = listed
+            .iter()
+            .any(|(t, c)| t == table && (*column == "*" || c == column));
+        assert!(!both, "{table}.{column} is in TABLES and in NOT_BACKED_UP");
+    }
+}
+
 /// Only the newest backups are kept.
 #[tokio::test]
 async fn backups_are_pruned() {
@@ -5415,6 +5824,43 @@ async fn spools_csv_import_and_export() {
     let (_, list) = call(&app, Method::GET, "/spools", None).await;
     assert_eq!(list.as_array().unwrap().len(), 0);
 
+    // A row that reads well but that the database then refuses (more left
+    // than the spool holds) takes the rows before it back out with it, and
+    // the location the file named: still nothing added, and the line named.
+    let refused = "brand,material,color,location,spool_count,initial_weight_g,remaining_weight_g\n\
+        Polymaker,PLA,Black,Shelf 9,1,1000,900\n\
+        Polymaker,PLA,White,Shelf 9,1,1000,\n\
+        Esun,PETG,Blue,,2,1000,1500\n\
+        Esun,PETG,Green,,1,1000,\n";
+    let (status, body) = post_text(&app, "/spools/import", refused).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let msg = body["error"]["message"].as_str().unwrap();
+    assert!(
+        msg.contains("nothing was added") && msg.contains("Line 4"),
+        "{msg}"
+    );
+    let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
+    let (_, locations) = call(&app, Method::GET, "/locations", None).await;
+    assert_eq!(locations.as_array().unwrap().len(), 0, "{locations}");
+    let (_, filaments) = call(&app, Method::GET, "/filaments", None).await;
+    assert_eq!(filaments.as_array().unwrap().len(), 0, "{filaments}");
+
+    // A label code can't be on two rows, whatever its case.
+    let twice = "label_code,brand,material,color,initial_weight_g\n\
+        A-1,Polymaker,PLA,Black,1000\n\
+        B-2,Polymaker,PLA,White,1000\n\
+        a-1,Esun,PETG,Blue,1000\n";
+    let (status, body) = post_text(&app, "/spools/import", twice).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let msg = body["error"]["message"].as_str().unwrap();
+    assert!(
+        msg.contains("Line 4: label_code a-1 is also on line 2"),
+        "{msg}"
+    );
+    let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 0, "{list}");
+
     let (status, body) = post_text(&app, "/spools/import", "brand,colour\nX,Y\n").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(
@@ -5471,6 +5917,22 @@ async fn spools_csv_import_and_export() {
     let mut b: Vec<&str> = lines[1..].to_vec();
     b.sort();
     assert_eq!(a, b);
+
+    // Nor on a row and a spool you already have.
+    let labelled = "label_code,brand,material,color,initial_weight_g\nC-3,Esun,PETG,Red,1000\n";
+    let (status, body) = post_text(&app, "/spools/import", labelled).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let again = "label_code,brand,material,color,initial_weight_g\n\
+        D-4,Esun,PETG,Orange,1000\nc-3,Esun,PETG,Red,1000\n";
+    let (status, body) = post_text(&app, "/spools/import", again).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let msg = body["error"]["message"].as_str().unwrap();
+    assert!(
+        msg.contains("Line 3: label_code c-3 is already on"),
+        "{msg}"
+    );
+    let (_, list) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 5);
 
     // Text a spreadsheet would run as a formula is written with a ' in
     // front, and reads back as it was. Numbers aren't touched.
@@ -5653,6 +6115,18 @@ async fn custom_fields() {
     )
     .await;
     assert_eq!(ids(&l).len(), 0);
+    // Together with a search of several words.
+    for (words, found) in [("black%20bambu", 1), ("white%20bambu", 0)] {
+        let (status, l) = call(
+            &app,
+            Method::GET,
+            &format!("/spools?q={words}&field.{shop_id}=fair&field.{hours_id}=12.5"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{l}");
+        assert_eq!(ids(&l).len(), found, "{words}");
+    }
     let (status, _) = call(&app, Method::GET, "/spools?field.not-an-id=1", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
@@ -5838,6 +6312,20 @@ async fn live_updates() {
     assert!(next_change(&mut to_alice).await.is_some());
     assert_eq!(next_change(&mut to_bob).await, None);
     assert_eq!(next_change(&mut to_carol).await, None);
+
+    // The server shutting down ends every stream, so a page left open
+    // doesn't keep it up. One opened after that ends at once.
+    st.events.close();
+    let mut late = open_events(&alice).await;
+    for body in [&mut to_alice, &mut to_bob, &mut to_carol, &mut late] {
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while let Some(frame) = body.frame().await {
+                frame.unwrap();
+            }
+        })
+        .await;
+        assert!(ended.is_ok(), "a stream stayed open");
+    }
 }
 
 #[tokio::test]
@@ -6010,6 +6498,29 @@ async fn filament_catalog() {
     let long = "x".repeat(201);
     let (status, _) = call(&app, Method::GET, &format!("/catalog?q={long}"), None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(r["enabled"], true);
+
+    // Turned off, it says so with a normal answer rather than an error, so
+    // the page that asks on every load leaves nothing in the console.
+    let mut off = state(test_db().await);
+    off.catalog = Arc::new(
+        rollcall::catalog::Catalog::new(rollcall::config::CatalogConfig {
+            urls: Vec::new(),
+            cache: test_upload_dir().join("catalog.json.gz"),
+            spoolmandb_urls: Vec::new(),
+            spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+        })
+        .unwrap(),
+    );
+    let app = signed_in(off).await;
+    for uri in ["/catalog?limit=1", "/catalog?q=galaxy%20black"] {
+        let (status, r) = call(&app, Method::GET, uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{r}");
+        assert_eq!(
+            r,
+            json!({ "enabled": false, "results": [], "status": null, "sources": [] })
+        );
+    }
 }
 
 /// A download is kept, so the catalog works when no address answers.
@@ -7068,6 +7579,8 @@ mod sim_moonraker {
         pub jobs: Arc<Mutex<Vec<Value>>>,
         pub state: Arc<Mutex<String>>,
         pub gcode: Arc<Mutex<String>>,
+        /// How many of the next downloads fail.
+        pub down: Arc<Mutex<u32>>,
     }
 
     fn denied(h: &HeaderMap) -> Option<Response> {
@@ -7115,6 +7628,11 @@ mod sim_moonraker {
                     |State(p): State<Printer>, Path(path): Path<String>, h: HeaderMap| async move {
                         denied(&h).unwrap_or_else(|| {
                             if path == "parts/Clip 2.gcode" {
+                                let mut down = p.down.lock().unwrap();
+                                if *down > 0 {
+                                    *down -= 1;
+                                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                                }
                                 p.gcode.lock().unwrap().clone().into_response()
                             } else {
                                 StatusCode::NOT_FOUND.into_response()
@@ -7303,6 +7821,66 @@ async fn prints_from_a_klipper_printer() {
     assert_eq!(blue["remaining_weight_g"].as_f64(), Some(897.5));
     let (_, red) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
     assert_eq!(red["remaining_weight_g"].as_f64(), Some(888.0));
+    assert!(live.read().await.message.is_none());
+
+    // Its file can't be read for a moment: the print isn't given up on, and
+    // is logged, once, when the download works.
+    let clip = |id: &str| {
+        json!({"job_id": id, "filename": "parts/Clip 2.gcode", "exists": true,
+            "status": "completed", "filament_used": 1000.0,
+            "metadata": {"filament_total": 1000.0}})
+    };
+    *sim.down.lock().unwrap() = 2;
+    sim.jobs.lock().unwrap().insert(0, clip("000004"));
+    for _ in 0..100 {
+        if prints().await.as_array().unwrap().len() >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 3, "{list}");
+    assert_eq!(list[0]["name"], "Clip 2");
+    assert_eq!(list[0]["slots"][0]["status"], "logged");
+    assert_eq!(*sim.down.lock().unwrap(), 0);
+    let (_, red) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(red["remaining_weight_g"].as_f64(), Some(880.0));
+    assert!(live.read().await.message.is_none());
+    // It never works: after three tries the card says why, the print is
+    // left, and the one after it is logged all the same.
+    *sim.down.lock().unwrap() = 50;
+    sim.jobs.lock().unwrap().insert(0, clip("000005"));
+    for _ in 0..100 {
+        if live.read().await.message.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(*sim.down.lock().unwrap(), 47, "three tries, no more");
+    let message = live.read().await.message.clone().unwrap_or_default();
+    assert!(message.contains("Couldn't download"), "{message}");
+    assert_eq!(prints().await.as_array().unwrap().len(), 3);
+    *sim.down.lock().unwrap() = 0;
+    sim.jobs.lock().unwrap().insert(
+        0,
+        json!({"job_id": "000006", "filename": "Gear.gcode", "exists": true,
+            "status": "completed", "filament_used": 900.0,
+            "metadata": {"filament_weights": [3.0], "filament_total": 900.0}}),
+    );
+    for _ in 0..100 {
+        if prints().await.as_array().unwrap().len() >= 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
+    assert_eq!(list[0]["name"], "Gear");
+    let (_, red) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(red["remaining_weight_g"].as_f64(), Some(877.0));
     assert!(live.read().await.message.is_none());
     task.abort();
 
@@ -7846,6 +8424,23 @@ async fn power_costs_and_planned_filaments() {
     let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
     assert_eq!(p["duration_s"], 10800);
     assert_eq!(p["power_cost"], Value::Null);
+
+    // Two default printers can't break the prints list. PostgreSQL and
+    // SQLite refuse the second one outright; MySQL and MariaDB have no rule
+    // against it, so there it really happens here.
+    let (status, second) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "A1", "power_w": 100 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let _ = pool
+        .run(rollcall::db::q("UPDATE printers SET is_default = true"))
+        .await;
+    let (status, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
 }
 
 #[tokio::test]
@@ -8175,6 +8770,118 @@ async fn notifications_tell_once() {
     .await;
     st.notify.scan(me).await.unwrap();
     assert_eq!(got.lock().unwrap().len(), 3);
+
+    // A channel that's down holds the news back: it's told when it's back,
+    // once, and the channel isn't tried again on every check meanwhile.
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let flaky = {
+        let (up, hits, got) = (up.clone(), hits.clone(), got.clone());
+        let app = Router::new().route(
+            "/hook",
+            axum::routing::post(move |headers: HeaderMap, body: String| {
+                let (up, hits, got) = (up.clone(), hits.clone(), got.clone());
+                async move {
+                    hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if !up.load(std::sync::atomic::Ordering::SeqCst) {
+                        return StatusCode::BAD_GATEWAY;
+                    }
+                    let v = serde_json::from_str(&body).unwrap_or(Value::String(body));
+                    got.lock().unwrap().push((headers, v));
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}/hook")
+    };
+    let hit = || hits.load(std::sync::atomic::Ordering::SeqCst);
+    let (status, down) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Down", "url": flaky })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{down}");
+    let down = down["id"].as_str().unwrap().to_string();
+    let (_, second) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Teal", "#008080", 90.0)),
+    )
+    .await;
+    let second = second["id"].as_str().unwrap().to_string();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(hit(), 1, "tried");
+    assert_eq!(got.lock().unwrap().len(), 3, "and refused");
+    let (_, list) = call(&app, Method::GET, "/notifications/channels", None).await;
+    assert!(
+        list[1]["last_error"].as_str().unwrap().contains("502"),
+        "{list}"
+    );
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(hit(), 1, "left alone for a while after failing");
+    up.store(true, std::sync::atomic::Ordering::SeqCst);
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(hit(), 1, "still resting");
+    // A test that gets through ends the rest: the low spool is told now.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/notifications/channels/{down}/test"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    {
+        let got = got.lock().unwrap();
+        assert_eq!(hit(), 3, "the failure, the test, the low spool");
+        assert_eq!(got.len(), 5);
+        assert_eq!(got[4].1["event"], "low_stock");
+        assert_eq!(got[4].1["items"].as_array().unwrap().len(), 1);
+        assert_eq!(got[4].1["items"][0]["id"], second.as_str());
+    }
+    // Down again, then set to another address: tried there straight away.
+    up.store(false, std::sync::atomic::Ordering::SeqCst);
+    let (_, third) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Plum", "#8e4585", 80.0)),
+    )
+    .await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!((hit(), got.lock().unwrap().len()), (4, 5));
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/notifications/channels/{down}"),
+        Some(json!({ "kind": "webhook", "name": "Down", "url": url })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    {
+        let got = got.lock().unwrap();
+        assert_eq!((hit(), got.len()), (4, 6));
+        assert_eq!(got[5].1["items"][0]["id"], third["id"]);
+    }
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/notifications/channels/{down}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
     // A failing channel says why.
     let (_, dead) = call(
@@ -8709,6 +9416,29 @@ async fn taking_one_spool_out() {
     .await;
     assert_eq!(history[0]["delta_g"], -1000.0, "{history}");
     assert_eq!(history[0]["note"], "Took one spool out into its own entry");
+
+    // When the changes are refused, nothing is taken out: no stray entry,
+    // and the three are still together with their history as it was.
+    let refused = json!({
+        "filament_id": four["filament_id"], "status": "active", "initial_weight_g": 3000,
+        "tare_weight_g": 255, "currency": "U$D", "spool_count": 3
+    });
+    let (status, body) = call(&app, Method::PUT, &format!("/spools/{id}"), Some(refused)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (_, all) = call(&app, Method::GET, "/spools?include_empty=true", None).await;
+    assert_eq!(all.as_array().unwrap().len(), 2, "{all}");
+    let (_, rest) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(rest["spool_count"], 3, "{rest}");
+    assert_eq!(rest["status"], "sealed");
+    assert_eq!(rest["remaining_weight_g"], 3000.0);
+    let (_, after) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{id}/weight-events"),
+        None,
+    )
+    .await;
+    assert_eq!(after, history);
 
     // Take one out by hand: of an entry with one in use, that one goes, with
     // what's left of it, and the rest are sealed.
