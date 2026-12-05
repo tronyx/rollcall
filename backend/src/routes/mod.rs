@@ -238,11 +238,14 @@ fn panicked(panic: Box<dyn Any + Send + 'static>) -> Response {
         .or_else(|| panic.downcast_ref::<&str>().copied())
         .unwrap_or("something that isn't text");
     tracing::error!("a request handler panicked: {what}");
-    error_response(
+    let mut res = error_response(
         StatusCode::INTERNAL_SERVER_ERROR,
         "internal",
         "internal server error",
-    )
+    );
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
 }
 
 /// The API under `/api` and the web interface, both under `BASE_PATH`.
