@@ -142,7 +142,7 @@ pub async fn create_material(pool: &Db, m: &crate::models::NewMaterial) -> AppRe
         new.default_bed_temp_max_c = m.default_bed_temp_max_c;
     }
     new.dry_after_days = m.dry_after_days.or(new.dry_after_days);
-    insert_material(&mut tx, &new).await?;
+    insert_material(&mut tx, &new, false).await?;
     tx.commit().await?;
     get_material(pool, new.id).await
 }
@@ -185,16 +185,23 @@ async fn start_material(tx: &mut Tx, code: &str, family: Option<String>) -> AppR
     })
 }
 
-/// Saves a new material, unless another request just added the same code.
-async fn insert_material(tx: &mut Tx, m: &Material) -> AppResult<()> {
-    let sql = insert_ignore(
-        tx.backend(),
-        "INSERT INTO materials (id, code, display_name, family, density_g_cm3, \
+/// Saves a new material. With `or_keep`, another request having just added
+/// the same code is fine.
+async fn insert_material(tx: &mut Tx, m: &Material, or_keep: bool) -> AppResult<()> {
+    let insert = "INSERT INTO materials (id, code, display_name, family, density_g_cm3, \
          default_drying_temp_c, default_drying_time_min, is_abrasive, \
          default_nozzle_temp_min_c, default_nozzle_temp_max_c, default_bed_temp_min_c, \
          default_bed_temp_max_c, dry_after_days, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)",
-    );
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)";
+    // "Or keep" is for a material made on first use, where someone else may
+    // have just made the same one. A material an admin types in is a plain
+    // insert: MySQL and MariaDB turn a failed CHECK into a warning under
+    // INSERT IGNORE and skip the row, so a bad value would look like success.
+    let sql = if or_keep {
+        insert_ignore(tx.backend(), insert)
+    } else {
+        insert.to_string()
+    };
     tx.run(
         q(sql)
             .bind(m.id)
@@ -328,7 +335,7 @@ pub async fn material_id_by_code(tx: &mut Tx, code: &str) -> AppResult<Uuid> {
         return Ok(id);
     }
     let new = start_material(tx, &code, None).await?;
-    insert_material(tx, &new).await?;
+    insert_material(tx, &new, true).await?;
     Ok(tx.scalar(find()).await?)
 }
 
