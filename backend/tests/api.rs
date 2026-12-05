@@ -6284,6 +6284,8 @@ mod sim_moonraker {
         pub jobs: Arc<Mutex<Vec<Value>>>,
         pub state: Arc<Mutex<String>>,
         pub gcode: Arc<Mutex<String>>,
+        /// How many of the next downloads fail.
+        pub down: Arc<Mutex<u32>>,
     }
 
     fn denied(h: &HeaderMap) -> Option<Response> {
@@ -6331,6 +6333,11 @@ mod sim_moonraker {
                     |State(p): State<Printer>, Path(path): Path<String>, h: HeaderMap| async move {
                         denied(&h).unwrap_or_else(|| {
                             if path == "parts/Clip 2.gcode" {
+                                let mut down = p.down.lock().unwrap();
+                                if *down > 0 {
+                                    *down -= 1;
+                                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                                }
                                 p.gcode.lock().unwrap().clone().into_response()
                             } else {
                                 StatusCode::NOT_FOUND.into_response()
@@ -6519,6 +6526,66 @@ async fn prints_from_a_klipper_printer() {
     assert_eq!(blue["remaining_weight_g"].as_f64(), Some(897.5));
     let (_, red) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
     assert_eq!(red["remaining_weight_g"].as_f64(), Some(888.0));
+    assert!(live.read().await.message.is_none());
+
+    // Its file can't be read for a moment: the print isn't given up on, and
+    // is logged, once, when the download works.
+    let clip = |id: &str| {
+        json!({"job_id": id, "filename": "parts/Clip 2.gcode", "exists": true,
+            "status": "completed", "filament_used": 1000.0,
+            "metadata": {"filament_total": 1000.0}})
+    };
+    *sim.down.lock().unwrap() = 2;
+    sim.jobs.lock().unwrap().insert(0, clip("000004"));
+    for _ in 0..100 {
+        if prints().await.as_array().unwrap().len() >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 3, "{list}");
+    assert_eq!(list[0]["name"], "Clip 2");
+    assert_eq!(list[0]["slots"][0]["status"], "logged");
+    assert_eq!(*sim.down.lock().unwrap(), 0);
+    let (_, red) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(red["remaining_weight_g"].as_f64(), Some(880.0));
+    assert!(live.read().await.message.is_none());
+    // It never works: after three tries the card says why, the print is
+    // left, and the one after it is logged all the same.
+    *sim.down.lock().unwrap() = 50;
+    sim.jobs.lock().unwrap().insert(0, clip("000005"));
+    for _ in 0..100 {
+        if live.read().await.message.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(*sim.down.lock().unwrap(), 47, "three tries, no more");
+    let message = live.read().await.message.clone().unwrap_or_default();
+    assert!(message.contains("Couldn't download"), "{message}");
+    assert_eq!(prints().await.as_array().unwrap().len(), 3);
+    *sim.down.lock().unwrap() = 0;
+    sim.jobs.lock().unwrap().insert(
+        0,
+        json!({"job_id": "000006", "filename": "Gear.gcode", "exists": true,
+            "status": "completed", "filament_used": 900.0,
+            "metadata": {"filament_weights": [3.0], "filament_total": 900.0}}),
+    );
+    for _ in 0..100 {
+        if prints().await.as_array().unwrap().len() >= 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
+    assert_eq!(list[0]["name"], "Gear");
+    let (_, red) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(red["remaining_weight_g"].as_f64(), Some(877.0));
     assert!(live.read().await.message.is_none());
     task.abort();
 

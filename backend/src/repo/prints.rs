@@ -267,12 +267,6 @@ pub async fn create_from_printer(
     finished: bool,
 ) -> AppResult<(Print, bool)> {
     let fingerprint = format!("printer:{printer_id}:{job}");
-    // The printer read its own file, so its record wins over a slice of
-    // the same print waiting here.
-    if let Some(slice) = waiting_slice(pool, me, name).await? {
-        pool.run(q("DELETE FROM prints WHERE id = $1").bind(slice))
-            .await?;
-    }
     let outcome = if finished {
         PrintOutcome::Success
     } else {
@@ -300,6 +294,14 @@ pub async fn create_from_printer(
     )
     .await?;
     if created.1 {
+        // The printer read its own file, so its record wins over a slice of
+        // the same print waiting here. Taken away once the record is there,
+        // and only then: asked again for the same job (a printer connection
+        // tries again after a failure), no other slice goes.
+        if let Some(slice) = waiting_slice(pool, me, name).await? {
+            pool.run(q("DELETE FROM prints WHERE id = $1").bind(slice))
+                .await?;
+        }
         let from = match &created.0.printer_name {
             Some(n) => format!("from {n}"),
             None => "from the printer".into(),
