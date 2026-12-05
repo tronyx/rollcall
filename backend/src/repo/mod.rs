@@ -29,6 +29,12 @@ pub mod stats;
 pub mod storage;
 pub mod tuned;
 
+/// Asks the database for nothing, to learn whether it answers: for the
+/// health check.
+pub async fn ping(pool: &crate::db::Db) -> Result<(), sqlx::Error> {
+    pool.run(crate::db::q("SELECT 1")).await.map(|_| ())
+}
+
 /// Turns user text into a lowercase `LIKE` pattern for [`crate::db::ilike`],
 /// escaping the wildcards it contains with `!`.
 pub(crate) fn contains_pattern(input: &str) -> Option<String> {

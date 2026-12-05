@@ -146,9 +146,9 @@ const HEALTH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// database, and a 503 when the database doesn't answer in time, so a
 /// container whose database is gone shows as unhealthy.
 async fn health(axum::extract::State(s): axum::extract::State<AppState>) -> Response {
-    let asked = tokio::time::timeout(HEALTH_WAIT, s.pool.run(crate::db::q("SELECT 1"))).await;
+    let asked = tokio::time::timeout(HEALTH_WAIT, crate::repo::ping(&s.pool)).await;
     let problem = match asked {
-        Ok(Ok(_)) => return Json(json!({ "status": "ok" })).into_response(),
+        Ok(Ok(())) => return Json(json!({ "status": "ok" })).into_response(),
         Ok(Err(e)) => e.to_string(),
         Err(_) => format!("no answer in {} s", HEALTH_WAIT.as_secs()),
     };
