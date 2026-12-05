@@ -785,7 +785,18 @@
 													checked={remember[k] ?? true}
 													onchange={(e) => (remember[k] = e.currentTarget.checked)}
 												/>
-												Next time, use this spool's filament for “{s.profile_name}” by itself
+												{#if s.color_hex}
+													<span>
+														Next time “{s.profile_name}” prints in this color{' '}
+														<span
+															class="inline-block size-3 rounded-full align-[-1px] ring-1 ring-slate-300 dark:ring-slate-600"
+															style:background-color={s.color_hex}
+															aria-hidden="true"
+														></span>, take it from this spool's filament by itself
+													</span>
+												{:else}
+													Next time, use this spool's filament for “{s.profile_name}” by itself
+												{/if}
 											</label>
 										{/if}
 									{:else}

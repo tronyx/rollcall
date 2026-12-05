@@ -163,7 +163,7 @@ async fn insert(
     for s in &sliced.slots {
         let spool = match (spools.get(&s.slot), &s.profile) {
             (Some(id), _) => Some(*id),
-            (None, Some(profile)) => match_spool(pool, me, profile).await?,
+            (None, Some(profile)) => match_spool(pool, me, profile, s.color_hex.as_deref()).await?,
             (None, None) => None,
         };
         if let Some(spool_id) = spool {
@@ -255,14 +255,25 @@ fn fingerprint(name: &str, p: &SlicedPrint) -> String {
 /// The spool a slicer preset prints from: the one active (or drying) spool of
 /// its filament, or failing that its one sealed spool. None when it's unclear.
 /// Only your presets, and spools you can change, count.
-pub async fn match_spool(pool: &Db, me: Uuid, profile: &str) -> AppResult<Option<Uuid>> {
-    let rows: Vec<(Uuid, SpoolStatus)> = pool
+///
+/// With the print's color for that filament, the preset as remembered in that
+/// color comes first. Failing that, a preset remembered for any color only
+/// picks a spool of that color, so one preset used for many colors never takes
+/// from the wrong one.
+pub async fn match_spool(
+    pool: &Db,
+    me: Uuid,
+    profile: &str,
+    color: Option<&str>,
+) -> AppResult<Option<Uuid>> {
+    let rows: Vec<(String, Option<String>, Uuid, SpoolStatus)> = pool
         .all(
             q(format!(
                 r#"
-        SELECT s.id, s.status
+        SELECT sp.color_hex, f.color_hex, s.id, s.status
         FROM slicer_profiles sp
         JOIN spools s ON s.filament_id = sp.filament_id
+        JOIN filaments f ON f.id = s.filament_id
         WHERE sp.owner_id = $2 AND sp.name = $1 AND s.status IN ('active', 'drying', 'sealed')
           AND {} IN ('owner', 'edit')
         "#,
@@ -272,12 +283,34 @@ pub async fn match_spool(pool: &Db, me: Uuid, profile: &str) -> AppResult<Option
             .bind(me),
         )
         .await?;
-    let open: Vec<Uuid> = rows
+    let candidates: Vec<(Uuid, SpoolStatus)> = match color.and_then(crate::gcode::hex_color) {
+        Some(color) => {
+            // The preset remembered in this color wins; one remembered for
+            // any color (exported from Rollcall) needs a spool of this color.
+            let in_color: Vec<_> = rows
+                .iter()
+                .filter(|r| !r.0.is_empty() && same_color(&r.0, &color))
+                .map(|r| (r.2, r.3))
+                .collect();
+            if in_color.is_empty() {
+                rows.iter()
+                    .filter(|r| {
+                        r.0.is_empty() && r.1.as_deref().is_some_and(|c| same_color(c, &color))
+                    })
+                    .map(|r| (r.2, r.3))
+                    .collect()
+            } else {
+                in_color
+            }
+        }
+        None => rows.iter().map(|r| (r.2, r.3)).collect(),
+    };
+    let open: Vec<Uuid> = candidates
         .iter()
         .filter(|r| r.1 != SpoolStatus::Sealed)
         .map(|r| r.0)
         .collect();
-    let sealed: Vec<Uuid> = rows
+    let sealed: Vec<Uuid> = candidates
         .iter()
         .filter(|r| r.1 == SpoolStatus::Sealed)
         .map(|r| r.0)
@@ -287,6 +320,27 @@ pub async fn match_spool(pool: &Db, me: Uuid, profile: &str) -> AppResult<Option
         ([], [one]) => Some(*one),
         _ => None,
     })
+}
+
+/// How far apart two colors can be and still count as the same: a slicer's
+/// "Bambu Green" and the catalog's differ by a few steps at most, while
+/// neighbouring colors in a range (Bambu Green, Mistletoe Green) are further.
+const SAME_COLOR: i32 = 40;
+
+/// Whether two `#RRGGBB` colors are the same, give or take [`SAME_COLOR`].
+pub(crate) fn same_color(a: &str, b: &str) -> bool {
+    let rgb = |c: &str| -> Option<[i32; 3]> {
+        let h = crate::gcode::hex_color(c)?;
+        let v = |i: usize| i32::from_str_radix(&h[i..i + 2], 16).ok();
+        Some([v(1)?, v(3)?, v(5)?])
+    };
+    match (rgb(a), rgb(b)) {
+        (Some(a), Some(b)) => {
+            let d: i32 = a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum();
+            d <= SAME_COLOR * SAME_COLOR
+        }
+        _ => false,
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -381,25 +435,7 @@ pub async fn assign(
         (Some(spool_id), false) => {
             log_slot(pool, me, print_id, slot, spool_id, "Logged from the slicer").await?;
             if body.remember.unwrap_or(true) {
-                let sql = upsert(
-                    pool.backend(),
-                    "INSERT INTO slicer_profiles (name, filament_id, owner_id, updated_at) \
-                     SELECT ps.profile_name, s.filament_id, $4, $5 \
-                     FROM print_slots ps, spools s \
-                     WHERE ps.print_id = $1 AND ps.slot = $2 AND s.id = $3 \
-                       AND ps.profile_name IS NOT NULL",
-                    "owner_id, name",
-                    &["filament_id", "updated_at"],
-                );
-                pool.run(
-                    q(sql)
-                        .bind(print_id)
-                        .bind(slot)
-                        .bind(spool_id)
-                        .bind(me)
-                        .bind(now()),
-                )
-                .await?;
+                remember_preset(pool, me, print_id, slot, spool_id).await?;
             }
         }
         (None, true) => {
@@ -423,6 +459,51 @@ pub async fn assign(
         }
     }
     get(pool, me, print_id).await
+}
+
+/// Remembers that the slot's slicer preset, in the slot's color, is the
+/// filament of `spool_id`, so the next print with it is logged by itself.
+async fn remember_preset(
+    pool: &Db,
+    me: Uuid,
+    print_id: Uuid,
+    slot: i16,
+    spool_id: Uuid,
+) -> AppResult<()> {
+    let row: Option<(Option<String>, Option<String>, Uuid)> = pool
+        .opt(
+            q("SELECT ps.profile_name, ps.color_hex, s.filament_id \
+               FROM print_slots ps, spools s \
+               WHERE ps.print_id = $1 AND ps.slot = $2 AND s.id = $3")
+            .bind(print_id)
+            .bind(slot)
+            .bind(spool_id),
+        )
+        .await?;
+    let Some((Some(name), color, filament_id)) = row else {
+        return Ok(());
+    };
+    let color = color
+        .as_deref()
+        .and_then(crate::gcode::hex_color)
+        .unwrap_or_default();
+    let sql = upsert(
+        pool.backend(),
+        "INSERT INTO slicer_profiles (name, color_hex, filament_id, owner_id, updated_at) \
+         VALUES ($1, $2, $3, $4, $5)",
+        "owner_id, name, color_hex",
+        &["filament_id", "updated_at"],
+    );
+    pool.run(
+        q(sql)
+            .bind(name)
+            .bind(color)
+            .bind(filament_id)
+            .bind(me)
+            .bind(now()),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Sets the grams of a slot not logged yet, such as one a printer reported
@@ -886,12 +967,15 @@ async fn load(
         r#"
         SELECT ps.print_id, ps.slot, ps.grams, ps.profile_name, ps.filament_type, ps.color_hex,
                ps.status, ps.spool_id, ps.weight_event_id,
-               sp.filament_id AS profile_filament_id,
+               COALESCE(spc.filament_id, spa.filament_id) AS profile_filament_id,
                s.label_code, b.name AS brand_name, m.code AS material_code,
                f.product_name, f.color_name, f.color_hex AS spool_color_hex,
                s.remaining_weight_g, s.initial_weight_g, s.purchase_price, s.currency
         FROM print_slots ps
-        LEFT JOIN slicer_profiles sp ON sp.name = ps.profile_name AND sp.owner_id = $1
+        LEFT JOIN slicer_profiles spc ON spc.name = ps.profile_name AND spc.owner_id = $1
+                                     AND spc.color_hex <> '' AND spc.color_hex = ps.color_hex
+        LEFT JOIN slicer_profiles spa ON spa.name = ps.profile_name AND spa.owner_id = $1
+                                     AND spa.color_hex = ''
         LEFT JOIN spools s    ON s.id = ps.spool_id
         LEFT JOIN filaments f ON f.id = s.filament_id
         LEFT JOIN brands b    ON b.id = f.brand_id
@@ -991,15 +1075,16 @@ pub async fn save_profile(pool: &Db, me: Uuid, p: &SlicerProfile) -> AppResult<S
     super::filaments::access(pool, me, p.filament_id).await?;
     let sql = upsert(
         pool.backend(),
-        "INSERT INTO slicer_profiles (name, filament_id, owner_id, updated_at) \
-         VALUES ($1, $2, $3, $4)",
-        "owner_id, name",
+        "INSERT INTO slicer_profiles (name, color_hex, filament_id, owner_id, updated_at) \
+         VALUES ($1, '', $2, $3, $4)",
+        "owner_id, name, color_hex",
         &["filament_id", "updated_at"],
     );
     pool.run(q(sql).bind(name).bind(p.filament_id).bind(me).bind(now()))
         .await?;
     Ok(SlicerProfile {
         name: name.to_string(),
+        color_hex: String::new(),
         filament_id: p.filament_id,
     })
 }
@@ -1012,9 +1097,9 @@ pub async fn profiles(
     Ok(pool
         .all(
             q(r#"
-        SELECT name, filament_id FROM slicer_profiles
+        SELECT name, color_hex, filament_id FROM slicer_profiles
         WHERE owner_id = $2 AND ($1 IS NULL OR filament_id = $1)
-        ORDER BY name
+        ORDER BY name, color_hex
         "#)
             .bind(filament_id)
             .bind(me),
@@ -1039,6 +1124,17 @@ pub async fn delete_profile(pool: &Db, me: Uuid, name: &str) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use rust_decimal_macros::dec;
+
+    #[test]
+    fn same_color() {
+        use super::same_color;
+        assert!(same_color("#00AE42", "#00ae42"));
+        assert!(same_color("#00AE42", "#05B048FF"));
+        // Bambu Green and Mistletoe Green, black and charcoal: different.
+        assert!(!same_color("#00AE42", "#3F8E43"));
+        assert!(!same_color("#000000", "#3E3E3E"));
+        assert!(!same_color("#000000", ""));
+    }
 
     #[test]
     fn slot_cost() {

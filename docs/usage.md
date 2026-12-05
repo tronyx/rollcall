@@ -368,13 +368,28 @@ Things to know:
    ```
 
    On Windows, use the full path to `python.exe`. Save the process preset so every print uses it. Instead of `--token`, you can set the `ROLLCALL_TOKEN` environment variable.
-4. Tell Rollcall which filament each slicer preset is. Either [export the preset](#-export-to-your-slicer) from Rollcall and use it in the slicer, or pick the spool on the **Prints** page the first time a preset shows up. Rollcall remembers it after that.
+4. Tell Rollcall which filament each slicer preset is. Either [export the preset](#-export-to-your-slicer) from Rollcall and use it in the slicer, or pick the spool on the **Prints** page the first time a preset shows up in a color. Rollcall remembers it after that, as [below](#-how-rollcall-picks-the-spool).
 
 The script sends only the slicer's comment lines, a few kilobytes, and never changes the G-code. If Rollcall can't be reached, the script says so and lets the slicer finish the export.
 
+### 🎯 How Rollcall picks the spool
+
+The G-code names the slicer's filament preset for each filament, such as `Bambu PLA Basic @BBL X2D 0.4 nozzle`, and the color you gave it in the slicer. Many people use one preset for every color of a filament, so Rollcall remembers a preset **per color**.
+
+When you pick the spool for a filament on the **Prints** page, the box **Next time "…" prints in this color, take it from this spool's filament by itself** is ticked. Rollcall then remembers that the preset, in that color, is that spool's filament. Pick a Bambu Green spool for a green print and a Black spool for a black one, and the same preset now stands for each, by color.
+
+On the next print, for each filament:
+
+1. Rollcall looks for the preset remembered in the print's color. A color counts as the same when it's within a few shades, so a slicer's `#00AE42` matches a spool saved as `#00AF43`, but Bambu Green doesn't match Mistletoe Green.
+2. Failing that, a preset you [exported from Rollcall](#-export-to-your-slicer) counts for any color, but only takes from a spool of the print's color.
+3. If that filament has exactly one open spool (active or drying), or no open spool and exactly one sealed one, the grams come off it by themselves.
+4. Otherwise, such as a color it hasn't seen, or two open spools of that filament, the print waits under **Needs a spool** for you to pick.
+
+Untick the box for a one-off, such as a spool you're trying once, so the next print in that color still asks. To change what a preset and color mean, pick another spool with the box ticked. `GET /api/slicer-profiles` lists what Rollcall remembers, with each one's `color_hex` (empty for any color), and `DELETE /api/slicer-profiles/{name}` forgets a preset in every color.
+
 ### What Rollcall does with a print
 
-- For each filament the print uses, Rollcall looks up the slicer preset. If its filament has exactly one open spool (active or drying), or no open spool and exactly one sealed one, the grams are taken from that spool, as a **print** in its weight history.
+- For each filament the print uses, Rollcall looks up the slicer preset in the print's color, [as above](#-how-rollcall-picks-the-spool). If that gives one spool, the grams are taken from it, as a **print** in its weight history.
 - Otherwise the print waits under **Needs a spool**, and the dashboard says how many prints are waiting. Pick the spool, or **Skip** a filament you didn't use. The list puts the likeliest spools first: the preset's filament, then the same material, then the closest color.
 - **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took. The slicer runs the script when you export or send, so use this for a print you didn't make.
 - The same upload twice within 10 minutes counts once. A connected printer's prints show which printer they came from.
@@ -633,7 +648,7 @@ The web interface uses a JSON API under `/api`. The main endpoints are:
 | `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body |
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, and `grams` for one that has none yet) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome", "duration_s" }`, where `outcome` is `success` or `failed` and `duration_s` (seconds; left out, it stays) how long it ran. Prints have `duration_s`, `power_cost` and `power_currency` |
 | `POST /api/prints/{id}/again` | Log a print once more, from the same spools |
-| `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is |
+| `GET`, `PUT /api/slicer-profiles`; `DELETE /api/slicer-profiles/{name}` | Which Rollcall filament each slicer preset is, in each color (`color_hex`, empty for any color) |
 | `GET /api/stats` | Dashboard numbers |
 | `POST /api/mcp` | The MCP server for AI assistants (Streamable HTTP, JSON-RPC). `GET`, `PUT /api/mcp/settings` with `{ "write" }` turns changes on or off |
 | `POST /api/spools/scale` | A scale's reading: `{ "spool", "tag_uid", "weight_g" }`. See [a scale](#%EF%B8%8F-a-scale-that-reads-nfc-tags) |
