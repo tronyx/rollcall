@@ -1,4 +1,5 @@
-import type { Spool, SpoolFilter } from '#lib/api/types.ts';
+import type { Finish, Spool, SpoolFilter } from '#lib/api/types.ts';
+import { FINISHES } from './finish.ts';
 
 /** How the dashboard orders spools. `default` is the server's order. */
 export type SpoolSort = 'default' | 'remaining' | 'recent' | 'color';
@@ -75,6 +76,8 @@ export function fromParams(p: { get(name: string): string | null }): {
 		if (v) filter[k] = v;
 	}
 	for (const k of FLAGS) if (p.get(k) === '1') filter[k] = true;
+	const finish = p.get('finish');
+	if (FINISHES.some((f) => f.value === finish)) filter.finish = finish as Finish;
 	const s = p.get('sort');
 	const sort = SORTS.some((x) => x.value === s) ? (s as SpoolSort) : 'default';
 	const h = p.get('hue');
@@ -89,6 +92,7 @@ export function toParams(filter: SpoolFilter, sort: SpoolSort, hue: ColorFamily 
 		const v = filter[k]?.trim();
 		if (v) p.set(k, v);
 	}
+	if (filter.finish) p.set('finish', filter.finish);
 	for (const k of FLAGS) if (filter[k]) p.set(k, '1');
 	if (hue) p.set('hue', hue);
 	if (sort !== 'default') p.set('sort', sort);
@@ -129,6 +133,7 @@ export function filtering(f: SpoolFilter): boolean {
 		f.brand_id ||
 		f.location_id ||
 		f.color?.trim() ||
+		f.finish ||
 		f.status ||
 		f.low_stock ||
 		f.favorite ||

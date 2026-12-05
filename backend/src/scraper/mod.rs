@@ -42,24 +42,6 @@ use std::{
 };
 use url::Url;
 
-const MATERIAL_CODES: &[&str] = &[
-    "PLA",
-    "PLA+",
-    "PLA-SILK",
-    "PLA-MATTE",
-    "PLA-CF",
-    "PETG",
-    "PETG-CF",
-    "ABS",
-    "ASA",
-    "TPU",
-    "PA",
-    "PA-CF",
-    "PC",
-    "HIPS",
-    "PVA",
-];
-
 #[derive(Debug, Serialize)]
 pub struct ParseResult {
     pub url: String,
@@ -93,10 +75,17 @@ pub enum Ai {
 }
 
 impl Ai {
-    pub async fn extract(&self, url: &str, page_text: &str) -> anyhow::Result<Draft> {
+    /// Reads a page's text. `materials` are the codes on the list, which
+    /// the model is asked to answer with where one fits.
+    pub async fn extract(
+        &self,
+        url: &str,
+        page_text: &str,
+        materials: &[String],
+    ) -> anyhow::Result<Draft> {
         match self {
-            Ai::Claude(c) => c.extract(url, page_text).await,
-            Ai::Local(l) => l.extract(url, page_text).await,
+            Ai::Claude(c) => c.extract(url, page_text, materials).await,
+            Ai::Local(l) => l.extract(url, page_text, materials).await,
         }
     }
 }
@@ -189,7 +178,9 @@ impl ScraperService {
         self.env_llm.is_some()
     }
 
-    pub async fn parse(&self, raw_url: &str) -> AppResult<ParseResult> {
+    /// Reads a product page into a draft. `materials` are the codes on the
+    /// list: a material the page names is one of them when it can be.
+    pub async fn parse(&self, raw_url: &str, materials: &[String]) -> AppResult<ParseResult> {
         let url = Url::parse(raw_url.trim())
             .map_err(|_| AppError::BadRequest("that doesn't look like a valid URL".into()))?;
         let target = fetch::validate_target(&url, self.cfg.allow_private_hosts)
@@ -260,7 +251,7 @@ impl ScraperService {
             && !page_text.trim().is_empty()
         {
             let text = truncate(&page_text, llm::MAX_PAGE_CHARS);
-            match llm.extract(final_url.as_str(), text).await {
+            match llm.extract(final_url.as_str(), text, materials).await {
                 Ok(layer) => draft.fill_from(layer, FieldSource::Llm, &mut sources),
                 Err(e) => {
                     tracing::warn!(error = %e, "LLM extraction failed");
@@ -273,7 +264,7 @@ impl ScraperService {
         if final_url != url {
             draft.fill_from(url_layer(&url), FieldSource::Url, &mut sources);
         }
-        finalize(&mut draft, &mut sources);
+        finalize(&mut draft, &mut sources, materials);
 
         let missing = draft.missing();
         let complete = draft.has_essentials();
@@ -383,7 +374,7 @@ pub fn extract_offline(url: &Url, html: &str) -> (Draft, BTreeMap<String, FieldS
         d.fill_from(l, s, &mut src);
     }
     d.fill_from(url_layer(url), FieldSource::Url, &mut src);
-    finalize(&mut d, &mut src);
+    finalize(&mut d, &mut src, &[]);
     (d, src)
 }
 
@@ -418,21 +409,22 @@ fn url_layer(url: &Url) -> Draft {
     }
 }
 
-/// Normalization and derived fields after all extractors ran.
-fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>) {
+/// Normalization and derived fields after all extractors ran. `materials`
+/// are the codes on the list.
+fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, materials: &[String]) {
     d.sanitize();
     if let Some(b) = d.brand_name.take() {
         let b = brands::canonicalize(&b);
         d.brand_name = (!b.is_empty()).then_some(b);
     }
-    // Structured sources sometimes give "Polylactic Acid (PLA)"; reduce to a known code.
+    // A code on the list stays. Structured sources sometimes give
+    // "Polylactic Acid (PLA)", which is read for the material it means, and
+    // a short code the list doesn't have ("PEKK") is kept, to be added to
+    // the list when the spool is saved.
     if let Some(code) = d.material_code.take() {
-        let upper = code.trim().to_ascii_uppercase();
-        d.material_code = if MATERIAL_CODES.contains(&upper.as_str()) {
-            Some(upper)
-        } else {
-            heuristics::detect_material(&code).map(String::from)
-        };
+        d.material_code = crate::materials::normalize_code(&code)
+            .filter(|c| materials.contains(c))
+            .or_else(|| crate::materials::from_text(&code));
     }
     if d.color_hex.is_none()
         && let Some(hex) = d.color_name.as_deref().and_then(colors::hex_for)
@@ -466,6 +458,18 @@ fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>) {
     if let Some(c) = d.currency.take() {
         let c = c.trim().to_ascii_uppercase();
         d.currency = (c.len() == 3 && c.chars().all(|ch| ch.is_ascii_alphabetic())).then_some(c);
+    }
+    // The finish the names give away ("Silk Gold"), for the person to check.
+    d.finish = crate::models::Finish::guess(
+        d.material_code.as_deref().unwrap_or_default(),
+        &[
+            d.title.as_deref(),
+            d.product_name.as_deref(),
+            d.color_name.as_deref(),
+        ],
+    );
+    if d.finish.is_some() {
+        sources.insert("finish".into(), FieldSource::Derived);
     }
 }
 
@@ -560,5 +564,58 @@ mod tests {
         assert_eq!(d.brand_name.as_deref(), Some("Bambu Lab"));
         assert_eq!(d.material_code.as_deref(), Some("PETG"));
         assert_eq!(d.color_name.as_deref(), Some("Black"));
+    }
+
+    /// A material and a finish, as the extractors might have left them.
+    fn finalized(material: &str, title: &str, known: &[&str]) -> Draft {
+        let mut d = Draft {
+            material_code: Some(material.into()),
+            title: Some(title.into()),
+            ..Default::default()
+        };
+        let known: Vec<String> = known.iter().map(|c| c.to_string()).collect();
+        finalize(&mut d, &mut BTreeMap::new(), &known);
+        d
+    }
+
+    #[test]
+    fn materials_are_read_against_the_list() {
+        for (text, known, code) in [
+            // A code on the list stays, however it's written.
+            ("pctg", &["PLA", "PCTG"][..], Some("PCTG")),
+            ("My Blend", &["MY-BLEND"], Some("MY-BLEND")),
+            // Words are read for the material they mean.
+            ("Polylactic Acid (PLA)", &["PLA"], Some("PLA")),
+            ("Silk PLA", &[], Some("PLA-SILK")),
+            // A short code the list doesn't have is kept, to be added.
+            ("PEKK", &["PLA"], Some("PEKK")),
+            ("PA6-CF", &[], Some("PA6-CF")),
+            // Nothing a material could be.
+            ("High quality 3D printing filament", &["PLA"], None),
+        ] {
+            let d = finalized(text, "A spool", known);
+            assert_eq!(d.material_code.as_deref(), code, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_finish_comes_from_the_names() {
+        use crate::models::Finish;
+        let d = finalized("PLA", "eSUN Silk PLA Gold 1kg", &[]);
+        assert_eq!(d.finish, Some(Finish::Silk));
+        let d = finalized("PETG-CF", "Bambu PETG-CF Black", &[]);
+        assert_eq!(d.finish, Some(Finish::Carbon));
+        let mut sources = BTreeMap::new();
+        let mut d = Draft {
+            color_name: Some("Galaxy Black".into()),
+            ..Default::default()
+        };
+        finalize(&mut d, &mut sources, &[]);
+        assert_eq!(d.finish, Some(Finish::Sparkle));
+        assert_eq!(sources.get("finish"), Some(&FieldSource::Derived));
+        // Nothing says, so nothing is guessed, and it isn't "missing".
+        let d = finalized("PLA", "HATCHBOX PLA Black", &[]);
+        assert_eq!(d.finish, None);
+        assert!(!d.missing().contains(&"finish"));
     }
 }

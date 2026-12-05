@@ -36,6 +36,7 @@ import type {
 	ShareAccess,
 	Material,
 	MaterialDefaults,
+	NewMaterial,
 	KnownSpool,
 	NewReusableSpool,
 	ReusableSpool,
@@ -287,6 +288,10 @@ export const api = {
 	deleteReusableSpool: (id: string) => request<void>('DELETE', `/reusable-spools/${id}`),
 	updateMaterial: (id: string, body: MaterialDefaults) =>
 		request<Material>('PUT', `/materials/${id}`, body),
+	/** Admins: a material by its code. Anyone also adds one by saving a filament of it. */
+	createMaterial: (body: NewMaterial) => request<Material>('POST', '/materials', body),
+	/** Admins: only a material no filament is of. */
+	deleteMaterial: (id: string) => request<void>('DELETE', `/materials/${id}`),
 	locations: () => request<Location[]>('GET', '/locations'),
 	activity: (q: { before?: string; spool_id?: string; limit?: number } = {}) => {
 		const p = new URLSearchParams();

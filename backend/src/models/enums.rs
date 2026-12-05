@@ -40,6 +40,51 @@ pub enum SpecSource {
     Llm,
 }
 
+/// How a filament looks once printed, which the swatch draws. A filament
+/// without one (`None`) is drawn plain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Finish {
+    Matte,
+    /// The usual shine of a basic filament.
+    Glossy,
+    Silk,
+    /// See-through, clear ones included.
+    Translucent,
+    /// Glitter, galaxy and the like.
+    Sparkle,
+    /// Glows in the dark.
+    Glow,
+    Marble,
+    Wood,
+    /// The look of carbon fibre.
+    Carbon,
+}
+
+impl Finish {
+    pub const ALL: [Finish; 9] = [
+        Finish::Matte,
+        Finish::Glossy,
+        Finish::Silk,
+        Finish::Translucent,
+        Finish::Sparkle,
+        Finish::Glow,
+        Finish::Marble,
+        Finish::Wood,
+        Finish::Carbon,
+    ];
+}
+
+/// How a filament of several colors carries them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MultiColor {
+    /// Side by side along the whole strand (dual and tri-color filament).
+    Coextruded,
+    /// One after another along the spool (gradient and rainbow filament).
+    Gradient,
+}
+
 /// How a spool (or a piece of equipment) was acquired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -116,6 +161,8 @@ crate::text_enum!(SpoolStatus { Sealed => "sealed", Active => "active", Drying =
 crate::text_enum!(WeightEventKind { Initial => "initial", Print => "print", QuickAdjust => "quick_adjust", WeighIn => "weigh_in", Correction => "correction" });
 crate::text_enum!(LocationKind { DryBox => "dry_box", AmsSlot => "ams_slot", Printer => "printer", Dryer => "dryer", Shelf => "shelf", Other => "other" });
 crate::text_enum!(SpecSource { Manual => "manual", Scraped => "scraped", Llm => "llm" });
+crate::text_enum!(Finish { Matte => "matte", Glossy => "glossy", Silk => "silk", Translucent => "translucent", Sparkle => "sparkle", Glow => "glow", Marble => "marble", Wood => "wood", Carbon => "carbon" });
+crate::text_enum!(MultiColor { Coextruded => "coextruded", Gradient => "gradient" });
 crate::text_enum!(AcquisitionKind { Bought => "bought", Gift => "gift", Other => "other" });
 crate::text_enum!(EquipmentCategory { Equipment => "equipment", Accessory => "accessory" });
 crate::text_enum!(PrintSlotStatus { Pending => "pending", Logged => "logged", Skipped => "skipped" });

@@ -192,12 +192,10 @@
 						>
 							{#each trays as t (t.slot)}
 								{@const s = spoolFor(c, t)}
-								{@const hex = s?.color_hex ?? t.color_hex}
 								<li class="flex min-w-0 flex-col rounded-xl bg-slate-800/70 p-3">
 									<div class="mb-2 flex items-center gap-2">
 										<ColorSwatch
-											{hex}
-											secondary={s?.color_hex_secondary}
+											of={s ?? { color_hex: t.color_hex }}
 											size="custom"
 											class="size-8"
 											surface="dark"

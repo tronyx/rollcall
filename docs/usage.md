@@ -61,6 +61,14 @@ You can also paste a product link from Amazon or a manufacturer's store and sele
 
 You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location.
 
+**Material** lists the materials Rollcall knows. For one that isn't there, such as wood-filled PLA or PEEK, pick **Add a material…** and type its code as the box has it (`PLA-WOOD`, `PEEK`). It joins the list when you save the spool, for every account, with starting values taken from what its code says: `PLA-WOOD` is filed with PLA and starts with PLA's temperatures and drying settings, and a code with `CF` or `GF` in it is marked abrasive. A catalog entry, a product page or an imported file that names a new material adds it the same way. Admins tidy the list under **Settings › Materials** (see [the spool page](#-the-spool-page)).
+
+Under **Colors**, pick the filament's color, or several for a dual-color, tri-color or rainbow filament (up to eight, in order). **Pick a color** opens your device's color picker, **+ Color** adds another, the **×** on a color removes it, and you can type or paste hex codes instead. With more than one color, **The colors are** says how the filament carries them: **Side by side** for dual and tri-color filament that shows every color at once, or **Changing along the spool** for rainbow and gradient filament.
+
+**Finish** is how the filament looks: glossy, matte, silk, translucent, sparkle, glow in the dark, marble, wood or carbon fiber, or **Not set**. Rollcall fills it in from the catalog when the entry says, and otherwise goes by the names, so "Silk Gold" starts as silk and "Galaxy Black" as sparkle. The form says when it did, and you can change it.
+
+The swatch next to the colors shows how the filament will look everywhere in Rollcall: silk has a sheen, matte is flat, translucent looks like tinted glass (thinner the higher the filament's TD value), sparkle has flecks, and several colors sit side by side or blend from the hub outwards. A filament with no color set that is called natural or clear gets an off-white or a see-through swatch instead of the "no color" checker. Printed labels keep to the plain colors, so they print well on any label printer.
+
 Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. A refill is filament sold without a spool of its own, to put on a reusable spool. For a refill, the empty spool weight is that reusable spool's, for weighing it on one, and the catalog's spool weight isn't filled in. Refills have a **refill** tag on their card.
 
 For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Bambu Lab's reusable spool at 255 g (with its cardboard core), Marswork's at 203 g and Sunlu's at 180 g. These are typical weights; a maker can change its spools, so weigh one of yours and correct the entry if it differs.
@@ -136,10 +144,11 @@ Select a spool's color name to open its page. It has:
   - **Set remaining**: type the remaining weight directly. Rollcall logs the difference as a correction.
 - **Status** and **Location**, which save as soon as you pick one.
 - The weight history, latest first, with **Undo** on the latest change and **Show all** for older ones.
-- **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number, last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
-- **Filament**: edit the brand, material, color, swatch, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
+- **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number (which you can also enter when adding the spool), last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
+- **Filament**: edit the brand, material (or add a new one), color name, colors, how several colors sit together, finish, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
 - **Humidity**: hygrometer readings for this spool. See below.
 - **Dry by**: for an open spool, when its material says it's due for drying, counted from when it was opened or last dried. Past that, the spool gets a **needs drying** tag; **Dried it today** starts the count again, and so does taking a spool out of the dryer: changing its status from **Drying** to anything else sets its last drying date to that moment, unless you set the date yourself. Admins set the days per material under **Settings › Materials**, along with the default temperatures, drying settings and density that new filaments start from.
+- **Settings › Materials** is also where admins look after the list of materials, which every account shares. Anyone adds a material by using it on a spool; only admins add one there directly, rename it (its name, its code, and the **group** the dashboard's material filter files it under), or **Remove** it. A material can be removed only while no filament of any account uses it, and the list says how many do.
 - **Abrasive**: carbon and glass fibre filaments wear out brass nozzles. They're marked from their material (change it under the filament's **Abrasive**), and Rollcall warns when one goes in a printer slot of a printer without **Hardened nozzle** ticked.
 - How many metres are left, worked out from the filament's density and diameter.
 - **Tuned settings**: what you've dialed in for this filament on each printer. See below.
@@ -590,7 +599,7 @@ Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistan
 claude mcp add --transport http rollcall https://rollcall.example.com/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-It signs in with an [API token](#-accounts-and-signing-in), so it sees what that account sees. The assistant can search spools, read one in full, and look at the inventory summary, usage stats, prints, printers and locations.
+It signs in with an [API token](#-accounts-and-signing-in), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations.
 
 Changing things is off until you tick **Allow changes** there. Then it can also log a print against a spool, set what's left on a spool, and pick the spool for a print that's waiting. Those changes show in the spool's history like any other.
 
@@ -608,6 +617,7 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
 - **Accounts** (admins only): turn registration on or off, set the [storage for each account](#-accounts-and-signing-in), and manage accounts.
+- **Materials** (admins only): the materials every account picks from, and what new filaments of each start with. Add one, rename it, or remove one that no filament uses. See [the spool page](#-the-spool-page).
 - **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
 - **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors). With **None** as the mail server's security, mail and its password cross the network unencrypted; pick it only for a relay on the same machine or your own network. The page also says whether saved passwords and tokens are [encrypted](configuration.md#-saved-passwords-and-tokens).
 - **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When the automatic backup fails, the page says why, and admins can be [told](#-notifications). See [Docker](docker.md#-backups).
@@ -630,8 +640,9 @@ To add many spools at once, fill in a CSV file with the same columns and choose 
 
 | Column | Notes |
 | --- | --- |
-| `brand`, `material`, `color`, `initial_weight_g` | Required. `material` is a code from the materials list, such as `PLA` or `PETG-CF` |
+| `brand`, `material`, `color`, `initial_weight_g` | Required. `material` is a material's code, such as `PLA` or `PETG-CF`. One that isn't in the materials list yet, such as `PLA-WOOD`, is added to it |
 | `product`, `color_hex`, `diameter_mm` | `color_hex` like `#1A2B3C`; `diameter_mm` 1.75 (the default), 2.85 or 3 |
+| `finish`, `color_hexes`, `multi_color` | `finish` is `matte`, `glossy`, `silk`, `translucent`, `sparkle`, `glow`, `marble`, `wood` or `carbon`; left empty, Rollcall goes by the names, and `none` leaves it unset. `color_hexes` lists every color of a multi-color filament, separated by spaces (`#FF0000 #00FF00 #0000FF`), and then wins over `color_hex`. `multi_color` is `coextruded` (side by side) or `gradient` (changing along the spool). The download has these three as its last columns |
 | `status`, `location` | `sealed` (the default), `active`, `drying`, `empty` or `archived`. A location you don't have yet is created |
 | `spool_count`, `remaining_weight_g`, `tare_weight_g` | `spool_count` is how many spools (1 by default); `initial_weight_g` and `remaining_weight_g` are totals across them. `remaining_weight_g` defaults to `initial_weight_g` |
 | `refill` | `true` for a refill (filament without a spool of its own), `false` (the default) for a spool |
@@ -643,7 +654,7 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 ## 📊 Dashboard
 
-The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search takes several words in any order, such as `red petg` or `bambu red`, and finds the spools that have every word somewhere in their brand, material, color, product name, label code, lot number, notes or location (for your own spools, the locations it is inside count too). Filter by material, brand, color, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
+The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search takes several words in any order, such as `red petg` or `bambu red`, and finds the spools that have every word somewhere in their brand, material, color, product name, label code, lot number, notes or location (for your own spools, the locations it is inside count too). Filter by material, brand, color, finish, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
 
 The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories, with each spool's status, how much is left in grams and percent and, where there's room, in metres; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
@@ -692,8 +703,8 @@ The main endpoints are:
 | `PUT /api/spools/{id}/favorite` | Star a spool or take its star off: `{ "favorite": true }`. `GET /api/spools?favorite=true` lists only starred spools |
 | `POST /api/spools/batch` | One change to up to 500 spools: `{ "ids": [...], "action": "move", "location_id": … }`, `"action": "status", "status": …`, `"action": "favorite", "favorite": …` or `"action": "delete"`. Returns `changed` and, for any spool it couldn't change, `failed` with the reason |
 | `POST /api/spools/{id}/split` | Takes one spool out of an entry of several into its own entry; returns the new entry (201) |
-| `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products |
-| `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it) |
+| `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products. `color_hexes` lists every color in order (its first two are also `color_hex` and `color_hex_secondary`), `multi_color` is `coextruded`, `gradient` or null, and `finish` is `matte`, `glossy`, `silk`, `translucent`, `sparkle`, `glow`, `marble`, `wood`, `carbon` or null. Spools carry the same three fields; `GET /api/spools?finish=silk` lists only that finish |
+| `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it). Send `color_hexes` (up to eight) to set every color; without it, `color_hex` and `color_hex_secondary` set the first two. `finish`, `multi_color` and the colors after the second stay as they are when left out, and `null` clears them. A `material_code` that is new is added to the materials. When adding a spool (`POST /api/spools`), a `finish` or `multi_color` that is left out is worked out from the names |
 | `PUT /api/filaments/{id}/reorder`; `GET /api/reorder` | Keep at least `{ "reorder_below": n }` spools of a filament (`null` turns it off); the filaments with fewer left |
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
 | `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
@@ -702,7 +713,7 @@ The main endpoints are:
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
 | `GET`, `PUT`, `DELETE /api/barcodes/{code}`; `GET /api/filaments/{id}/barcodes` | What a scanned code is (`spool_id` for a spool's label code; `filament` and its in-stock `spools` for a linked barcode); link it to one of your filaments with `{ "filament_id" }`, or unlink it; the codes linked to a filament |
-| `POST /api/orders/parse` | Read the filament in a pasted order email: `{ "text": … }` returns `items`, each with `line`, `brand_name`, `material_code`, `color_name`, `color_hex`, `weight_g`, `diameter_mm`, `quantity`, `unit_price` and `currency`. Saves nothing |
+| `POST /api/orders/parse` | Read the filament in a pasted order email: `{ "text": … }` returns `items`, each with `line`, `brand_name`, `material_code`, `color_name`, `color_hex`, `finish`, `weight_g`, `diameter_mm`, `quantity`, `unit_price` and `currency`. Saves nothing |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |
 | `PUT /api/account/password`; `GET`, `POST /api/account/tokens`; `DELETE /api/account/tokens/{id}` | Your password and API tokens |
@@ -716,7 +727,8 @@ The main endpoints are:
 | `GET`, `DELETE /api/admin/backups/{name}` | Download or delete a backup |
 | `POST /api/admin/backups/{name}/restore` | Replace everything with a saved backup. `409` when its saved secrets were encrypted with another `SECRET_KEY`; `?without_secrets=true` restores without them |
 | `POST /api/admin/restore` | The same, with the backup zip as the request body |
-| `GET /api/brands`, `GET /api/materials` | Lookup lists |
+| `GET /api/brands`, `GET /api/materials` | Lookup lists. Each material has `filament_count`, the filaments of every account that use it |
+| `POST /api/materials`; `PUT`, `DELETE /api/materials/{id}` | Add a material by its `code` (the rest is optional and otherwise worked out from the code), change one (its defaults, and its `code` and `family` when sent), or remove one that no filament uses (`409` otherwise). Admins only; anyone adds a material by using a new `material_code` on a filament |
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
 | `POST /api/locations/batch` | Add `count` locations (at most 100) named "`name` 1", "`name` 2" and so on, from `start` (1 by default), otherwise like `POST /api/locations`; names you have are skipped |
 | `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |

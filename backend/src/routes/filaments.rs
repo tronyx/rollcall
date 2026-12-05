@@ -3,7 +3,7 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{Filament, NewFilament},
-    repo::{filaments, hueforge, reorder},
+    repo::{filaments, hueforge, lookups, reorder},
     scraper::{ParseResult, order},
 };
 use axum::{
@@ -90,7 +90,8 @@ async fn parse_url(
     State(s): State<AppState>,
     Json(body): Json<ParseUrlRequest>,
 ) -> AppResult<Json<ParseResult>> {
-    Ok(Json(s.scraper.parse(&body.url).await?))
+    let materials = lookups::material_codes(&s.pool).await?;
+    Ok(Json(s.scraper.parse(&body.url, &materials).await?))
 }
 
 #[derive(Deserialize)]

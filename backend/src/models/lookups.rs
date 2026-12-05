@@ -27,11 +27,19 @@ pub struct Material {
     pub default_bed_temp_max_c: Option<i16>,
     /// Days an opened spool stays dry enough; `None`: no drying reminder.
     pub dry_after_days: Option<i32>,
+    /// How many filaments, of every account, are of this material. One in
+    /// use can't be removed.
+    pub filament_count: i64,
 }
 
-/// `PUT /api/materials/{id}` (admins): the defaults new filaments start from.
+/// `PUT /api/materials/{id}` (admins): its name, and the defaults new
+/// filaments start from. `code` and `family` change only when sent.
 #[derive(Debug, Clone, Deserialize)]
 pub struct MaterialDefaults {
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub family: Option<String>,
     pub display_name: String,
     pub density_g_cm3: Option<Decimal>,
     pub default_drying_temp_c: Option<i16>,
@@ -42,6 +50,36 @@ pub struct MaterialDefaults {
     pub default_nozzle_temp_max_c: Option<i16>,
     pub default_bed_temp_min_c: Option<i16>,
     pub default_bed_temp_max_c: Option<i16>,
+    pub dry_after_days: Option<i32>,
+}
+
+/// `POST /api/materials` (admins): a material by its code, like `PCTG`.
+/// What is left out is worked out from the code: its family, whether it is
+/// abrasive, and the defaults of the material its family is named after.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewMaterial {
+    pub code: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default)]
+    pub family: Option<String>,
+    #[serde(default)]
+    pub density_g_cm3: Option<Decimal>,
+    #[serde(default)]
+    pub default_drying_temp_c: Option<i16>,
+    #[serde(default)]
+    pub default_drying_time_min: Option<i32>,
+    #[serde(default)]
+    pub is_abrasive: Option<bool>,
+    #[serde(default)]
+    pub default_nozzle_temp_min_c: Option<i16>,
+    #[serde(default)]
+    pub default_nozzle_temp_max_c: Option<i16>,
+    #[serde(default)]
+    pub default_bed_temp_min_c: Option<i16>,
+    #[serde(default)]
+    pub default_bed_temp_max_c: Option<i16>,
+    #[serde(default)]
     pub dry_after_days: Option<i32>,
 }
 

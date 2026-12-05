@@ -149,11 +149,7 @@
 					onpointermove={() => (active = i)}
 				>
 					{#if o.spool}
-						<ColorSwatch
-							hex={o.spool.color_hex}
-							secondary={o.spool.color_hex_secondary}
-							size="xs"
-						/>
+						<ColorSwatch of={o.spool} size="xs" />
 						<span class="min-w-0 flex-1 truncate">
 							{spoolLabel(o.spool)}{o.spool.is_abrasive ? ' (abrasive)' : ''}
 						</span>

@@ -59,6 +59,7 @@ async fn query_spools_among(
             s.lot_number, s.printer_tag,
             s.opened_at, s.last_dried_at, s.emptied_at, s.notes, s.created_at, s.updated_at,
             f.id AS filament_id, f.product_name, f.color_name, f.color_hex, f.color_hex_secondary,
+            f.extra_color_hexes, f.multi_color, f.finish, f.td_value,
             f.diameter_mm, f.image_url,
             b.id AS brand_id, b.name AS brand_name,
             m.id AS material_id, m.code AS material_code,
@@ -125,6 +126,9 @@ async fn query_spools_among(
     if f.favorite {
         rows.retain(|s| s.favorite);
     }
+    if let Some(finish) = f.finish {
+        rows.retain(|s| s.finish == Some(finish));
+    }
     super::custom::attach(pool, &mut rows).await?;
     Ok(rows
         .into_iter()
@@ -139,6 +143,11 @@ async fn query_spools_among(
             s.remaining_length_m = s
                 .density_g_cm3
                 .and_then(|d| length_m(s.remaining_weight_g, d, s.diameter_mm));
+            s.color_hexes = crate::models::color_list(
+                s.color_hex.as_ref(),
+                s.color_hex_secondary.as_ref(),
+                &s.extra_color_hexes,
+            );
             s
         })
         .collect())

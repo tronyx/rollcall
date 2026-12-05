@@ -439,12 +439,7 @@
 									onchange={() => toggle(s.id)}
 									class="size-4 accent-orange-600"
 								/>
-								<ColorSwatch
-									hex={s.color_hex}
-									secondary={s.color_hex_secondary}
-									size="sm"
-									label="{s.color_name} swatch"
-								/>
+								<ColorSwatch of={s} size="sm" label="{s.color_name} swatch" />
 								<span class="min-w-0 truncate text-sm">
 									<span class="font-medium">{s.color_name}</span>
 									<span class="text-slate-500 dark:text-slate-400">

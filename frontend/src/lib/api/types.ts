@@ -5,6 +5,11 @@ export type WeightEventKind = 'initial' | 'print' | 'quick_adjust' | 'weigh_in' 
 export type LocationKind = 'dry_box' | 'ams_slot' | 'printer' | 'dryer' | 'shelf' | 'other';
 export type SpecSource = 'manual' | 'scraped' | 'llm';
 export type AcquisitionKind = 'bought' | 'gift' | 'other';
+/** How a filament looks printed, which the swatch draws. */
+export type Finish =
+	'matte' | 'glossy' | 'silk' | 'translucent' | 'sparkle' | 'glow' | 'marble' | 'wood' | 'carbon';
+/** How a filament of several colors carries them: side by side in the strand, or one after another along it. */
+export type MultiColor = 'coextruded' | 'gradient';
 
 export interface Spool {
 	id: string;
@@ -44,8 +49,17 @@ export interface Spool {
 	filament_id: string;
 	product_name: string | null;
 	color_name: string;
+	/** The first color, or the only one. */
 	color_hex: string | null;
 	color_hex_secondary: string | null;
+	/** Every color of the filament in order, the two above included. */
+	color_hexes: string[];
+	/** Null when unknown, or with one color. */
+	multi_color: MultiColor | null;
+	/** Null when unknown. */
+	finish: Finish | null;
+	/** HueForge transmission distance (mm), which says how see-through it is. */
+	td_value: number | null;
 	diameter_mm: number;
 	image_url: string | null;
 	brand_id: string;
@@ -110,6 +124,8 @@ export interface SpoolFilter {
 	include_empty?: boolean;
 	/** Only starred spools. */
 	favorite?: boolean;
+	/** Only filaments with this finish. */
+	finish?: Finish;
 	/** Custom field filters, by field id. */
 	fields?: Record<string, string>;
 }
@@ -127,12 +143,31 @@ export interface FilamentSpecs {
 	td_value?: number | null;
 }
 
-export interface NewFilament extends FilamentSpecs {
+/** How a filament looks, as sent when adding or changing one. */
+export interface FilamentLook {
+	/**
+	 * Every color in order, up to eight. When sent it wins over `color_hex`
+	 * and `color_hex_secondary`, which become its first two.
+	 */
+	color_hexes?: string[];
+	/** Left out: guessed from the names (new) or kept (changed). Null: unknown. */
+	multi_color?: MultiColor | null;
+	/** Left out: guessed from the names (new) or kept (changed). Null: unknown. */
+	finish?: Finish | null;
+}
+
+/**
+ * A filament defined inline when adding a spool. The brand and the material
+ * (by its code, like `PETG` or `PCTG`) are added if they're new.
+ */
+export interface NewFilament extends FilamentSpecs, FilamentLook {
 	brand_name: string;
 	material_code: string;
 	product_name: string | null;
 	color_name: string;
-	color_hex: string | null;
+	/** The first color, for clients that send one or two. `color_hexes` wins. */
+	color_hex?: string | null;
+	color_hex_secondary?: string | null;
 	diameter_mm: number;
 	nominal_weight_g: number | null;
 	typical_tare_g?: number | null;
@@ -153,8 +188,15 @@ export interface Filament extends FilamentSpecs {
 	material_code: string;
 	product_name: string | null;
 	color_name: string;
+	/** The first color, or the only one. */
 	color_hex: string | null;
 	color_hex_secondary: string | null;
+	/** Every color in order, the two above included. */
+	color_hexes: string[];
+	/** Null when unknown, or with one color. */
+	multi_color: MultiColor | null;
+	/** Null when unknown. */
+	finish: Finish | null;
 	diameter_mm: number;
 	nominal_weight_g: number | null;
 	typical_tare_g: number | null;
@@ -170,14 +212,19 @@ export interface Filament extends FilamentSpecs {
 	updated_at: string;
 }
 
-/** `PUT /api/filaments/{id}`: replaces every field, so send them all. */
-export interface UpdateFilament extends FilamentSpecs {
+/**
+ * `PUT /api/filaments/{id}`: replaces every field, so send them all. (The
+ * colors after the second, the finish and the color kind are kept when left
+ * out, for clients from before they existed.)
+ */
+export interface UpdateFilament extends FilamentSpecs, FilamentLook {
 	brand_name: string;
 	material_code: string;
 	product_name: string | null;
 	color_name: string;
-	color_hex: string | null;
-	color_hex_secondary: string | null;
+	/** The first two colors, unless `color_hexes` is sent. */
+	color_hex?: string | null;
+	color_hex_secondary?: string | null;
 	diameter_mm: number;
 	nominal_weight_g: number | null;
 	typical_tare_g: number | null;
@@ -231,6 +278,7 @@ export interface CreateSpool {
 	acquisition?: AcquisitionKind;
 	discounted?: boolean;
 	discount_note?: string | null;
+	lot_number?: string | null;
 	notes?: string | null;
 }
 
@@ -308,9 +356,23 @@ export interface Material {
 	default_bed_temp_max_c: number | null;
 	/** Days an opened spool stays dry enough; null: no drying reminder. */
 	dry_after_days: number | null;
+	/** How many filaments, of every account, are of it. One in use can't be removed. */
+	filament_count: number;
 }
 
-export type MaterialDefaults = Omit<Material, 'id' | 'code' | 'family'>;
+/** `PUT /api/materials/{id}` (admins). The code and family change only when sent. */
+export type MaterialDefaults = Omit<Material, 'id' | 'code' | 'family' | 'filament_count'> & {
+	code?: string;
+	family?: string;
+};
+
+/**
+ * `POST /api/materials` (admins). What is left out comes from the code: its
+ * family, whether it's abrasive, and the defaults of its family's material.
+ */
+export type NewMaterial = { code: string; display_name?: string; family?: string } & Partial<
+	Omit<Material, 'id' | 'code' | 'family' | 'display_name' | 'filament_count'>
+>;
 
 export type Access = 'owner' | 'edit' | 'view';
 export type ShareAccess = 'view' | 'edit';
@@ -520,6 +582,8 @@ export interface ParseDraft extends FilamentSpecs {
 	nominal_weight_g: number | null;
 	price: number | null;
 	currency: string | null;
+	/** Guessed from the names; never among `missing`. */
+	finish?: Finish | null;
 }
 
 export interface ParseResult {
@@ -886,7 +950,13 @@ export interface CatalogEntry {
 	material_code: string;
 	product_name: string;
 	color_name: string;
+	/** The first color, or the only one. */
 	color_hex: string | null;
+	/** Every color in order, for a filament of several. */
+	color_hexes: string[];
+	multi_color: MultiColor | null;
+	/** What the source says, else what the name does. */
+	finish: Finish | null;
 	nozzle_temp_min_c: number | null;
 	nozzle_temp_max_c: number | null;
 	bed_temp_min_c: number | null;
@@ -1131,6 +1201,8 @@ export interface OrderItem {
 	material_code: string;
 	color_name: string | null;
 	color_hex: string | null;
+	/** How it looks printed, when the line says ("Silk", "Matte"). */
+	finish: Finish | null;
 	/** One spool's filament weight. */
 	weight_g: number | null;
 	diameter_mm: number | null;

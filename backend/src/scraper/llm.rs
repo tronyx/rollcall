@@ -16,12 +16,29 @@ const API_VERSION: &str = "2026-10-21";
 /// text; capping keeps requests fast and cheap.
 pub const MAX_PAGE_CHARS: usize = 60_000;
 
-pub(super) const SYSTEM_PROMPT: &str = "You extract 3D printer filament product data from web page text. \
-Return only values that the page states or that are unambiguous from the product title. \
-Use null for anything not stated; do not guess typical values for the material. \
-material_code must be one of: PLA, PLA+, PLA-SILK, PLA-MATTE, PLA-CF, PETG, PETG-CF, ABS, ASA, \
-TPU, PA, PA-CF, PC, HIPS, PVA, or null. Temperatures are in °C, speeds in mm/s, \
-drying_time_min in minutes, nominal_weight_g is net filament weight in grams.";
+/// What the model is told. The material codes are the ones on this
+/// install's list (`known`), which people add to, so the model answers with
+/// a code the list has when one fits and with the material's usual code
+/// when none does.
+pub(super) fn system_prompt(known: &[String]) -> String {
+    let codes = if known.is_empty() {
+        "its usual short code in capitals, such as PLA, PETG-CF or PCTG".to_string()
+    } else {
+        format!(
+            "one of these codes when one fits: {}. For a material that isn't among them, give \
+             its usual short code in capitals (letters, digits, + and -, such as PCTG or PPS-CF)",
+            known.join(", ")
+        )
+    };
+    format!(
+        "You extract 3D printer filament product data from web page text. \
+         Return only values that the page states or that are unambiguous from the product title. \
+         Use null for anything not stated; do not guess typical values for the material. \
+         material_code is the filament's material: {codes}, or null. \
+         Temperatures are in °C, speeds in mm/s, drying_time_min in minutes, \
+         nominal_weight_g is net filament weight in grams."
+    )
+}
 
 pub struct LlmExtractor {
     client: Client,
@@ -34,14 +51,17 @@ impl LlmExtractor {
         Ok(Self { client, cfg })
     }
 
-    pub async fn extract(&self, url: &str, page_text: &str) -> Result<Draft> {
-        self.ask(json!(format!(
-            "Product page URL: {url}\n\nPage text:\n{page_text}"
-        )))
+    pub async fn extract(&self, url: &str, page_text: &str, materials: &[String]) -> Result<Draft> {
+        self.ask(
+            json!(format!(
+                "Product page URL: {url}\n\nPage text:\n{page_text}"
+            )),
+            materials,
+        )
         .await
     }
 
-    async fn ask(&self, content: Value) -> Result<Draft> {
+    async fn ask(&self, content: Value, materials: &[String]) -> Result<Draft> {
         let schema = schema();
         let supports_fallbacks = ["claude-opus-5", "claude-fable-5", "claude-sonnet-5-5"]
             .iter()
@@ -50,7 +70,7 @@ impl LlmExtractor {
         let mut body = json!({
             "model": self.cfg.model,
             "max_tokens": 4096,
-            "system": SYSTEM_PROMPT,
+            "system": system_prompt(materials),
             "output_config": {
                 "effort": "low",
                 "format": { "type": "json_schema", "schema": schema }
@@ -122,4 +142,20 @@ pub(super) fn schema() -> Value {
         "required": required,
         "additionalProperties": false
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_prompt_lists_this_installs_materials() {
+        let prompt = system_prompt(&["PLA".into(), "PCTG".into(), "MY-BLEND".into()]);
+        assert!(prompt.contains("PLA, PCTG, MY-BLEND"), "{prompt}");
+        assert!(prompt.contains("isn't among them"), "{prompt}");
+        // With no list to go by, it still asks for a code.
+        let prompt = system_prompt(&[]);
+        assert!(prompt.contains("usual short code"), "{prompt}");
+        assert!(!prompt.contains("one of these"), "{prompt}");
+    }
 }
