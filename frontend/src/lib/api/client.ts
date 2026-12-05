@@ -75,6 +75,8 @@ import type {
 	SaveTunedSettings,
 	Spool,
 	SpoolFilter,
+	SpoolQuery,
+	SpoolSummary,
 	TunedSettings,
 	UpdateFilament,
 	UpdateSpool,
@@ -261,6 +263,39 @@ async function request<T>(
 	body?: unknown,
 	opts: RequestOptions = {}
 ): Promise<T> {
+	return (await answered<T>(method, path, body, opts)).data;
+}
+
+/** One page of a long list. */
+export interface Page<T> {
+	items: T[];
+	/** Pass as `cursor` for the page after this one; null on the last page. */
+	next: string | null;
+	/** How many rows match in all, when the server says. */
+	total: number | null;
+}
+
+/**
+ * A list the server gives in pages. The answer is the same array as without
+ * paging; where the next page starts and how many rows there are in all come
+ * in the `X-Next-Cursor` and `X-Total-Count` headers.
+ */
+async function paged<T>(path: string, opts?: RequestOptions): Promise<Page<T>> {
+	const { data, headers } = await answered<T[]>('GET', path, undefined, opts);
+	const total = Number(headers.get('x-total-count') ?? NaN);
+	return {
+		items: data,
+		next: headers.get('x-next-cursor'),
+		total: Number.isFinite(total) ? total : null
+	};
+}
+
+async function answered<T>(
+	method: string,
+	path: string,
+	body?: unknown,
+	opts: RequestOptions = {}
+): Promise<{ data: T; headers: Headers }> {
 	// FormData and Blob bodies carry their own content type.
 	const form = body instanceof FormData || body instanceof Blob;
 	const headers: Record<string, string> = { 'x-rollcall-client': CLIENT_ID };
@@ -286,7 +321,8 @@ async function request<T>(
 	}
 	// Signed out (or the session expired): back to the login page.
 	if (res.status === 401 && !path.startsWith('/auth/')) onSignedOut();
-	if (res.status === 204) return undefined as T;
+	const answer = res.headers;
+	if (res.status === 204) return { data: undefined as T, headers: answer };
 	// The body can stall or break off like the request itself.
 	const text = await res.text().catch(() => null);
 	let data: unknown = null;
@@ -318,7 +354,7 @@ async function request<T>(
 			"The answer didn't come from Rollcall. Something between this device and the server, such as a proxy or a sign-in page, may be in the way."
 		);
 	}
-	return (text ? data : undefined) as T;
+	return { data: (text ? data : undefined) as T, headers: answer };
 }
 
 /** What `latestOnly` answers for a call that a newer one replaced. */
@@ -425,6 +461,17 @@ export const api = {
 	stats: () => request<InventoryStats>('GET', '/stats'),
 	spools: (filter: SpoolFilter = {}, opts?: RequestOptions) =>
 		request<Spool[]>('GET', `/spools${toQuery(filter)}`, undefined, opts),
+	/** One page of spools, filtered and sorted by the server. */
+	spoolsPage: (query: SpoolQuery, opts?: RequestOptions) =>
+		paged<Spool>(`/spools${toQuery(query)}`, opts),
+	/** Counts over every spool the query matches, for beside a partly loaded list. */
+	spoolSummary: (query: SpoolQuery = {}, opts?: RequestOptions) =>
+		request<SpoolSummary>(
+			'GET',
+			`/spools/summary${toQuery({ ...query, limit: undefined, cursor: undefined })}`,
+			undefined,
+			opts
+		),
 	spool: (id: string, opts?: RequestOptions) =>
 		request<Spool>('GET', `/spools/${id}`, undefined, opts),
 	createSpool: (body: CreateSpool) => request<Spool>('POST', '/spools', body),
@@ -547,6 +594,9 @@ export const api = {
 		request<Equipment>('PUT', `/equipment/${id}`, body),
 	deleteEquipment: (id: string) => request<void>('DELETE', `/equipment/${id}`),
 	humidity: (spoolId: string) => request<HumidityReading[]>('GET', `/spools/${spoolId}/humidity`),
+	/** A spool's readings, newest first, 200 at a time. */
+	humidityPage: (spoolId: string, cursor?: string) =>
+		paged<HumidityReading>(`/spools/${spoolId}/humidity${toQuery({ cursor })}`),
 	addHumidity: (spoolId: string, body: NewHumidityReading) =>
 		request<HumidityReading>('POST', `/spools/${spoolId}/humidity`, body),
 	deleteHumidity: (id: string) => request<void>('DELETE', `/humidity/${id}`),
@@ -564,6 +614,17 @@ export const api = {
 	prints: (
 		filter: { pending?: boolean; project_id?: string; model_id?: string; limit?: number } = {}
 	) => request<Print[]>('GET', `/prints${toQuery(filter)}`),
+	/** One page of prints, newest first; `total` counts every print that matches. */
+	printsPage: (
+		filter: {
+			pending?: boolean;
+			project_id?: string;
+			model_id?: string;
+			limit?: number;
+			cursor?: string;
+		} = {},
+		opts?: RequestOptions
+	) => paged<Print>(`/prints${toQuery(filter)}`, opts),
 	/** Sets what the print was for and whether it failed. */
 	updatePrint: (
 		id: string,

@@ -15,7 +15,9 @@
 		Spool,
 		BatchChange,
 		SpoolFilter,
-		SpoolStatus
+		SpoolQuery,
+		SpoolStatus,
+		SpoolSummary
 	} from '#lib/api/types.ts';
 	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
@@ -35,17 +37,29 @@
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { typing } from '#lib/util/shortcuts.ts';
 	import { onMount, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import {
-		colorFamily,
 		filtering,
 		fromParams,
-		sortSpools,
 		toParams,
 		type ColorFamily,
 		type SpoolSort
 	} from '#lib/util/spoolList.ts';
 
+	// The spools loaded so far: the server filters and sorts, and gives them a
+	// page at a time, so a large inventory opens as fast as a small one.
+	const PAGE = 60;
+	/** The most the server gives in one answer. */
+	const MOST = 5000;
 	let spools = $state<Spool[]>([]);
+	/** Where the next page starts; null once everything is loaded. */
+	let next = $state<string | null>(null);
+	/** How many spools match in all, loaded or not. */
+	let total = $state<number | null>(null);
+	/** Counts over every matching spool, for the chips and notices. */
+	let summary = $state<SpoolSummary | null>(null);
+	let loadingMore = $state(false);
+	let moreError = $state<string | null>(null);
 	let stats = $state<InventoryStats | null>(null);
 	let brands = $state<Brand[]>([]);
 	let materials = $state<Material[]>([]);
@@ -73,45 +87,38 @@
 			// Private windows may refuse; the view still works for this visit.
 		}
 	});
-	const hues = $derived([
-		...new Set(spools.map((s) => colorFamily(s.color_hex)).filter((h) => h !== null))
-	]);
+	const hues = $derived((summary?.hues ?? []) as ColorFamily[]);
 	// Only the spools due for drying, from the banner.
 	let dryOnly = $state(false);
-	const dueForDrying = $derived(spools.filter((s) => s.needs_drying).length);
+	const dueForDrying = $derived(summary?.needs_drying ?? 0);
 	// Whose spools show: all you can see, only yours, or only the ones other
 	// people shared with you. Kept for the visit, like the drying filter.
 	let whose = $state<'' | 'mine' | 'shared'>('');
-	const mineCount = $derived(spools.filter((s) => !s.owner_username).length);
-	const sharedCount = $derived(spools.length - mineCount);
+	const mineCount = $derived(summary?.mine ?? 0);
+	const sharedCount = $derived(summary?.shared ?? 0);
 	$effect(() => {
 		// Nothing shared (any more): the filter has nothing to tell apart.
-		if (sharedCount === 0 && whose !== '') whose = '';
+		if (summary && sharedCount === 0 && whose !== '') whose = '';
 	});
-	const shown = $derived(
-		sortSpools(
-			spools.filter(
-				(s) =>
-					(!hue || colorFamily(s.color_hex) === hue) &&
-					(!dryOnly || s.needs_drying) &&
-					(whose === '' || (whose === 'mine') === !s.owner_username)
-			),
-			sort
-		)
-	);
+	// The server has already filtered and sorted them.
+	const shown = $derived(spools);
 	// Yours first, then each person's who shared some with you, so it is
-	// plain whose a spool is. One group needs no heading.
+	// plain whose a spool is. One group needs no heading. The server sends
+	// them in this order, so a group is whole before the next one starts.
 	const groups = $derived.by(() => {
-		const mine = shown.filter((s) => !s.owner_username);
-		const owners = [...new Set(shown.map((s) => s.owner_username).filter((o) => o !== null))];
+		const byOwner = new Map<string, Spool[]>();
+		for (const s of shown) {
+			const key = s.owner_username ?? '';
+			const list = byOwner.get(key);
+			if (list) list.push(s);
+			else byOwner.set(key, [s]);
+		}
 		const out: { key: string; title: string; spools: Spool[] }[] = [];
-		if (mine.length) out.push({ key: '', title: 'Your spools', spools: mine });
+		const mine = byOwner.get('');
+		if (mine) out.push({ key: '', title: 'Your spools', spools: mine });
+		const owners = [...byOwner.keys()].filter((o) => o !== '');
 		for (const o of owners.sort((a, b) => a.localeCompare(b))) {
-			out.push({
-				key: o,
-				title: `Shared with you by ${o}`,
-				spools: shown.filter((s) => s.owner_username === o)
-			});
+			out.push({ key: o, title: `Shared with you by ${o}`, spools: byOwner.get(o)! });
 		}
 		return out;
 	});
@@ -144,13 +151,43 @@
 	// before must not replace the answer to what is typed now, and the
 	// request it belonged to is dropped.
 	const newestSpools = latestOnly();
+	// Counts the loads from the top, so a "more" page that was asked for
+	// before one of them is not added to the list that replaced its own.
+	let loads = 0;
 
-	async function loadSpools(f: SpoolFilter) {
+	/** The filters and sort as the server takes them. */
+	function listQuery(): SpoolQuery {
+		return {
+			...($state.snapshot(filter) as SpoolFilter),
+			sort: sort === 'default' ? undefined : sort,
+			hue: hue || undefined,
+			needs_drying: dryOnly,
+			owner: whose || undefined
+		};
+	}
+
+	/**
+	 * Loads the list from the top: one page, or as many spools as `atLeast`
+	 * when what is on the page is only being brought up to date.
+	 */
+	async function loadSpools(q: SpoolQuery, atLeast = PAGE) {
+		const limit = Math.min(MOST, Math.max(PAGE, atLeast));
 		try {
-			const r = await newestSpools((signal) => api.spools(f, { signal }));
+			const r = await newestSpools((signal) =>
+				Promise.all([
+					api.spoolsPage({ ...q, limit }, { signal }),
+					// The list is worth showing without its counts.
+					api.spoolSummary(q, { signal }).catch(() => null)
+				])
+			);
 			// A newer load is on its way and finishes the job.
 			if (r === SUPERSEDED) return;
-			spools = r;
+			loads += 1;
+			spools = r[0].items;
+			next = r[0].next;
+			total = r[0].total;
+			if (r[1]) summary = r[1];
+			moreError = null;
 			error = null;
 			loaded = true;
 		} catch (e) {
@@ -160,10 +197,50 @@
 		loading = false;
 	}
 
+	/** The next page, added below what is shown. */
+	async function loadMore() {
+		if (!next || loadingMore) return;
+		const mine = loads;
+		loadingMore = true;
+		moreError = null;
+		try {
+			const p = await api.spoolsPage({ ...listQuery(), limit: PAGE, cursor: next });
+			if (mine !== loads) return;
+			const have = new Set(spools.map((s) => s.id));
+			spools = [...spools, ...p.items.filter((s) => !have.has(s.id))];
+			next = p.next;
+			total = p.total ?? total;
+		} catch (e) {
+			if (mine === loads) {
+				moreError = e instanceof ApiError ? e.message : 'Could not load more spools.';
+			}
+		} finally {
+			loadingMore = false;
+		}
+	}
+
+	/** Loads the next page when the end of the list comes near the screen. */
+	function nearEnd(node: HTMLElement) {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const io = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((e) => e.isIntersecting) && !moreError) loadMore();
+			},
+			{ rootMargin: '600px' }
+		);
+		io.observe(node);
+		return { destroy: () => io.disconnect() };
+	}
+
+	/** Brings what is on the page up to date, keeping as many spools loaded. */
+	function reloadShown() {
+		return loadSpools(listQuery(), spools.length);
+	}
+
 	async function retry() {
 		retrying = true;
 		try {
-			await loadSpools($state.snapshot(filter) as SpoolFilter);
+			await reloadShown();
 		} finally {
 			retrying = false;
 		}
@@ -194,9 +271,10 @@
 	}
 
 	function loadPendingPrints() {
+		// One print is enough to ask for: the count of them all comes with it.
 		api
-			.prints({ pending: true })
-			.then((p) => (pendingPrints = p.length))
+			.printsPage({ pending: true, limit: 1 })
+			.then((p) => (pendingPrints = p.total ?? p.items.length))
 			.catch(() => {});
 	}
 
@@ -207,7 +285,7 @@
 		loadReorders();
 		// Someone else changed something: show it.
 		return onLiveChange(LIVE_TOPICS, () => {
-			loadSpools($state.snapshot(filter) as SpoolFilter);
+			reloadShown();
 			refreshStats();
 			loadLookups().catch(() => {});
 			loadPendingPrints();
@@ -215,26 +293,36 @@
 		});
 	});
 
-	// Reload when filters change, debounced so typing in search doesn't spam the API.
+	// Reload when filters change, debounced so typing in search doesn't spam
+	// the API. The first load has nothing to wait for.
+	let asked = false;
 	$effect(() => {
 		const snapshot = $state.snapshot(filter) as SpoolFilter;
 		const query = toParams(snapshot, sort, hue);
-		const t = setTimeout(() => {
-			loadSpools(snapshot);
-			untrack(() => {
-				if (query !== page.url.search) replaceState(resolve('/') + query, page.state);
-			});
-		}, 200);
+		// Sort, color, drying and whose are the server's work too.
+		const q = listQuery();
+		const t = setTimeout(
+			() => {
+				loadSpools(q);
+				untrack(() => {
+					if (query !== page.url.search) replaceState(resolve('/') + query, page.state);
+				});
+			},
+			asked ? 200 : 0
+		);
+		asked = true;
 		return () => clearTimeout(t);
 	});
 
 	// Picking spools for one change to all of them.
 	let selecting = $state(false);
-	let picked = $state<string[]>([]);
+	// A set, so that picking one spool among thousands asks only that card
+	// whether it is picked.
+	const picked = new SvelteSet<string>();
 	let batchBusy = $state(false);
 	let batchNote = $state<string | null>(null);
 	let confirmDelete = $state(false);
-	const pickedSpools = $derived(spools.filter((s) => picked.includes(s.id)));
+	const pickedSpools = $derived(spools.filter((s) => picked.has(s.id)));
 	const STATUSES: { value: SpoolStatus; label: string }[] = [
 		{ value: 'sealed', label: 'Sealed' },
 		{ value: 'active', label: 'Open' },
@@ -245,29 +333,31 @@
 
 	function toggleSelecting() {
 		selecting = !selecting;
-		picked = [];
+		picked.clear();
 		confirmDelete = false;
 		batchNote = null;
 	}
 
 	function pick(id: string) {
-		picked = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
+		if (!picked.delete(id)) picked.add(id);
 		confirmDelete = false;
 	}
 
 	// Drop what's no longer shown, such as after a filter change.
 	$effect(() => {
 		const ids = new Set(shown.map((s) => s.id));
-		if (picked.some((p) => !ids.has(p))) picked = picked.filter((p) => ids.has(p));
+		untrack(() => {
+			for (const p of [...picked]) if (!ids.has(p)) picked.delete(p);
+		});
 	});
 
 	async function applyBatch(change: BatchChange, done: string) {
-		if (!picked.length) return;
+		if (!picked.size) return;
 		batchBusy = true;
 		batchNote = null;
 		try {
-			const n = picked.length;
-			const r = await api.batchSpools({ ...change, ids: picked });
+			const n = picked.size;
+			const r = await api.batchSpools({ ...change, ids: [...picked] });
 			const names = (id: string) => {
 				const s = spools.find((x) => x.id === id);
 				return s ? `${s.color_name} (${s.brand_name})` : 'A spool';
@@ -277,9 +367,10 @@
 				(r.changed < n && !r.failed.length ? ' (the rest already were)' : '') +
 				'.' +
 				r.failed.map((f) => ` ${names(f.id)}: ${f.error}`).join('');
-			picked = r.failed.map((f) => f.id);
+			picked.clear();
+			for (const f of r.failed) picked.add(f.id);
 			confirmDelete = false;
-			await loadSpools($state.snapshot(filter) as SpoolFilter);
+			await reloadShown();
 			refreshStats();
 		} catch (e) {
 			batchNote = e instanceof ApiError ? e.message : 'Could not change the spools.';
@@ -302,9 +393,9 @@
 		reorderBusy = r.filament_id;
 		error = null;
 		try {
-			const all = await api.spools({ include_empty: true });
+			const all = await api.spools({ include_empty: true, filament_id: r.filament_id });
 			const of = all
-				.filter((s) => s.filament_id === r.filament_id && s.access === 'owner')
+				.filter((s) => s.access === 'owner')
 				.sort((a, b) => b.created_at.localeCompare(a.created_at));
 			if (of.length) buyAgain(of[0]);
 			else error = `There's no spool of ${r.name} left to copy. Add it with "Add spool".`;
@@ -351,26 +442,41 @@
 		);
 	}
 
+	/** The counts beside the list, after a change that may have moved them. */
+	function refreshSummary() {
+		const mine = loads;
+		api
+			.spoolSummary(listQuery())
+			.then((s) => {
+				if (mine === loads) summary = s;
+			})
+			.catch(() => {});
+	}
+
 	function onChanged(updated: Spool) {
 		spools = spools.map((s) => (s.id === updated.id ? updated : s));
 		refreshStats();
+		refreshSummary();
 	}
 
 	function onMerged(merged: Spool) {
 		spools = spools.map((s) => (s.id === merged.id ? merged : s));
 		refreshStats();
+		refreshSummary();
 	}
 
 	function onCreated(created: Spool) {
-		spools = [created, ...spools];
+		spools = [created, ...spools.filter((s) => s.id !== created.id)];
+		if (total !== null) total += 1;
 		refreshStats();
+		refreshSummary();
 		loadLookups().catch(() => {});
 		loadReorders();
 	}
 
 	/** Something changed several spools at once: show them as they are now. */
 	function reloadAll() {
-		loadSpools($state.snapshot(filter) as SpoolFilter);
+		reloadShown();
 		refreshStats();
 		loadLookups().catch(() => {});
 		loadReorders();
@@ -481,7 +587,7 @@
 			bind:hue
 			bind:compact
 			{hues}
-			count={loading || (error && !shown.length) ? null : shown.length}
+			count={loading || (error && !shown.length) ? null : (total ?? shown.length)}
 			{brands}
 			{materials}
 			{locations}
@@ -582,9 +688,12 @@
 							class="mb-2 flex items-baseline gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200"
 						>
 							{g.title}
-							<span class="font-normal text-slate-500 tabular-nums dark:text-slate-400">
-								{g.spools.length}
-							</span>
+							{#if !next}
+								<!-- Only once they are all loaded is this how many there are. -->
+								<span class="font-normal text-slate-500 tabular-nums dark:text-slate-400">
+									{g.spools.length}
+								</span>
+							{/if}
 						</h2>
 					{/if}
 					{#if compact}
@@ -606,12 +715,7 @@
 							</div>
 							<ul class="divide-y divide-slate-100 dark:divide-slate-800">
 								{#each g.spools as spool (spool.id)}
-									<SpoolRow
-										{spool}
-										{selecting}
-										selected={picked.includes(spool.id)}
-										onSelect={pick}
-									/>
+									<SpoolRow {spool} {selecting} selected={picked.has(spool.id)} onSelect={pick} />
 								{/each}
 							</ul>
 						</div>
@@ -622,7 +726,7 @@
 									{spool}
 									{onChanged}
 									{selecting}
-									selected={picked.includes(spool.id)}
+									selected={picked.has(spool.id)}
 									onSelect={pick}
 									onBuyAgain={buyAgain}
 									onLogSeveral={(s) => {
@@ -635,6 +739,31 @@
 					{/if}
 				</section>
 			{/each}
+			{#if next}
+				<!-- More to load: it comes by itself near the end of the list, and
+				     the button is there for when it doesn't. -->
+				<div class="flex flex-col items-center gap-2 py-2 text-sm" aria-live="polite">
+					{#if moreError}
+						<Notice kind="error">{moreError}</Notice>
+					{/if}
+					<p class="text-slate-600 dark:text-slate-400">
+						Showing {shown.length.toLocaleString()}{total !== null
+							? ` of ${total.toLocaleString()}`
+							: ''} spools
+					</p>
+					<button
+						type="button"
+						onclick={loadMore}
+						disabled={loadingMore}
+						class="rounded-lg px-4 py-2 font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+					>
+						{loadingMore ? 'Loading…' : 'Load more'}
+					</button>
+					{#key shown.length}
+						<div use:nearEnd aria-hidden="true"></div>
+					{/key}
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -649,20 +778,22 @@
 		<div class="mx-auto flex max-w-6xl flex-col gap-2">
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
 				<span class="font-semibold" role="status">
-					{picked.length === 1 ? '1 selected' : `${picked.length} selected`}
+					{picked.size === 1 ? '1 selected' : `${picked.size} selected`}
 				</span>
 				<button
 					type="button"
 					class="font-medium text-orange-700 hover:underline dark:text-orange-400"
-					onclick={() => (picked = shown.map((s) => s.id))}
+					onclick={() => {
+						for (const s of shown) picked.add(s.id);
+					}}
 				>
-					Select all {shown.length}
+					{next ? `Select the ${shown.length} shown` : `Select all ${shown.length}`}
 				</button>
-				{#if picked.length}
+				{#if picked.size}
 					<button
 						type="button"
 						class="font-medium text-orange-700 hover:underline dark:text-orange-400"
-						onclick={() => (picked = [])}
+						onclick={() => picked.clear()}
 					>
 						Select none
 					</button>
@@ -714,7 +845,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<select
 					aria-label="Move the selected spools to"
-					disabled={!picked.length || batchBusy}
+					disabled={!picked.size || batchBusy}
 					class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
 					onchange={(e) => {
 						const v = e.currentTarget.value;
@@ -730,7 +861,7 @@
 				</select>
 				<select
 					aria-label="Set the status of the selected spools"
-					disabled={!picked.length || batchBusy}
+					disabled={!picked.size || batchBusy}
 					class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
 					onchange={(e) => {
 						const v = e.currentTarget.value as SpoolStatus | '';
@@ -745,7 +876,7 @@
 				</select>
 				<button
 					type="button"
-					disabled={!picked.length || batchBusy}
+					disabled={!picked.size || batchBusy}
 					onclick={() =>
 						applyBatch(
 							{ action: 'favorite', favorite: !pickedSpools.every((s) => s.favorite) },
@@ -753,11 +884,11 @@
 						)}
 					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
 				>
-					{picked.length && pickedSpools.every((s) => s.favorite) ? 'Unstar' : 'Star'}
+					{picked.size && pickedSpools.every((s) => s.favorite) ? 'Unstar' : 'Star'}
 				</button>
 				{#if confirmDelete}
 					<span class="text-sm">
-						Delete {picked.length === 1 ? 'this spool' : `these ${picked.length} spools`} for good?
+						Delete {picked.size === 1 ? 'this spool' : `these ${picked.size} spools`} for good?
 					</span>
 					<button
 						type="button"
@@ -777,7 +908,7 @@
 				{:else}
 					<button
 						type="button"
-						disabled={!picked.length || batchBusy}
+						disabled={!picked.size || batchBusy}
 						onclick={() => (confirmDelete = true)}
 						class="rounded-lg px-3 py-1.5 text-sm font-semibold text-red-700 ring-1 ring-red-300 disabled:opacity-50 dark:text-red-400 dark:ring-red-900"
 					>
@@ -822,7 +953,7 @@
 	{locations}
 	onMoved={() => {
 		batchNote = swapTo ? `Moved to ${swapTo.name}.` : null;
-		picked = [];
+		picked.clear();
 		reloadAll();
 	}}
 />

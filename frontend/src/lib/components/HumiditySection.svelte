@@ -23,15 +23,38 @@
 	let saving = $state(false);
 	let form = $state({ at: '', pct: null as number | null, temp: null as number | null, note: '' });
 	let showAll = $state(false);
+	// The newest readings come first; a spool on a sensor can have thousands,
+	// so the older ones are loaded only when asked for.
+	let next = $state<string | null>(null);
+	let total = $state<number | null>(null);
+	let loadingOlder = $state(false);
 
 	async function load(id: string) {
 		loaded = false;
 		error = null;
 		try {
-			readings = await api.humidity(id);
+			const page = await api.humidityPage(id);
+			readings = page.items;
+			next = page.next;
+			total = page.total;
 			loaded = true;
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load humidity readings.';
+		}
+	}
+
+	async function loadOlder() {
+		if (!next || loadingOlder) return;
+		loadingOlder = true;
+		try {
+			const page = await api.humidityPage(spoolId, next);
+			const have = new Set(readings.map((r) => r.id));
+			readings = [...readings, ...page.items.filter((r) => !have.has(r.id))];
+			next = page.next;
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not load older readings.';
+		} finally {
+			loadingOlder = false;
 		}
 	}
 
@@ -58,6 +81,7 @@
 				note: form.note.trim() || null
 			});
 			readings = [r, ...readings].sort((a, b) => b.measured_at.localeCompare(a.measured_at));
+			if (total !== null) total += 1;
 			adding = false;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the reading.';
@@ -73,6 +97,7 @@
 		try {
 			await api.deleteHumidity(r.id);
 			readings = readings.filter((x) => x.id !== r.id);
+			if (total !== null) total -= 1;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete the reading.';
 		}
@@ -262,7 +287,17 @@
 				class="mt-1 text-sm font-medium text-orange-700 dark:text-orange-400"
 				onclick={() => (showAll = !showAll)}
 			>
-				{showAll ? 'Show fewer' : `Show all ${readings.length}`}
+				{showAll ? 'Show fewer' : `Show all ${total ?? readings.length}`}
+			</button>
+		{/if}
+		{#if showAll && next}
+			<button
+				type="button"
+				class="mt-1 ml-3 text-sm font-medium text-orange-700 disabled:opacity-50 dark:text-orange-400"
+				disabled={loadingOlder}
+				onclick={loadOlder}
+			>
+				{loadingOlder ? 'Loading…' : 'Load older readings'}
 			</button>
 		{/if}
 	{/if}
