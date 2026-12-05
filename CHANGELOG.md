@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **What it takes** on a model's page adds the electricity (kWh over the slicer's time at a printer's watts, with a printer picker) and the total cost next to the filament. Sliced 3MFs from Bambu Studio now give the slicer's time for each plate.
 - **What it takes** reads 3MF projects saved without slicing, such as MakerWorld downloads: the filaments and colors each plate is set to print with (painted colors too) and whether you have them, without grams or cost until it's sliced (`sliced` on a model file's plates).
 - Marswork's reusable spool (203 g empty) is on the starting list of reusable spools. It's skipped when your list already has a Marswork spool.
 

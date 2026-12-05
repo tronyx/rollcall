@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ModelFile, Print, Spool } from '../api/types';
-import { checkStock, needsOf, needsSources, totalCost } from './modelNeeds';
+import type { ModelFile, Print, Printer, Spool } from '../api/types';
+import { checkStock, needsOf, needsSources, powerOf, totalCost } from './modelNeeds';
 
 const spool = (id: string, o: Partial<Spool>) =>
 	({
@@ -131,5 +131,33 @@ describe('checkStock', () => {
 		// White is the PLA average too: 0.13.
 		expect(white.cost?.estimate).toBe(true);
 		expect(totalCost([green, black, white])).toEqual({ USD: 1.08 });
+	});
+});
+
+describe('powerOf', () => {
+	const printers = [
+		{ id: 'a', is_default: true, power_w: 120 },
+		{ id: 'b', is_default: false, power_w: 300 }
+	] as Printer[];
+	const sliced = { ...file, plates: file.plates.map((p) => ({ ...p })) } as ModelFile;
+	const [src] = needsSources([sliced], []);
+
+	it("takes the slicer's time at the default printer's watts", () => {
+		// 1 h + 0.5 h at 120 W is 0.18 kWh, at 0.15 a kWh.
+		expect(powerOf(src, printers, 0.15)).toEqual({ seconds: 5400, kwh: 0.18, cost: 0.03 });
+		expect(powerOf({ ...src, plate: 2 } as typeof src, printers, 0.15)?.seconds).toBe(1800);
+	});
+
+	it('uses the printer picked, or its own for a print', () => {
+		expect(powerOf(src, printers, 0.2, 'b')).toEqual({ seconds: 5400, kwh: 0.45, cost: 0.09 });
+		const print = { duration_s: 3600, printer_id: 'b', slots: [] } as unknown as Print;
+		expect(powerOf({ kind: 'print', print }, printers, 0.2)?.cost).toBe(0.06);
+	});
+
+	it('needs a time, and watts and a rate for the cost', () => {
+		expect(powerOf(src, [], 0.15)).toEqual({ seconds: 5400, kwh: null, cost: null });
+		expect(powerOf(src, printers, null)?.cost).toBeNull();
+		const untimed = { ...file, plates: file.plates.map((p) => ({ ...p, seconds: null })) };
+		expect(powerOf({ ...src, file: untimed } as typeof src, printers, 0.15)).toBeNull();
 	});
 });

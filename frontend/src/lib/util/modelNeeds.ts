@@ -1,7 +1,7 @@
 // What a model takes to print, from a sliced 3MF or its last print, and
 // whether the spools in stock cover it. Doesn't need a browser.
 
-import type { ModelFile, Print, Spool } from '#lib/api/types.ts';
+import type { ModelFile, Print, Printer, Spool } from '#lib/api/types.ts';
 import { colorDistance } from '#lib/util/prints.ts';
 
 /** One filament a model needs. */
@@ -150,4 +150,50 @@ export function totalCost(needs: NeedInStock[]): Record<string, number> {
 		out[n.cost.currency] = Math.round(((out[n.cost.currency] ?? 0) + n.cost.amount) * 100) / 100;
 	}
 	return out;
+}
+
+/** What printing a source takes in electricity. */
+export interface PowerNeed {
+	seconds: number;
+	/** Null without the printer's watts. */
+	kwh: number | null;
+	/** Null without the watts or a rate per kWh. */
+	cost: number | null;
+}
+
+/**
+ * The electricity a source takes: the slicer's time for the plates (or the
+ * print's own time), at its printer's watts (or the default printer's) and
+ * your rate per kWh. Null when the time isn't known.
+ */
+export function powerOf(
+	source: NeedsSource,
+	printers: Printer[],
+	ratePerKwh: number | null,
+	/** A printer to use instead of the print's own or the default. */
+	printerId: string | null = null
+): PowerNeed | null {
+	let seconds: number | null;
+	if (source.kind === 'plates') {
+		const plates = source.file.plates.filter(
+			(p) => p.sliced && (source.plate == null || p.plate === source.plate)
+		);
+		seconds = plates.some((p) => p.seconds)
+			? plates.reduce((t, p) => t + (p.seconds ?? 0), 0)
+			: null;
+	} else {
+		seconds = source.print.duration_s;
+		printerId ??= source.print.printer_id;
+	}
+	if (!seconds) return null;
+	const watts =
+		printers.find((p) => p.id === printerId)?.power_w ??
+		printers.find((p) => p.is_default)?.power_w ??
+		null;
+	const kwh = watts ? Math.round(((seconds / 3600) * watts) / 10) / 100 : null;
+	const cost =
+		watts && ratePerKwh != null
+			? Math.round((seconds / 3600) * (watts / 1000) * ratePerKwh * 100) / 100
+			: null;
+	return { seconds, kwh, cost };
 }
