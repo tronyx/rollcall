@@ -3708,6 +3708,267 @@ async fn separate_inventories_and_shared_locations() {
     assert_eq!(list.as_array().unwrap().len(), 1);
 }
 
+/// A share on one location says nothing about the owner's other spools:
+/// with an edit share on the dry box, a spool on the unshared shelf can be
+/// neither read nor changed.
+#[tokio::test]
+async fn a_share_reaches_only_its_own_location() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let mut places = Vec::new();
+    for name in ["Dry box", "Shelf"] {
+        let (status, l) = call(
+            &alice,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{l}");
+        places.push(l["id"].as_str().unwrap().to_string());
+    }
+    let (dry_box, shelf) = (&places[0], &places[1]);
+    let mut body = new_spool("Black", "000", 570.0);
+    body["location_id"] = json!(shelf);
+    body["label_code"] = json!("PRIVATE-1");
+    let (status, private) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{private}");
+    let private_id = private["id"].as_str().unwrap().to_string();
+    let uri = format!("/spools/{private_id}");
+    // One with no location at all, and one Bob may really use.
+    let (_, loose) = call(
+        &alice,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Grey", "888", 400.0)),
+    )
+    .await;
+    let loose_uri = format!("/spools/{}", loose["id"].as_str().unwrap());
+    let mut body = new_spool("White", "fff", 900.0);
+    body["location_id"] = json!(dry_box);
+    let (_, lent) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    let lent_uri = format!("/spools/{}", lent["id"].as_str().unwrap());
+    let (_, field) = call(
+        &alice,
+        Method::POST,
+        "/custom-fields",
+        Some(json!({ "name": "Shelf row", "kind": "text" })),
+    )
+    .await;
+    let field_id = field["id"].as_str().unwrap().to_string();
+
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{dry_box}/shares"),
+        Some(json!({ "username": "bob", "access": "edit" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // The share works where it was given.
+    let deduct = json!({ "kind": "quick_adjust", "delta_g": -1 });
+    let (status, change) = call(
+        &bob,
+        Method::POST,
+        &format!("{lent_uri}/weight"),
+        Some(deduct.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{change}");
+    let (_, list) = call(&bob, Method::GET, "/spools", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+
+    // Everything else of Alice's is not there for Bob: reads first.
+    for path in [
+        uri.clone(),
+        format!("{uri}/weight-events"),
+        format!("{uri}/humidity"),
+        format!("{uri}/duplicates"),
+        format!("/photos?spool_id={private_id}"),
+        loose_uri.clone(),
+    ] {
+        let (status, body) = call(&bob, Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "GET {path}: {body}");
+    }
+
+    // ... then every way of changing a spool.
+    let mut edit = private.clone();
+    edit["notes"] = json!("Bob was here");
+    let writes = [
+        (Method::POST, format!("{uri}/weight"), Some(deduct.clone())),
+        (
+            Method::POST,
+            format!("{uri}/weight"),
+            Some(json!({ "kind": "print", "delta_g": -5, "print_name": "Benchy" })),
+        ),
+        (
+            Method::POST,
+            format!("{uri}/weight"),
+            Some(json!({ "kind": "weigh_in", "gross_reading_g": 300 })),
+        ),
+        (Method::PUT, uri.clone(), Some(edit)),
+        (
+            Method::PUT,
+            format!("{uri}/favorite"),
+            Some(json!({ "favorite": true })),
+        ),
+        (
+            Method::POST,
+            format!("{uri}/humidity"),
+            Some(json!({ "humidity_pct": 30 })),
+        ),
+        (
+            Method::PUT,
+            format!("{uri}/custom"),
+            Some(json!({ field_id.as_str(): "B2" })),
+        ),
+        (Method::POST, format!("{uri}/split"), None),
+        (
+            Method::POST,
+            format!("{uri}/merge"),
+            Some(json!({ "spool_ids": [loose["id"]] })),
+        ),
+        (Method::DELETE, format!("{uri}/printer-tag"), None),
+        (
+            Method::POST,
+            "/spools/scale".to_string(),
+            Some(json!({ "spool": private_id, "weight_g": 300 })),
+        ),
+        (
+            Method::POST,
+            "/spools/scale".to_string(),
+            Some(json!({ "spool": "PRIVATE-1", "weight_g": 300 })),
+        ),
+        (Method::DELETE, uri.clone(), None),
+        (
+            Method::POST,
+            format!("{loose_uri}/weight"),
+            Some(deduct.clone()),
+        ),
+        (Method::DELETE, loose_uri.clone(), None),
+    ];
+    for (method, path, body) in writes {
+        let (status, answer) = call(&bob, method.clone(), &path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");
+    }
+    let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR fake png body";
+    let (status, answer) =
+        upload(&bob, &[("spool_id", &private_id)], Some(("mine.png", png))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+    let (status, answer) = call(
+        &bob,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": [private_id], "action": "favorite", "favorite": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["changed"], 0, "{answer}");
+
+    // Nothing moved: same weight, no history, no star, no notes, no photo.
+    let (status, now) = call(&alice, Method::GET, &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(now["remaining_weight_g"], 570.0);
+    assert_eq!(now["favorite"], false);
+    assert_eq!(now["updated_at"], private["updated_at"]);
+    assert!(now["notes"].is_null(), "{now}");
+    let (_, events) = call(&alice, Method::GET, &format!("{uri}/weight-events"), None).await;
+    assert!(
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["kind"] == "initial"),
+        "{events}"
+    );
+    let (_, readings) = call(&alice, Method::GET, &format!("{uri}/humidity"), None).await;
+    assert_eq!(readings.as_array().unwrap().len(), 0);
+    let (_, photos) = call(
+        &alice,
+        Method::GET,
+        &format!("/photos?spool_id={private_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(photos.as_array().unwrap().len(), 0);
+    let (_, still) = call(&alice, Method::GET, &loose_uri, None).await;
+    assert_eq!(still["remaining_weight_g"], 400.0);
+}
+
+/// Several shares at different levels: each spool is judged by the share on
+/// its own location, whichever was made first.
+#[tokio::test]
+async fn each_share_keeps_its_own_level() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (carol, _) = as_user(&pool, "carol").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let deduct = json!({ "kind": "quick_adjust", "delta_g": -10 });
+
+    // In both orders: view then edit from Alice, edit then view from Carol.
+    for (owner, levels) in [(&alice, ["view", "edit"]), (&carol, ["edit", "view"])] {
+        let mut spools = Vec::new();
+        for (i, level) in levels.iter().enumerate() {
+            let (_, place) = call(
+                owner,
+                Method::POST,
+                "/locations",
+                Some(json!({ "name": format!("Box {i}") })),
+            )
+            .await;
+            let place_id = place["id"].as_str().unwrap();
+            let mut body = new_spool("Black", "000", 800.0);
+            body["location_id"] = json!(place_id);
+            let (status, spool) = call(owner, Method::POST, "/spools", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{spool}");
+            let (status, _) = call(
+                owner,
+                Method::PUT,
+                &format!("/locations/{place_id}/shares"),
+                Some(json!({ "username": "bob", "access": level })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            spools.push((format!("/spools/{}", spool["id"].as_str().unwrap()), *level));
+        }
+        for (uri, level) in spools {
+            let (status, seen) = call(&bob, Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{seen}");
+            assert_eq!(seen["access"], level);
+            let (status, change) = call(
+                &bob,
+                Method::POST,
+                &format!("{uri}/weight"),
+                Some(deduct.clone()),
+            )
+            .await;
+            let (status_fav, _) = call(
+                &bob,
+                Method::PUT,
+                &format!("{uri}/favorite"),
+                Some(json!({ "favorite": true })),
+            )
+            .await;
+            let (_, after) = call(owner, Method::GET, &uri, None).await;
+            if level == "edit" {
+                assert_eq!(status, StatusCode::OK, "{change}");
+                assert_eq!(status_fav, StatusCode::OK);
+                assert_eq!(after["remaining_weight_g"], 790.0);
+                assert_eq!(after["favorite"], true);
+            } else {
+                assert_eq!(status, StatusCode::FORBIDDEN, "{change}");
+                assert_eq!(status_fav, StatusCode::FORBIDDEN);
+                assert_eq!(after["remaining_weight_g"], 800.0);
+                assert_eq!(after["favorite"], false);
+            }
+        }
+    }
+    let (_, list) = call(&bob, Method::GET, "/spools", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
+}
+
 /// SQLite keeps NUMERIC values as floating point; the numbers the API shows
 /// must still round like PostgreSQL's NUMERIC on every backend.
 #[tokio::test]
