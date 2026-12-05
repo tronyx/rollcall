@@ -1630,6 +1630,251 @@ async fn favorites_and_batch_changes() {
 }
 
 #[tokio::test]
+async fn a_move_swaps_or_moves_out_the_spool_that_is_there() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut locs = Vec::new();
+    for (name, kind, capacity) in [
+        ("AMS 1", "ams_slot", json!(1)),
+        ("Shelf", "shelf", json!(null)),
+        ("Dry box", "dry_box", json!(null)),
+    ] {
+        let (status, l) = call(
+            &app,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name, "kind": kind, "capacity": capacity })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{l}");
+        locs.push(l["id"].as_str().unwrap().to_string());
+    }
+    let (ams, shelf, box_) = (locs[0].clone(), locs[1].clone(), locs[2].clone());
+    let add = |color: &'static str, at: Option<String>| {
+        let app = app.clone();
+        async move {
+            let mut body = new_spool(color, "#123456", 500.0);
+            body["location_id"] = json!(at);
+            let (status, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{s}");
+            s["id"].as_str().unwrap().to_string()
+        }
+    };
+    let red = add("Red", Some(ams.clone())).await;
+    let blue = add("Blue", Some(shelf.clone())).await;
+    let loose = add("Green", None).await;
+    let at = |id: String| {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, &format!("/spools/{id}"), None)
+                .await
+                .1["location_id"]
+                .clone()
+        }
+    };
+
+    // A swap: Blue takes the slot, and Red goes to the shelf Blue came from.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue}/move"),
+        Some(json!({ "location_id": ams, "occupants": "swap" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["spool"]["location_id"], ams.as_str());
+    assert_eq!(moved["moved_out"].as_array().unwrap().len(), 1);
+    assert_eq!(moved["moved_out"][0]["id"], red.as_str());
+    assert_eq!(moved["moved_out"][0]["location_id"], shelf.as_str());
+    assert_eq!(at(red.clone()).await, shelf.as_str());
+    let (_, locations) = call(&app, Method::GET, "/locations", None).await;
+    let slot = locations
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == ams.as_str())
+        .unwrap();
+    assert_eq!(slot["spools_here"], 1);
+    // Both moves are in the activity feed.
+    let (_, feed) = call(&app, Method::GET, "/activity", None).await;
+    let moves = feed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["action"] == "moved")
+        .count();
+    assert_eq!(moves, 2, "{feed}");
+
+    // A spool from no location swaps too: the one there ends up in none.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": ams, "occupants": "swap" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"][0]["id"], blue.as_str());
+    assert!(moved["moved_out"][0]["location_id"].is_null());
+    assert_eq!(at(loose.clone()).await, ams.as_str());
+
+    // "Move that one out to...": Red takes the slot, Green goes in the dry box.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{red}/move"),
+        Some(json!({ "location_id": ams, "occupants": "move", "occupants_to": box_ })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"][0]["id"], loose.as_str());
+    assert_eq!(at(loose.clone()).await, box_.as_str());
+    assert_eq!(at(red.clone()).await, ams.as_str());
+
+    // All or nothing: a place the other spool can't go stops both.
+    let nowhere = uuid::Uuid::new_v4().to_string();
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": ams, "occupants": "move", "occupants_to": nowhere })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    // Moving it "out" to the slot itself makes no room.
+    let (status, refused) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": ams, "occupants": "move", "occupants_to": ams })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(at(loose.clone()).await, box_.as_str());
+    assert_eq!(at(red.clone()).await, ams.as_str());
+
+    // Left to themselves, the ones there stay (as a plain move always did),
+    // and a used-up spool is never in the way.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue}/move"),
+        Some(json!({ "location_id": ams })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"].as_array().unwrap().len(), 0);
+    assert_eq!(at(red.clone()).await, ams.as_str());
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{red}/weight"),
+        Some(json!({ "kind": "correction", "delta_g": -500 })),
+    )
+    .await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue}/move"),
+        Some(json!({ "location_id": shelf })),
+    )
+    .await;
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": ams, "occupants": "swap" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["moved_out"].as_array().unwrap().len(), 0);
+    assert_eq!(at(red).await, ams.as_str());
+
+    // Out of every location, and a spool that isn't there.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{loose}/move"),
+        Some(json!({ "location_id": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert!(moved["spool"]["location_id"].is_null());
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{nowhere}/move"),
+        Some(json!({ "location_id": ams })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_swap_stays_inside_what_is_shared() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let mut locs = Vec::new();
+    for name in ["Slot", "Shelf", "Private"] {
+        let (_, l) = call(
+            &alice,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name, "kind": "shelf", "capacity": 1 })),
+        )
+        .await;
+        locs.push(l["id"].as_str().unwrap().to_string());
+    }
+    let mut ids = Vec::new();
+    for (color, loc) in [("Red", &locs[0]), ("Blue", &locs[1])] {
+        let mut body = new_spool(color, "#123456", 500.0);
+        body["location_id"] = json!(loc);
+        let (_, s) = call(&alice, Method::POST, "/spools", Some(body)).await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let share = |loc: String, access: &'static str| {
+        let alice = alice.clone();
+        async move {
+            call(
+                &alice,
+                Method::PUT,
+                &format!("/locations/{loc}/shares"),
+                Some(json!({ "username": "bob", "access": access })),
+            )
+            .await
+        }
+    };
+    share(locs[0].clone(), "edit").await;
+    share(locs[1].clone(), "view").await;
+    let swap = json!({ "location_id": locs[0], "occupants": "swap" });
+    let uri = format!("/spools/{}/move", ids[1]);
+
+    // Blue is only Bob's to look at: he can't move it at all.
+    let (status, _) = call(&bob, Method::POST, &uri, Some(swap.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // With both shared to edit he can swap them, but not push the one
+    // there out to a place of Alice's he can't put spools in, or to none.
+    share(locs[1].clone(), "edit").await;
+    for to in [json!(locs[2]), json!(null)] {
+        let (status, refused) = call(
+            &bob,
+            Method::POST,
+            &uri,
+            Some(json!({ "location_id": locs[0], "occupants": "move", "occupants_to": to })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    }
+    let (_, red) = call(&alice, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(red["location_id"], locs[0].as_str());
+    let (status, moved) = call(&bob, Method::POST, &uri, Some(swap)).await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["spool"]["location_id"], locs[0].as_str());
+    assert_eq!(moved["moved_out"][0]["location_id"], locs[1].as_str());
+}
+
+#[tokio::test]
 async fn reads_an_order_email() {
     let pool = test_db().await;
     let app = app(pool).await;

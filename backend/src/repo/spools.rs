@@ -406,17 +406,11 @@ pub(crate) async fn create_spool_in(
     Ok(spool_id)
 }
 
-/// Someone with edit access can move a spool only between the owner's
-/// locations that are shared with them to edit.
-pub async fn update_spool(
-    pool: &Db,
-    me: Uuid,
-    id: Uuid,
-    mut input: UpdateSpool,
-) -> AppResult<SpoolView> {
-    let owner = require_edit(pool, me, id).await?;
-    check_filament_owner(pool, input.filament_id, owner).await?;
-    match input.location_id {
+/// Whether the account may put a spool of `owner`'s in a location, or in
+/// none: someone with edit access can move a spool only between the
+/// owner's locations that are shared with them to edit.
+async fn check_place(pool: &Db, me: Uuid, owner: Uuid, location: Option<Uuid>) -> AppResult<()> {
+    match location {
         Some(loc) => {
             if lookups::editable_location_owner(pool, me, loc).await? != owner {
                 return Err(AppError::BadRequest(
@@ -431,6 +425,117 @@ pub async fn update_spool(
         }
         None => {}
     }
+    Ok(())
+}
+
+/// Moves a spool into a location and, with `occupants` set, moves the
+/// spools already there out of its way in the same transaction: to where
+/// it came from (a swap) or to another location. Either every spool moves
+/// or none does. Spools that are used up or archived aren't in the way and
+/// stay. Returns the spool and the ones that moved out, as they are now,
+/// with each one as it was before (for the activity feed).
+pub async fn move_spool(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    input: MoveSpool,
+) -> AppResult<(MovedSpools, Vec<SpoolView>)> {
+    let owner = require_edit(pool, me, id).await?;
+    check_place(pool, me, owner, input.location_id).await?;
+    let before = get_spool(pool, me, id).await?;
+    let came_from = before.location_id;
+
+    // Who is in the way, and where they go.
+    let mut out: Vec<SpoolView> = Vec::new();
+    let mut out_to = None;
+    if let (Some(to), true) = (
+        input.location_id,
+        input.occupants != Occupants::Leave && input.location_id != came_from,
+    ) {
+        out_to = match input.occupants {
+            Occupants::Swap => came_from,
+            _ => input.occupants_to,
+        };
+        if out_to == Some(to) {
+            return Err(AppError::BadRequest(
+                "Pick another location for the spool that's there now.".into(),
+            ));
+        }
+        let ids: Vec<(Uuid,)> = pool
+            .all(
+                q(r#"
+                SELECT id FROM spools
+                WHERE location_id = $1 AND id <> $2 AND status NOT IN ('empty', 'archived')
+                ORDER BY id
+                "#)
+                .bind(to)
+                .bind(id),
+            )
+            .await?;
+        for (other,) in ids {
+            let other_owner = require_edit(pool, me, other).await?;
+            check_place(pool, me, other_owner, out_to).await?;
+            out.push(get_spool(pool, me, other).await?);
+        }
+    }
+
+    let mut tx = pool.begin().await?;
+    // Every row in one order, so two swaps of the same spools can't wait on
+    // each other.
+    let mut all: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> =
+        out.iter().map(|s| (s.id, s.location_id, out_to)).collect();
+    all.push((id, came_from, input.location_id));
+    all.sort_by_key(|m| m.0);
+    let at = now();
+    for (spool, from, to) in all {
+        // Only from where it was read: a spool someone moved in the meantime
+        // is left where they put it, and the whole move is called off.
+        let n = tx
+            .run(
+                q(r#"
+                UPDATE spools SET location_id = $2, updated_at = $3
+                WHERE id = $1 AND coalesce(location_id, $1) = coalesce($4, $1)
+                "#)
+                .bind(spool)
+                .bind(to)
+                .bind(at)
+                .bind(from),
+            )
+            .await?;
+        if n == 0 {
+            return Err(AppError::Conflict(
+                "A spool was just moved from somewhere else; reload and try again.".into(),
+            ));
+        }
+    }
+    tx.commit().await?;
+
+    let mut befores = vec![before];
+    let mut moved_out = Vec::with_capacity(out.len());
+    for s in out {
+        moved_out.push(get_spool(pool, me, s.id).await?);
+        befores.push(s);
+    }
+    Ok((
+        MovedSpools {
+            spool: get_spool(pool, me, id).await?,
+            moved_out,
+        },
+        befores,
+    ))
+}
+
+/// Someone with edit access can move a spool only between the owner's
+/// locations that are shared with them to edit.
+pub async fn update_spool(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    mut input: UpdateSpool,
+) -> AppResult<SpoolView> {
+    let owner = require_edit(pool, me, id).await?;
+    check_filament_owner(pool, input.filament_id, owner).await?;
+    check_place(pool, me, owner, input.location_id).await?;
     check_spool_count(input.spool_count)?;
 
     let mut tx = pool.begin().await?;

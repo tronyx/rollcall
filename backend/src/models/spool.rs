@@ -265,6 +265,40 @@ pub struct WeightEvent {
     pub created_at: DateTime<Utc>,
 }
 
+/// `POST /api/spools/{id}/move`: puts a spool in a location (or none) and,
+/// in the same step, says what happens to the spools already there.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MoveSpool {
+    pub location_id: Option<Uuid>,
+    /// What the spools already in `location_id` do. `leave` by default.
+    #[serde(default)]
+    pub occupants: Occupants,
+    /// With `occupants: "move"`: where they go; left out, to no location.
+    #[serde(default)]
+    pub occupants_to: Option<Uuid>,
+}
+
+/// What happens to the spools in a location another spool moves into.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Occupants {
+    /// They stay, beside the one moving in.
+    #[default]
+    Leave,
+    /// They go where the one moving in came from.
+    Swap,
+    /// They go to `occupants_to`.
+    Move,
+}
+
+/// What a move did: the spool where it is now, and the spools that made
+/// room for it, where they are now.
+#[derive(Debug, Clone, Serialize)]
+pub struct MovedSpools {
+    pub spool: SpoolView,
+    pub moved_out: Vec<SpoolView>,
+}
+
 /// `POST /api/spools/batch`: one change to several spools.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SpoolBatch {
