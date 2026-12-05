@@ -9,7 +9,7 @@ The image contains the Rollcall server and the built web interface. It runs on `
 | GitHub | `ghcr.io/tronyx/rollcall` |
 | Docker Hub | `tronyx/rollcall` |
 
-The `develop` tag comes from the `develop` branch. The `latest` tag will come from `main` once there is a release. Each week, a new build picks up Debian's security fixes. Before an image is published, it is started next to PostgreSQL 18, and on its own with SQLite, and tested, and [Trivy](https://trivy.dev) scans it for known vulnerabilities. An image with a critical vulnerability that has a fix is not published.
+The `latest` tag is the newest release, from `main`, and each release also has its version as a tag, such as `0.1.0`, to stay on it. The `develop` tag comes from the `develop` branch: the next release in progress. Each week, a new build picks up Debian's security fixes. Before an image is published, it is started next to PostgreSQL 18, and on its own with SQLite, and tested, and [Trivy](https://trivy.dev) scans it for known vulnerabilities. An image with a critical vulnerability that has a fix is not published.
 
 ## 🔄 Updating
 

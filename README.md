@@ -93,7 +93,7 @@ Open <http://localhost:8080> and create the first account, which is the admin. R
 On Linux (x86_64 or aarch64, any distribution with systemd) or FreeBSD, download Rollcall from [Releases](https://github.com/tronyx/rollcall/releases), unpack it, and run its install script:
 
 ```bash
-curl -fLO https://github.com/tronyx/rollcall/releases/download/develop-build/rollcall-linux-x86_64.tar.gz
+curl -fLO https://github.com/tronyx/rollcall/releases/latest/download/rollcall-linux-x86_64.tar.gz
 tar -xzf rollcall-linux-x86_64.tar.gz && cd rollcall-linux-x86_64
 sudo ./install.sh
 ```
