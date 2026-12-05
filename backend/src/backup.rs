@@ -477,6 +477,7 @@ pub const TABLES: &[Table] = &[
         name: "slicer_profiles",
         columns: &[
             ("name", Kind::Text),
+            ("color_hex", Kind::Text),
             ("filament_id", Kind::Uuid),
             ("updated_at", Kind::Time),
             ("owner_id", Kind::Uuid),
