@@ -12,17 +12,42 @@ Each example below already does all of this.
 
 | Need | Why |
 | --- | --- |
-| Set `X-Forwarded-Proto: https` | Rollcall marks the sign-in cookie secure only when it sees this |
+| Pass `Host` through unchanged | Rollcall checks that a request that changes something comes from its own pages, by comparing the browser's `Origin` with `Host`. If your proxy can't, set `PUBLIC_URL` |
+| Set `X-Forwarded-Proto: https` | Tells Rollcall the page is on HTTPS, so the sign-in cookie is marked secure. Believed only from a proxy in `TRUSTED_PROXIES`; without it, Rollcall goes by what the browser says about its own page |
 | No response buffering for `/api/events` | Pages update themselves over this one long-lived request ([live updates](usage.md)). Buffering holds the updates back. Rollcall sends `X-Accel-Buffering: no`, which nginx honors |
 | Requests may stay open for at least a minute | `/api/events` stays open. Rollcall sends a keep-alive every 15 seconds, so a proxy timeout of 60 seconds or more is enough |
-| Set `X-Forwarded-For` (or `X-Real-IP`) | Rollcall limits failed sign-ins and new accounts per address. Behind a proxy, every request comes from the proxy, so Rollcall uses the last address in `X-Forwarded-For` instead, which the proxy adds. It trusts that header only from this machine or the local network |
+| Set `X-Forwarded-For` (or `X-Real-IP`) | Rollcall limits failed sign-ins and new accounts per address. Behind a proxy, every request comes from the proxy, so Rollcall uses the address the proxy adds to `X-Forwarded-For` instead. Believed only from a proxy in `TRUSTED_PROXIES` |
 | Large uploads allowed | Photos are up to 20 MB, G-code from the slicer script up to 256 MB, and a backup to restore can be several GB. Many proxies stop at 1 MB unless you raise it |
 
 Rollcall doesn't use WebSockets, so the proxy needs no WebSocket setting.
 
-Because Rollcall trusts `X-Forwarded-For` from local addresses, someone on your network who connects to Rollcall directly, past the proxy, can choose the address their sign-ins count against. Publishing the port only to the proxy (below) closes that.
+After setting up the proxy, [tell Rollcall about it](#-tell-rollcall-about-the-proxy). If the proxy runs on the same machine, set `BIND_ADDR=127.0.0.1:8080` (or publish the port as `127.0.0.1:8080:8080` in Docker), so only the proxy can reach Rollcall.
 
-After setting up the proxy, set `PUBLIC_URL` to the new address (see [configuration](configuration.md)), so notifications link back to Rollcall. If the proxy runs on the same machine, set `BIND_ADDR=127.0.0.1:8080` (or publish the port as `127.0.0.1:8080:8080` in Docker), so only the proxy can reach Rollcall.
+## 🤝 Tell Rollcall about the proxy
+
+Two settings (see [configuration](configuration.md)):
+
+- `PUBLIC_URL`: the address people open Rollcall at, such as `https://rollcall.example.com`. Notifications link back to it, and Rollcall knows pages at that address are its own.
+- `TRUSTED_PROXIES`: the address the proxy connects to Rollcall from. Anyone can send an `X-Forwarded-For` header, so Rollcall believes the `X-Forwarded-*` headers only from the addresses listed here, and from no one when it's unset.
+
+| Where the proxy runs | `TRUSTED_PROXIES` |
+| --- | --- |
+| On the same machine as Rollcall, outside Docker | `127.0.0.1,::1` |
+| In Docker, on a network shared with Rollcall | That network's range, such as `172.18.0.0/16`. `docker network inspect NETWORK --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` prints it |
+| On another machine | That machine's address, such as `192.168.1.2` |
+| Behind another proxy or a tunnel (Cloudflare in front of nginx) | The address of the one that connects to Rollcall. List the ones in front of it too if they add to `X-Forwarded-For` and you want the visitor's own address counted |
+
+```yaml
+services:
+  rollcall:
+    environment:
+      PUBLIC_URL: https://rollcall.example.com
+      TRUSTED_PROXIES: 172.18.0.0/16
+```
+
+Without `TRUSTED_PROXIES`, Rollcall still works behind a proxy, but it sees every visitor as the proxy's one address. Ten failed sign-ins by anyone then make everyone wait 15 minutes (see ["Too many failed sign-ins"](troubleshooting.md#-too-many-failed-sign-ins)).
+
+List only addresses that are really your proxy. Whoever can connect to Rollcall from a listed address can claim to be any visitor, so don't list your whole home network when Rollcall's port is open to it.
 
 The nginx, Apache, Caddy, Traefik and HAProxy setups here, with and without a sub-path, were tested against a running Rollcall (nginx 1.24, Apache 2.4.58, Caddy 2, Traefik 3, HAProxy 2.8): sign-in, live updates, and a 30 MB upload. Nginx Proxy Manager runs nginx with the same settings.
 
@@ -83,7 +108,7 @@ On nginx older than 1.25.1, write `listen 443 ssl http2;` and leave out `http2 o
 
 5. Choose **Save**.
 
-Nginx Proxy Manager sets `Host` and `X-Forwarded-Proto` by itself.
+Nginx Proxy Manager sets `Host`, `X-Forwarded-For` and `X-Forwarded-Proto` by itself.
 
 ## 🪶 Apache
 
@@ -154,7 +179,7 @@ volumes:
   caddy_data:
 ```
 
-Then use `reverse_proxy rollcall:8080` in the `Caddyfile`.
+Then use `reverse_proxy rollcall:8080` in the `Caddyfile`, and set `TRUSTED_PROXIES` on the `rollcall` service to the Compose network's range (see [tell Rollcall about the proxy](#-tell-rollcall-about-the-proxy)).
 
 ## 🚦 Traefik
 
@@ -170,6 +195,10 @@ services:
       - traefik.http.routers.rollcall.entrypoints=websecure
       - traefik.http.routers.rollcall.tls.certresolver=letsencrypt
       - traefik.http.services.rollcall.loadbalancer.server.port=8080
+    environment:
+      PUBLIC_URL: https://rollcall.example.com
+      # The range of the Docker network shared with Traefik.
+      TRUSTED_PROXIES: 172.18.0.0/16
 ```
 
 Rollcall and Traefik must share a Docker network. Traefik sets the forwarded headers and sends live updates on at once by itself, and doesn't limit upload size unless you add a buffering middleware.
@@ -199,7 +228,7 @@ The `.pem` file holds the certificate chain followed by its private key. HAProxy
 
 ## ☁️ Cloudflare Tunnel
 
-A tunnel needs no open ports. In the Cloudflare dashboard, under **Networks › Tunnels**, add a public hostname such as `rollcall.example.com` with the service `http://rollcall:8080` (or `http://localhost:8080` when `cloudflared` runs on the same machine as Rollcall). Cloudflare sets `X-Forwarded-Proto` and passes live updates through.
+A tunnel needs no open ports. In the Cloudflare dashboard, under **Networks › Tunnels**, add a public hostname such as `rollcall.example.com` with the service `http://rollcall:8080` (or `http://localhost:8080` when `cloudflared` runs on the same machine as Rollcall). Cloudflare sets `X-Forwarded-Proto` and passes live updates through. For `TRUSTED_PROXIES`, the proxy is `cloudflared`: `127.0.0.1` when it runs on the same machine, or its Docker network's range.
 
 On Cloudflare's free and Pro plans, uploads through Cloudflare are limited to 100 MB, which can stop a large backup restore or G-code upload. Restore a large backup from the server instead (see [backups](docker.md#-backups)).
 
@@ -261,5 +290,7 @@ use_backend rollcall if { hdr(host) -i example.com } { path_beg /rollcall }
 
 - **Pages don't update by themselves**: the proxy is buffering `/api/events`, or closing it too soon. See [pages don't update by themselves](troubleshooting.md#-pages-dont-update-by-themselves).
 - **A photo, G-code or backup upload fails with `413`**: raise the proxy's upload limit, as in the examples.
-- **You're signed out at once, or every page asks you to sign in**: the proxy sets `X-Forwarded-Proto: https` for a page opened over plain `http://`, so the browser drops the secure sign-in cookie. Open the `https://` address, and redirect `http://` to it as the examples do.
+- **You're signed out at once, or every page asks you to sign in**: a proxy in `TRUSTED_PROXIES` sets `X-Forwarded-Proto: https` for a page opened over plain `http://`, so the browser drops the secure sign-in cookie. Open the `https://` address, and redirect `http://` to it as the examples do.
+- **Saving anything fails with "This request came from another site's page"**: the proxy changes the `Host` header, so Rollcall can't tell the page is its own. Pass `Host` through as the examples do, or set `PUBLIC_URL`. See [requests from other sites](configuration.md#-requests-from-other-sites).
+- **"Too many failed sign-ins" for everyone at once**: Rollcall sees every visitor as the proxy. Set `TRUSTED_PROXIES`.
 - **Links in notifications point at the wrong address**: set `PUBLIC_URL`.

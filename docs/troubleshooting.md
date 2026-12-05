@@ -34,11 +34,23 @@ Another admin can reset your password in **Settings › Accounts**. If there's n
 
 ## 🚦 "Too many failed sign-ins"
 
-After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking passwords from that address until the 15 minutes are up. Wait, or restart Rollcall to clear the count. Behind a reverse proxy, make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address (see [reverse proxy](reverse-proxy.md)).
+After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking passwords from that address until the 15 minutes are up. Wait, or restart Rollcall to clear the count.
+
+Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address, and ten wrong passwords by anyone make everyone wait (see [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy)).
+
+"Too many failed sign-ins for this account" means 30 wrong passwords for that one username in 15 minutes, from any number of addresses. That stops someone guessing one account's password from many addresses. It doesn't apply from an address the account has signed in from since Rollcall last started, so the account's owner can usually still sign in from home. Signed-in browsers and API tokens aren't affected either way.
+
+## 🚧 "This request came from another site's page"
+
+Rollcall refuses a change that a browser says another site's page sent. If you see it on Rollcall's own pages, your reverse proxy changes the `Host` header. Pass `Host` through, or set `PUBLIC_URL` to the address you open Rollcall at. See [requests from other sites](configuration.md#-requests-from-other-sites).
 
 ## 🌐 "An admin has turned off local network addresses for non-admins"
 
 An admin turned off **Let everyone connect to addresses on the local network** in **Settings › Accounts**. Ask an admin to turn it on, to set up the printer or channel for you, or use a public address.
+
+## 🖥️ "Only an admin can use an address on the machine Rollcall runs on"
+
+A printer connection or notification channel of an account that isn't an admin can't point at Rollcall's own machine (`localhost`, `127.0.0.1`, `::1`) or at a link-local address (`169.254.x.x`, `fe80::...`), whatever the local network setting says. Use the device's address on your network, such as `192.168.1.50`, or ask an admin to set it up. A connection saved before this rule stays offline with the same message.
 
 ## 🧾 The slicer script says HTTP 401
 
