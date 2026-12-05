@@ -964,12 +964,12 @@
 										</a>
 									{:else if s.used}
 										<!-- The spool is gone; what it was and cost is kept with the print. -->
-										<span class="min-w-0 truncate text-emerald-700 dark:text-emerald-400">
+										<span class="min-w-0 break-words text-emerald-700 dark:text-emerald-400">
 											✓ Taken from {s.used.brand_name}
-											{s.used.material_code} · {s.used.color_name} (spool deleted){s.cost != null &&
-											s.currency
+											{s.used.material_code} · {s.used.color_name}{s.cost != null && s.currency
 												? ` · ${money(s.cost, s.currency)}`
 												: ''}
+											<span class="text-slate-500 dark:text-slate-400">(spool deleted)</span>
 										</span>
 									{:else}
 										<span class="text-emerald-700 dark:text-emerald-400">✓ Logged</span>
