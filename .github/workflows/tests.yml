@@ -503,8 +503,9 @@ jobs:
           if-no-files-found: error
 
   # Publishes the tested images to Docker Hub and the GitHub Container
-  # Registry, once every other job has passed: main as "latest", develop as
-  # "develop", each covering amd64 and arm64. Nothing is built here; it only
+  # Registry, once every other job has passed: main as "latest" and as its
+  # version (backend/Cargo.toml's, such as "0.1.0"), develop as "develop",
+  # each covering amd64 and arm64. Nothing is built here; it only
   # tags the digests the docker jobs pushed. Pull requests never publish.
   #
   # GHCR (ghcr.io/tronyx/rollcall) needs no setup: the workflow's own token
@@ -529,6 +530,15 @@ jobs:
     env:
       DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: backend/Cargo.toml
+          sparse-checkout-cone-mode: false
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/Cargo.toml | head -n 1)
+          test -n "$version" || { echo "::error::No version in backend/Cargo.toml"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8
         with:
           pattern: digest-*
@@ -558,12 +568,16 @@ jobs:
           repos=(ghcr.io/tronyx/rollcall)
           if [ "$DOCKERHUB" = true ]; then repos+=(tronyx/rollcall); fi
           for repo in "${repos[@]}"; do
-            docker buildx imagetools create -t "$repo:$TAG" \
+            tags=(-t "$repo:$TAG")
+            # A release is also tagged with its version, so it can be pinned.
+            if [ "$TAG" = latest ]; then tags+=(-t "$repo:$VERSION"); fi
+            docker buildx imagetools create "${tags[@]}" \
               --annotation "index:org.opencontainers.image.title=rollcall" \
               --annotation "index:org.opencontainers.image.description=Self-hosted 3D printer filament inventory." \
               --annotation "index:org.opencontainers.image.source=$SOURCE" \
               --annotation "index:org.opencontainers.image.revision=$REVISION" \
               --annotation "index:org.opencontainers.image.licenses=MIT" \
+              --annotation "index:org.opencontainers.image.version=$VERSION" \
               "${digests[@]/#/$repo@sha256:}"
             docker buildx imagetools inspect "$repo:$TAG"
           done
@@ -573,6 +587,10 @@ jobs:
   # Both are replaced on every push, so their links always give the newest
   # build, for example
   # https://github.com/tronyx/rollcall/releases/latest/download/rollcall-linux-x86_64.tar.gz
+  #
+  # main also gets a release for its version, "v0.1.0", made once from the
+  # first build of that version with its CHANGELOG section as the notes, and
+  # left alone after that. A 0.x version is marked as a prerelease (beta).
   native-release:
     name: Publish the native downloads
     needs: [lint, backend, frontend, docker, native, native-freebsd]
@@ -593,6 +611,13 @@ jobs:
       SHA: ${{ github.sha }}
       BRANCH: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            backend/Cargo.toml
+            CHANGELOG.md
+          sparse-checkout-cone-mode: false
+          path: src
       - uses: actions/download-artifact@v8
         with:
           pattern: native-*
@@ -614,6 +639,30 @@ jobs:
               --title "Rollcall ($BRANCH)" --notes "$notes"
           fi
           gh release upload "$TAG" --clobber -- *.tar.gz SHA256SUMS
+      - name: Publish the version
+        if: github.ref_name == 'main'
+        working-directory: dist
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../src/backend/Cargo.toml | head -n 1)
+          test -n "$version" || { echo "::error::No version in backend/Cargo.toml"; exit 1; }
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version is already released"
+            exit 0
+          fi
+          # Its CHANGELOG section: from "## 0.1.0" up to the next "## ".
+          awk -v v="$version" '
+            /^## / { if (on) exit; if ($2 == v) { on = 1; next } }
+            on { print }
+          ' ../src/CHANGELOG.md > notes.md
+          test -s notes.md || echo "Rollcall $version." > notes.md
+          image="ghcr.io/$GH_REPO:$version"
+          printf '\nDocker: %s. Native downloads are below; see the [install guide](https://github.com/%s/wiki/native-install).\n' \
+            "\`$image\`" "$GH_REPO" >> notes.md
+          flags=(--latest=false)
+          title="Rollcall $version"
+          case "$version" in 0.*) flags+=(--prerelease); title="$title (beta)" ;; esac
+          gh release create "v$version" --target "$SHA" "${flags[@]}" \
+            --title "$title" --notes-file notes.md -- *.tar.gz SHA256SUMS
 
   # The weekly run only tests and rebuilds develop. Once all of it has passed,
   # this starts the workflow on main, from main's own copy of this file,
