@@ -237,6 +237,22 @@ pub async fn set_local_network_for_all(pool: &Db, allowed: bool) -> AppResult<bo
     local_network_for_all(pool).await
 }
 
+/// How far this account's channels and printer connections may reach:
+/// admins anywhere, everyone else the local network while the admin setting
+/// allows it (never this machine), and public addresses only otherwise or
+/// for an unknown account.
+pub async fn reach(pool: &Db, user_id: Uuid) -> AppResult<crate::net::Reach> {
+    use crate::net::Reach;
+    let is_admin: Option<bool> = pool
+        .scalar_opt(q("SELECT is_admin FROM users WHERE id = $1").bind(user_id))
+        .await?;
+    Ok(match is_admin {
+        Some(true) => Reach::Anywhere,
+        Some(false) if local_network_for_all(pool).await? => Reach::Network,
+        _ => Reach::Public,
+    })
+}
+
 /// Whether this account may reach local network addresses: admins always,
 /// everyone else while the admin setting allows it. An unknown account may not.
 pub async fn may_reach_local_network(pool: &Db, user_id: Uuid) -> AppResult<bool> {
@@ -311,30 +327,40 @@ const TOKEN_USE: chrono::Duration = chrono::Duration::minutes(5);
 struct SessionRow {
     #[sqlx(flatten)]
     user: User,
+    started_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
 }
 
 /// The account behind a session, sliding its expiry forward to
-/// `expires_at` (at most once an hour).
+/// `expires_at` (at most once an hour), but never past
+/// `SESSION_MAX_DAYS` after it was started.
 pub async fn session_user(
     pool: &Db,
     token_hash: &[u8],
     expires_at: DateTime<Utc>,
 ) -> AppResult<Option<User>> {
+    let at = now();
     let row: Option<SessionRow> = pool
         .opt(
             q(r#"
-            SELECT u.id, u.username, u.is_admin, u.created_at, s.expires_at
+            SELECT u.id, u.username, u.is_admin, u.created_at,
+                   s.created_at AS started_at, s.expires_at
             FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = $1 AND s.expires_at > $2
             "#)
             .bind(token_hash)
-            .bind(now()),
+            .bind(at),
         )
         .await?;
     let Some(row) = row else {
         return Ok(None);
     };
+    let last_day = row.started_at + chrono::Duration::days(crate::auth::SESSION_MAX_DAYS);
+    if at >= last_day {
+        delete_session(pool, token_hash).await?;
+        return Ok(None);
+    }
+    let expires_at = expires_at.min(last_day);
     if row.expires_at < expires_at - SESSION_SLIDE {
         pool.run(
             q("UPDATE sessions SET expires_at = $2 WHERE token_hash = $1")

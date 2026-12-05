@@ -37,24 +37,198 @@
 	}
 }
 
-/* A clear focus ring for keyboard users, on every control. */
+/* A clear focus ring for keyboard users, on every control: the 600 step on
+   light pages and the 400 step on dark ones, 3:1 or better in every theme. */
 :focus-visible {
-	outline: 2px solid var(--color-orange-500);
+	outline: 2px solid var(--color-orange-600);
 	outline-offset: 2px;
+}
+.dark :focus-visible {
+	outline-color: var(--color-orange-400);
+}
+
+/* Fields: an outline you can see against the field and the card around it
+   (3:1), whichever grey the field's own classes ask for. Focused, the ring
+   turns the accent color and the focus outline sits right on it, so there is
+   one ring and not two. */
+input:not(
+	[type='checkbox'],
+	[type='radio'],
+	[type='range'],
+	[type='color'],
+	[type='file'],
+	[type='submit'],
+	[type='button']
+),
+select,
+textarea {
+	--tw-ring-color: var(--color-slate-500);
+	&:focus {
+		--tw-ring-color: var(--color-orange-600);
+	}
+	&:focus-visible {
+		outline-offset: 0;
+	}
+	&::placeholder {
+		color: var(--color-slate-500);
+		opacity: 1;
+	}
+	:where(.dark) & {
+		--tw-ring-color: color-mix(in oklab, var(--color-slate-500) 75%, var(--color-slate-400));
+		&:focus {
+			--tw-ring-color: var(--color-orange-400);
+		}
+		&::placeholder {
+			color: var(--color-slate-400);
+		}
+	}
 }
 
 /* Bigger tap targets on touch screens next to the printer, and 16px text in
-   fields so iOS doesn't zoom the page each time one is tapped. */
+   fields so iOS doesn't zoom the page each time one is tapped. Checkboxes,
+   radio buttons, sliders and color pickers keep their own shape. */
 @media (pointer: coarse) {
 	button,
 	select,
-	input {
+	input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']) {
 		min-height: 2.75rem;
 	}
 	input,
 	select,
 	textarea {
 		font-size: 16px;
+	}
+}
+@layer base {
+	@media (pointer: coarse) {
+		/* Icon buttons and one-word buttons, such as a star or Edit. */
+		button {
+			min-width: 2.75rem;
+		}
+		/* A checkbox or radio button is tapped by its whole row. */
+		label:has(> input[type='checkbox'], > input[type='radio']) {
+			padding-block: 0.75rem;
+		}
+	}
+}
+
+/* A text link used as an action: more room to tap, without moving anything. */
+@utility tap-pad {
+	@media (pointer: coarse) {
+		padding-block: 0.875rem;
+		margin-block: -0.875rem;
+	}
+}
+
+/* The button that opens an "add one" form in a section's heading. */
+@utility btn-add {
+	@apply rounded-lg px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-slate-700 ring-1 ring-slate-400 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800;
+}
+
+/* A row of chips that scrolls sideways fades out at the end it continues past
+   (src/lib/actions/scrollFade.ts sets how far). */
+@utility scroll-fade-x {
+	overflow-x: auto;
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		#000 var(--fade-start, 0px),
+		#000 calc(100% - var(--fade-end, 0px)),
+		transparent
+	);
+}
+
+/* How much filament is left: fills that stand out from the bar's track (3:1)
+   on light and dark pages. */
+:root {
+	--level-ok: var(--color-emerald-600);
+	--level-mid: color-mix(in oklab, var(--color-amber-600) 60%, var(--color-amber-700));
+	--level-low: var(--color-red-600);
+}
+.dark {
+	--level-ok: var(--color-emerald-500);
+	--level-mid: var(--color-amber-500);
+	--level-low: var(--color-red-500);
+}
+
+/* Failed filament in the stats chart: striped, so it isn't told apart from
+   printed filament by color alone. */
+@utility hatch {
+	background-image: repeating-linear-gradient(
+		135deg,
+		transparent 0 3px,
+		rgb(255 255 255 / 0.7) 3px 5px
+	);
+	:where(.dark) & {
+		background-image: repeating-linear-gradient(
+			135deg,
+			transparent 0 3px,
+			rgb(0 0 0 / 0.55) 3px 5px
+		);
+	}
+}
+
+/* Filament color swatches (ColorSwatch.svelte). The rim is mixed from the
+   color itself, darker on light pages and lighter on dark ones, so white shows
+   on a white card and black on a dark one. Two-tone filaments split
+   diagonally, rim included. */
+.swatch {
+	--sw2: var(--sw);
+	--sw-toward: black;
+	--sw-keep: 60%;
+	--sw-rim: color-mix(in oklab, var(--sw) var(--sw-keep), var(--sw-toward));
+	--sw-rim2: color-mix(in oklab, var(--sw2) var(--sw-keep), var(--sw-toward));
+	border: 1.5px solid transparent;
+	background:
+		linear-gradient(135deg, var(--sw) 50%, var(--sw2) 50%) padding-box,
+		linear-gradient(135deg, var(--sw-rim) 50%, var(--sw-rim2) 50%) border-box;
+	print-color-adjust: exact;
+}
+/* The hub of the spool, at the sizes that show one. */
+.swatch-hub {
+	box-shadow: 0 0 0 1px color-mix(in oklab, var(--sw-rim) 50%, var(--sw-rim2));
+}
+/* No color known: a quiet checker in the page's own greys. */
+.swatch[data-empty] {
+	--sw-rim: var(--color-slate-500);
+	--sw-rim2: var(--color-slate-500);
+	background:
+		repeating-conic-gradient(var(--sw-check-a) 0 25%, var(--sw-check-b) 0 50%) 50% /
+			var(--sw-check, 10px) var(--sw-check, 10px) padding-box,
+		linear-gradient(var(--sw-rim), var(--sw-rim)) border-box;
+	--sw-check-a: var(--color-slate-300);
+	--sw-check-b: var(--color-slate-100);
+}
+/* On dark pages, and on surfaces that are dark whatever the mode (the wall view). */
+.dark .swatch:not([data-surface='paper']),
+.swatch[data-surface='dark'] {
+	--sw-toward: white;
+	--sw-keep: 45%;
+	&[data-empty] {
+		--sw-check-a: var(--color-slate-600);
+		--sw-check-b: var(--color-slate-800);
+	}
+}
+/* Printed labels: white paper and often a one-color printer, so a black rim. */
+.swatch[data-surface='paper'] {
+	--sw-rim: black;
+	--sw-rim2: black;
+	border-width: 0.25mm;
+	&[data-empty] {
+		--sw-check-a: #cbd5e1;
+		--sw-check-b: #fff;
+	}
+}
+
+/* Less movement for people who ask their device for it. */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		transition-duration: 0.01ms !important;
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		scroll-behavior: auto !important;
 	}
 }
 
@@ -87,32 +261,46 @@
 	--color-slate-950: oklch(13.5% 0.012 var(--hue));
 }
 
+/* Primary buttons on dark pages: the 700 step is too close to the card in most
+   themes, so each theme says how much of its accent the fill keeps. The result
+   is 3:1 or better against the card with white text still at 4.5:1 or better. */
+.dark[data-theme] .bg-orange-700 {
+	--color-orange-700: color-mix(in oklab, var(--accent) var(--dark-fill), black);
+	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
+}
+
 [data-theme='bambu'] {
 	--accent: #00ae42;
 	--hue: 150;
+	--dark-fill: 78%;
 }
 
 [data-theme='prusa'] {
 	--accent: #fa6831;
 	--hue: 40;
+	--dark-fill: 78%;
 }
 
 [data-theme='snapmaker'] {
 	--accent: #00a0d2;
 	--hue: 225;
+	--dark-fill: 80%;
 }
 
 [data-theme='elegoo'] {
 	--accent: #2f6fed;
 	--hue: 262;
+	--dark-fill: 94%;
 }
 
 [data-theme='creality'] {
 	--accent: #00b39b;
 	--hue: 180;
+	--dark-fill: 76%;
 }
 
 [data-theme='anycubic'] {
 	--accent: #7b4fd6;
 	--hue: 295;
+	--dark-fill: 100%;
 }

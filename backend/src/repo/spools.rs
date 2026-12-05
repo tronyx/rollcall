@@ -238,8 +238,9 @@ pub async fn access(pool: &Db, me: Uuid, id: Uuid) -> AppResult<(Access, Uuid)> 
     let (access, owner): (Option<String>, Uuid) = pool
         .opt(
             q(format!(
-                "SELECT {} AS access, owner_id FROM spools WHERE id = $1 AND owner_id IS NOT NULL",
-                spool_access("owner_id", "location_id", "$2")
+                "SELECT {} AS access, s.owner_id FROM spools s \
+                 WHERE s.id = $1 AND s.owner_id IS NOT NULL",
+                spool_access("s.owner_id", "s.location_id", "$2")
             ))
             .bind(id)
             .bind(me),

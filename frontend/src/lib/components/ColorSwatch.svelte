@@ -1,38 +1,49 @@
 <script lang="ts">
+	import { swatchColor } from '#lib/util/swatch.ts';
+
 	let {
 		hex,
 		secondary = null,
 		size = 'md',
-		label
+		label = '',
+		surface = 'page',
+		class: extra = '',
+		style = ''
 	}: {
-		hex: string | null;
+		hex: string | null | undefined;
 		secondary?: string | null;
-		size?: 'sm' | 'md' | 'lg';
-		label: string;
+		/** `xs` sits in a line of text; `md` and `lg` show the spool's hub; `custom` takes its size from `class` or `style`. */
+		size?: 'xs' | 'sm' | 'md' | 'lg' | 'custom';
+		/** What a screen reader says. Leave it out where the color's name is right next to it. */
+		label?: string;
+		/** What it sits on: the page (light or dark with the mode), something always dark, or a printed label. */
+		surface?: 'page' | 'dark' | 'paper';
+		class?: string;
+		style?: string;
 	} = $props();
 
-	const sizes = { sm: 'size-6', md: 'size-12', lg: 'size-16' };
-	// Two-tone filaments get a diagonal split; unknown colors get a checker pattern.
-	const fill = $derived(
-		!hex
-			? 'repeating-conic-gradient(#cbd5e1 0 25%, #f1f5f9 0 50%) 50% / 10px 10px'
-			: secondary
-				? `linear-gradient(135deg, ${hex} 50%, ${secondary} 50%)`
-				: hex
-	);
+	const sizes = { xs: 'size-3.5', sm: 'size-6', md: 'size-12', lg: 'size-16', custom: '' };
+	const color = $derived(swatchColor(hex));
+	const second = $derived(color ? swatchColor(secondary) : null);
 </script>
 
-<!-- A spool seen from the side: colored ring around a hub. -->
+<!-- The one swatch for a filament's color, wherever it shows: a spool seen from
+     the side, with its hub at the larger sizes. app.css draws it (.swatch). -->
 <span
-	class="relative inline-flex shrink-0 items-center justify-center rounded-full shadow-inner ring-1 ring-black/10 dark:ring-white/40 {sizes[
+	class="swatch relative inline-flex shrink-0 items-center justify-center rounded-full {sizes[
 		size
-	]}"
-	style:background={fill}
-	role="img"
-	aria-label={label}
-	title={label}
+	]} {extra}"
+	style:--sw={color}
+	style:--sw2={second}
+	{style}
+	data-empty={color ? undefined : ''}
+	data-surface={surface === 'page' ? undefined : surface}
+	role={label ? 'img' : undefined}
+	aria-label={label || undefined}
+	aria-hidden={label ? undefined : 'true'}
+	title={label || undefined}
 >
-	{#if size !== 'sm'}
-		<span class="size-1/3 rounded-full bg-slate-50 ring-1 ring-black/10 dark:bg-slate-900"></span>
+	{#if size === 'md' || size === 'lg'}
+		<span class="swatch-hub size-1/3 rounded-full bg-slate-50 dark:bg-slate-900"></span>
 	{/if}
 </span>

@@ -14,6 +14,8 @@
 	import ColorSwatch from './ColorSwatch.svelte';
 	import FavoriteButton from './FavoriteButton.svelte';
 	import { autofocus } from '#lib/actions/focus.ts';
+	import { onDestroy } from 'svelte';
+	import MenuIcon from './MenuIcon.svelte';
 
 	let {
 		spool,
@@ -38,6 +40,8 @@
 	let printGrams = $state<number | null>(null);
 	let printName = $state('');
 	let undoTimer: ReturnType<typeof setTimeout> | undefined;
+	// A card that leaves the list takes its Undo countdown with it.
+	onDestroy(() => clearTimeout(undoTimer));
 
 	const statusStyles: Record<Spool['status'], string> = {
 		active: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200',
@@ -183,7 +187,10 @@
 					: ''}
 			</p>
 			<p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
-				{#if spool.location_name}<span>📍 {spool.location_name}</span>{/if}
+				{#if spool.location_name}<span class="inline-flex items-center gap-1">
+						<MenuIcon name="pin" class="size-3.5 shrink-0" /><span class="sr-only">Location:</span>
+						{spool.location_name}
+					</span>{/if}
 				{#if spool.owner_username}<span
 						class="rounded-full bg-violet-100 px-2 text-violet-800 dark:bg-violet-950 dark:text-violet-200"
 					>

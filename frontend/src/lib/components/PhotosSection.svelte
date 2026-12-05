@@ -185,6 +185,8 @@
 							src={serverUrl(p.url)}
 							alt={p.caption ?? ''}
 							loading="lazy"
+							width="160"
+							height="160"
 							class="size-full object-cover"
 						/>
 					</button>

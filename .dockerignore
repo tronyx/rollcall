@@ -1,7 +1,37 @@
+# What `docker build` leaves out of the build context. The Dockerfile copies
+# all of backend/ and frontend/, so anything in them that isn't listed here
+# reaches a build stage. Paths start at the repository root, and ** stands for
+# any number of folders.
+
+# Build output and installed packages
 **/target
 **/node_modules
 frontend/.svelte-kit
 frontend/build
-.git
-.env
+dist
 **/__pycache__
+
+# Git
+.git
+
+# Local settings and secrets, wherever they are (backend/.env is the one a
+# source checkout has)
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+
+# Data made by running the backend locally: SQLite databases, uploads,
+# backups, a model library and the catalog copies
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.db-journal
+**/*.sqlite
+**/*.sqlite3
+backend/uploads
+backend/backups
+backend/library
+backend/logs
+backend/catalog.json.gz
+backend/spoolmandb.json

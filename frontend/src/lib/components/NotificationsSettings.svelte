@@ -222,13 +222,7 @@
 <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
 	<h2 class="font-semibold">Notifications</h2>
 	{#if !open}
-		<button
-			type="button"
-			onclick={startNew}
-			class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-orange-800"
-		>
-			+ Add
-		</button>
+		<button type="button" onclick={startNew} class="btn-add">+ Add</button>
 	{/if}
 </div>
 <p class="mb-3 text-sm text-slate-600 dark:text-slate-300">

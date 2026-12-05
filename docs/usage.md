@@ -10,7 +10,7 @@ Rollcall asks you to sign in before it shows anything.
 - **Registration is off by default.** The admin can turn on **Let people create their own accounts** in **Settings › Accounts**. While it's off, the login page has no sign-up, and only the admin can add accounts.
 - **The admin manages accounts** in **Settings › Accounts**: add one, make another account an admin, reset a password, or remove an account. There's always at least one admin, and you can't remove your own account.
 - **Your account** in **Settings** changes your password (which signs out your other devices and revokes your API tokens) and signs you out.
-- **Local network addresses**: **Let everyone connect to addresses on the local network**, in **Settings › Accounts**, is on by default, so anyone can connect a printer or send notifications to a server at home. Turned off, only admins can use local addresses for printer connections and notification channels (ntfy, Home Assistant, Gotify, webhooks); everyone else can use public addresses only, and their channels and printers already set up for local addresses stop. Turn it off if you open registration to people you don't know, since otherwise they can make Rollcall connect to devices on your network.
+- **Local network addresses**: **Let everyone connect to addresses on the local network**, in **Settings › Accounts**, is on by default, so anyone can connect a printer or send notifications to a server at home. Turned off, only admins can use local addresses for printer connections and notification channels (ntfy, Home Assistant, Gotify, webhooks); everyone else can use public addresses only, and their channels and printers already set up for local addresses stop. Turn it off if you open registration to people you don't know, since otherwise they can make Rollcall connect to devices on your network. Addresses on the machine Rollcall runs on (`localhost`, `127.0.0.1`) and link-local addresses are for admins only, whichever way this is set.
 - **Too many tries**: after 10 failed sign-ins from one address in 15 minutes, or 10 new accounts in an hour, Rollcall answers "Too many…" until the time is up.
 - **Updates**: when a newer build of the image or download you run is out (a release on `latest`, a preview on `develop`), admins see a note at the top of each page with the number of changes and a link to them. **Dismiss** hides it until the next one. Turn the check off with `UPDATE_CHECK=false` (see [configuration](configuration.md)).
 - **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages: none, a model on your own server (such as Ollama), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
@@ -21,7 +21,7 @@ Rollcall asks you to sign in before it shows anything.
   docker compose exec rollcall rollcall reset-password USERNAME
   ```
 
-A sign-in lasts 30 days from the last time you used it. Behind an HTTPS reverse proxy that sets `X-Forwarded-Proto: https`, the sign-in cookie is marked secure.
+A sign-in lasts 30 days from the last time you used it, and 90 days at most; after that you sign in again. On an HTTPS page the sign-in cookie is marked secure. After 10 wrong passwords from one address, or 30 for one account, in 15 minutes, signing in waits (see [troubleshooting](troubleshooting.md#-too-many-failed-sign-ins)).
 
 ## 🎨 Themes
 
@@ -331,7 +331,7 @@ Things to know:
 - Bambu Lab limits third-party access on newer firmware. If Rollcall can't connect, turn on **LAN Only** mode and **Developer Mode** on the printer. Developer Mode disconnects the printer from Bambu's cloud, so Bambu Handy and cloud printing stop working.
 - The connection is encrypted, but Rollcall doesn't check the printer's certificate, which Bambu Lab signs itself. The access code keeps others out.
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
-- The access code isn't in backups. Enter it again after restoring on a new server.
+- The access code isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address: a saved code is never sent to a new address.
 - Use one way per printer: a print sent from Bambu Studio with the script set up and the printer connected is logged twice. Remove the script line from that printer's process preset.
 
 ### 🔌 Straight from a Klipper printer
@@ -349,7 +349,7 @@ Things to know:
 - OrcaSlicer, PrusaSlicer and SuperSlicer write the grams Moonraker reads. When Moonraker has none, Rollcall downloads the G-code and reads it the way the slicer script does.
 - Rollcall logs prints from the printer's history, so a print that ends while Rollcall is down is logged when it's back. The first time it connects, it starts after the printer's latest print; older ones aren't logged.
 - A print cancelled with no slicer total to compare against isn't logged, and the card says so.
-- The API key isn't in backups. Enter it again after restoring on a new server.
+- The API key isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address.
 - Use one way per printer, as with Bambu Lab: remove the script line from that printer's process preset.
 
 ### 🔌 Straight from a Prusa printer
@@ -470,7 +470,7 @@ The star on a spool's card or page marks the spools you use most, and **Starred 
 
 ## 🕑 Activity
 
-The **Activity** page (on a phone, from **Stats**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
+The **Activity** page (on a phone, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
 
 ## 🧰 Printers and equipment
 
@@ -497,7 +497,7 @@ When something wears out or you give it away, edit it and tick **Retired**. Reti
 
 ## 🧊 Model library
 
-The **Models** page (on a phone, from **Prints**; `g m`) keeps your STL, 3MF, OBJ and STEP files.
+The **Models** page (`g m`) keeps your STL, 3MF, OBJ and STEP files.
 
 ![The Models page, with a grid of model pictures](images/models.png)
 
@@ -583,6 +583,8 @@ The order number sets the order the fields appear in. A field's type can't chang
 
 **Settings › Spreadsheet › Download spools (CSV)** saves your own spools, of every status, as a CSV file that Excel, Numbers and Google Sheets open. Spools in locations shared with you aren't included.
 
+Text that a spreadsheet would run as a formula, such as a note starting with `=`, `+`, `-` or `@`, is written with a `'` in front, so it shows as text. Adding spools from the file takes the `'` off again.
+
 **Download for HueForge (CSV)** below it saves your filaments that have a color and a TD value in HueForge's filament library layout, to load into HueForge's library. Two-color filaments are left out, as HueForge models one color, and the ones you have in stock are marked as owned.
 
 To add many spools at once, fill in a CSV file with the same columns and choose it under **Add spools from a CSV file**:
@@ -604,9 +606,11 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search takes several words in any order, such as `red petg` or `bambu red`, and finds the spools that have every word somewhere in their brand, material, color, product name, label code, lot number, notes or location (for your own spools, the locations it is inside count too). Filter by material, brand, color, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
 
-The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
+The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories, with each spool's status, how much is left in grams and percent and, where there's room, in metres; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
-The bar at the top of every page links to your spools, printers and equipment, prints, stats, activity (on a phone, from Stats), labels and settings.
+The bar at the top of every page links to your spools, printers and equipment, prints, models, stats, activity, labels and settings. On a phone it shows the first four, and **More** opens the rest.
+
+If the list can't be loaded, for example when the server is restarting, Rollcall says so and keeps showing the spools it loaded last. **Retry** loads them again.
 
 ### ⌨️ Keyboard shortcuts
 
@@ -624,7 +628,11 @@ Open pages keep up by themselves. When you change something in another tab or on
 
 ## 🔌 API
 
-The web interface uses a JSON API under `/api`. The main endpoints are:
+The web interface uses a JSON API under `/api`. Scripts send an API token as `Authorization: Bearer <token>` (see [accounts](#-accounts-and-signing-in)); with a token, a request works from anywhere. A browser page on another site can't change anything with your sign-in (see [requests from other sites](configuration.md#-requests-from-other-sites)).
+
+An error comes back with its HTTP status and `{"error": {"code": "...", "message": "..."}}`. The codes are `bad_request` (400, also for a malformed id in the address), `unauthorized` (401), `forbidden` (403), `not_found` (404, also for an `/api` address that doesn't exist), `method_not_allowed` (405), `conflict` (409), `payload_too_large` (413), `unsupported_media_type` (415), `validation_failed` (422), `too_many_requests` (429, with `Retry-After`), `internal` (500) and `unavailable` (503).
+
+The main endpoints are:
 
 | Method and path | What it does |
 | --- | --- |

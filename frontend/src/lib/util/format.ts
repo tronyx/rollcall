@@ -51,11 +51,14 @@ export function contrastText(hex: string | null): 'black' | 'white' {
 	return lum > 0.55 ? 'black' : 'white';
 }
 
-/** Bar color for remaining filament. */
+/**
+ * Bar color for remaining filament. The colors are set in app.css, a step
+ * darker on light pages so the fill stands out from the bar's track.
+ */
 export function levelColor(pct: number, lowStock: boolean): string {
-	if (lowStock || pct < 20) return 'bg-red-500';
-	if (pct < 50) return 'bg-amber-500';
-	return 'bg-emerald-500';
+	if (lowStock || pct < 20) return 'bg-(--level-low)';
+	if (pct < 50) return 'bg-(--level-mid)';
+	return 'bg-(--level-ok)';
 }
 
 /** "2026-11-27T17:55:00Z" → "Nov 27, 2026, 12:55 PM" in the viewer's time zone. */

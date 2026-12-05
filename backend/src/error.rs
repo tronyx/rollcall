@@ -44,25 +44,42 @@ impl AppError {
             ),
             Self::Database(sqlx::Error::Database(db)) => {
                 use sqlx::error::ErrorKind;
-                // The constraint name, where the database reports one (PostgreSQL).
-                let what = || db.constraint().unwrap_or(db.message()).to_string();
+                // In fixed words: the database's own text names tables and
+                // columns and repeats values, and differs on each database.
+                let refused = |message: String| {
+                    tracing::debug!(
+                        constraint = db.constraint(),
+                        "the database refused a value: {}",
+                        db.message()
+                    );
+                    (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "validation_failed",
+                        message,
+                    )
+                };
                 match db.kind() {
                     ErrorKind::UniqueViolation => (
                         StatusCode::CONFLICT,
                         "conflict",
-                        format!("already exists ({})", db.constraint().unwrap_or("unique")),
+                        "That already exists.".into(),
                     ),
-                    ErrorKind::ForeignKeyViolation
-                    | ErrorKind::CheckViolation
-                    | ErrorKind::NotNullViolation => (
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        "validation_failed",
-                        format!("invalid value ({})", what()),
+                    ErrorKind::ForeignKeyViolation => refused(
+                        "That refers to something that isn't there (any more). Reload the \
+                         page and try again."
+                            .into(),
                     ),
-                    _ if is_bad_value(db.as_ref()) => (
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        "validation_failed",
-                        format!("invalid value ({})", what()),
+                    ErrorKind::NotNullViolation => {
+                        refused("A value that's needed is missing.".into())
+                    }
+                    ErrorKind::CheckViolation => refused(match field(db.as_ref()) {
+                        Some(what) => format!("{what} isn't a value Rollcall accepts."),
+                        None => "One of the values isn't one Rollcall accepts.".into(),
+                    }),
+                    _ if is_bad_value(db.as_ref()) => refused(
+                        "One of the values is too long, too large or not in the form \
+                         Rollcall expects."
+                            .into(),
                     ),
                     _ => internal(),
                 }
@@ -70,6 +87,37 @@ impl AppError {
             Self::Database(_) | Self::Internal(_) => internal(),
         }
     }
+}
+
+/// What a check that failed is about, in plain words, where the database
+/// says enough to tell: PostgreSQL names the constraint after the column,
+/// SQLite quotes the rule, and MySQL does for the constraints that are
+/// named. Only these fixed words go into the answer.
+fn field(db: &dyn sqlx::error::DatabaseError) -> Option<&'static str> {
+    const FIELDS: &[(&str, &str)] = &[
+        ("nozzle", "The nozzle temperature"),
+        ("bed_temp", "The bed temperature"),
+        ("bed_range", "The bed temperature"),
+        ("speed", "The print speed"),
+        ("drying", "The drying temperature or time"),
+        ("td_value", "The TD value"),
+        ("density", "The density"),
+        ("diameter", "The diameter"),
+        ("remaining", "The weight left"),
+        ("initial_weight", "The spool's weight"),
+        ("tare", "The empty spool's weight"),
+        ("price", "The price"),
+        ("currency", "The currency"),
+        ("label_code", "The label code"),
+        ("color_hex", "The color"),
+        ("capacity", "The capacity"),
+        ("humidity", "The humidity"),
+    ];
+    let said = format!("{} {}", db.constraint().unwrap_or(""), db.message()).to_lowercase();
+    FIELDS
+        .iter()
+        .find(|(word, _)| said.contains(word))
+        .map(|(_, what)| *what)
 }
 
 /// Values a column can't hold, which each database reports its own way:
@@ -93,16 +141,21 @@ fn internal() -> (StatusCode, &'static str, String) {
     )
 }
 
+/// The body every API error has: `{"error":{"code":...,"message":...}}`.
+pub fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
+    (
+        status,
+        Json(json!({ "error": { "code": code, "message": message } })),
+    )
+        .into_response()
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, code, message) = self.parts();
         if status.is_server_error() {
             tracing::error!(error = ?self, "request failed");
         }
-        (
-            status,
-            Json(json!({ "error": { "code": code, "message": message } })),
-        )
-            .into_response()
+        error_response(status, code, &message)
     }
 }

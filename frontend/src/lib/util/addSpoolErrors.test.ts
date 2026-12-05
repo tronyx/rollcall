@@ -12,6 +12,11 @@ describe('add spool problems', () => {
 			readProblem(new ApiError(400, 'bad_request', 'refusing to fetch a private address')).next
 		).toMatch(/public page/);
 	});
+	it('says a server failure plainly, as one sentence', () => {
+		const p = readProblem(new ApiError(500, 'internal', 'Something went wrong on the server.'));
+		expect(p.message).toBe("Rollcall couldn't read that page: something went wrong on the server.");
+		expect(p.next).toMatch(/Try again/);
+	});
 	it('keeps the form when the server is unreachable', () => {
 		expect(saveProblem(new ApiError(0, 'network', 'x')).next).toMatch(/still here/);
 	});

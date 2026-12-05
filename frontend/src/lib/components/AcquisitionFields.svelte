@@ -41,7 +41,7 @@
 	<input
 		type="text"
 		bind:value={from}
-		placeholder={acquisition === 'gift' ? 'Who gave it' : 'Store, website or person'}
+		placeholder={acquisition === 'gift' ? 'Who gave it' : 'Store or person'}
 		class={input}
 	/>
 </label>

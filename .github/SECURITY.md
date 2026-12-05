@@ -28,15 +28,21 @@ This project is maintained by one volunteer in their spare time, so please allow
 
 ## 🎯 Scope
 
-Rollcall is meant to run on a home network, without user accounts. Anyone who can reach the web interface can change the inventory, so don't expose it to the internet without a reverse proxy that adds authentication. These are in scope:
+Rollcall is meant to run on a home network, or behind a reverse proxy with HTTPS when it can be reached from the internet. People sign in to accounts: the first account is the admin, admins manage the others, and each account has its own inventory. An account can share a location with another account, to view its spools or to edit them. Scripts and AI assistants sign in with API tokens. These are in scope:
 
-- **The link parser:** a link or a product page that makes the server fetch an address on your own network (the parser refuses private, loopback and link-local addresses unless `SCRAPER_ALLOW_PRIVATE_HOSTS` is on), read a local file, use too much memory or time, or run code. A page that returns wrong or missing data is a bug, not a vulnerability.
-- **The API and the web interface:** SQL injection, script injection through stored data (brand, color or product names, notes, image links), or anything that reveals or changes data in a way the interface doesn't offer.
+- **Accounts and signing in:** signing in, or acting as someone, without their password, their session or one of their tokens; learning a password, a session or a token from what Rollcall stores or sends; or getting past the limits on failed sign-ins and new accounts from one address.
+- **Keeping accounts apart:** reading or changing another account's spools, filaments, locations, printers, equipment, prints, photos, model files or settings; doing more with a shared location than its level allows (**Can view** changes nothing, and only the owner deletes a spool or takes it out of the location); or doing an admin's work, such as managing accounts, backups and the server-wide settings, without being an admin.
+- **API tokens and the MCP endpoint** (`/api/mcp`): a token that can do more than its account, or that still works after it was deleted or the account's password was changed; an AI assistant that changes something while **Allow changes** is off for the account.
+- **The link parser and other connections the server makes:** a link or a product page that makes the server fetch an address on your own network (the parser refuses private, loopback and link-local addresses unless `SCRAPER_ALLOW_PRIVATE_HOSTS` is on), read a local file, use too much memory or time, or run code; a printer connection or notification channel that reaches a local address after an admin has turned those off for everyone else. A page that returns wrong or missing data is a bug, not a vulnerability.
+- **The API and the web interface:** SQL injection, script injection through stored data (brand, color or product names, notes, image links) or through an uploaded photo or model file, a file written or read outside the upload and backup folders, or anything that reveals or changes data in a way the interface doesn't offer.
 - **The Docker image:** a known vulnerability, with a fix available, in a package in the current `latest` image. The images are rebuilt every week and scanned with [Trivy](https://trivy.dev) before they're published, and again midweek, so check that the fix has been out for more than a few days.
 - **The repository's workflows:** anything that could expose its secrets, or let someone else's code run with its permissions.
 
 Out of scope:
 
 - vulnerabilities in PostgreSQL, SQLite, MySQL, MariaDB, Rust, Node.js or the base images themselves; please report those to their own projects;
-- anything that needs an attacker who can already change the server's configuration or database;
-- the lack of user accounts, which is a known design choice (see above).
+- anything that needs an attacker who can already change the server's configuration or database, or read its backups;
+- what an admin can do: an admin is trusted with every account, and a backup holds all of them;
+- what someone can do with a password or an API token they were given, since a token can do anything its account can;
+- settings working as documented: anyone on the network creating the first account on a new install before you do, new accounts while an admin has turned on **Let people create their own accounts**, and connections to local addresses while **Let everyone connect to addresses on the local network** is on, which is the default;
+- sign-ins read off the network because Rollcall is used over plain HTTP. Put it behind a [reverse proxy](../docs/reverse-proxy.md) with HTTPS before it leaves your home network.

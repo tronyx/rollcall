@@ -66,6 +66,9 @@ rollcall/
 │   │   ├── catalog.rs           # the Open Filament Database and SpoolmanDB: download, cache, merged in-memory search
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
+│   │   ├── site.rs              # TRUSTED_PROXIES: the client's address, HTTPS or not, and refusing writes from other sites' pages
+│   │   ├── ratelimit.rs         # sign-in and registration limits, per address and per account
+│   │   ├── net.rs               # local or public addresses: how far an account's channels and printers may reach
 │   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events); tells the streams and background jobs when the server shuts down
 │   │   ├── gcode.rs             # reads each filament's grams from a slicer's G-code comments
 │   │   ├── connect/             # printer connections: one background task per printer

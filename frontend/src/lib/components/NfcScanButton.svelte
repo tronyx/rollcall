@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { BASE_PATH } from '#lib/api/client.ts';
@@ -85,7 +86,9 @@
 
 {#if supported}
 	<button type="button" class={className} onclick={scan} title="Scan an NFC tag">
-		<span aria-hidden="true">📶</span><span class="sr-only md:not-sr-only md:ml-1">Scan tag</span>
+		<MenuIcon name="nfc" class="size-5" /><span class="sr-only md:not-sr-only md:ml-1">
+			Scan tag
+		</span>
 	</button>
 {/if}
-{#if status}<NfcToast text={status} onclose={close} />{/if}
+{#if supported}<NfcToast text={status} onclose={close} />{/if}

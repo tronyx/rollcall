@@ -7,15 +7,17 @@ use crate::{
         NewApiToken, SetPassword, UpdateAdminSettings, UpdateUser, User,
     },
     repo::accounts,
+    site::Caller,
 };
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode},
     middleware,
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
+use std::time::Instant;
 use uuid::Uuid;
 
 /// Routes anyone can call: signing in, registering, and what the login page
@@ -34,10 +36,13 @@ pub fn public_routes() -> Router<AppState> {
         )
         .route(
             "/auth/login",
-            post(login).layer(middleware::from_fn_with_state(
-                limits,
-                crate::ratelimit::limit_login,
-            )),
+            post(login)
+                // For the handler, which counts tries per username as well.
+                .layer(Extension(limits.clone()))
+                .layer(middleware::from_fn_with_state(
+                    limits,
+                    crate::ratelimit::limit_login,
+                )),
         )
         .route("/auth/logout", post(logout))
 }
@@ -68,7 +73,7 @@ async fn status(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json
 /// Starts a session and returns the account with its cookie.
 async fn sign_in(
     s: &AppState,
-    headers: &HeaderMap,
+    caller: &Caller,
     user: User,
     status: StatusCode,
 ) -> AppResult<Response> {
@@ -82,7 +87,7 @@ async fn sign_in(
     .await?;
     Ok((
         status,
-        [(header::SET_COOKIE, auth::session_cookie(&token, headers))],
+        auth::session_cookies(Some(&token), caller),
         Json(user),
     )
         .into_response())
@@ -90,7 +95,7 @@ async fn sign_in(
 
 async fn register(
     State(s): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller,
     Json(body): Json<Credentials>,
 ) -> AppResult<Response> {
     let username = auth::check_username(&body.username)?;
@@ -105,38 +110,58 @@ async fn register(
     let hash = auth::hash_password(&body.password).await?;
     let user = accounts::create_user(&s.pool, &username, &hash, false).await?;
     tracing::info!(username = %user.username, admin = user.is_admin, "account registered");
-    sign_in(&s, &headers, user, StatusCode::CREATED).await
+    sign_in(&s, &caller, user, StatusCode::CREATED).await
 }
 
 async fn login(
     State(s): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller,
+    Extension(limits): Extension<crate::ratelimit::AuthLimits>,
     Json(body): Json<Credentials>,
 ) -> AppResult<Response> {
-    let found = accounts::find_for_login(&s.pool, body.username.trim()).await?;
+    let typed = body.username.trim();
+    let found = accounts::find_for_login(&s.pool, typed).await?;
+    // Counted under the account's own name where there is one, since the
+    // database may match the typed name more loosely than letter for letter.
+    let name = match &found {
+        Some((user, _)) => Some(user.username.clone()),
+        None => auth::check_username(typed).ok(),
+    };
+    let attempt = match limits.username_try(name.as_deref(), caller.ip, Instant::now()) {
+        Ok(attempt) => attempt,
+        Err(wait) => {
+            tracing::warn!(ip = %caller.ip, "too many failed sign-ins for one account");
+            return Ok(crate::ratelimit::too_many(
+                wait,
+                "Too many failed sign-ins for this account. Try again later.",
+            ));
+        }
+    };
     let (user, hash) = match found {
         Some((u, h)) => (Some(u), Some(h)),
         None => (None, None),
     };
     if !auth::verify_password(&body.password, hash).await {
-        tracing::warn!(username = %body.username.trim(), "failed sign-in");
+        // Not the typed name: people type passwords into the wrong box.
+        tracing::warn!(ip = %caller.ip, "failed sign-in");
         return Err(AppError::Unauthorized(
             "That username and password don't match.".into(),
         ));
     }
+    attempt.signed_in();
     let user = user.expect("verified against a stored hash");
-    sign_in(&s, &headers, user, StatusCode::OK).await
+    sign_in(&s, &caller, user, StatusCode::OK).await
 }
 
-async fn logout(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Response> {
+async fn logout(
+    State(s): State<AppState>,
+    caller: Caller,
+    headers: HeaderMap,
+) -> AppResult<Response> {
     if let Some(token) = auth::session_token(&headers) {
         accounts::delete_session(&s.pool, &auth::hash_secret(token)).await?;
     }
-    Ok((
-        StatusCode::NO_CONTENT,
-        [(header::SET_COOKIE, auth::clear_cookie(&headers))],
-    )
-        .into_response())
+    Ok((StatusCode::NO_CONTENT, auth::session_cookies(None, &caller)).into_response())
 }
 
 async fn change_password(

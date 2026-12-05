@@ -4,6 +4,7 @@
 use crate::{
     gcode::{self, SlicedPrint, keep_line},
     models::Tray,
+    net::Reach,
 };
 use flate2::read::ZlibDecoder;
 use std::{io::Read, time::Duration};
@@ -32,15 +33,25 @@ pub fn base_url(host: &str, default_port: Option<u16>) -> String {
 /// owner may not reach local addresses), it refuses names with a local
 /// address and doesn't follow redirects.
 pub fn client(public_only: bool) -> reqwest::Client {
+    client_within(if public_only {
+        Reach::Public
+    } else {
+        Reach::Anywhere
+    })
+}
+
+/// A client for a printer whose owner may connect within `reach`. A
+/// non-admin's never gets to the machine Rollcall runs on, whatever the
+/// printer's name resolves to or redirects to.
+pub fn client_within(reach: Reach) -> reqwest::Client {
     let builder = reqwest::Client::builder()
         // Printers are on the local network, never behind a proxy.
         .no_proxy()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(120));
-    let builder = if public_only {
-        crate::net::public_only_client(builder)
-    } else {
-        builder
+    let builder = match reach {
+        Reach::Public => crate::net::public_only_client(builder),
+        reach => reach.client(builder),
     };
     builder.build().expect("a plain HTTP client")
 }

@@ -612,7 +612,7 @@ pub async fn update(pool: &Db, me: Uuid, id: Uuid, body: SaveModel) -> AppResult
     let name = clean_name(&body.name)?;
     let source_url = limit("the source link", body.source_url, 2000)?;
     if let Some(u) = &source_url
-        && !(u.starts_with("http://") || u.starts_with("https://"))
+        && !crate::models::is_web_link(u)
     {
         return Err(AppError::BadRequest(
             "the source link must start with http:// or https://".into(),
