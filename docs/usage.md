@@ -11,6 +11,7 @@ Rollcall asks you to sign in before it shows anything.
 - **The admin manages accounts** in **Settings › Accounts**: add one, make another account an admin, reset a password, or remove an account. There's always at least one admin, and you can't remove your own account.
 - **Your account** in **Settings** changes your password (which signs out your other devices and revokes your API tokens) and signs you out.
 - **Local network addresses**: **Let everyone connect to addresses on the local network**, in **Settings › Accounts**, is on by default, so anyone can connect a printer or send notifications to a server at home. Turned off, only admins can use local addresses for printer connections and notification channels (ntfy, Home Assistant, Gotify, webhooks); everyone else can use public addresses only, and their channels and printers already set up for local addresses stop. Turn it off if you open registration to people you don't know, since otherwise they can make Rollcall connect to devices on your network. Addresses on the machine Rollcall runs on (`localhost`, `127.0.0.1`) and link-local addresses are for admins only, whichever way this is set.
+- **Storage for each account**: an admin can set **Storage for each account (MB)** in **Settings › Accounts** to cap the room an account's photos and uploaded model files take. It's empty by default, which means no limit. An upload that doesn't fit is refused with a message that says so, and nothing is deleted when an account is already over a new limit: it can't add more until it makes room. Photos count for the owner of the spool, filament or equipment they are of. Files read from the [library folder](#-model-library) and model pictures don't count. **Settings › Your account** shows how much you use.
 - **Too many tries**: after 10 failed sign-ins from one address in 15 minutes, or 10 new accounts in an hour, Rollcall answers "Too many…" until the time is up.
 - **Updates**: when a newer build of the image or download you run is out (a release on `latest`, a preview on `develop`), admins see a note at the top of each page with the number of changes and a link to them. **Dismiss** hides it until the next one. Turn the check off with `UPDATE_CHECK=false` (see [configuration](configuration.md)).
 - **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages: none, a model on your own server (such as Ollama), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
@@ -268,7 +269,7 @@ The latest reading shows a tag: **Dry** under 20%, **OK** up to 40%, and **Humid
 
 ## 📷 Photos
 
-Add your own photos to a spool, to a filament, or to a piece of equipment or an accessory. Select **+ Add photos** and pick one or more JPEG, PNG, WebP, GIF, or AVIF images, up to 20 MB each. On a phone, you can take the photo right away.
+Add your own photos to a spool, to a filament, or to a piece of equipment or an accessory. Select **+ Add photos** and pick one or more JPEG, PNG, WebP, GIF, or AVIF images, up to 20 MB each. On a phone, you can take the photo right away. If the admin set a [storage limit](#-accounts-and-signing-in), a photo that doesn't fit in what the spool's owner has left is refused.
 
 - **Photos of this spool**, on the spool page: the label, the box, a print you made with it.
 - **Filament photos**, on the spool page too: shared by every spool of that filament, so add a swatch or a benchy once.
@@ -405,8 +406,9 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 - For each filament the print uses, Rollcall looks up the slicer preset in the print's color, [as above](#-how-rollcall-picks-the-spool). If that gives one spool, the grams are taken from it, as a **print** in its weight history.
 - Otherwise the print waits under **Needs a spool**, and the dashboard says how many prints are waiting. Pick the spool, or **Skip** a filament you didn't use. The list puts the likeliest spools first: the preset's filament, then the same material, then the closest color.
 - **Undo** puts one filament back on its spool. **Didn't print it…** deletes the print and puts back everything it took.
-- The same upload twice within 10 minutes counts once. A connected printer's prints show which printer they came from.
-- **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer. It counts as printed, so it takes its filament straight away.
+- The same upload twice within 10 minutes counts once, also when both arrive at the same moment. A connected printer's prints show which printer they came from.
+- A print's date is when it finished: when the printer reported it done, or when you marked a waiting slice as printed. A slice that still waits shows when it was sliced.
+- **+ Add from G-code** adds a G-code file by hand, for a print sliced on another computer. It counts as printed, so it takes its filament straight away. A whole G-code file can be up to 256 MB; Rollcall reads it as it arrives and keeps only the few lines that say what the print used.
 
 ### 📁 Projects and failed prints
 
@@ -428,7 +430,7 @@ A project shows **Planned filament** when you pick it. **+ Plan a filament** add
 
 ## 📊 Stats
 
-The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
+The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. A month is the month on the clock of the device you look from, and a print counts in the month it finished, not the month it was sliced. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
 
 ## 🔔 Notifications
 
@@ -501,7 +503,7 @@ The **Models** page (`g m`) keeps your STL, 3MF, OBJ and STEP files.
 
 ![The Models page, with a grid of model pictures](images/models.png)
 
-**Add models** (or drop files on the page) uploads them. Each file becomes a model of its own, or tick **These are parts of one model** to keep them together. A ZIP becomes one model with every model file in it, keeping its folders; other files in it are left out, but a picture in it becomes the model's picture.
+**Add models** (or drop files on the page) uploads them. Each file becomes a model of its own, or tick **These are parts of one model** to keep them together. A ZIP becomes one model with every model file in it, keeping its folders; other files in it are left out, but a picture in it becomes the model's picture. If the admin set a [storage limit](#-accounts-and-signing-in), an upload that doesn't fit in what you have left is refused, and a ZIP counts by what comes out of it.
 
 If an upload repeats a model you already have, with a file of the same contents or the same name, Rollcall asks what to do before it keeps anything:
 
@@ -563,12 +565,12 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 
 - **General**: the weight under which a spool counts as low stock (200 g by default), and the currency for new spools that don't name one.
 - **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
-- **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in).
+- **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](#-ai-assistants).
 - **Notifications**: where to hear about low stock, prints needing a spool, and drying. See [notifications](#-notifications).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
-- **Accounts** (admins only): turn registration on or off, and manage accounts.
+- **Accounts** (admins only): turn registration on or off, set the [storage for each account](#-accounts-and-signing-in), and manage accounts.
 - **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
 - **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors).
 - **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. See [Docker](docker.md#-backups).
@@ -632,6 +634,8 @@ The web interface uses a JSON API under `/api`. Scripts send an API token as `Au
 
 An error comes back with its HTTP status and `{"error": {"code": "...", "message": "..."}}`. The codes are `bad_request` (400, also for a malformed id in the address), `unauthorized` (401), `forbidden` (403), `not_found` (404, also for an `/api` address that doesn't exist), `method_not_allowed` (405), `conflict` (409), `payload_too_large` (413), `unsupported_media_type` (415), `validation_failed` (422), `too_many_requests` (429, with `Retry-After`), `internal` (500) and `unavailable` (503).
 
+Every response has an `X-Request-Id` header, and the server's log lines for that request carry the same id, so one failed request can be found in the log. Send your own `X-Request-Id` (up to 64 letters, digits, `-`, `_` or `.`), as a reverse proxy can, and Rollcall uses that one.
+
 The main endpoints are:
 
 | Method and path | What it does |
@@ -667,7 +671,8 @@ The main endpoints are:
 | `PUT /api/account/password`; `GET`, `POST /api/account/tokens`; `DELETE /api/account/tokens/{id}` | Your password and API tokens |
 | `GET`, `PUT /api/locations/{id}/shares`; `DELETE /api/locations/{id}/shares/{user_id}` | Who your location is shared with; share it, change the access, or stop sharing |
 | `GET`, `POST /api/users`; `PUT`, `DELETE /api/users/{id}`; `PUT /api/users/{id}/password` | Accounts (admins only) |
-| `GET`, `PUT /api/admin/settings` | Whether registration is open, and whether non-admins can use local network addresses (`registration_enabled`, `local_network_for_all`; admins only). A `PUT` changes only the ones it names |
+| `GET`, `PUT /api/admin/settings` | Whether registration is open, whether non-admins can use local network addresses, and the megabytes each account may upload (`registration_enabled`, `local_network_for_all`, `storage_quota_mb`, where `null` is no limit; admins only). A `PUT` changes only the ones it names |
+| `GET /api/storage` | The room your photos and uploaded model files take: `used_bytes`, and `quota_bytes` (`null` with no limit). An upload that doesn't fit answers `413` |
 | `GET /api/update` | Whether a newer build is out: `commit`, `channel`, `checking`, `checked_at`, and `newer` with its `commit`, `changes`, `published_at` and `url` (admins only) |
 | `GET`, `POST /api/admin/backups` | List the backups and their schedule, or make one now (admins only) |
 | `PUT /api/admin/backups/settings` | Change the schedule: `enabled`, `interval_hours`, `keep` |
@@ -683,7 +688,7 @@ The main endpoints are:
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories. Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
-| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body. It waits to be printed (`awaiting_print: true`) unless you add `printed=true` |
+| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body. It waits to be printed (`awaiting_print: true`) unless you add `printed=true`. A body can be up to 256 MB (`413` beyond that). A print has `created_at` (when it was logged or sliced, which never changes), `finished_at` (when it finished or was marked printed; null while it waits) and `started_at` (when a connected printer started it, when that is known); lists are ordered by `finished_at`, or `created_at` without one |
 | `POST /api/prints/{id}/printed` | A waiting slice was printed: take its filament now (`409` if it already was) |
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, and `grams` for one that has none yet) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome", "duration_s" }`, where `outcome` is `success` or `failed` and `duration_s` (seconds; left out, it stays) how long it ran. Prints have `duration_s`, `power_cost` and `power_currency` |
 | `POST /api/prints/{id}/again` | Log a print once more, from the same spools |
@@ -693,7 +698,7 @@ The main endpoints are:
 | `POST /api/spools/scale` | A scale's reading: `{ "spool", "tag_uid", "weight_g" }`. See [a scale](#%EF%B8%8F-a-scale-that-reads-nfc-tags) |
 | `GET`, `POST /api/notifications/channels`; `PUT`, `DELETE /api/notifications/channels/{id}`; `POST .../{id}/test` | Where your notifications go. The token is never sent back; `token_set` says there is one |
 | `GET`, `PUT /api/admin/integrations` | The mail server and MQTT broker (admins) |
-| `GET /api/stats/usage?months=12` | What your prints used over the last 1 to 120 months: totals, by month, material, brand, printer and project |
+| `GET /api/stats/usage?months=12&tz=-300` | What your prints used over the last 1 to 120 months: totals, by month, material, brand, printer and project. `tz` is how many minutes your clock is ahead of UTC (`-300` for New York in winter, `60` for Berlin), from `-840` to `840`; months are that clock's months, and UTC months without it |
 | `GET`, `POST /api/projects`; `GET`, `PUT`, `DELETE /api/projects/{id}` | Your projects: `{ "name", "notes", "archived" }`, with their print count, grams, costs, `hours` and `power_cost`. `GET /api/prints?project_id=` lists a project's prints |
 | `GET`, `PUT /api/projects/{id}/filaments` | What a project plans to use: `PUT` replaces it with `[{ "filament_id", "grams" }]`; each comes back with `used_g`, `in_stock_g` and `short_g` |
-| `GET /api/health` | Health check |
+| `GET /api/health` | Health check: `{"status":"ok"}`, or `503` with `{"status":"unavailable", "error": …}` when the database doesn't answer within 2 seconds. No sign-in needed |

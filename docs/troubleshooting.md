@@ -95,10 +95,28 @@ The printer card on **Printers and equipment** says why:
 - **PrusaLink is too old**: Rollcall uses PrusaLink's `/api/v1` API. Update the printer's firmware, or PrusaLink on a Raspberry Pi.
 - **Couldn't find the filament used**: the print file doesn't say how much filament it needs. Slice it with PrusaSlicer.
 
+## 📦 "That doesn't fit in the storage this server gives each account"
+
+An admin set **Storage for each account (MB)** in **Settings › Accounts**, and your photos and uploaded model files have reached it. **Settings › Your account** shows how much you use. Delete photos or model files you no longer need, or ask an admin for more room. When the message names the owner instead, the photo is for a spool someone shared with you, and it is their storage that is full.
+
+## 📏 "G-code can be up to 256 MB" and other size limits
+
+Rollcall caps what it reads so that one large or broken file can't use up the server's memory. An upload over a limit is refused with a `413` and a message, and a file on a printer over its limit is skipped, with a warning in the log:
+
+| What | Limit |
+| --- | --- |
+| A G-code upload (**+ Add from G-code**, or the API) | 256 MB. The slicer script sends only a few kilobytes |
+| A photo | 20 MB |
+| A model upload, all its files together | 4 GB |
+| A backup file restored from your computer | 4 GB. Put a larger one in `BACKUP_DIR` and restore it from the list or with `rollcall restore` |
+| A print file Rollcall reads from a Klipper or Prusa printer | 4 GB, read in passing without keeping it |
+| A sliced 3MF Rollcall fetches from a Bambu Lab printer | 256 MB |
+| What a 3MF or ZIP may unpack to | 4 GB, and 100,000 files in a ZIP |
+
 ## 🔄 Pages don't update by themselves
 
 Live updates come over one long-lived request to `/api/events`. A reverse proxy that buffers responses or closes idle requests stops them. Rollcall sends `X-Accel-Buffering: no`, which nginx honors, and a keep-alive every 15 seconds. For other proxies, turn off response buffering for `/api/events` and allow requests to stay open for at least a minute. [Reverse proxy](reverse-proxy.md) has working setups for the common ones. Pages still show changes when you reload them.
 
 ## 🪲 Still stuck?
 
-[Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log: the files in `logs/` in the data volume, or `docker compose logs rollcall`.
+[Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log: the files in `logs/` in the data volume, or `docker compose logs rollcall`. Every response has an `X-Request-Id` header (the browser's developer tools show it under **Network**), and the log lines of that request carry the same id, which helps find the ones for a request that failed.
