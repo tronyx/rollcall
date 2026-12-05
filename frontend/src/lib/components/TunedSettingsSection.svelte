@@ -217,7 +217,9 @@
 
 {#snippet printerName(name: string | null, nozzleMm: number | null = null)}
 	{#if name}<MenuIcon name="printer" class="mr-1 inline size-4 align-[-3px]" />{name}{:else}Any
-		printer{/if}{#if nozzleMm != null}<span class="font-normal text-slate-600 dark:text-slate-300">
+		printer{/if}{#if nozzleMm != null}<span
+			class="ml-1 font-normal text-slate-600 dark:text-slate-300"
+		>
 			· {nozzleLabel(nozzleMm)}
 		</span>{/if}
 {/snippet}

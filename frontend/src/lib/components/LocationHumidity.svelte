@@ -96,7 +96,7 @@
 {#if latest}
 	<button
 		type="button"
-		class="mt-1 flex max-w-full items-center gap-2 rounded-lg text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
+		class="mt-1 flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
 		aria-label="Humidity in {location.name}: {latest.humidity_pct}%. Show the readings"
 		onclick={show}
 	>
@@ -123,7 +123,7 @@
 				/>
 			</svg>
 		{/if}
-		<span class="min-w-0 truncate text-slate-500 tabular-nums dark:text-slate-400">
+		<span class="text-slate-500 tabular-nums dark:text-slate-400">
 			{latest.temperature_c != null ? `${latest.temperature_c}°C · ` : ''}{dateTime(
 				latest.measured_at
 			)}
@@ -142,7 +142,7 @@
 <Modal bind:open title="Humidity in {location.name}">
 	<p class="text-sm text-slate-600 dark:text-slate-400">
 		A reading here goes for every spool kept in {location.name} and in the places inside it. A sensor
-		can send them too: see MQTT sensors under Integrations.
+		can send them too: see "Sensors over MQTT" under Notifications.
 	</p>
 	<form
 		onsubmit={save}

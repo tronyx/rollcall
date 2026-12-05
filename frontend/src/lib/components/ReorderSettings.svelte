@@ -119,8 +119,7 @@
 		<p class="mt-2 {hint}">
 			All colours together:
 			{#each outlook.materials as m, i (m.material_code)}
-				{i ? '; ' : ''}{m.material_code}
-				{forecastWords(m)}
+				{i ? '; ' : ''}{m.material_code}: {forecastWords(m)}
 			{/each}.
 		</p>
 	{/if}

@@ -94,6 +94,19 @@ For filament that came as a refill the button says **Refill**: the new entry is 
 
 Several spools stay one entry with a count. If you already have a sealed entry of that filament, Rollcall asks whether to add the new spools to it, as under [duplicates](#-duplicates), so sealed stock of one filament stays one card.
 
+### 🛒 Time to reorder
+
+**Time to reorder**, above the spool list, is your shopping list. A filament gets on it in two ways, and each line says why:
+
+- **By count**: you have fewer spools left than you keep. Set **Keep at least** on the [spool page](#-the-spool-page), under **Filament**.
+- **By use**: it runs out soon at the pace you use it, such as "about 9 days left at 32 g a day". Rollcall works out the grams a day from your prints, quick deducts and weigh-ins over the last 30 and 90 days, with the last 30 counting double. A filament you haven't used in the last 30 days isn't suggested this way.
+
+How soon is "soon" is yours to set: **Warn me this many days ahead**, under **Settings › General › Reorder suggestions** (14 days to start with; each account has its own). Set it to 0 to go by the spool count only. The same place lists what you're using with how long each lasts, and the same for each material with all its colours together.
+
+For a filament you don't want to buy again, select **Not this one** on its line (or **Don't suggest** in the settings, or on the spool page next to **Reorder**). It stays off the list for running out, and still shows when you set a count for it. **Suggest again** puts it back.
+
+With a [notification](#-notifications) channel that's told about low stock, you hear about each filament once when it gets on the list, and not again until you've restocked it and it runs low once more.
+
 ### 🔁 Duplicates
 
 When you save a sealed spool and you already have a sealed entry of the same filament, kind (spool or refill) and spool size, Rollcall asks whether to **Add to the existing entry** or **Keep separate**. A spool's page also lists your other entries like it, with **Merge into this one**. Merging makes one entry: the spools, weights and prices add up, the furthest status wins (an opened spool stays opened), and photos, humidity readings, custom field values and prints move over. The merged entries' weight history becomes one line, **Merged in 1 spool**, which has no Undo. Only sealed entries are offered, since an open spool is tracked by itself, and only the owner can merge.
@@ -172,7 +185,7 @@ Select a spool's color name to open its page. It has:
 - **Abrasive**: carbon and glass fibre filaments wear out brass nozzles. They're marked from their material (change it under the filament's **Abrasive**), and Rollcall warns when one goes in a printer slot of a printer without **Hardened nozzle** ticked.
 - How many metres are left, worked out from the filament's density and diameter.
 - **Tuned settings**: what you've dialed in for this filament on each printer. See below.
-- **Reorder**: the fewest spools of this filament you like to keep. When fewer are left (empty and archived spools don't count), the dashboard lists it under **Time to reorder**, and a low stock notification says so.
+- **Reorder**: the fewest spools of this filament you like to keep. When fewer are left (empty and archived spools don't count), the dashboard lists it under [**Time to reorder**](#-time-to-reorder), and a low stock notification says so. Under it is how long what you have lasts at the pace you use it.
 - **Delete spool**: removes the spool and its history. To keep the history, set the status to `archived` instead.
 
 The page has its own address, `/spools/<id>`, so you can bookmark it.
@@ -273,7 +286,8 @@ The filament's temperatures and speeds are the maker's ranges. **Tuned settings*
 
 ![Tuned settings for a filament on two printers](images/tuned-settings.png)
 
-- Select **+ Add** and choose a printer, or **Any printer** for settings that apply everywhere. Each printer gets one set. Add your printers on the [equipment page](#-printers-and-equipment) first.
+- Select **+ Add** and choose a printer, or **Any printer** for settings that apply everywhere. Add your printers on the [equipment page](#-printers-and-equipment) first.
+- **Nozzle size** is **Any nozzle** unless you pick one. Pick a size when the settings differ by nozzle, such as a higher temperature and volumetric speed with a 0.6 mm nozzle. A printer gets one set for each nozzle size, and one for any.
 - Fill in only what you changed. Empty fields fall back to the filament's values, which the form shows in grey and the summary shows as "maker".
 - Tick **I've printed with these settings and they work** to mark them tested. The date you first marked them is kept until you untick it.
 - The settings belong to the filament, so every spool of it shows them. Deleting a printer deletes its settings too.
@@ -282,7 +296,7 @@ The filament's temperatures and speeds are the maker's ranges. **Tuned settings*
 
 Select **Export** on a set of tuned settings to download it as a filament preset for **OrcaSlicer** or **Bambu Studio**. Then, in the slicer, choose **File › Import › Import Configs…** and pick the file.
 
-- **Preset name**: the filament and the printer, ending in "(Rollcall)". Change it if you like.
+- **Preset name**: the filament and the printer, and the nozzle size for settings that have one ("@X1C 0.6 nozzle"), ending in "(Rollcall)". Change it if you like. The preset's notes say which nozzle it was dialed in with.
 - **Based on**: the slicer's own generic preset for the material, such as `Generic PLA @System` in OrcaSlicer, or `Generic PLA @BBL A1` in Bambu Studio for an A1. The preset keeps everything else from it, such as cooling and start G-code. Rollcall suggests one from the material and the printer's name or model. If your slicer doesn't have that preset, it skips the import, so pick one it has, or leave the field empty for a standalone preset.
 - The preset gets the nozzle and first-layer temperatures, the bed temperature for the textured and smooth PEI plates, max volumetric speed, flow ratio, pressure advance, retraction, fan, the maker's temperature range, the brand, type, color, diameter, and density. Empty tuned values use the maker's, as the summary shows. Print speed and drying have no filament setting in the slicers, so they aren't exported.
 - Rollcall remembers which slicer you picked last.
@@ -296,9 +310,19 @@ The latest reading shows a tag: **Dry** under 20%, **OK** up to 40%, and **Humid
 
 ![Humidity readings with a trend line](images/humidity.png)
 
-To hear about damp filament, set **Humidity alert above (%)** under **Settings › General**, and tick **Humidity over your limit** on a [notification](#-notifications) channel. You're told once when a spool's latest reading (from the last day) is over the limit, and again only after it has dropped three points under it and risen back.
+A hygrometer usually measures a place, not one spool. Under **Settings › Locations**, each location shows its newest reading and a trend line; select it (or **+ Humidity reading**) to log one by hand and to look through or delete the past ones. A reading for a location goes for every spool kept there and in the locations inside it, so the spool page shows it too, marked with the place. A spool in a box that has no reading of its own uses the nearest place around it that has one.
+
+To hear about damp filament, set **Humidity alert above (%)** under **Settings › General**, and tick **Humidity over your limit** on a [notification](#-notifications) channel. You're told once when a spool's latest reading (from the last day) is over the limit, and again only after it has dropped three points under it and risen back. A location over the limit is told once for the place, with how many open spools are in it, not once for each spool.
 
 A sensor can also write the readings by itself, over MQTT. See [sensors over MQTT](#-sensors-over-mqtt).
+
+## ♨️ Drying
+
+When a spool goes in the dryer, select **Dry it…** under **Drying** on its page. Give the temperature, the hours, and the dryer (any [equipment](#-printers-and-equipment) item with "dryer" in its name or kind); the first two start from what the filament or its material says. To dry several spools at once, use **Select** above the spool list and then **Dry…**; leave temperature and hours empty there to use each filament's own.
+
+The spool's status becomes **Drying**, and its page shows how long is left. When the time is up Rollcall sets it back to **Active**, notes the time as **Last dried**, and tells you if a [notification](#-notifications) channel has **Drying finished** ticked. **End now** does the same early. A run without hours goes on until you end it. Changing the status by hand ends the run too.
+
+Each run stays in the spool's **Drying** history, with how long it ran, how hot, and in which dryer. You can still set the status to **Drying** by hand without a run, as before.
 
 ## 📷 Photos
 
@@ -474,16 +498,17 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 
 | Event | When you're told | On for a new channel |
 | --- | --- | --- |
-| **Low stock, and filaments to reorder** | A spool goes under your low-stock weight, or a filament has fewer spools left than you keep | Yes |
+| **Low stock, and filaments to reorder** | A spool goes under your low-stock weight, or a filament has fewer spools left than you keep or [runs out soon](#-time-to-reorder) | Yes |
 | **Prints that need a spool or grams** | A print waits for you to pick its spool, or to enter how much it used | Yes |
 | **Drying due** | An open spool is due for drying | Yes |
 | **Print finished** | A print finished | No |
 | **Print failed or stopped** | A print failed, or was cancelled | Yes |
 | **Printer offline, and back** | A connected printer has been out of reach for ten minutes (so turning it off and on isn't told), and when it answers again | Yes |
 | **Printer error** | A Klipper printer reports an error, or a Prusa printer reports one or waits for you | Yes |
-| **Humidity over your limit** | A spool's humidity reading is over the limit you set under **Settings › General** (see [humidity](#-humidity)) | Yes |
+| **Humidity over your limit** | A spool's or a location's humidity reading is over the limit you set under **Settings › General** (see [humidity](#-humidity)) | Yes |
 | **Spool used up** | A spool becomes empty | No |
-| **Drying finished** | A spool with the status **Drying** has been in for its filament's drying time (or its material's) | No |
+| **Drying finished** | A [drying run](#%EF%B8%8F-drying) reached its planned time, or a spool set to **Drying** by hand has been in for its filament's drying time (or its material's) | No |
+| **Nozzle, plate or other item due for replacement** | An item on a printer reached a limit you set for it (see [wear](#-wear-and-when-to-replace)). Told once, until you reset its counters | Yes |
 | **Automatic backup failed** | The scheduled backup failed. Told once, until a backup works again (admins only) | Yes |
 | **Backup made** | A backup was made (admins only) | No |
 | **Newer Rollcall is out** | The update check found a newer build (admins only) | No |
@@ -522,7 +547,7 @@ Rollcall says whether it's there on `rollcall/status`: `online` while connected,
 
 With the broker set up, each account can have its own sensors read from it, under **Settings › Notifications › Sensors over MQTT**. Select **+ Add**, pick what it is, and give the exact topic the sensor publishes to (no `#` or `+`):
 
-- A **Humidity sensor** sits **In a location**, like a dry box, or **With one spool**. Each message becomes a [humidity reading](#-humidity) for that spool, or for every spool kept in the location. The message is a number in percent, or JSON with `humidity` (and `temperature`), as Zigbee2MQTT, ESPHome and Tasmota send. A reading is kept when it differs from the last by a point or more, or after half an hour.
+- A **Humidity sensor** sits **In a location**, like a dry box, or **With one spool**. Each message becomes a [humidity reading](#-humidity) for that spool, or one reading for the location, which goes for every spool kept there. The message is a number in percent, or JSON with `humidity` (and `temperature`), as Zigbee2MQTT, ESPHome and Tasmota send. A reading is kept when it differs from the last by a point or more, or after half an hour.
 - A **Scale** weighs a spool like [a scale that reads NFC tags](#%EF%B8%8F-a-scale-that-reads-nfc-tags) does. The message is the weight in grams with the spool on it, or JSON with `weight_g`. Pick the spool, or leave it open and have the JSON name it with `spool` (its label code) or `tag_uid`.
 
 The list shows when each topic was last heard, and what Rollcall made of the message. The message formats are listed under [MQTT](metrics-and-webhooks.md#-mqtt).
@@ -544,7 +569,7 @@ Moving several spools at once asks the same way. A full location is never a hard
 
 The star on a spool's card or page marks the spools you use most, and **Starred only** above the list shows just those.
 
-**Select** above the list lets you tap several spools, or **Select all** that the filters show, then move them to a location, set their status, star them, or delete them in one go. Each spool changes as it would on its own: opening one of a sealed entry of several takes it out into its own entry, and the changes are in the activity feed. A spool shared with you to view only is left as it is, and the bar says why.
+**Select** above the list lets you tap several spools, or **Select all** that the filters show, then move them to a location, set their status, star them, [dry them](#%EF%B8%8F-drying), or delete them in one go. Each spool changes as it would on its own: opening one of a sealed entry of several takes it out into its own entry, and the changes are in the activity feed. A spool shared with you to view only is left as it is, and the bar says why.
 
 ## 🕑 Activity
 
@@ -570,6 +595,16 @@ For an item with a printer, **Where is it?** says whether it's **on the printer 
 Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by brand, and by printer. **Not tied to a printer** shows items for any printer.
 
 When something wears out or you give it away, edit it and tick **Retired**. Retired items are hidden unless you tick **Show retired**.
+
+### 🔧 Wear and when to replace
+
+For an item that is **on the printer now**, Rollcall counts what it has been through: the hours and the grams of every print logged for that printer while the item was on it, with abrasive filament (carbon or glass fibre, glow, metal filled) counted on its own as well. The card shows the totals, such as "212 h · 3,400 g · 600 g abrasive". Taking the item off the printer, or moving it to another one, ends the count there; the prints of each stay are counted once. Prints with no printer don't count for any item.
+
+**Edit** an item to see **Wear** under the form:
+
+- **Replace after**: up to three limits, in hours, in grams, and in grams of abrasive filament. Leave one empty for no limit. A bar on the card shows how close the item is, and at a limit it gets a **Due for replacement** badge. With **Nozzle, plate or other item due for replacement** ticked on a [notification](#-notifications) channel you're told once.
+- **On the printer since**: when it went on. For items you already had on a printer this starts as the day you added them, so set it back if the nozzle has been in longer and its earlier prints should count.
+- **Replaced it: reset counters** starts the count from zero, for when you fit a new one and keep the same entry.
 
 ### 🖥️ Wall view
 
@@ -631,7 +666,7 @@ Rollcall is an [MCP](https://modelcontextprotocol.io/) server, so an AI assistan
 claude mcp add --transport http rollcall https://rollcall.example.com/api/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-It signs in with an [API token](#-accounts-and-signing-in), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations.
+It signs in with an [API token](#-accounts-and-signing-in), so it sees what that account sees. The assistant can search spools (by material, color, finish and more), read one in full, and look at the inventory summary, usage stats, prints, printers and locations (with each location's newest humidity reading). It can also read your [reorder list](#-time-to-reorder) and how long each filament and material lasts.
 
 Changing things is off until you tick **Allow changes** there. Then it can also log a print against a spool, set what's left on a spool, and pick the spool for a print that's waiting. Those changes show in the spool's history like any other.
 
@@ -641,8 +676,8 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 
 ![The settings page](images/settings.png)
 
-- **General**: the weight under which a spool counts as low stock (200 g by default), the currency for new spools that don't name one, the humidity over which you're told about a spool, and the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own).
-- **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
+- **General**: the weight under which a spool counts as low stock (200 g by default), the currency for new spools that don't name one, the humidity over which you're told about a spool or a location, the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own), and how many days ahead you're [warned that a filament runs out](#-time-to-reorder).
+- **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Each shows its newest [humidity reading](#-humidity). Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
 - **Your account**: change your password, sign out, and manage [API tokens](#-accounts-and-signing-in). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](#-ai-assistants).
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](#-sensors-over-mqtt). See [notifications](#-notifications).
@@ -741,9 +776,12 @@ The main endpoints are:
 | `POST /api/spools/{id}/split` | Takes one spool out of an entry of several into its own entry; returns the new entry (201) |
 | `GET /api/filaments`, `GET /api/filaments/{id}` | Filament products. `color_hexes` lists every color in order (its first two are also `color_hex` and `color_hex_secondary`), `multi_color` is `coextruded`, `gradient` or null, and `finish` is `matte`, `glossy`, `silk`, `translucent`, `sparkle`, `glow`, `marble`, `wood`, `carbon` or null. Spools carry the same three fields; `GET /api/spools?finish=silk` lists only that finish |
 | `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it). Send `color_hexes` (up to eight) to set every color; without it, `color_hex` and `color_hex_secondary` set the first two. `finish`, `multi_color` and the colors after the second stay as they are when left out, and `null` clears them. A `material_code` that is new is added to the materials. When adding a spool (`POST /api/spools`), a `finish` or `multi_color` that is left out is worked out from the names |
-| `PUT /api/filaments/{id}/reorder`; `GET /api/reorder` | Keep at least `{ "reorder_below": n }` spools of a filament (`null` turns it off); the filaments with fewer left |
-| `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
-| `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
+| `PUT /api/filaments/{id}/reorder`; `GET /api/reorder` | Keep at least `{ "reorder_below": n }` spools of a filament (`null` turns it off); the filaments to buy again. Each has `reasons` (`count` for fewer spools than you keep, `days` for running out soon), `reason` in words, `grams_left`, `grams_per_day` and `days_left`; `reorder_below` is null for one listed only for running out |
+| `GET /api/reorder/outlook`; `PUT /api/reorder/settings`; `PUT /api/reorder/skip/{filament id}` | How long the `filaments` and `materials` you're using last (`grams_left`, `grams_per_day`, `days_left`) and your `days_ahead`; set it with `{ "days_ahead": 0 to 365 }` (0 goes by count only); `{ "skip": true }` stops suggesting a filament for running out |
+| `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer, and per `nozzle_diameter_mm` (null or left out for any nozzle). `PUT` changes the set with the same printer and nozzle size, or adds one |
+| `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings: its own (`spool_id` set) and those of the location it's kept in (`location_id` and `location_name` set, `spool_id` null) |
+| `GET /api/locations/humidity`; `GET`, `POST /api/locations/{id}/humidity` | The newest reading and `trend` of each location that has one; a location's readings, or add one: `{ "humidity_pct", "temperature_c", "measured_at", "note" }` |
+| `GET`, `POST /api/spools/drying`; `POST /api/spools/drying/{id}/end`; `DELETE /api/spools/drying/{id}`; `GET /api/spools/{id}/drying` | The drying runs going on, or start one: `{ "spool_ids": [...], "temperature_c", "planned_min", "dryer_id", "note" }` (all but the spools optional; returns one run per spool). End one now, delete a finished one, or read a spool's runs with what its filament suggests |
 | `GET /api/catalog?q=` | Search the community filament catalog. The answer has `enabled`, which is `false` (with no results) when the catalog is turned off |
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
@@ -770,6 +808,7 @@ The main endpoints are:
 | `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |
 | `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers, with `power_w` (watts while printing) |
 | `GET`, `PUT /api/settings` | Low-stock threshold, default currency, `electricity_rate` (per kWh; null leaves power out), `humidity_alert_pct` (0 to 100; null tells about no humidity) and `quick_deduct_1_g`, `quick_deduct_2_g` (the two quick buttons, more than 0 and at most 5000; left out, they stay). A `PUT` sets the first four, so send back the ones you don't change |
+| `GET /api/equipment/wear`; `PUT /api/equipment/{id}/wear`; `POST /api/equipment/{id}/wear/reset` | What each item has printed while on a printer (`prints`, `hours`, `grams`, `abrasive_grams`, `due`, `due_reason`, `periods`); set `{ "replace_after_hours", "replace_after_g", "replace_after_abrasive_g", "installed_since" }` (null for no limit); start the counters again |
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories, with `nozzle_diameter_mm`, `plate_surface` and `installed` (on its printer now; false without a printer). Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
