@@ -6830,6 +6830,23 @@ async fn power_costs_and_planned_filaments() {
     let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
     assert_eq!(p["duration_s"], 10800);
     assert_eq!(p["power_cost"], Value::Null);
+
+    // Two default printers can't break the prints list. PostgreSQL and
+    // SQLite refuse the second one outright; MySQL and MariaDB have no rule
+    // against it, so there it really happens here.
+    let (status, second) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "A1", "power_w": 100 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let _ = pool
+        .run(rollcall::db::q("UPDATE printers SET is_default = true"))
+        .await;
+    let (status, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
 }
 
 #[tokio::test]
