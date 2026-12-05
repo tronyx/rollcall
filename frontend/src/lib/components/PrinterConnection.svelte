@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -380,13 +381,10 @@
 						onpick={(id) => setSlot(t.slot, id ?? '')}
 					/>
 					{#if current && !printer.hardened_nozzle && spools.find((s) => s.id === current)?.is_abrasive}
-						<p
-							class="basis-full rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900"
-							role="alert"
-						>
-							⚠️ This filament is abrasive and wears out a brass nozzle. Use a hardened nozzle, and
+						<Notice kind="warning" class="basis-full text-xs">
+							This filament is abrasive and wears out a brass nozzle. Use a hardened nozzle, and
 							tick Hardened nozzle when you edit {printer.name}.
-						</p>
+						</Notice>
 					{/if}
 				</li>
 			{/each}

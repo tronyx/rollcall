@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Activity } from '#lib/api/types.ts';
@@ -120,12 +121,9 @@
 </p>
 
 {#if error}
-	<p
-		class="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-		role="alert"
-	>
+	<Notice kind="error" class="mb-4">
 		{error}
-	</p>
+	</Notice>
 {/if}
 
 {#if loading}

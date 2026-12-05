@@ -116,6 +116,7 @@ The first release.
 
 ### Changed
 
+- Notices, warnings and errors match your theme: a tint of its color with an icon for the kind of message (warning, error, information or done), instead of fixed amber, red, green and blue.
 - Slicer presets are remembered per color. One preset used for many colors, such as `Bambu PLA Basic`, now takes each print from the spool of that print's color, and a color it hasn't seen waits on the Prints page instead of coming off the wrong spool. A preset exported from Rollcall still counts for any color, but only takes from a spool of the print's color. `slicer_profiles` gets `color_hex`.
 - Using a session or API token writes to the database at most once an hour (sessions) or every 5 minutes (tokens' last use), rather than on every request.
 - The image has a `HEALTHCHECK` (`rollcall health`), and local image builds keep the Rust build between runs.

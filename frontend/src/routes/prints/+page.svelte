@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { copyText } from '#lib/util/clipboard.ts';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -541,20 +542,14 @@
 {/if}
 
 {#if error}
-	<p
-		class="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-		role="alert"
-	>
+	<Notice kind="error" class="mb-4">
 		{error}
-	</p>
+	</Notice>
 {/if}
 {#if notice}
-	<p
-		class="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
-		role="status"
-	>
+	<Notice kind="success" class="mb-4">
 		{notice}
-	</p>
+	</Notice>
 {/if}
 
 {#if loading}

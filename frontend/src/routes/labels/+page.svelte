@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -375,12 +376,9 @@
 	{/if}
 
 	{#if error}
-		<p
-			class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-			role="alert"
-		>
+		<Notice kind="error">
 			{error}
-		</p>
+		</Notice>
 	{/if}
 
 	<section class={card}>

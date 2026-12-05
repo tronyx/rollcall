@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { copyText } from '#lib/util/clipboard.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -71,12 +72,9 @@
 </p>
 
 {#if error}
-	<p
-		class="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-		role="alert"
-	>
+	<Notice kind="error" class="mb-3">
 		{error}
-	</p>
+	</Notice>
 {/if}
 
 <label class="mb-4 flex items-start gap-2 text-sm">

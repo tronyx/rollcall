@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { PlannedFilament, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
@@ -102,12 +103,9 @@
 		{/if}
 	</div>
 	{#if short.length}
-		<p
-			class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
-			role="status"
-		>
+		<Notice kind="warning" class="mt-2">
 			Not enough in stock: {short.map((p) => `${grams(p.short_g)} of ${p.color_name}`).join(', ')}.
-		</p>
+		</Notice>
 	{/if}
 	{#if planned.length}
 		<ul class="mt-2 divide-y divide-slate-200 text-sm dark:divide-slate-800">

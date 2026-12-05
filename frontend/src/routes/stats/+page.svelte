@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { inventoryCard, shareImage } from '#lib/util/shareCard.ts';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -157,12 +158,9 @@
 </header>
 
 {#if error}
-	<p
-		class="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-		role="alert"
-	>
+	<Notice kind="error" class="mb-4">
 		{error}
-	</p>
+	</Notice>
 {/if}
 
 {#if loading && !usage}
@@ -171,13 +169,10 @@
 	{@const t = usage.totals}
 	<div class="space-y-4">
 		{#if t.pending_prints}
-			<a
-				href={resolve('/prints') + '?pending'}
-				class="block rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-900 dark:hover:bg-amber-900"
-			>
-				🧾 {t.pending_prints === 1 ? '1 print needs' : `${t.pending_prints} prints need`} a spool picked
+			<Notice kind="warning" href={resolve('/prints') + '?pending'}>
+				{t.pending_prints === 1 ? '1 print needs' : `${t.pending_prints} prints need`} a spool picked
 				before it counts here. Pick →
-			</a>
+			</Notice>
 		{/if}
 
 		<div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">

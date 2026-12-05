@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { ChannelKind, NotificationChannel, SaveChannel } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -236,20 +237,14 @@
 </p>
 
 {#if error}
-	<p
-		class="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-		role="alert"
-	>
+	<Notice kind="error" class="mb-3">
 		{error}
-	</p>
+	</Notice>
 {/if}
 {#if notice}
-	<p
-		class="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
-		role="status"
-	>
+	<Notice kind="success" class="mb-3">
 		{notice}
-	</p>
+	</Notice>
 {/if}
 
 {#if open}
