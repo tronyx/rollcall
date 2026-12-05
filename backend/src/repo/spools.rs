@@ -108,6 +108,14 @@ async fn query_spools(
     Ok(rows
         .into_iter()
         .map(|mut s| {
+            // What the owner paid is the owner's business: someone who may
+            // only look at a spool doesn't get its price. Someone who may
+            // edit it does, since an edit sends the price back.
+            if s.access == Access::View.as_str() {
+                s.purchase_price = None;
+                s.discounted = false;
+                s.discount_note = None;
+            }
             // Here rather than in SQL, so it rounds the same on every backend.
             s.remaining_pct = (Decimal::ONE_HUNDRED * s.remaining_weight_g / s.initial_weight_g)
                 .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);

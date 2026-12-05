@@ -5311,6 +5311,88 @@ async fn a_share_reaches_only_its_own_location() {
     assert_eq!(still["remaining_weight_g"], 400.0);
 }
 
+#[tokio::test]
+async fn a_viewer_gets_no_prices_and_stats_tell_shared_from_own() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (carol, _) = as_user(&pool, "carol").await;
+    let (_, shelf) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+    )
+    .await;
+    let shelf_id = shelf["id"].as_str().unwrap().to_string();
+    let mut body = new_spool("Black", "000", 800.0);
+    body["location_id"] = json!(shelf_id);
+    body["discounted"] = json!(true);
+    body["discount_note"] = json!("Black Friday");
+    body["vendor"] = json!("the shop");
+    // Two spools in one entry: both count.
+    body["spool_count"] = json!(2);
+    body["initial_weight_g"] = json!(2000);
+    body["remaining_weight_g"] = json!(1800);
+    let (status, spool) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    assert_eq!(spool["purchase_price"], 19.99);
+    let uri = format!("/spools/{}", spool["id"].as_str().unwrap());
+    let shares = format!("/locations/{shelf_id}/shares");
+    for (who, access) in [("bob", "view"), ("carol", "edit")] {
+        let (status, _) = call(
+            &alice,
+            Method::PUT,
+            &shares,
+            Some(json!({ "username": who, "access": access })),
+        )
+        .await;
+        assert!(status.is_success());
+    }
+
+    // Looking only: what Alice paid is not Bob's to see, in the list or alone.
+    let (_, seen) = call(&bob, Method::GET, &uri, None).await;
+    assert_eq!(seen["access"], "view");
+    assert_eq!(seen["owner_username"], "alice");
+    assert!(seen["purchase_price"].is_null(), "{seen}");
+    assert_eq!(seen["discounted"], false);
+    assert!(seen["discount_note"].is_null());
+    assert_eq!(seen["remaining_weight_g"], 1800.0);
+    let (_, list) = call(&bob, Method::GET, "/spools", None).await;
+    assert!(list[0]["purchase_price"].is_null(), "{list}");
+    // Someone who may edit it sends the whole spool back, price included.
+    let (_, seen) = call(&carol, Method::GET, &uri, None).await;
+    assert_eq!(seen["access"], "edit");
+    assert_eq!(seen["purchase_price"], 19.99);
+    assert_eq!(seen["discount_note"], "Black Friday");
+    // And Alice still sees her own.
+    let (_, own) = call(&alice, Method::GET, &uri, None).await;
+    assert_eq!(own["purchase_price"], 19.99);
+
+    // The totals say how much of what Bob sees is someone else's.
+    let (_, stats) = call(&bob, Method::GET, "/stats", None).await;
+    assert_eq!(stats["spools_in_stock"], 2);
+    assert_eq!(stats["shared_spools_in_stock"], 2);
+    assert_eq!(stats["remaining_kg"], 1.8);
+    assert_eq!(stats["shared_remaining_kg"], 1.8);
+    call(
+        &bob,
+        Method::POST,
+        "/spools",
+        Some(new_spool("White", "fff", 500.0)),
+    )
+    .await;
+    let (_, stats) = call(&bob, Method::GET, "/stats", None).await;
+    assert_eq!(stats["spools_in_stock"], 3);
+    assert_eq!(stats["shared_spools_in_stock"], 2);
+    assert_eq!(stats["remaining_kg"], 2.3);
+    assert_eq!(stats["shared_remaining_kg"], 1.8);
+    let (_, stats) = call(&alice, Method::GET, "/stats", None).await;
+    assert_eq!(stats["spools_in_stock"], 2);
+    assert_eq!(stats["shared_spools_in_stock"], 0);
+    assert_eq!(stats["shared_remaining_kg"], 0.0);
+}
+
 /// Several shares at different levels: each spool is judged by the share on
 /// its own location, whichever was made first.
 #[tokio::test]
