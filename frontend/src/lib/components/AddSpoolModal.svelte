@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 	import { api } from '#lib/api/client.ts';
 	import { readProblem, saveProblem, type Problem } from '#lib/util/addSpoolErrors.ts';
@@ -327,13 +328,10 @@
 </script>
 
 {#snippet problem(p: Problem)}
-	<div
-		class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900 ring-1 ring-red-200 dark:bg-red-950 dark:text-red-100 dark:ring-red-900"
-		role="alert"
-	>
+	<Notice kind="error">
 		<p class="font-medium">{p.message}</p>
 		<p class="mt-0.5">{p.next}</p>
-	</div>
+	</Notice>
 {/snippet}
 
 {#snippet hintBadge(h: 'missing' | 'check' | null)}
@@ -493,11 +491,9 @@
 					</div>
 				</div>
 				{#each parsed.warnings as w (w)}
-					<p
-						class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
-					>
+					<Notice kind="warning">
 						{w}
-					</p>
+					</Notice>
 				{/each}
 			{:else if fromCatalog}
 				<p

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
 	import { copyText } from '#lib/util/clipboard.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { goto } from '$app/navigation';
@@ -148,11 +149,13 @@
 			your account can, so keep it private and delete ones you don't use.
 		</p>
 		{#if created}
-			<div
-				class="space-y-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
-				role="status"
-			>
-				<p>Copy the token for <strong>{created.name}</strong> now. It won't be shown again.</p>
+			<div class="space-y-2 rounded-lg p-3 text-sm {NOTICE_TINT}" role="status">
+				<p class="flex items-start gap-2">
+					<NoticeIcon kind="success" class="mt-px" />
+					<span>
+						Copy the token for <strong>{created.name}</strong> now. It won't be shown again.
+					</span>
+				</p>
 				<div class="flex gap-2">
 					<code
 						class="min-w-0 flex-1 overflow-x-auto rounded bg-white px-2 py-1 text-xs whitespace-nowrap select-all dark:bg-slate-900"

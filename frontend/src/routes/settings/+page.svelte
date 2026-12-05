@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location } from '#lib/api/types.ts';
 	import AppearanceSettings from '#lib/components/AppearanceSettings.svelte';
@@ -122,12 +123,9 @@
 <h1 class="mb-4 text-xl font-bold tracking-tight">Settings</h1>
 
 {#if loadError}
-	<p
-		class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-		role="alert"
-	>
+	<Notice kind="error">
 		{loadError}
-	</p>
+	</Notice>
 {:else if !settings}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading settings…</p>
 {:else}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import { asset, resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -73,12 +74,9 @@
 	</div>
 
 	{#if restored}
-		<p
-			class="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100"
-			role="status"
-		>
+		<Notice kind="success" class="mb-4">
 			Restored the backup from {restored}. Sign in with an account from the backup.
-		</p>
+		</Notice>
 	{/if}
 	{#if status}
 		<form

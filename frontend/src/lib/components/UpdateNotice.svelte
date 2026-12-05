@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
 	import { api } from '#lib/api/client.ts';
 	import type { UpdateStatus } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
@@ -37,9 +38,10 @@
 
 {#if newer}
 	<div
-		class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-sky-200 dark:bg-sky-950 dark:text-sky-100 dark:ring-sky-900 print:hidden"
+		class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-sm {NOTICE_TINT} print:hidden"
 		role="status"
 	>
+		<NoticeIcon kind="info" />
 		<p class="min-w-0 flex-1">
 			<span class="font-semibold">A newer Rollcall {preview ? 'preview' : 'release'} is out</span>
 			with {newer.changes}
