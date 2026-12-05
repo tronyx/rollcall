@@ -1452,6 +1452,35 @@ async fn settings_printers_and_locations() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+/// Printers saved as the default at the same moment leave one default.
+/// MySQL has no index that keeps it to one, so the saves take turns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_default_printer_when_several_are_saved_at_once() {
+    const AT_ONCE: usize = 6;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let start = Arc::new(tokio::sync::Barrier::new(AT_ONCE));
+    let tasks: Vec<_> = (0..AT_ONCE)
+        .map(|i| {
+            let (app, start) = (app.clone(), start.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                let body = json!({ "name": format!("Printer {i}"), "is_default": true });
+                call(&app, Method::POST, "/printers", Some(body)).await
+            })
+        })
+        .collect();
+    for t in tasks {
+        let (status, body) = t.await.unwrap();
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let (_, list) = call(&app, Method::GET, "/printers", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), AT_ONCE);
+    let defaults = list.iter().filter(|p| p["is_default"] == true).count();
+    assert_eq!(defaults, 1, "{list:?}");
+}
+
 #[tokio::test]
 async fn exports_filaments_for_hueforge() {
     let pool = test_db().await;
