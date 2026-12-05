@@ -18,6 +18,13 @@ describe('dashboard address', () => {
 		expect(fromParams(new URLSearchParams('hue=blue')).hue).toBe('blue');
 		expect(fromParams(new URLSearchParams('hue=plaid')).hue).toBe('');
 	});
+	it('keeps the finish filter, and drops one it does not know', () => {
+		const q = toParams({ finish: 'silk', favorite: true }, 'default');
+		expect(q).toBe('?finish=silk&favorite=1');
+		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ finish: 'silk', favorite: true });
+		expect(fromParams(new URLSearchParams('finish=shiny')).filter).toEqual({});
+		expect(filtering({ finish: 'matte' })).toBe(true);
+	});
 	it('is empty with nothing set, and ignores unknown sorts', () => {
 		expect(toParams({ include_empty: false }, 'default')).toBe('');
 		expect(fromParams(new URLSearchParams('sort=nope')).sort).toBe('default');
