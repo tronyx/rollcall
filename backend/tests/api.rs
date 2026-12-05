@@ -5238,14 +5238,9 @@ async fn prints_from_a_bambu_printer() {
     assert_eq!(done["slots"][0]["grams"].as_f64(), Some(20.25));
     let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
     assert_eq!(spool["remaining_weight_g"].as_f64(), Some(867.25));
-    assert!(
-        live.read()
-            .await
-            .message
-            .as_deref()
-            .unwrap_or("")
-            .contains("waiting")
-    );
+    // It waits on the Prints page, which says why; the printer's card
+    // doesn't keep a message about it.
+    assert_eq!(live.read().await.message, None);
 
     // One the slicer script already logged isn't logged again.
     let (status, _) = post_gcode(&app, "Ornament", &orca_gcode(&[("Bambu PETG HF", "5")])).await;
@@ -6082,6 +6077,11 @@ async fn power_costs_and_planned_filaments() {
     body["electricity_rate"] = json!(-1);
     let (status, _) = call(&app, Method::PUT, "/settings", Some(body.clone())).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Five decimal places, as a bill gives them, are kept.
+    body["electricity_rate"] = json!(0.10263);
+    let (status, kept) = call(&app, Method::PUT, "/settings", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["electricity_rate"], 0.10263);
     body["electricity_rate"] = json!(0.3);
     let (status, settings) = call(&app, Method::PUT, "/settings", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{settings}");

@@ -220,7 +220,7 @@
 								type="number"
 								inputmode="decimal"
 								min="0"
-								step="0.0001"
+								step="0.00001"
 								placeholder="0.15"
 								bind:value={settings.electricity_rate}
 								class={input}
