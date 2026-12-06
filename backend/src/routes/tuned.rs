@@ -6,19 +6,28 @@ use crate::{
     repo::tuned,
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    routing::{delete, get},
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/filaments/{id}/tuned", get(list).put(save))
-        .route("/tuned/{id}", delete(remove))
+pub fn routes() -> OpenApiRouter<AppState> {
+    crate::openapi::area(
+        "Tuned settings",
+        OpenApiRouter::default()
+            .routes(routes!(list, save))
+            .routes(routes!(remove)),
+    )
 }
 
+#[utoipa::path(
+    get,
+    path = "/filaments/{id}/tuned",
+    summary = "Your tested settings for a filament",
+    responses((status = 200, body = [TunedSettings])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -27,6 +36,13 @@ async fn list(
     Ok(Json(tuned::list_for_filament(&s.pool, me.id, id).await?))
 }
 
+#[utoipa::path(
+    put,
+    path = "/filaments/{id}/tuned",
+    summary = "Save tested settings for a filament, for a printer and nozzle size",
+    request_body = SaveTunedSettings,
+    responses((status = 200, body = TunedSettings)),
+)]
 async fn save(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -36,6 +52,12 @@ async fn save(
     Ok(Json(tuned::save(&s.pool, me.id, id, body).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/tuned/{id}",
+    summary = "Delete tested settings",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

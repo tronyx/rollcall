@@ -1,4 +1,12 @@
-// Mirrors the Rust DTOs in backend/src/models and backend/src/scraper.
+// The API's types. Those the server defines are generated from its OpenAPI
+// description (`docs/openapi.json`, made from the Rust code) into
+// `schema.d.ts` by `npm run gen:api`, and named here. Never edit
+// `schema.d.ts` by hand: change the Rust type, then run
+// `cargo run -- openapi > ../docs/openapi.json` in `backend/` and
+// `npm run gen:api` here.
+import type { components } from './schema';
+
+type S = components['schemas'];
 
 export type SpoolStatus = 'sealed' | 'active' | 'drying' | 'empty' | 'archived';
 export type WeightEventKind = 'initial' | 'print' | 'quick_adjust' | 'weigh_in' | 'correction';
@@ -643,26 +651,8 @@ export interface TunedValues {
 	drying_time_min: number | null;
 }
 
-export interface TunedSettings extends TunedValues {
-	id: string;
-	filament_id: string;
-	/** Null for the settings that apply to any printer. */
-	printer_id: string | null;
-	printer_name: string | null;
-	/** The nozzle size these were dialed in with; null for any size. */
-	nozzle_diameter_mm: number | null;
-	notes: string | null;
-	verified_at: string | null;
-	updated_at: string;
-}
-
-export interface SaveTunedSettings extends TunedValues {
-	printer_id: string | null;
-	/** Null or left out for any nozzle size. */
-	nozzle_diameter_mm?: number | null;
-	notes: string | null;
-	verified: boolean;
-}
+export type TunedSettings = S['TunedSettings'];
+export type SaveTunedSettings = S['SaveTunedSettings'];
 
 export interface AppSettings {
 	low_stock_threshold_g: number;

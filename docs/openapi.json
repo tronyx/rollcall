@@ -1,0 +1,750 @@
+{
+  "components": {
+    "responses": {
+      "Error": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        },
+        "description": "Anything that went wrong, with the HTTP status saying what kind."
+      }
+    },
+    "schemas": {
+      "ApiError": {
+        "description": "The body of every error: `{\"error\":{\"code\":...,\"message\":...}}`.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorDetail"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "ApiErrorDetail": {
+        "properties": {
+          "code": {
+            "description": "What went wrong, for a program: `not_found`, `bad_request`,\n`validation_failed`, `conflict`, `unauthorized`, `forbidden`,\n`view_only`, `token_scope`, `payload_too_large`, `unavailable`,\n`internal` and a few that belong to one request (`would_empty`,\n`password_needed`, ...).",
+            "type": "string"
+          },
+          "message": {
+            "description": "What went wrong, in words for a person.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "Health": {
+        "description": "What `GET /api/health` answers.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorDetail",
+            "description": "Only when the database isn't answering."
+          },
+          "status": {
+            "description": "`ok` or `unavailable`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "Newer": {
+        "properties": {
+          "changes": {
+            "description": "How many changes it has that this build doesn't.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "commit": {
+            "description": "The newer build's commit, shortened.",
+            "type": "string"
+          },
+          "published_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "The changes on GitHub.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changes",
+          "commit",
+          "published_at",
+          "url"
+        ],
+        "type": "object"
+      },
+      "SaveTunedSettings": {
+        "description": "`PUT /api/filaments/{id}/tuned`: creates or replaces the settings for\n`printer_id` (or for any printer, when it's null) and\n`nozzle_diameter_mm` (or for any nozzle size, when it's null or left out).",
+        "properties": {
+          "bed_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "drying_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "drying_time_min": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fan_speed_pct": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "first_layer_nozzle_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "flow_ratio": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "max_volumetric_speed_mm3_s": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nozzle_diameter_mm": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "nozzle_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pressure_advance": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "print_speed_mm_s": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retraction_length_mm": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "retraction_speed_mm_s": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "verified": {
+            "description": "Marks the settings as tested. Keeps the first date it was set; false clears it.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "TunedSettings": {
+        "description": "Your tested settings for a filament, on one printer or (with no\n`printer_id`) on any printer, and for one nozzle size or (with no\n`nozzle_diameter_mm`) any size. Empty fields fall back to the filament's\nmanufacturer values.",
+        "properties": {
+          "bed_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "drying_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "drying_time_min": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fan_speed_pct": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "filament_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "first_layer_nozzle_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "flow_ratio": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "max_volumetric_speed_mm3_s": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nozzle_diameter_mm": {
+            "description": "The nozzle these were dialed in with; None for any size.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "nozzle_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pressure_advance": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "print_speed_mm_s": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retraction_length_mm": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "retraction_speed_mm_s": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "verified_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bed_temp_c",
+          "drying_temp_c",
+          "drying_time_min",
+          "fan_speed_pct",
+          "filament_id",
+          "first_layer_nozzle_temp_c",
+          "flow_ratio",
+          "id",
+          "max_volumetric_speed_mm3_s",
+          "notes",
+          "nozzle_diameter_mm",
+          "nozzle_temp_c",
+          "pressure_advance",
+          "print_speed_mm_s",
+          "printer_id",
+          "printer_name",
+          "retraction_length_mm",
+          "retraction_speed_mm_s",
+          "updated_at",
+          "verified_at"
+        ],
+        "type": "object"
+      },
+      "UpdateStatus": {
+        "description": "What an admin sees about updates.",
+        "properties": {
+          "channel": {
+            "description": "`main` (releases) or `develop` (previews).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checking": {
+            "description": "False when the check is off (`UPDATE_CHECK=false`) or this build\ndoesn't know where it came from.",
+            "type": "boolean"
+          },
+          "commit": {
+            "description": "This build's commit, shortened; None for a build made by hand.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "newer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Newer",
+                "description": "Set when a newer build is out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "channel",
+          "checked_at",
+          "checking",
+          "commit",
+          "newer"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "session": {
+        "description": "The cookie signing in sets. The account's role decides what it may do: a viewer `read`, a member `write`, an admin `admin`.",
+        "in": "cookie",
+        "name": "rollcall_session",
+        "type": "apiKey"
+      },
+      "token": {
+        "description": "An API token from Settings › API tokens. Its scope decides what it may do, within its account's role: `read` reads, `write` also changes things, and `full` on an admin's account also does what is marked `admin`.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Rollcall's own API: everything the web app does goes through it.\n\n**Signing in.** Every address except the few marked as open needs an account: either the `rollcall_session` cookie that `POST /api/auth/login` sets, or an API token (made under Settings › API tokens) sent as `Authorization: Bearer <token>`. A browser request that changes something must come from Rollcall's own pages (same origin); a token has no such rule.\n\n**What a caller may do** is written on each operation as `read`, `write` or `admin`. An account's role decides it: a viewer reads, a member also writes, an admin does everything. An API token has a scope of its own (`read`, `write` or `full`) and never does more than its account: `read` only looks, `write` does what a member can, and only an admin's `full` token may use what is marked `admin`.\n\n**Errors** all have one shape: `{\"error\":{\"code\":\"...\",\"message\":\"...\"}}`, with the HTTP status saying what kind (400 or 422 for a value that isn't right, 401 not signed in, 403 not allowed, 404 not there, 409 a conflict, 413 too large, 503 something Rollcall needs isn't answering). A few 409s carry more beside `error`, for the app to ask a question with.\n\n**Lists in pages.** Lists that take `limit` and `cursor` answer with the plain array as always; `X-Next-Cursor` holds the `cursor` for the next page (absent on the last one) and `X-Total-Count`, where given, how many there are in all.\n\nWeights are grams, lengths millimetres unless a name says otherwise, money is a number in the account's currency, and times are RFC 3339 in UTC.",
+    "license": {
+      "identifier": "MIT",
+      "name": "MIT"
+    },
+    "title": "Rollcall API",
+    "version": "0.1.1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/events": {
+      "get": {
+        "operationId": "live_updates_stream",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A stream of `change` events, each with `{\"topic\", \"client\"}` as its data."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Live updates, as server-sent events",
+        "tags": [
+          "Live updates"
+        ]
+      }
+    },
+    "/api/filaments/{id}/tuned": {
+      "get": {
+        "operationId": "tuned_settings_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TunedSettings"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your tested settings for a filament",
+        "tags": [
+          "Tuned settings"
+        ]
+      },
+      "put": {
+        "operationId": "tuned_settings_save",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTunedSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunedSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Save tested settings for a filament, for a printer and nozzle size",
+        "tags": [
+          "Tuned settings"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "status_health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Up."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "The database isn't answering."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [],
+        "summary": "Whether Rollcall is up and can reach its database",
+        "tags": [
+          "Status"
+        ]
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "operationId": "status_openapi_json",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "An OpenAPI 3.1 document."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "This description of the API",
+        "tags": [
+          "Status"
+        ]
+      }
+    },
+    "/api/tuned/{id}": {
+      "delete": {
+        "operationId": "tuned_settings_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete tested settings",
+        "tags": [
+          "Tuned settings"
+        ]
+      }
+    },
+    "/api/update": {
+      "get": {
+        "operationId": "updates_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Whether a newer Rollcall is out",
+        "tags": [
+          "Updates"
+        ]
+      }
+    }
+  },
+  "servers": [
+    {
+      "description": "Where Rollcall is served. With BASE_PATH set, that comes first (like /rollcall/api/...).",
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Live updates"
+    },
+    {
+      "name": "Status"
+    },
+    {
+      "name": "Tuned settings"
+    },
+    {
+      "name": "Updates"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::web::WebApp;
 use crate::{AppState, config::Config, error::error_response, site::Site};
 use axum::{
@@ -18,6 +19,7 @@ use tower_http::{
     cors::{Any as AnyOrigin, CorsLayer},
     trace::TraceLayer,
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 mod activity;
 mod ai;
@@ -91,37 +93,57 @@ pub fn api(state: AppState) -> Router {
     api_at(state, Site::default())
 }
 
+/// Every route under `/api`, each registered together with its description
+/// (see `openapi`): the ones anyone can call, and the ones for a signed-in
+/// account. This is all of them, so the document can't miss one.
+pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) {
+    let public = OpenApiRouter::default()
+        .merge(area(
+            "Status",
+            OpenApiRouter::default().routes(routes!(health)),
+        ))
+        .merge(auth::public_routes().into())
+        .merge(library::public_routes().into());
+    let protected = OpenApiRouter::default()
+        .merge(auth::routes().into())
+        .merge(activity::routes().into())
+        .merge(ai::routes().into())
+        .merge(backups::routes().into())
+        .merge(spools::routes().into())
+        .merge(custom::routes().into())
+        .merge(filaments::routes().into())
+        .merge(barcodes::routes().into())
+        .merge(lookups::routes().into())
+        .merge(notifications::routes().into())
+        .merge(stats::routes().into())
+        .merge(settings::routes().into())
+        .merge(connections::routes().into())
+        .merge(tuned::routes().into())
+        .merge(update::routes().into())
+        .merge(humidity::routes().into())
+        .merge(jobs::routes().into())
+        .merge(drying::routes().into())
+        .merge(reorder::routes().into())
+        .merge(equipment::routes().into())
+        .merge(photos::routes().into())
+        .merge(prints::routes().into())
+        .merge(projects::routes().into())
+        .merge(labels::routes().into())
+        .merge(library::routes().into())
+        .merge(catalog::routes().into())
+        .merge(crate::mcp::routes().into())
+        .merge(crate::events::routes().into())
+        .merge(area(
+            "Status",
+            OpenApiRouter::default().routes(routes!(openapi_json)),
+        ));
+    (public, protected)
+}
+
 /// The API as it is served at `site`.
 pub fn api_at(state: AppState, site: Site) -> Router {
-    let protected = Router::new()
-        .merge(auth::routes())
-        .merge(activity::routes())
-        .merge(ai::routes())
-        .merge(backups::routes())
-        .merge(spools::routes())
-        .merge(custom::routes())
-        .merge(filaments::routes())
-        .merge(barcodes::routes())
-        .merge(lookups::routes())
-        .merge(notifications::routes())
-        .merge(stats::routes())
-        .merge(settings::routes())
-        .merge(connections::routes())
-        .merge(tuned::routes())
-        .merge(update::routes())
-        .merge(humidity::routes())
-        .merge(jobs::routes())
-        .merge(drying::routes())
-        .merge(reorder::routes())
-        .merge(equipment::routes())
-        .merge(photos::routes())
-        .merge(prints::routes())
-        .merge(projects::routes())
-        .merge(labels::routes())
-        .merge(library::routes())
-        .merge(catalog::routes())
-        .merge(crate::mcp::routes())
-        .route("/events", get(crate::events::stream))
+    let (public, protected) = described();
+    let protected = Router::from(protected)
         // Layers added later run first, so `announce` sees the signed-in user.
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -131,10 +153,7 @@ pub fn api_at(state: AppState, site: Site) -> Router {
             state.clone(),
             crate::auth::require_user,
         ));
-    Router::new()
-        .route("/health", get(health))
-        .merge(auth::public_routes())
-        .merge(library::public_routes())
+    Router::from(public)
         .merge(protected)
         .fallback(unknown_path)
         // Layers added later run first: `site` is there for everything, and
@@ -147,6 +166,29 @@ pub fn api_at(state: AppState, site: Site) -> Router {
         .with_state(state)
 }
 
+/// `GET /api/openapi.json`: the description of this API, for any OpenAPI
+/// viewer or code generator.
+#[utoipa::path(
+    get,
+    path = "/openapi.json",
+    summary = "This description of the API",
+    responses((status = 200, description = "An OpenAPI 3.1 document.", body = Object)),
+)]
+async fn openapi_json() -> Json<&'static serde_json::Value> {
+    Json(crate::openapi::document())
+}
+
+/// What `GET /api/health` answers.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct Health {
+    /// `ok` or `unavailable`.
+    status: String,
+    /// Only when the database isn't answering.
+    #[schema(nullable = false)]
+    error: Option<crate::openapi::ApiErrorDetail>,
+}
+
 /// How long the database gets to answer a health check. Docker's waits
 /// five seconds for `rollcall health` in all.
 const HEALTH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
@@ -154,6 +196,15 @@ const HEALTH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// `GET /api/health`: `{"status":"ok"}` while Rollcall can reach its
 /// database, and a 503 when the database doesn't answer in time, so a
 /// container whose database is gone shows as unhealthy.
+#[utoipa::path(
+    get,
+    path = "/health",
+    summary = "Whether Rollcall is up and can reach its database",
+    responses(
+        (status = 200, description = "Up.", body = Health),
+        (status = 503, description = "The database isn't answering.", body = Health),
+    ),
+)]
 async fn health(axum::extract::State(s): axum::extract::State<AppState>) -> Response {
     let asked = tokio::time::timeout(HEALTH_WAIT, crate::repo::ping(&s.pool)).await;
     let problem = match asked {

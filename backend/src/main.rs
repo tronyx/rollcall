@@ -89,6 +89,12 @@ async fn run() -> anyhow::Result<()> {
         }
         return Ok(());
     }
+    // The description of the API, for CI and the frontend's type generator:
+    // made from the code alone, without settings or a database.
+    if std::env::args().nth(1).as_deref() == Some("openapi") {
+        print!("{}", rollcall::openapi::pretty());
+        return Ok(());
+    }
     // For the image's HEALTHCHECK: asks the running server, without a database.
     if std::env::args().nth(1).as_deref() == Some("health") {
         dotenvy::dotenv().ok();
@@ -152,7 +158,7 @@ async fn run() -> anyhow::Result<()> {
         [] => {}
         _ => anyhow::bail!(
             "unknown command. Use no arguments to run the server, or one of:\n  \
-             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE [--without-secrets] [--password-file FILE]\n  rollcall health\n  rollcall --version"
+             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE [--without-secrets] [--password-file FILE]\n  rollcall health\n  rollcall openapi\n  rollcall --version"
         ),
     }
 
