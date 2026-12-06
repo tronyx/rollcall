@@ -1452,6 +1452,8 @@ pub async fn restore_opts(
 ) -> AppResult<Restored> {
     let _busy = BUSY.lock().await;
     let unlocked = unlock(db, path, options.password.as_deref()).await?;
+    // What this server protects its backups with now, to keep doing so.
+    let password_before = saved_password(db).await.ok().flatten();
     let path = path.to_path_buf();
     // A file that isn't a usable backup is the caller's mistake (400).
     let invalid = |e: anyhow::Error| AppError::BadRequest(format!("{e:#}"));
@@ -1478,9 +1480,13 @@ pub async fn restore_opts(
     .map_err(anyhow::Error::from)??;
     tx.commit().await?;
 
-    // A protected backup restored on a server with no backup password (a
-    // new one, say) keeps protecting its backups, with the same password.
-    if let Some(password) = &unlocked.password {
+    // The backup's own saved password came back with its secrets, if it
+    // had one this server can read. Without that, backups stay protected:
+    // with the password this backup was opened with (so a new server
+    // protects its backups the same way), or else with the one this
+    // server had, so restoring a backup from before there was a password
+    // doesn't quietly turn protection off.
+    if let Some(password) = unlocked.password.as_ref().or(password_before.as_ref()) {
         let kept = db
             .run(
                 q("UPDATE app_settings SET backup_password = $1 WHERE backup_password IS NULL")

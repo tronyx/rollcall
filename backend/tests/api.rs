@@ -18796,7 +18796,7 @@ async fn a_backup_is_checked_without_touching_what_is_live() {
     assert!(listed["check"]["checked_at"].is_string());
     let detail = listed["check"]["detail"].as_str().unwrap();
     assert!(
-        detail.contains("loaded into an empty database") && detail.contains("1 files"),
+        detail.contains("loaded into an empty database") && detail.contains(", 1 file."),
         "{detail}"
     );
     // It carries its own list of what it holds.
@@ -19937,6 +19937,24 @@ async fn backups_are_protected_with_a_password() {
         restore_with_password(&app, "/admin/restore", Some(ENCODED), bytes.clone()).await;
     assert_eq!(status, StatusCode::OK, "{restored}");
     assert_same(&before, &snapshot(&app).await);
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["settings"]["password_set"], true);
+    let (_, again) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert!(
+        again["name"].as_str().unwrap().ends_with(".zip.enc"),
+        "{again}"
+    );
+
+    // Restoring the backup from before there was a password doesn't turn
+    // protection off: the server keeps the password it had.
+    let (status, restored) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{plain_name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
     let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
     assert_eq!(overview["settings"]["password_set"], true);
     let (_, again) = call(&app, Method::POST, "/admin/backups", None).await;

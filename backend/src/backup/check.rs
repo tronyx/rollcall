@@ -199,13 +199,16 @@ async fn verify(path: &Path, unlocked: Unlocked, progress: &Progress) -> Result<
         return Ok(Verdict::Failed(why));
     }
     let tables = rows.iter().filter(|(_, _, v)| !v.is_empty()).count();
+    let count =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut what = format!(
-        "Read back and loaded into an empty database: {total} rows in {tables} tables, \
-         {} files{}.",
-        read.files,
+        "Read back and loaded into an empty database: {} in {}, {}{}.",
+        count(total, "row", "rows"),
+        count(tables, "table", "tables"),
+        count(read.files, "file", "files"),
         match secrets.len() {
             0 => String::new(),
-            n => format!(", {n} saved secrets"),
+            n => format!(", {}", count(n, "saved secret", "saved secrets")),
         }
     );
     for note in read.notes {
