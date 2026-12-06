@@ -140,6 +140,13 @@ For a regular spool, Rollcall suggests the empty weights other people measured f
 
 When an admin has set up [the AI step](configuration.md#-the-ai-step), **Read a label** in **Add spool** takes or picks up to three photos of the spool's label, its box or its bag. The AI model reads the brand, material, product line, color, temperatures, drying, net weight, diameter and lot number from them, and every field it filled is marked **check** in the form. A field the label doesn't show stays empty; nothing is guessed from the material. On a phone, the button offers the camera.
 
+Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool) (the Open Filament Database and SpoolmanDB), by the brand, material and color the label shows:
+
+- **Found**: **Is it one of these?** lists up to five records of that brand and material whose color fits, best first. Pick one, and the form is filled in from the catalog's record, in the size the label shows, with the lot number from the label and any temperature the catalog leaves out. **None of these: add a new filament from the label** fills it in from the label instead.
+- **Not found**: the form is filled in from the label as a new filament, and says so.
+
+Either way, if you already have that filament, the form says so and offers **Buy it again instead** (see [below](#%EF%B8%8F-buying-a-filament-again)).
+
 ![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
 
 The page shrinks each photo to a JPEG of at most 1568 pixels on its long side before sending it, so a photo of several MB goes as about 200 KB. The photos go to the model and are not kept. With Claude, reading a label costs about as much as reading a product page. A model on your own server has to be one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`; a text-only model answers with an error, which the form shows. Sharp, straight-on photos in good light read best, and the label's small print (temperatures, lot number) is where a closer photo helps.
