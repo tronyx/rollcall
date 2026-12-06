@@ -50,7 +50,7 @@
 		open = false;
 		onclose?.();
 	}}
-	class="{max} m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-2xl bg-slate-50 p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 sm:m-auto sm:rounded-2xl dark:bg-slate-900 dark:text-slate-100"
+	class="{max} m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl bg-slate-50 p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 sm:m-auto sm:rounded-2xl dark:bg-slate-900 dark:text-slate-100"
 	aria-labelledby="{uid}-title"
 >
 	<div
