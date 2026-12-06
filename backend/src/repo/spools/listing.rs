@@ -1,0 +1,442 @@
+//! Reading spools: the query every list is built from, its filters and search,
+//! the order lists come in, and one spool or several by id.
+
+use super::{per_spool, spools_left};
+use crate::repo::{contains_pattern, spool_access};
+use crate::{
+    db::{Arg, Db, ilike, now, q},
+    error::{AppError, AppResult},
+    models::{Access, SpoolFilter, SpoolStatus, SpoolView},
+};
+use chrono::{DateTime, Utc};
+use rust_decimal::{Decimal, RoundingStrategy};
+use uuid::Uuid;
+
+async fn query_spools(
+    pool: &Db,
+    me: Uuid,
+    id: Option<Uuid>,
+    f: &SpoolFilter,
+) -> AppResult<Vec<SpoolView>> {
+    query_spools_among(pool, me, id, None, f).await
+}
+
+/// The tables a spool query reads, with the names its conditions use.
+const SPOOL_FROM: &str = r#"
+        FROM spools s
+        JOIN users u          ON u.id = s.owner_id
+        JOIN filaments f      ON f.id = s.filament_id
+        JOIN brands b         ON b.id = f.brand_id
+        JOIN materials m      ON m.id = f.material_id
+        LEFT JOIN locations l ON l.id = s.location_id
+        LEFT JOIN locations lp  ON lp.id = l.parent_id
+        LEFT JOIN locations lpp ON lpp.id = lp.parent_id
+        JOIN user_settings st ON st.user_id = s.owner_id
+"#;
+
+/// The order the database is asked for: by status, brand, material and
+/// color. It is a first pass only. [`ListKey`] sorts every list again once
+/// the rows are read, because the database's order can't be relied on here:
+/// MariaDB 10.11 was seen to drop the brand, material and color from this
+/// `ORDER BY` for good on a connection, once the statement had run there
+/// with a filament to match (it takes the joined tables for constants and
+/// keeps that for the prepared statement's later runs).
+const SPOOL_ORDER: &str = r#"
+        ORDER BY
+            CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
+                          WHEN 'empty' THEN 3 ELSE 4 END,
+            lower(b.name), m.code, lower(f.color_name), s.created_at, s.id
+"#;
+
+/// Where a spool comes in every spool list: yours first, then each other
+/// owner's (by name), and within one owner's by status (open, drying,
+/// sealed, used up, archived), brand, material and color. The id last makes
+/// it the same order every time, which the list's pages count on.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::repo) struct ListKey {
+    theirs: Option<(String, String)>,
+    status: u8,
+    brand: String,
+    material: String,
+    color: String,
+    created_at: DateTime<Utc>,
+    id: Uuid,
+}
+
+impl ListKey {
+    /// `theirs` is the owner's name, for a spool that isn't yours.
+    pub(in crate::repo) fn new(
+        theirs: Option<&str>,
+        status: SpoolStatus,
+        brand: &str,
+        material: &str,
+        color: &str,
+        created_at: DateTime<Utc>,
+        id: Uuid,
+    ) -> Self {
+        Self {
+            theirs: theirs.map(|name| (name.to_lowercase(), name.to_string())),
+            status: match status {
+                SpoolStatus::Active => 0,
+                SpoolStatus::Drying => 1,
+                SpoolStatus::Sealed => 2,
+                SpoolStatus::Empty => 3,
+                SpoolStatus::Archived => 4,
+            },
+            brand: brand.to_lowercase(),
+            material: material.to_string(),
+            color: color.to_lowercase(),
+            created_at,
+            id,
+        }
+    }
+}
+
+/// Puts your spools first, then each other owner's (by name), keeping the
+/// order within one owner's. `theirs` is the owner's name for a spool that
+/// isn't yours.
+pub(in crate::repo) fn yours_first<T>(rows: &mut [T], theirs: impl Fn(&T) -> Option<&str>) {
+    rows.sort_by_cached_key(|r| theirs(r).map(|name| (name.to_lowercase(), name.to_string())));
+}
+
+/// [`SPOOL_FROM`] and [`SPOOL_ORDER`], for the paged list.
+pub(in crate::repo) const SPOOL_FROM_ORDERED: (&str, &str) = (SPOOL_FROM, SPOOL_ORDER);
+
+/// The locations inside `location`, itself included: a location's spools
+/// are also those of the boxes and shelves in it.
+async fn locations_inside(pool: &Db, location: Uuid) -> AppResult<Vec<Uuid>> {
+    let pairs: Vec<(Uuid, Option<Uuid>)> = pool
+        .all(q(
+            "SELECT id, parent_id FROM locations WHERE parent_id IS NOT NULL",
+        ))
+        .await?;
+    let mut inside = std::collections::HashSet::from([location]);
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for (id, parent) in &pairs {
+            if parent.is_some_and(|p| inside.contains(&p)) && inside.insert(*id) {
+                grew = true;
+            }
+        }
+    }
+    let mut inside: Vec<Uuid> = inside.into_iter().collect();
+    inside.sort_unstable();
+    Ok(inside)
+}
+
+/// The conditions of a spool query over [`SPOOL_FROM`] and their values,
+/// in the order they are bound: every filter is applied by the database.
+/// `id` keeps one spool and `among` only those with these ids. `$10` is
+/// the account.
+pub(in crate::repo) async fn spool_where(
+    pool: &Db,
+    me: Uuid,
+    id: Option<Uuid>,
+    among: Option<&[Uuid]>,
+    f: &SpoolFilter,
+) -> AppResult<(String, Vec<Arg>)> {
+    let terms = search_terms(f.q.as_deref());
+    let color = f.color.as_deref().and_then(contains_pattern);
+    let access = spool_access("s.owner_id", "s.location_id", "$10");
+    // $1 to $13 are fixed; the search words, the custom field filters, the
+    // ids and the locations follow, numbered as they are added.
+    let mut args: Vec<Arg> = vec![
+        id.into(),
+        f.material.as_deref().into(),
+        f.material_family.as_deref().into(),
+        f.brand_id.into(),
+        f.filament_id.into(),
+        f.status.into(),
+        color.into(),
+        f.low_stock.into(),
+        f.include_empty.into(),
+        me.into(),
+        f.favorite.into(),
+        f.finish.into(),
+    ];
+    let mut sql = format!(
+        r#"
+        {access} IS NOT NULL
+          AND ($1 IS NULL OR s.id = $1)
+          AND ($2 IS NULL OR m.code = upper($2))
+          AND ($3 IS NULL OR m.family = upper($3) OR m.code = upper($3))
+          AND ($4 IS NULL OR f.brand_id = $4)
+          AND ($5 IS NULL OR s.filament_id = $5)
+          AND ($6 IS NULL OR s.status = $6)
+          AND ($7 IS NULL OR {color_like})
+          AND (NOT $8 OR (s.status NOT IN ('empty', 'archived')
+                          AND s.remaining_weight_g < st.low_stock_threshold_g))
+          AND ($9 OR $1 IS NOT NULL OR $6 IS NOT NULL
+               OR s.status NOT IN ('empty', 'archived'))
+          AND (NOT $11 OR s.favorite)
+          AND ($12 IS NULL OR f.finish = $12)
+        "#,
+        color_like = ilike("f.color_name", "$7"),
+    );
+    for term in terms {
+        args.push(term.into());
+        sql.push_str(&term_sql(&format!("${}", args.len()), "$10"));
+    }
+    let (custom_sql, custom_binds) =
+        crate::repo::custom::filter_sql(pool, me, &f.fields, args.len() + 1).await?;
+    sql.push_str(&custom_sql);
+    for (field, value) in custom_binds {
+        args.push(field.into());
+        args.push(value.into());
+    }
+    let mut any_of = |column: &str, ids: &[Uuid]| {
+        if ids.is_empty() {
+            sql.push_str(" AND 1 = 0");
+            return;
+        }
+        let marks: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                args.push((*id).into());
+                format!("${}", args.len())
+            })
+            .collect();
+        sql.push_str(&format!(" AND {column} IN ({})", marks.join(", ")));
+    };
+    if let Some(ids) = among {
+        any_of("s.id", ids);
+    }
+    if let Some(location) = f.location_id {
+        any_of("s.location_id", &locations_inside(pool, location).await?);
+    }
+    Ok((sql, args))
+}
+
+/// `among`, when given, keeps only the spools with those ids.
+async fn query_spools_among(
+    pool: &Db,
+    me: Uuid,
+    id: Option<Uuid>,
+    among: Option<&[Uuid]>,
+    f: &SpoolFilter,
+) -> AppResult<Vec<SpoolView>> {
+    let (conditions, args) = spool_where(pool, me, id, among, f).await?;
+    let access = spool_access("s.owner_id", "s.location_id", "$10");
+    let sql = format!(
+        r#"
+        SELECT
+            s.id, s.label_code, s.status,
+            s.initial_weight_g, s.remaining_weight_g, s.tare_weight_g, s.is_refill, s.spool_count,
+            s.favorite,
+            (s.status NOT IN ('empty', 'archived')
+                AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock,
+            s.purchase_price, s.currency, s.purchase_date, s.vendor,
+            s.acquisition, s.discounted, s.discount_note,
+            s.lot_number, s.printer_tag,
+            s.opened_at, s.last_dried_at, s.emptied_at, s.notes, s.created_at, s.updated_at,
+            f.id AS filament_id, f.product_name, f.color_name, f.color_hex, f.color_hex_secondary,
+            f.extra_color_hexes, f.multi_color, f.finish, f.td_value,
+            f.diameter_mm, f.image_url,
+            b.id AS brand_id, b.name AS brand_name,
+            m.id AS material_id, m.code AS material_code,
+            l.id AS location_id, l.name AS location_name,
+            l.kind AS location_kind,
+            {access} AS access,
+            CASE WHEN s.owner_id = $10 THEN NULL ELSE u.username END AS owner_username,
+            s.owner_id,
+            coalesce(f.is_abrasive, m.is_abrasive) AS is_abrasive,
+            m.dry_after_days,
+            coalesce(f.density_g_cm3, m.density_g_cm3) AS density_g_cm3
+        {SPOOL_FROM}
+        WHERE {conditions}
+        {SPOOL_ORDER}
+        "#
+    );
+    let mut query = q(sql);
+    for arg in args {
+        query = query.bind(arg);
+    }
+    let mut rows: Vec<SpoolView> = pool.all(query).await?;
+    rows.sort_by_cached_key(|s| {
+        ListKey::new(
+            s.owner_username.as_deref(),
+            s.status,
+            &s.brand_name,
+            &s.material_code,
+            &s.color_name,
+            s.created_at,
+            s.id,
+        )
+    });
+    crate::repo::custom::attach(pool, &mut rows).await?;
+    Ok(rows
+        .into_iter()
+        .map(|mut s| {
+            // What the owner paid is the owner's business: someone who may
+            // only look at a spool doesn't get its price. Someone who may
+            // edit it does, since an edit sends the price back.
+            if s.access == Access::View.as_str() {
+                s.purchase_price = None;
+                s.discounted = false;
+                s.discount_note = None;
+            }
+            // Here rather than in SQL, so it rounds the same on every backend.
+            s.remaining_pct = (Decimal::ONE_HUNDRED * s.remaining_weight_g / s.initial_weight_g)
+                .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
+            s.spool_weight_g = per_spool(s.initial_weight_g, s.spool_count);
+            s.spools_left = spools_left(s.remaining_weight_g, s.spool_weight_g, s.spool_count);
+            s.dry_by = dry_by(s.status, s.dry_after_days, s.last_dried_at, s.opened_at);
+            s.needs_drying = s.dry_by.is_some_and(|d| d <= now());
+            s.remaining_length_m = s
+                .density_g_cm3
+                .and_then(|d| length_m(s.remaining_weight_g, d, s.diameter_mm));
+            s.color_hexes = crate::models::color_list(
+                s.color_hex.as_ref(),
+                s.color_hex_secondary.as_ref(),
+                &s.extra_color_hexes,
+            );
+            s
+        })
+        .collect())
+}
+
+/// The most words of a search that count. Each adds a condition over every
+/// searched column, and nobody types more to find a spool.
+const MAX_SEARCH_TERMS: usize = 8;
+
+/// A search as `LIKE` patterns, one for each word: a spool matches when
+/// every word is somewhere in it, in any order ("red petg", "bambu red").
+fn search_terms(q: Option<&str>) -> Vec<String> {
+    q.unwrap_or_default()
+        .split_whitespace()
+        .filter_map(contains_pattern)
+        .take(MAX_SEARCH_TERMS)
+        .collect()
+}
+
+/// The condition for one search word, bound as `term`: it is in the brand,
+/// material (code or name), color, product, label code, lot number, notes
+/// or location. For the account's own spools (`me`) the two locations
+/// above count too ("garage" finds what's in a box on a shelf there); for
+/// shared ones they don't, since those may not be shared with the account.
+fn term_sql(term: &str, me: &str) -> String {
+    let any = |columns: &[&str]| -> String {
+        let likes: Vec<String> = columns.iter().map(|c| ilike(c, term)).collect();
+        likes.join(" OR ")
+    };
+    format!(
+        " AND ({} OR (s.owner_id = {me} AND ({})))",
+        any(&[
+            "b.name",
+            "m.code",
+            "m.display_name",
+            "f.color_name",
+            "coalesce(f.product_name, '')",
+            "coalesce(s.label_code, '')",
+            "coalesce(s.lot_number, '')",
+            "coalesce(s.notes, '')",
+            "coalesce(l.name, '')",
+        ]),
+        any(&["coalesce(lp.name, '')", "coalesce(lpp.name, '')"]),
+    )
+}
+
+/// When an open spool is due for drying: its material's days after it was
+/// last dried, or opened if it hasn't been.
+pub(in crate::repo) fn dry_by(
+    status: SpoolStatus,
+    dry_after_days: Option<i32>,
+    last_dried_at: Option<DateTime<Utc>>,
+    opened_at: Option<DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    if !matches!(status, SpoolStatus::Active) {
+        return None;
+    }
+    let days = dry_after_days?;
+    let since = match (last_dried_at, opened_at) {
+        (Some(d), Some(o)) => d.max(o),
+        (d, o) => d.or(o)?,
+    };
+    Some(since + chrono::Duration::days(days.into()))
+}
+
+/// Metres of filament in `grams`, to 0.1 m: mass over density times the
+/// filament's cross-section.
+fn length_m(grams: Decimal, density_g_cm3: Decimal, diameter_mm: Decimal) -> Option<Decimal> {
+    if density_g_cm3 <= Decimal::ZERO || diameter_mm <= Decimal::ZERO {
+        return None;
+    }
+    // Cross-section in cm²: π r², with the radius in cm.
+    let r_cm = diameter_mm / Decimal::from(20);
+    let area = Decimal::new(314_159_265, 8) * r_cm * r_cm;
+    let cm = grams.max(Decimal::ZERO) / (density_g_cm3 * area);
+    Some((cm / Decimal::ONE_HUNDRED).round_dp(1))
+}
+
+/// Every spool you can see that matches, in one read: for the callers
+/// inside Rollcall that need them all (the CSV export, the reorder list).
+/// A location includes the locations inside it. `GET /api/spools` answers
+/// in pages instead: see [`crate::repo::spool_page`].
+pub async fn list_spools(pool: &Db, me: Uuid, filter: &SpoolFilter) -> AppResult<Vec<SpoolView>> {
+    query_spools(pool, me, None, filter).await
+}
+
+pub async fn get_spool(pool: &Db, me: Uuid, id: Uuid) -> AppResult<SpoolView> {
+    query_spools(pool, me, Some(id), &SpoolFilter::default())
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(AppError::NotFound("spool"))
+}
+
+/// The spools with these ids that you can see, in one read, in the order of
+/// `ids`. Ones you can't see, or that are gone, are left out.
+pub async fn get_spools(pool: &Db, me: Uuid, ids: &[Uuid]) -> AppResult<Vec<SpoolView>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut unique = ids.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    let all = SpoolFilter {
+        include_empty: true,
+        ..SpoolFilter::default()
+    };
+    let mut found: std::collections::HashMap<Uuid, SpoolView> =
+        query_spools_among(pool, me, None, Some(&unique), &all)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+    Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    #[test]
+    fn metres_left() {
+        // A kilogram of 1.75 mm PLA is about 335 m.
+        assert_eq!(
+            length_m(dec!(1000), dec!(1.24), dec!(1.75)),
+            Some(dec!(335.3))
+        );
+        assert_eq!(length_m(dec!(0), dec!(1.24), dec!(1.75)), Some(dec!(0.0)));
+        assert_eq!(length_m(dec!(10), dec!(0), dec!(1.75)), None);
+    }
+
+    #[test]
+    fn a_search_is_split_into_words() {
+        assert_eq!(search_terms(Some("  Red   PETG ")), ["%red%", "%petg%"]);
+        assert_eq!(search_terms(Some("50%_off!")), ["%50!%!_off!!%"]);
+        assert!(search_terms(Some("   ")).is_empty());
+        assert!(search_terms(None).is_empty());
+        let many = "a b c d e f g h i j k";
+        assert_eq!(search_terms(Some(many)).len(), MAX_SEARCH_TERMS);
+        // Each word gets its own placeholder, and parents count for `me` only.
+        let sql = term_sql("$12", "$10");
+        assert!(sql.contains("lower(b.name) LIKE $12 ESCAPE '!'"), "{sql}");
+        assert!(
+            sql.contains("s.owner_id = $10 AND (lower(coalesce(lp.name, ''))"),
+            "{sql}"
+        );
+    }
+}
