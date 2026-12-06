@@ -1,7 +1,7 @@
 use crate::{
     db::{Db, Tx, new_id, now, q},
     error::{AppError, AppResult},
-    models::{AppSettings, NewPrinter, Printer, trim_opt},
+    models::{AppSettings, NewPrinter, Printer, ToolNozzle, trim_opt},
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -82,7 +82,7 @@ pub async fn update_settings(
 }
 
 pub async fn list_printers(pool: &Db, me: Uuid) -> AppResult<Vec<Printer>> {
-    Ok(pool
+    let mut printers: Vec<Printer> = pool
         .all(
             q(format!(
                 "SELECT {PRINTER_COLUMNS} FROM printers WHERE owner_id = $1 \
@@ -90,7 +90,57 @@ pub async fn list_printers(pool: &Db, me: Uuid) -> AppResult<Vec<Printer>> {
             ))
             .bind(me),
         )
-        .await?)
+        .await?;
+    // The nozzles of the tools after the first, in one read.
+    let extra: Vec<(Uuid, i16, crate::db::Dec)> = pool
+        .all(
+            q(
+                "SELECT n.printer_id, n.tool, n.diameter_mm FROM printer_nozzles n \
+               JOIN printers p ON p.id = n.printer_id WHERE p.owner_id = $1 \
+               ORDER BY n.printer_id, n.tool",
+            )
+            .bind(me),
+        )
+        .await?;
+    for (printer_id, tool, diameter) in extra {
+        if let Some(p) = printers.iter_mut().find(|p| p.id == printer_id) {
+            p.extra_nozzles.push(ToolNozzle {
+                tool,
+                diameter_mm: diameter.into(),
+            });
+        }
+    }
+    Ok(printers)
+}
+
+/// The nozzles of tools 1 and up as given, checked: each tool once, a
+/// diameter a nozzle can have.
+fn checked_nozzles(nozzles: Vec<ToolNozzle>) -> AppResult<Vec<ToolNozzle>> {
+    let mut out: Vec<ToolNozzle> = Vec::new();
+    for n in nozzles {
+        if !(1..=15).contains(&n.tool) {
+            return Err(AppError::BadRequest(
+                "extra_nozzles are for tools 1 to 15; tool 0 is nozzle_diameter_mm".into(),
+            ));
+        }
+        if n.diameter_mm <= Decimal::ZERO || n.diameter_mm >= Decimal::TEN {
+            return Err(AppError::BadRequest(
+                "a nozzle's diameter is in millimeters, like 0.4".into(),
+            ));
+        }
+        if out.iter().any(|o| o.tool == n.tool) {
+            return Err(AppError::BadRequest(format!(
+                "tool T{} has two nozzles",
+                n.tool
+            )));
+        }
+        out.push(ToolNozzle {
+            tool: n.tool,
+            diameter_mm: n.diameter_mm.round_dp(2),
+        });
+    }
+    out.sort_by_key(|n| n.tool);
+    Ok(out)
 }
 
 /// Makes one account's changes of a kind go in one at a time: a transaction
@@ -129,6 +179,7 @@ pub async fn save_printer(
             "that's more watts than a printer draws".into(),
         ));
     }
+    let extra_nozzles = input.extra_nozzles.map(checked_nozzles).transpose()?;
     let at = now();
     let mut tx = pool.begin().await?;
     if input.is_default {
@@ -195,12 +246,34 @@ pub async fn save_printer(
             id
         }
     };
-    let printer = tx
+    if let Some(nozzles) = &extra_nozzles {
+        tx.run(q("DELETE FROM printer_nozzles WHERE printer_id = $1").bind(id))
+            .await?;
+        for n in nozzles {
+            tx.run(
+                q(
+                    "INSERT INTO printer_nozzles (printer_id, tool, diameter_mm) \
+                   VALUES ($1, $2, $3)",
+                )
+                .bind(id)
+                .bind(n.tool)
+                .bind(n.diameter_mm),
+            )
+            .await?;
+        }
+    }
+    let mut printer: Printer = tx
         .one(
             q(format!(
                 "SELECT {PRINTER_COLUMNS} FROM printers WHERE id = $1"
             ))
             .bind(id),
+        )
+        .await?;
+    printer.extra_nozzles = tx
+        .all(
+            q("SELECT tool, diameter_mm FROM printer_nozzles WHERE printer_id = $1 ORDER BY tool")
+                .bind(id),
         )
         .await?;
     tx.commit().await?;

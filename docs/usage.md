@@ -411,6 +411,15 @@ For each filament a print used, Rollcall takes the grams from the spool in the s
 
 Some printers don't share the print's file, for example one printing from internal storage, or a print started on its screen or from MakerWorld. Rollcall then logs the print anyway, with the printer, the AMS slots it used and the spools in them, and it waits on the Prints page with a **needs grams** tag. Enter the grams the print used (the slicer or MakerWorld shows them), and **Take** subtracts them from the spool. If the slicer script sent the same print, its [waiting slice](#-slices-wait-until-theyre-printed) is printed instead, with its grams, so there's nothing to enter. A print the script logged with `--printed` in the last day isn't added again.
 
+For such a print, Rollcall suggests the grams from the AMS. The AMS reports how much of each tagged spool is left, in whole percent, and Rollcall compares that from the print's start to its end: a 1 kg spool that went from 64% to 61% suggests 30 g. The grams box is filled in with that, an **estimate** tag and a line saying where it comes from. Nothing is taken until you choose **Take**, so correct the number first when you know better. The suggestion is coarse (one percent of a 1 kg spool is 10 g, so a small print may show none), and there is none for a spool without a Bambu Lab tag, for the external spool holder, or when the spool was swapped during the print. The AMS can settle its count a little after the print ends, so the suggestion may still change for two minutes.
+
+The printer's card also shows what the AMS reports:
+
+- With more than one AMS, the slots are listed under their unit, as **AMS 2 · slot 3**. Rollcall numbers the slots as the printer does: unit 1 holds slots 0 to 3, unit 2 slots 4 to 7, and so on, so a slot picked before stays where it was.
+- **AMS: 64% left** under a slot is the AMS's own count for a tagged spool. Rollcall's weight for the spool stays the one that counts; the percent never changes it.
+- Each unit shows its humidity and temperature. When the AMS reports the humidity in percent, Rollcall adds it as a [humidity reading](#-humidity) to the spools you picked for that unit's slots, with the note "From AMS 1": once an hour, and sooner when it moves by 10 points or more. An AMS that only reports a level from 1 to 5 shows the level on the card, and no reading is added. [Humidity over your limit](#-notifications) tells you about these readings like any other.
+- A problem the printer reports (its HMS messages and print errors) shows on the card with the printer's code, and the **Printer error** notification tells you once for each. Rollcall names the part and how serious it is; the printer's screen, Bambu Studio or Bambu Handy say what to do.
+
 **+ Add filament** on any print adds one it used that isn't listed, such as a second color the printer didn't report. Enter its grams and pick the spool, as above. **Remove** takes off a filament that isn't logged yet.
 
 Things to know:
@@ -424,7 +433,7 @@ Things to know:
 
 ### 🔌 Straight from a Klipper printer
 
-Rollcall follows a Klipper printer through Moonraker, the same API Mainsail and Fluidd use. It checks the printer every few seconds, and when a print ends it reads the grams of each filament from what Moonraker found in the G-code. A print you cancel takes its share, from how much filament the printer pushed against the slicer's total.
+Rollcall follows a Klipper printer through Moonraker, the same API Mainsail and Fluidd use. It keeps a WebSocket open to Moonraker, which tells it right away when a print starts, moves on or ends, and when a print ends it reads the grams of each filament from what Moonraker found in the G-code. A print you cancel takes its share, from how much filament the printer pushed against the slicer's total.
 
 1. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
 2. Pick **Klipper (Moonraker)** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
@@ -437,6 +446,18 @@ Things to know:
 - OrcaSlicer, PrusaSlicer and SuperSlicer write the grams Moonraker reads. When Moonraker has none, Rollcall downloads the G-code and reads it the way the slicer script does.
 - Rollcall logs prints from the printer's history, so a print that ends while Rollcall is down is logged when it's back. The first time it connects, it starts after the printer's latest print; older ones aren't logged.
 - A print cancelled with no slicer total to compare against isn't logged, and the card says so.
+- When the WebSocket can't open, for example behind a proxy that doesn't pass WebSockets on, Rollcall asks Moonraker every few seconds instead, as it did before, and tries the WebSocket again later. Nothing to set up either way.
+- Rollcall shows up in Moonraker as a client named Rollcall. It never sends G-code, and it starts, pauses or stops nothing.
+- A macro can tell Rollcall which spool is on a tool, so you don't pick it on the card after a swap. Rollcall registers `rollcall_set_spool` with Moonraker; call it with the spool's [label code](#%EF%B8%8F-qr-labels) (or its id), and the tool when it isn't T0. An empty `spool` empties the slot. For example, in `printer.cfg`:
+
+  ```ini
+  [gcode_macro ROLLCALL_SPOOL]
+  description: Tell Rollcall which spool is on a tool: ROLLCALL_SPOOL SPOOL=R-0012 TOOL=0
+  gcode:
+    {action_call_remote_method("rollcall_set_spool", spool=params.SPOOL|default(""), tool=params.TOOL|default(0)|int)}
+  ```
+
+  This needs the WebSocket, and a Moonraker that lets Rollcall register as an agent; when another agent already holds the place Rollcall would take, it follows the printer as a plain client and the macro does nothing.
 - The API key isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address.
 - Use one way per printer, as with Bambu Lab: remove the script line from that printer's process preset.
 
@@ -456,6 +477,24 @@ Things to know:
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it, and a print that ended while Rollcall was away is logged when it's back, as long as the printer still shows it.
 - PrusaLink signs in with HTTP Digest over plain HTTP, as the printer's own web page does. Keep the printer on a network you trust.
 - The password isn't in backups. Enter it again after restoring on a new server.
+- Use one way per printer: remove the script line from that printer's process preset.
+
+### 🔌 Straight from OctoPrint
+
+Rollcall follows any printer run by OctoPrint. It checks OctoPrint every few seconds, and when a print ends it works out the grams from OctoPrint's own analysis of the file: the length of filament per tool, turned into grams with the diameter and density of the spool you picked for that tool. A print you cancel takes its share: one stopped at 40% takes 40% of its filament.
+
+1. In OctoPrint, open **Settings › Application Keys**, enter a name such as `Rollcall` and choose **Generate**. Copy the key.
+2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
+3. Pick **OctoPrint**, enter the address you open OctoPrint at and the key, and choose **Connect**. Add the port when it isn't 80: OctoPi answers on 80, and OctoPrint started by itself listens on 5000, as in `192.168.1.80:5000`.
+4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With more, slicer filament 1 is tool T0, filament 2 is T1, and so on.
+
+Things to know:
+
+- The grams need a spool on each tool the print used, and that spool's filament needs a density (most materials come with one). A print Rollcall can't work out waits on the Prints page with a **needs grams** tag; tools it could work out come with the grams filled in as an **estimate**.
+- OctoPrint analyses a file after you upload it, which can take a minute for a large one. A print started before the analysis is done, and a print from the printer's own SD card, has no lengths and waits for its grams.
+- Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
+- Rollcall reads OctoPrint's job and printer state, and nothing else. It never starts, pauses or stops a print.
+- The key isn't in backups. Enter it again after restoring on a new server, and when you change the address.
 - Use one way per printer: remove the script line from that printer's process preset.
 
 ### Set up the slicer script once
@@ -544,7 +583,7 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 | **Print finished** | A print finished | No |
 | **Print failed or stopped** | A print failed, or was cancelled | Yes |
 | **Printer offline, and back** | A connected printer has been out of reach for ten minutes (so turning it off and on isn't told), and when it answers again | Yes |
-| **Printer error** | A Klipper printer reports an error, or a Prusa printer reports one or waits for you | Yes |
+| **Printer error** | A Klipper printer reports an error, a Prusa printer reports one or waits for you, or a Bambu Lab printer reports a problem (once for each of its codes) | Yes |
 | **Humidity over your limit** | A spool's or a location's humidity reading is over the limit you set under **Settings › General** (see [humidity](#-humidity)) | Yes |
 | **Spool used up** | A spool becomes empty | No |
 | **Drying finished** | A [drying run](#%EF%B8%8F-drying) reached its planned time, or a spool set to **Drying** by hand has been in for its filament's drying time (or its material's) | No |
@@ -619,7 +658,7 @@ The **Activity** page (on a phone, under **More**; `g a`) lists who added, chang
 
 Select **🧰** (**Equipment** on wider screens) on the dashboard for your printers and everything else besides filament.
 
-**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, and notes. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again, **All printers**, or **× Show all** to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](#-tuned-settings).
+**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again, **All printers**, or **× Show all** to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](#-tuned-settings).
 
 Below the printers are your items:
 
@@ -876,13 +915,14 @@ The main endpoints are:
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
 | `POST /api/locations/batch` | Add `count` locations (at most 100) named "`name` 1", "`name` 2" and so on, from `start` (1 by default), otherwise like `POST /api/locations`; names you have are skipped |
 | `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |
-| `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers, with `power_w` (watts while printing) |
+| `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers, with `power_w` (watts while printing) and `extra_nozzles`: `[{ "tool", "diameter_mm" }]` for tools 1 to 15 (`nozzle_diameter_mm` is tool 0's; left out of a `PUT`, they stay) |
+| `GET /api/printer-connections`; `PUT`, `DELETE /api/printers/{id}/connection`; `PUT /api/printers/{id}/slots/{slot}` | How Rollcall follows a printer: `{ "kind": "bambu", "moonraker", "prusalink" or "octoprint", "host", "serial", "username", "secret", "enabled" }` (the secret is never sent back), with `live` (state, job, `trays`, and for Bambu Lab `ams` units and `faults`) and the spool picked for each slot (`{ "spool_id" }`, null to empty it). A Bambu Lab slot number is `unit * 4 + tray`, 254 for the external spool; elsewhere it is the tool's index |
 | `GET`, `PUT /api/settings` | Low-stock threshold, default currency, `electricity_rate` (per kWh; null leaves power out), `humidity_alert_pct` (0 to 100; null tells about no humidity) and `quick_deduct_1_g`, `quick_deduct_2_g` (the two quick buttons, more than 0 and at most 5000; left out, they stay). A `PUT` sets the first four, so send back the ones you don't change |
 | `GET /api/equipment/wear`; `PUT /api/equipment/{id}/wear`; `POST /api/equipment/{id}/wear/reset` | What each item has printed while on a printer (`prints`, `hours`, `grams`, `abrasive_grams`, `due`, `due_reason`, `periods`); set `{ "replace_after_hours", "replace_after_g", "replace_after_abrasive_g", "installed_since" }` (null for no limit); start the counters again |
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories, with `nozzle_diameter_mm`, `plate_surface` and `installed` (on its printer now; false without a printer). Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
-| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body. It waits to be printed (`awaiting_print: true`) unless you add `printed=true`. A body can be up to 256 MB (`413` beyond that). A print has `created_at` (when it was logged or sliced, which never changes), `finished_at` (when it finished or was marked printed; null while it waits) and `started_at` (when a connected printer started it, when that is known); lists are ordered by `finished_at`, or `created_at` without one, and come 50 at a time unless you send `limit` (up to 500), with `cursor` for the [ones before](#-long-lists-come-in-pages). Each filament of a print (`slots`) has what it was when it was taken, which stays when the spool is deleted or its price changes: `filament_id`, `used` (`brand_name`, `material_code`, `color_name`, `color_hex`), `cost` and `currency`; `spool` is the spool as it is now, or null once it's deleted. The print has `power_wh`, `power_cost` and `power_currency`, worked out when it was logged |
+| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body. It waits to be printed (`awaiting_print: true`) unless you add `printed=true`. A body can be up to 256 MB (`413` beyond that). A print has `created_at` (when it was logged or sliced, which never changes), `finished_at` (when it finished or was marked printed; null while it waits) and `started_at` (when a connected printer started it, when that is known); lists are ordered by `finished_at`, or `created_at` without one, and come 50 at a time unless you send `limit` (up to 500), with `cursor` for the [ones before](#-long-lists-come-in-pages). Each filament of a print (`slots`) has what it was when it was taken, which stays when the spool is deleted or its price changes: `filament_id`, `used` (`brand_name`, `material_code`, `color_name`, `color_hex`), `cost` and `currency`; `spool` is the spool as it is now, or null once it's deleted. The print has `power_wh`, `power_cost` and `power_currency`, worked out when it was logged. A filament a printer reported without grams has `printer_slot_label` (like `AMS 2 · slot 3`) and, when the AMS counted it, `estimated_grams`: a suggestion only, taken when you send `grams` |
 | `POST /api/prints/{id}/printed` | A waiting slice was printed: take its filament now (`409` if it already was) |
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, `grams` for one that has none yet, and `allow_empty` as for a spool's weight) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome", "duration_s" }`, where `outcome` is `success` or `failed` and `duration_s` (seconds; left out, it stays) how long it ran. Prints have `duration_s`, `power_cost` and `power_currency` |
 | `POST /api/prints/{id}/again` | Log a print once more, from the same spools |

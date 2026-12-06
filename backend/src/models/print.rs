@@ -108,6 +108,15 @@ pub struct PrintSlot {
     pub status: PrintSlotStatus,
     pub spool_id: Option<Uuid>,
     pub weight_event_id: Option<i64>,
+    /// For a print a printer reported without its grams: the printer's
+    /// slot this filament came from (see `Tray::slot`), and what a person
+    /// calls it, like "AMS 2 · slot 3".
+    pub printer_slot: Option<i16>,
+    pub printer_slot_label: Option<String>,
+    /// The grams the printer's own count suggests while `grams` isn't
+    /// known: the percent an AMS says the spool lost over the print. An
+    /// estimate to show and confirm; nothing is taken off a spool by it.
+    pub estimated_grams: Option<Decimal>,
     /// The Rollcall filament this slicer preset is known to be, if any.
     pub profile_filament_id: Option<Uuid>,
     /// The spool, for showing it without another request. None once the

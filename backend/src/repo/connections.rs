@@ -136,6 +136,15 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
                 ));
             }
         }
+        ConnectionKind::OctoPrint => {
+            if secret.is_none() && !keeps_secret {
+                return Err(AppError::BadRequest(
+                    "OctoPrint needs an API key: make one for Rollcall in OctoPrint's \
+                     settings, under Application Keys"
+                        .into(),
+                ));
+            }
+        }
     }
     if existing.is_some() {
         pool.run(
@@ -203,6 +212,7 @@ pub async fn set_job(pool: &Db, printer_id: Uuid, key: &str, logged: bool) -> Ap
         q(r#"
         UPDATE printer_connections
         SET job_started_at = CASE WHEN job_key = $2 THEN job_started_at ELSE $4 END,
+            job_trays = CASE WHEN job_key = $2 THEN job_trays ELSE NULL END,
             job_key = $2, job_logged = $3
         WHERE printer_id = $1
         "#)
@@ -213,6 +223,33 @@ pub async fn set_job(pool: &Db, printer_id: Uuid, key: &str, logged: bool) -> Ap
     )
     .await?;
     Ok(())
+}
+
+/// Keeps what the printer's trays held when its job started (JSON), the
+/// first time it's given for that job: a later look, as after a restart
+/// in the middle of the print, doesn't replace it.
+pub async fn set_job_trays(pool: &Db, printer_id: Uuid, key: &str, trays: &str) -> AppResult<()> {
+    pool.run(
+        q("UPDATE printer_connections SET job_trays = $3 \
+           WHERE printer_id = $1 AND job_key = $2 AND job_trays IS NULL")
+        .bind(printer_id)
+        .bind(key)
+        .bind(trays),
+    )
+    .await?;
+    Ok(())
+}
+
+/// What the printer's trays held when the job started, if that was kept.
+pub async fn job_trays(pool: &Db, printer_id: Uuid, key: &str) -> AppResult<Option<String>> {
+    Ok(pool
+        .scalar_opt(
+            q("SELECT job_trays FROM printer_connections WHERE printer_id = $1 AND job_key = $2")
+                .bind(printer_id)
+                .bind(key),
+        )
+        .await?
+        .flatten())
 }
 
 /// How long the printer's current job has run, when Rollcall saw it start.
@@ -235,6 +272,37 @@ pub async fn slots(pool: &Db, printer_id: Uuid) -> AppResult<Vec<PrinterSlot>> {
         .all(
             q("SELECT slot, spool_id FROM printer_slots WHERE printer_id = $1 ORDER BY slot")
                 .bind(printer_id),
+        )
+        .await?)
+}
+
+/// A printer slot's spool and what its filament is made of.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct SlotFilament {
+    pub slot: i16,
+    pub spool_id: Uuid,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub diameter_mm: rust_decimal::Decimal,
+    /// The filament's own density, else its material's.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub density_g_cm3: Option<rust_decimal::Decimal>,
+}
+
+/// The filament on each of a printer's slots, for turning a length or a
+/// volume of it into grams.
+pub async fn slot_filaments(pool: &Db, printer_id: Uuid) -> AppResult<Vec<SlotFilament>> {
+    Ok(pool
+        .all(
+            q(r#"
+            SELECT ps.slot, ps.spool_id, f.diameter_mm,
+                   COALESCE(f.density_g_cm3, m.density_g_cm3) AS density_g_cm3
+            FROM printer_slots ps
+            JOIN spools s    ON s.id = ps.spool_id
+            JOIN filaments f ON f.id = s.filament_id
+            JOIN materials m ON m.id = f.material_id
+            WHERE ps.printer_id = $1 ORDER BY ps.slot
+            "#)
+            .bind(printer_id),
         )
         .await?)
 }

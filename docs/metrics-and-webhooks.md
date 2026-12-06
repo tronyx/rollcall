@@ -57,7 +57,7 @@ More fields may be added later, so ignore the ones you don't know.
 | `print_failed` | A print failed or was stopped | `print` | `benchy.gcode`, `on Voron, 12 g` |
 | `printer_offline` | A connected printer has been out of reach for ten minutes | `printer` | `Voron`, the connection's last error or `null` |
 | `printer_online` | A printer you were told was offline answers again | `printer` | `Voron`, `null` |
-| `printer_error` | A printer reports an error, or waits for you | `printer` | `Voron`, `It reports an error, on benchy.gcode` |
+| `printer_error` | A printer reports an error, or waits for you. A Bambu Lab printer's problems are told once for each code | `printer` | `Voron`, `It reports an error, on benchy.gcode` |
 | `humidity_high` | A spool's or a location's humidity reading is over your limit | `spool`, or `location` for a reading that belongs to a place | `eSUN PLA+ · Fire Engine Red (R-0003)`, `52% in Dry Box 1`; `Dry Box 1`, `52%, with 3 spools` |
 | `spool_emptied` | A spool is used up | `spool` | `SUNLU TPU · Black`, `null` |
 | `drying_finished` | A drying run reached its planned time, or a spool set to **Drying** by hand has been in for its drying time | `spool` | `Prusament ASA · Prusa Orange`, `4 h are up` |

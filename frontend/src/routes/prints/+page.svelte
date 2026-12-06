@@ -11,6 +11,7 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ProjectPlan from '#lib/components/ProjectPlan.svelte';
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
+	import GramsEstimate from '#lib/components/GramsEstimate.svelte';
 	import { costs, dateTime, duration, grams, money, printedAt } from '#lib/util/format.ts';
 	import { replaceState } from '$app/navigation';
 	import {
@@ -364,10 +365,14 @@
 
 	const key = (p: Print, s: PrintSlot) => `${p.id}:${s.slot}`;
 
-	/** A slot's grams: from the slicer, else what was typed for it. */
+	/**
+	 * A slot's grams: from the slicer, else what was typed for it, else the
+	 * printer's estimate, which shows in the field until you change it.
+	 */
 	function gramsOf(p: Print, s: PrintSlot): number | null {
 		if (s.grams != null) return s.grams;
-		const g = typed[key(p, s)];
+		const k = key(p, s);
+		const g = k in typed ? typed[k] : (s.estimated_grams ?? null);
 		return g != null && g > 0 ? g : null;
 	}
 
@@ -937,7 +942,7 @@
 										{s.profile_name ?? `Filament ${s.slot}`}
 									</p>
 									<p class="text-xs text-slate-500 dark:text-slate-400">
-										Slot {s.slot}{#if s.filament_type}&nbsp;· {s.filament_type}{/if}
+										{s.printer_slot_label ?? `Slot ${s.slot}`}{#if s.filament_type}&nbsp;· {s.filament_type}{/if}
 									</p>
 								</div>
 								{#if s.grams != null}
@@ -1012,7 +1017,7 @@
 													step="0.01"
 													placeholder="Grams"
 													aria-label="Grams used from slot {s.slot}"
-													value={typed[k] ?? ''}
+													value={k in typed ? (typed[k] ?? '') : (s.estimated_grams ?? '')}
 													oninput={(e) => {
 														const v = e.currentTarget.valueAsNumber;
 														typed[k] = Number.isNaN(v) ? null : v;
@@ -1021,6 +1026,7 @@
 												/>
 												g
 											</span>
+											<GramsEstimate slot={s} />
 										</label>
 									{/if}
 									{#if choices.length}

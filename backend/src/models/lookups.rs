@@ -186,6 +186,19 @@ pub struct Printer {
     pub hardened_nozzle: bool,
     /// What it draws while printing, in watts, for the power a print costs.
     pub power_w: Option<i32>,
+    /// The nozzles of the tools after the first, on a printer with more
+    /// than one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.
+    #[sqlx(skip)]
+    pub extra_nozzles: Vec<ToolNozzle>,
+}
+
+/// The nozzle on one of a printer's tools.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ToolNozzle {
+    /// The tool's index: T1 is 1. Tool 0 is the printer's own nozzle.
+    pub tool: i16,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub diameter_mm: Decimal,
 }
 
 /// `POST /api/printers` and `PUT /api/printers/{id}`.
@@ -203,6 +216,10 @@ pub struct NewPrinter {
     pub hardened_nozzle: bool,
     #[serde(default)]
     pub power_w: Option<i32>,
+    /// The nozzles of tools 1 and up. Left out, they stay as they are; a
+    /// list, even an empty one, replaces them.
+    #[serde(default)]
+    pub extra_nozzles: Option<Vec<ToolNozzle>>,
 }
 
 fn default_nozzle() -> Decimal {

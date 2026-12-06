@@ -502,6 +502,7 @@ impl Notifier {
                 away.is_some(),
                 away.is_some_and(|a| a >= self.grace()),
                 error_state(&live),
+                (live.state == LinkState::Online).then_some(&live.faults),
             )
                 .hash(looks.entry(r.owner_id).or_default());
         }
@@ -883,8 +884,23 @@ impl Notifier {
                 now.put(
                     format!("perr:{}:{state}", r.printer_id),
                     Event::PrinterError,
-                    item("printer", r.printer_id, name, Some(detail)),
+                    item("printer", r.printer_id, name.as_str(), Some(detail)),
                 );
+            }
+            // What the printer itself says is wrong (a Bambu Lab printer's
+            // HMS messages and print errors), each told once, by its code.
+            if live.state == LinkState::Online {
+                for fault in &live.faults {
+                    let detail = match live.job.as_deref().filter(|j| !j.is_empty()) {
+                        Some(job) => format!("{} (on {job})", fault.text),
+                        None => fault.text.clone(),
+                    };
+                    now.put(
+                        format!("perr:{}:{}", r.printer_id, fault.code),
+                        Event::PrinterError,
+                        item("printer", r.printer_id, name.as_str(), Some(detail)),
+                    );
+                }
             }
         }
         Ok(())

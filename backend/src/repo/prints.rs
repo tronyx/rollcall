@@ -868,6 +868,12 @@ pub struct UsedTray {
     pub spool_id: Option<Uuid>,
     pub filament_type: Option<String>,
     pub color_hex: Option<String>,
+    /// The printer's slot it is, and what a person calls it.
+    pub printer_slot: Option<i16>,
+    pub label: Option<String>,
+    /// The grams the printer's own count suggests (an AMS's percent left),
+    /// shown for the person to confirm; never taken off a spool by itself.
+    pub estimated_grams: Option<Decimal>,
 }
 
 /// Logs a print a connected printer finished whose file couldn't be read:
@@ -957,14 +963,18 @@ pub async fn create_needing_grams(
     for (i, t) in trays.iter().enumerate() {
         tx.run(
             q(r#"
-            INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, spool_id)
-            VALUES ($1, $2, NULL, $3, $4, $5)
+            INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, spool_id,
+                                     printer_slot, printer_slot_label, estimated_grams)
+            VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8)
             "#)
             .bind(id)
             .bind(i as i16 + 1)
             .bind(&t.filament_type)
             .bind(&t.color_hex)
-            .bind(t.spool_id),
+            .bind(t.spool_id)
+            .bind(t.printer_slot)
+            .bind(&t.label)
+            .bind(t.estimated_grams.filter(|g| *g > Decimal::ZERO)),
         )
         .await?;
     }
@@ -974,6 +984,57 @@ pub async fn create_needing_grams(
     let print = get(pool, me, id).await?;
     super::activity::print(pool, me, None, &print, "from the printer; needs its grams").await;
     Ok(Some(print))
+}
+
+/// Sets the grams a printer's own count suggests for the filaments of a
+/// print it reported that still wait for theirs: `estimates` is by the
+/// printer's slot. For a count that only settles a moment after the print
+/// ended. Returns whether anything changed.
+pub async fn estimate(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+    estimates: &std::collections::BTreeMap<i16, Decimal>,
+) -> AppResult<bool> {
+    let fingerprint = format!("printer:{printer_id}:{job}");
+    let Some(print): Option<Uuid> = pool
+        .scalar_opt(
+            q("SELECT id FROM prints WHERE owner_id = $1 AND fingerprint = $2")
+                .bind(me)
+                .bind(&fingerprint),
+        )
+        .await?
+    else {
+        return Ok(false);
+    };
+    let waiting: Vec<(i16, OptDec)> = pool
+        .all(
+            q("SELECT printer_slot, estimated_grams FROM print_slots \
+               WHERE print_id = $1 AND printer_slot IS NOT NULL AND grams IS NULL")
+            .bind(print),
+        )
+        .await?;
+    let mut changed = false;
+    for (slot, was) in waiting {
+        let was: Option<Decimal> = was.into();
+        let Some(grams) = estimates.get(&slot).filter(|g| **g > Decimal::ZERO) else {
+            continue;
+        };
+        if was == Some(*grams) {
+            continue;
+        }
+        pool.run(
+            q("UPDATE print_slots SET estimated_grams = $3 \
+               WHERE print_id = $1 AND printer_slot = $2 AND grams IS NULL")
+            .bind(print)
+            .bind(slot)
+            .bind(*grams),
+        )
+        .await?;
+        changed = true;
+    }
+    Ok(changed)
 }
 
 /// Puts a slot back to pending, adding its grams back to the spool if they
@@ -1521,6 +1582,10 @@ struct SlotJoin {
     status: PrintSlotStatus,
     spool_id: Option<Uuid>,
     weight_event_id: Option<i64>,
+    printer_slot: Option<i16>,
+    printer_slot_label: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    estimated_grams: Option<Decimal>,
     profile_filament_id: Option<Uuid>,
     label_code: Option<String>,
     brand_name: Option<String>,
@@ -1603,6 +1668,7 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
         r#"
         SELECT ps.print_id, ps.slot, ps.grams, ps.profile_name, ps.filament_type, ps.color_hex,
                ps.status, ps.spool_id, ps.weight_event_id,
+               ps.printer_slot, ps.printer_slot_label, ps.estimated_grams,
                COALESCE(spc.filament_id, spa.filament_id) AS profile_filament_id,
                s.label_code, b.name AS brand_name, m.code AS material_code,
                f.product_name, f.color_name, f.color_hex AS spool_color_hex,
@@ -1677,6 +1743,9 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
             status: r.status,
             spool_id: r.spool_id,
             weight_event_id: r.weight_event_id,
+            printer_slot: r.printer_slot,
+            printer_slot_label: r.printer_slot_label,
+            estimated_grams: r.estimated_grams,
             profile_filament_id: r.profile_filament_id,
             spool,
             filament_id: r.used_filament_id,
