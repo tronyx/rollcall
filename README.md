@@ -36,7 +36,7 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 - **Notifications and Home Assistant**: alerts through ntfy, email, Discord, Telegram and more, MQTT sensors, and an MCP server for AI assistants.
 - **Yours to run**: accounts with roles, shared locations, PostgreSQL, MySQL/MariaDB or SQLite, and backups that are checked, encrypted and copied off-site if you like.
 
-The [full feature list](docs/features.md) has everything.
+The [full feature list](docs/features.md) has everything, and the [tour of the app](docs/tour.md) shows each page.
 
 ## 🚀 Quick start
 
@@ -55,6 +55,7 @@ Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing 
 | Page | Contents |
 | --- | --- |
 | [✨ Features](docs/features.md) | Everything Rollcall does |
+| [🧭 Tour of the app](docs/tour.md) | Each page, with screenshots |
 | [📦 Installation](docs/installation.md) | Docker Compose, other databases, and building from source |
 | [🖥️ Installing without Docker](docs/native-install.md) | A service on Linux or FreeBSD |
 | [🚀 Usage](docs/usage.md) | How each part of Rollcall works, and the API |

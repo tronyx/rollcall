@@ -5,6 +5,7 @@ The [README](../README.md) tells you what Rollcall does and how to start. These 
 | Page | Contents |
 | --- | --- |
 | [✨ Features](features.md) | Everything Rollcall does, in one list |
+| [🧭 Tour of the app](tour.md) | Each page, with screenshots, and what you do there |
 | [📦 Installation](installation.md) | Requirements, running Rollcall with Docker Compose, and building it from source |
 | [🚀 Usage](usage.md) | Accounts and sharing, adding spools, weights, barcodes, QR labels and NFC tags (OpenSpool or links), tuned settings, prints from your printer or slicer, stats, equipment, the model library, settings, and the API |
 | [🖥️ Installing without Docker](native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |

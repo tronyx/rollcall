@@ -304,6 +304,8 @@ Select **Design your own** next to **Design** to make a label of your own, start
 
 The preview updates as you go. Give the design a name and save it; it's saved with your account, so it's there on your phone too. **Edit** changes a saved design, and can save it as a new one or delete it.
 
+![The label designer, with the lines of a label and a preview](images/label-designer.png)
+
 ## 🔎 Barcode scanning
 
 Scan a barcode or a Rollcall QR label to find a spool:

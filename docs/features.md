@@ -1,6 +1,6 @@
 # ✨ Features
 
-Everything Rollcall does, in one list. The [README](../README.md) has the highlights, and [Usage](usage.md) explains how each part works.
+Everything Rollcall does, in one list. The [README](../README.md) has the highlights, the [tour of the app](tour.md) shows each page, and [Usage](usage.md) explains how each part works.
 
 ## Your inventory
 
