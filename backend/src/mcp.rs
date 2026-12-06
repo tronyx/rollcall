@@ -7,6 +7,7 @@
 //! view-only account's, is never offered the tools that change things and
 //! is refused if it calls one, whatever the setting says.
 
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::{CurrentUser, Rights},
@@ -19,23 +20,31 @@ use crate::{
     repo::{lookups, prints, scale, settings, spools, stats},
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 use uuid::Uuid;
 
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/mcp", post(handle).get(no_stream).delete(no_stream))
-        .route("/mcp/settings", get(show_settings).put(save_settings))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "MCP",
+        OpenApiRouter::default()
+            // No server-sent stream, so GET and DELETE only say so (405).
+            // They do nothing worth describing; `handle` is the server.
+            .routes(routes!(handle).map(|r| r.get(no_stream).delete(no_stream)))
+            .routes(routes!(show_settings, save_settings)),
+    )
 }
 
 /// No server-sent stream: every answer comes back on its POST.
@@ -43,12 +52,18 @@ async fn no_stream() -> StatusCode {
     StatusCode::METHOD_NOT_ALLOWED
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct McpSettings {
     /// Assistants may change things, not just look.
     pub write: bool,
 }
 
+#[utoipa::path(
+    get,
+    path = "/mcp/settings",
+    summary = "Your MCP server settings",
+    responses((status = 200, body = McpSettings)),
+)]
 async fn show_settings(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -58,6 +73,13 @@ async fn show_settings(
     }))
 }
 
+#[utoipa::path(
+    put,
+    path = "/mcp/settings",
+    summary = "Change your MCP server settings",
+    request_body = McpSettings,
+    responses((status = 200, body = McpSettings)),
+)]
 async fn save_settings(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -85,6 +107,18 @@ fn fail(id: Value, code: i32, message: &str) -> Response {
         .into_response()
 }
 
+#[utoipa::path(
+    post,
+    path = "/mcp",
+    summary = "The MCP server, for AI assistants",
+    description = "Every MCP call is a POST, so a `read` token and a view-only account get through here too; the tools that change something refuse them.",
+    request_body(content = Object, description = "A JSON-RPC 2.0 request or notification, as the Model Context Protocol defines it."),
+    responses(
+        (status = 200, description = "The JSON-RPC answer.", body = Object),
+        (status = 202, description = "A notification was taken; there is nothing to answer."),
+    ),
+    security(("session" = ["read"]), ("token" = ["read"])),
+)]
 async fn handle(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

@@ -251,6 +251,16 @@ fn finish(op: &mut Value, method: &str, open: bool) {
         );
     }
 
+    // A value in an address is there or it isn't; it is never `null`.
+    let parameters = op.get_mut("parameters").and_then(Value::as_array_mut);
+    for schema in parameters
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.get_mut("schema"))
+    {
+        not_null(schema);
+    }
+
     // A list in pages says so in headers.
     let paged = op
         .get("parameters")
@@ -312,8 +322,40 @@ fn reach(from: &Value, schemas: &Map<String, Value>, seen: &mut BTreeSet<String>
     }
 }
 
-/// Whether a property's schema allows `null`.
+/// Takes `null` out of what a schema allows.
+fn not_null(schema: &mut Value) {
+    match schema.get_mut("type") {
+        Some(Value::Array(types)) => {
+            types.retain(|t| t != "null");
+            if let [only] = types.as_slice() {
+                schema["type"] = only.clone();
+            }
+        }
+        _ => {
+            for key in ["oneOf", "anyOf"] {
+                let Some(alts) = schema.get_mut(key).and_then(Value::as_array_mut) else {
+                    continue;
+                };
+                alts.retain(|a| a.get("type").is_none_or(|t| t != "null"));
+                if let [only] = alts.as_slice() {
+                    *schema = only.clone();
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Whether a property's schema allows `null`. One that allows anything
+/// does.
 fn nullable(schema: &Value) -> bool {
+    if schema.as_object().is_some_and(|o| {
+        !["type", "$ref", "oneOf", "anyOf", "allOf"]
+            .iter()
+            .any(|k| o.contains_key(*k))
+    }) {
+        return true;
+    }
     let has_null = |t: &Value| match t {
         Value::String(s) => s == "null",
         Value::Array(list) => list.iter().any(|s| s == "null"),
@@ -351,36 +393,265 @@ fn answers_always_carry_their_fields(paths: &Map<String, Value>, schemas: &mut M
         }
     }
     for name in sent.difference(&received) {
-        let Some(schema) = schemas.get_mut(name).and_then(Value::as_object_mut) else {
-            continue;
-        };
-        let Some(props) = schema.get("properties").and_then(Value::as_object) else {
-            continue;
-        };
-        let mut required: BTreeSet<String> = schema
-            .get("required")
-            .and_then(Value::as_array)
+        if let Some(schema) = schemas.get_mut(name) {
+            always_there(schema);
+        }
+    }
+}
+
+/// Marks the nullable properties of `schema`, and of the parts it is put
+/// together from, as always there.
+fn always_there(schema: &mut Value) {
+    let Some(schema) = schema.as_object_mut() else {
+        return;
+    };
+    for key in ["allOf", "oneOf", "anyOf"] {
+        for part in schema
+            .get_mut(key)
+            .and_then(Value::as_array_mut)
             .into_iter()
             .flatten()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect();
-        required.extend(
-            props
-                .iter()
-                .filter(|(_, p)| nullable(p))
-                .map(|(k, _)| k.clone()),
-        );
-        // In the order the properties are listed.
-        let required: Vec<&String> = props.keys().filter(|k| required.contains(*k)).collect();
-        if !required.is_empty() {
-            schema.insert("required".into(), json!(required));
+        {
+            always_there(part);
         }
+    }
+    let Some(props) = schema.get("properties").and_then(Value::as_object) else {
+        return;
+    };
+    let mut required: BTreeSet<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    required.extend(
+        props
+            .iter()
+            .filter(|(_, p)| nullable(p))
+            .map(|(k, _)| k.as_str()),
+    );
+    if !required.is_empty() {
+        let required = json!(required);
+        schema.insert("required".into(), required);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn operations() -> impl Iterator<Item = (&'static String, &'static str, &'static Value)> {
+        let paths = document()["paths"].as_object().expect("paths");
+        paths.iter().flat_map(|(path, item)| {
+            METHODS
+                .iter()
+                .filter_map(move |m| item.get(*m).map(|op| (path, *m, op)))
+        })
+    }
+
+    fn refs(from: &Value, into: &mut BTreeSet<String>) {
+        match from {
+            Value::Object(map) => {
+                if let Some(r) = map.get("$ref").and_then(Value::as_str) {
+                    into.insert(r.to_string());
+                }
+                map.values().for_each(|v| refs(v, into));
+            }
+            Value::Array(list) => list.iter().for_each(|v| refs(v, into)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn every_operation_is_described_in_full() {
+        let mut ids = BTreeSet::new();
+        let mut count = 0;
+        for (path, method, op) in operations() {
+            count += 1;
+            let at = format!("{method} {path}");
+            let text = |key: &str| op[key].as_str().unwrap_or_default();
+            assert!(!text("summary").is_empty(), "{at} has no summary");
+            assert!(
+                !text("summary").ends_with('.') && !text("summary").contains('\u{2014}'),
+                "{at}: a summary is one plain line"
+            );
+            assert!(op["tags"][0].is_string(), "{at} has no area");
+            assert!(
+                ids.insert(text("operationId").to_string()),
+                "{at}: two operations are named {}",
+                text("operationId")
+            );
+            assert!(
+                op["security"].is_array(),
+                "{at} doesn't say who may call it"
+            );
+            let responses = op["responses"].as_object().expect("responses");
+            assert!(
+                responses.keys().any(|s| s.starts_with('2')),
+                "{at} has no answer for when it works"
+            );
+            assert_eq!(
+                responses["default"]["$ref"], "#/components/responses/Error",
+                "{at}"
+            );
+            for (status, r) in responses.iter().filter(|(s, _)| *s != "default") {
+                assert!(r["description"].is_string(), "{at} {status}");
+            }
+            // Every `{name}` of the address is a described parameter.
+            for name in path.split('/').filter_map(|p| p.strip_prefix('{')) {
+                let name = name.trim_end_matches('}');
+                let found = op["parameters"]
+                    .as_array()
+                    .is_some_and(|ps| ps.iter().any(|p| p["in"] == "path" && p["name"] == name));
+                assert!(found, "{at}: {{{name}}} isn't described");
+            }
+        }
+        assert!(count > 150, "only {count} operations");
+    }
+
+    /// A schema the document points at is in it. (One that is only a
+    /// parameter's type isn't collected by itself: mark the field
+    /// `#[param(inline)]`.)
+    #[test]
+    fn every_reference_leads_somewhere() {
+        let mut found = BTreeSet::new();
+        refs(document(), &mut found);
+        for r in found {
+            let pointer = r
+                .strip_prefix('#')
+                .expect("a reference within the document");
+            assert!(
+                document().pointer(pointer).is_some(),
+                "{r} is referred to and isn't in the document"
+            );
+        }
+    }
+
+    /// A list in pages has its headers, and who may call follows the
+    /// method unless a handler says otherwise.
+    #[test]
+    fn what_follows_from_the_route_is_filled_in() {
+        let doc = document();
+        let spools = &doc["paths"]["/api/spools"];
+        assert!(spools["get"]["responses"]["200"]["headers"]["X-Next-Cursor"].is_object());
+        assert_eq!(
+            spools["get"]["security"],
+            json!([{ "session": ["read"] }, { "token": ["read"] }])
+        );
+        assert_eq!(
+            spools["post"]["security"],
+            json!([{ "session": ["write"] }, { "token": ["write"] }])
+        );
+        assert!(spools["post"]["responses"]["200"]["headers"].is_null());
+        assert_eq!(
+            doc["paths"]["/api/users"]["get"]["security"],
+            json!([{ "session": ["admin"] }, { "token": ["admin"] }])
+        );
+        assert_eq!(doc["paths"]["/api/health"]["get"]["security"], json!([]));
+        assert_eq!(
+            doc["paths"]["/api/auth/login"]["post"]["security"],
+            json!([])
+        );
+        // An answer always has its fields; a request may leave them out.
+        let schemas = &doc["components"]["schemas"];
+        let has = |schema: &str, field: &str| {
+            schemas[schema]["required"]
+                .as_array()
+                .is_some_and(|r| r.iter().any(|f| f == field))
+        };
+        assert!(has("SpoolView", "location_id"));
+        assert!(!has("UpdateSpool", "location_id"));
+        // A query value is never null.
+        let q = spools["get"]["parameters"]
+            .as_array()
+            .and_then(|ps| ps.iter().find(|p| p["name"] == "q"))
+            .expect("q");
+        assert_eq!(q["schema"]["type"], "string");
+    }
+
+    fn sources(dir: &std::path::Path, into: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).expect("src").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                sources(&path, into);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).expect("a source file");
+                into.push((path.display().to_string(), text));
+            }
+        }
+    }
+
+    /// Routes are registered with `routes!`, which takes the address from
+    /// the handler's description. A plain `route` call has none, so a new one
+    /// fails here. The ones allowed: `/metrics` (for Prometheus, outside
+    /// `/api`) and two in a unit test of `routes/mod.rs`.
+    #[test]
+    fn no_route_is_registered_without_a_description() {
+        let mut files = Vec::new();
+        sources(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
+            &mut files,
+        );
+        assert!(files.len() > 50);
+        // Put together so this file doesn't count itself.
+        let plain = [".", "route("].concat();
+        let service = [".", "route_service("].concat();
+        for (path, text) in &files {
+            let found = text.matches(&plain).count() + text.matches(&service).count();
+            let allowed = if path.ends_with("routes/mod.rs") {
+                3
+            } else {
+                0
+            };
+            assert_eq!(
+                found, allowed,
+                "{path} registers a route with a plain route call: give the handler a \
+                 #[utoipa::path] and register it with .routes(routes!(...)) instead"
+            );
+        }
+    }
+
+    /// Two types with one name would be one schema in the document, and
+    /// one of them would be wrong. `#[schema(as = OtherName)]` renames one.
+    #[test]
+    fn schema_names_are_not_used_twice() {
+        let mut files = Vec::new();
+        sources(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
+            &mut files,
+        );
+        let mut names = std::collections::BTreeMap::new();
+        for (path, text) in &files {
+            let mut derives = false;
+            let mut renamed = None;
+            for line in text.lines().map(str::trim) {
+                if line.starts_with("#[derive(") {
+                    derives = line.contains("ToSchema");
+                    renamed = None;
+                } else if let Some(name) = line.strip_prefix("#[schema(as = ") {
+                    renamed = name.strip_suffix(")]");
+                } else if let Some(rest) = ["pub struct ", "struct ", "pub enum ", "enum "]
+                    .iter()
+                    .find_map(|k| line.strip_prefix(k))
+                {
+                    let own = rest
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .next()
+                        .unwrap_or_default();
+                    if derives {
+                        let name = renamed.unwrap_or(own).to_string();
+                        if let Some(other) = names.insert(name.clone(), path.clone()) {
+                            panic!("the schema {name} is defined in {other} and in {path}");
+                        }
+                    }
+                    derives = false;
+                    renamed = None;
+                }
+            }
+        }
+        assert!(names.len() > 150);
+    }
 
     /// `docs/openapi.json` is what the code says. When this fails, run
     /// `cargo run -- openapi > ../docs/openapi.json` (and `npm run gen:api`

@@ -56,7 +56,9 @@ pub fn color_list(
 
 /// Manufacturer-recommended print specs. Shared by the filament row, the
 /// create request and the URL parser output so the shapes always match.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema,
+)]
 pub struct FilamentSpecs {
     pub nozzle_temp_min_c: Option<i16>,
     pub nozzle_temp_max_c: Option<i16>,
@@ -74,7 +76,7 @@ pub struct FilamentSpecs {
 }
 
 /// A filament product joined with its brand and material names.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Filament {
     pub id: Uuid,
     pub brand_id: Uuid,
@@ -133,7 +135,7 @@ impl Filament {
 /// Inline filament definition used when adding a spool of a product that is
 /// not in the catalog yet. Brand and material are matched case-insensitively
 /// and created if missing (a material by its code, e.g. "PETG" or "PCTG").
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewFilament {
     pub brand_name: String,
     pub material_code: String,

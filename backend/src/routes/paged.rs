@@ -15,7 +15,7 @@ pub const NEXT_CURSOR: HeaderName = HeaderName::from_static("x-next-cursor");
 pub const TOTAL_COUNT: HeaderName = HeaderName::from_static("x-total-count");
 
 /// `?cursor=`: the `X-Next-Cursor` of the page before.
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize, utoipa::IntoParams)]
 pub struct Cursor {
     pub cursor: Option<String>,
 }

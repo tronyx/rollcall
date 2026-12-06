@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -6,19 +7,28 @@ use crate::{
     repo::labels,
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, put},
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/label-templates", get(list).post(create))
-        .route("/label-templates/{id}", put(update).delete(remove))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Label templates",
+        OpenApiRouter::default()
+            .routes(routes!(list, create))
+            .routes(routes!(update, remove)),
+    )
 }
 
+#[utoipa::path(
+    get,
+    path = "/label-templates",
+    summary = "Your label templates",
+    responses((status = 200, body = [LabelTemplate])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -26,6 +36,13 @@ async fn list(
     Ok(Json(labels::list(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/label-templates",
+    summary = "Add a label template",
+    request_body = SaveLabelTemplate,
+    responses((status = 201, body = LabelTemplate)),
+)]
 async fn create(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -37,6 +54,13 @@ async fn create(
     ))
 }
 
+#[utoipa::path(
+    put,
+    path = "/label-templates/{id}",
+    summary = "Change a label template",
+    request_body = SaveLabelTemplate,
+    responses((status = 200, body = LabelTemplate)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -46,6 +70,12 @@ async fn update(
     Ok(Json(labels::update(&s.pool, me.id, id, body).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/label-templates/{id}",
+    summary = "Delete a label template",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

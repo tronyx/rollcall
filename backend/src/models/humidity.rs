@@ -6,7 +6,7 @@ use uuid::Uuid;
 /// One hygrometer reading: for a spool, or for a location (a dry box, an
 /// AMS, a shelf) and so for the spools kept there. One of `spool_id` and
 /// `location_id` is set.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct HumidityReading {
     pub id: Uuid,
     pub spool_id: Option<Uuid>,
@@ -23,7 +23,7 @@ pub struct HumidityReading {
 
 /// `POST /api/spools/{id}/humidity` and `POST /api/locations/{id}/humidity`.
 /// `measured_at` defaults to now.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewHumidityReading {
     pub measured_at: Option<DateTime<Utc>>,
     pub humidity_pct: Decimal,
@@ -32,7 +32,7 @@ pub struct NewHumidityReading {
 }
 
 /// How humid a location is: `GET /api/locations/humidity`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct LocationHumidity {
     pub location_id: Uuid,
     /// The newest reading.

@@ -42,7 +42,7 @@ use std::{
 };
 use url::Url;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ParseResult {
     pub url: String,
     pub final_url: Option<String>,

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 /// One spool as shown in the inventory list: spool fields plus the joined
 /// filament, brand, material and location names needed for cards and filters.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct SpoolView {
     pub id: Uuid,
     pub label_code: Option<String>,
@@ -117,7 +117,7 @@ pub struct SpoolView {
 }
 
 /// Query-string filters for `GET /api/spools`.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct SpoolFilter {
     /// Free text: every word must be in the brand, material, color, product,
     /// label code, lot number, notes or location, in any order.
@@ -131,6 +131,7 @@ pub struct SpoolFilter {
     pub filament_id: Option<Uuid>,
     /// In this location, or in a location inside it.
     pub location_id: Option<Uuid>,
+    #[param(inline)]
     pub status: Option<SpoolStatus>,
     /// Substring match on color name.
     pub color: Option<String>,
@@ -143,6 +144,7 @@ pub struct SpoolFilter {
     #[serde(default)]
     pub favorite: bool,
     /// Only filaments with this finish, e.g. `silk`.
+    #[param(inline)]
     pub finish: Option<Finish>,
     /// Custom field filters, from `field.<id>=value` in the query string.
     #[serde(skip)]
@@ -151,7 +153,7 @@ pub struct SpoolFilter {
 
 /// `POST /api/spools`. Give either `filament_id` (existing product) or
 /// `filament` (inline new product, e.g. from the URL parser).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct CreateSpool {
     pub filament_id: Option<Uuid>,
     pub filament: Option<NewFilament>,
@@ -197,7 +199,7 @@ fn default_status() -> SpoolStatus {
 
 /// `PUT /api/spools/:id`. Replaces the editable fields. Remaining weight is
 /// changed only through the weight endpoint so every change is logged.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct UpdateSpool {
     pub filament_id: Uuid,
     pub label_code: Option<String>,
@@ -233,7 +235,7 @@ pub struct UpdateSpool {
 /// * `print`, `quick_adjust`, `correction`: send `delta_g` (negative = used).
 /// * `weigh_in`: send `gross_reading_g` (scale reading incl. spool); the spool
 ///   must have a tare weight.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct WeightAdjustment {
     pub kind: WeightEventKind,
     pub delta_g: Option<Decimal>,
@@ -270,7 +272,7 @@ pub enum Measured {
     BySlicer,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct WeightEvent {
     pub id: i64,
     pub spool_id: Uuid,
@@ -288,7 +290,7 @@ pub struct WeightEvent {
 
 /// `POST /api/spools/{id}/move`: puts a spool in a location (or none) and,
 /// in the same step, says what happens to the spools already there.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct MoveSpool {
     pub location_id: Option<Uuid>,
     /// What the spools already in `location_id` do. `leave` by default.
@@ -300,7 +302,7 @@ pub struct MoveSpool {
 }
 
 /// What happens to the spools in a location another spool moves into.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Occupants {
     /// They stay, beside the one moving in.
@@ -314,21 +316,21 @@ pub enum Occupants {
 
 /// What a move did: the spool where it is now, and the spools that made
 /// room for it, where they are now.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct MovedSpools {
     pub spool: SpoolView,
     pub moved_out: Vec<SpoolView>,
 }
 
 /// `POST /api/spools/batch`: one change to several spools.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SpoolBatch {
     pub ids: Vec<Uuid>,
     #[serde(flatten)]
     pub action: BatchAction,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum BatchAction {
     /// To a location, or none.
@@ -345,13 +347,13 @@ pub enum BatchAction {
 }
 
 /// What a batch did: how many spools changed, and why any didn't.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct BatchResult {
     pub changed: usize,
     pub failed: Vec<BatchFailure>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct BatchFailure {
     pub id: Uuid,
     pub error: String,

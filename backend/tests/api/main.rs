@@ -30,6 +30,7 @@ mod library;
 mod locations;
 mod misc;
 mod notifications;
+mod openapi;
 mod paging;
 mod photos;
 mod printers;

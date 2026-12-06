@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -5,17 +6,17 @@ use crate::{
     error::{AppError, AppResult},
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Query, State},
-    routing::get,
 };
 use serde::{Deserialize, Serialize};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> Router<AppState> {
-    Router::new().route("/catalog", get(search))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area("Catalog", OpenApiRouter::default().routes(routes!(search)))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 struct Search {
     #[serde(default)]
     q: String,
@@ -23,7 +24,8 @@ struct Search {
 }
 
 /// What `GET /api/catalog` answers.
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogResults)]
 struct Found {
     /// False when the catalog is turned off (`CATALOG_URLS` and
     /// `SPOOLMANDB_URLS` are both `off`): there is nothing to search, and
@@ -40,6 +42,13 @@ struct Found {
 /// filament catalog, to fill in a new spool. With the catalog turned off
 /// it answers 200 with `enabled: false` and no results, so a page can ask
 /// whether there is a catalog without an error in the browser's console.
+#[utoipa::path(
+    get,
+    path = "/catalog",
+    summary = "Search the community filament catalog",
+    params(Search),
+    responses((status = 200, body = Found)),
+)]
 async fn search(
     State(s): State<AppState>,
     _: CurrentUser,

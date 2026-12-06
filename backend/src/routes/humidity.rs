@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -6,26 +7,26 @@ use crate::{
     repo::humidity,
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, Query, State},
     http::StatusCode,
     response::Response,
-    routing::{delete, get},
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/spools/{id}/humidity", get(list).post(add))
-        .route("/locations/humidity", get(by_location))
-        .route(
-            "/locations/{id}/humidity",
-            get(list_for_location).post(add_for_location),
-        )
-        .route("/humidity/{id}", delete(remove))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Humidity",
+        OpenApiRouter::default()
+            .routes(routes!(list, add))
+            .routes(routes!(by_location))
+            .routes(routes!(list_for_location, add_for_location))
+            .routes(routes!(remove)),
+    )
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::IntoParams)]
 struct ListQuery {
     /// How many to return: 200 unless given, at most 1000.
     limit: Option<i64>,
@@ -34,6 +35,13 @@ struct ListQuery {
 }
 
 /// `GET /api/spools/{id}/humidity`: newest first, a page at a time.
+#[utoipa::path(
+    get,
+    path = "/spools/{id}/humidity",
+    summary = "A spool's humidity readings, newest first",
+    params(ListQuery),
+    responses((status = 200, body = [HumidityReading])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -44,6 +52,13 @@ async fn list(
     Ok(super::paged::paged(page))
 }
 
+#[utoipa::path(
+    post,
+    path = "/spools/{id}/humidity",
+    summary = "Add a humidity reading for a spool",
+    request_body = NewHumidityReading,
+    responses((status = 201, body = HumidityReading)),
+)]
 async fn add(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -56,6 +71,12 @@ async fn add(
     ))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/humidity/{id}",
+    summary = "Delete a humidity reading",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -67,6 +88,12 @@ async fn remove(
 
 /// `GET /api/locations/humidity`: the newest reading and the trend of each
 /// location that has one.
+#[utoipa::path(
+    get,
+    path = "/locations/humidity",
+    summary = "The newest reading and the trend of each location that has one",
+    responses((status = 200, body = [LocationHumidity])),
+)]
 async fn by_location(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -75,6 +102,12 @@ async fn by_location(
 }
 
 /// `GET /api/locations/{id}/humidity`: a location's readings, newest first.
+#[utoipa::path(
+    get,
+    path = "/locations/{id}/humidity",
+    summary = "A location's humidity readings, newest first",
+    responses((status = 200, body = [HumidityReading])),
+)]
 async fn list_for_location(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -85,6 +118,13 @@ async fn list_for_location(
 
 /// `POST /api/locations/{id}/humidity`: a reading for a location, which
 /// goes for the spools kept there.
+#[utoipa::path(
+    post,
+    path = "/locations/{id}/humidity",
+    summary = "Add a humidity reading for a location",
+    request_body = NewHumidityReading,
+    responses((status = 201, body = HumidityReading)),
+)]
 async fn add_for_location(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

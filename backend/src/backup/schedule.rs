@@ -17,7 +17,7 @@ use std::{
 use uuid::Uuid;
 
 /// How often Rollcall backs up by itself, and how many backups it keeps.
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct BackupSettings {
     pub enabled: bool,
     pub interval_hours: i32,
@@ -28,17 +28,32 @@ pub struct BackupSettings {
     pub check_after: Option<bool>,
     /// Whether a backup password is saved, so backups are encrypted. The
     /// password itself is never given back; [`set_password`] changes it.
-    #[serde(default, skip_deserializing)]
+    #[serde(default, deserialize_with = "not_taken")]
     #[sqlx(skip)]
+    #[schema(read_only)]
     pub password_set: bool,
-    #[serde(default, skip_deserializing)]
+    #[serde(default, deserialize_with = "not_taken")]
+    #[schema(read_only)]
     pub last_backup_at: Option<DateTime<Utc>>,
     /// Why the automatic backup has been failing, and since when; None
     /// once one works.
-    #[serde(default, skip_deserializing)]
+    #[serde(default, deserialize_with = "not_taken")]
+    #[schema(read_only)]
     pub last_error: Option<String>,
-    #[serde(default, skip_deserializing)]
+    #[serde(default, deserialize_with = "not_taken")]
+    #[schema(read_only)]
     pub last_error_at: Option<DateTime<Utc>>,
+}
+
+/// A field that is only ever sent: whatever a save brings for it is read
+/// past and dropped. (`skip_deserializing` does the same, but it also
+/// takes the field out of the API's description, where an answer has it.)
+fn not_taken<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default,
+{
+    serde::de::IgnoredAny::deserialize(d).map(|_| T::default())
 }
 
 pub async fn settings(db: &Db) -> AppResult<BackupSettings> {

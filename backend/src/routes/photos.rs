@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -6,32 +7,43 @@ use crate::{
     repo::photos,
 };
 use axum::{
-    Json, Router,
+    Json,
     body::Body,
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     http::{StatusCode, header},
     response::Response,
-    routing::get,
 };
 use serde::Deserialize;
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 use uuid::Uuid;
 
 /// The largest photo accepted. Phone photos are usually 2-8 MB.
 pub const MAX_PHOTO_BYTES: usize = 20 * 1024 * 1024;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route(
-            "/photos",
-            get(list)
-                .post(upload)
-                // Room for the form fields around the file.
-                .layer(DefaultBodyLimit::max(MAX_PHOTO_BYTES + 64 * 1024)),
-        )
-        .route("/photos/{id}", get(show).patch(caption).delete(remove))
-        .route("/photos/{id}/file", get(file))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Photos",
+        OpenApiRouter::default()
+            .routes(
+                routes!(list, upload)
+                    // Room for the form fields around the file.
+                    .layer(DefaultBodyLimit::max(MAX_PHOTO_BYTES + 64 * 1024)),
+            )
+            .routes(routes!(show, caption, remove))
+            .routes(routes!(file)),
+    )
 }
 
+#[utoipa::path(
+    get,
+    path = "/photos",
+    summary = "The photos of a spool, a filament or a piece of equipment",
+    params(PhotoOwner),
+    responses((status = 200, body = [Photo])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -40,6 +52,12 @@ async fn list(
     Ok(Json(photos::list(&s.pool, me.id, &owner).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/photos/{id}",
+    summary = "One photo",
+    responses((status = 200, body = Photo)),
+)]
 async fn show(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -52,8 +70,29 @@ fn bad(msg: impl Into<String>) -> AppError {
     AppError::BadRequest(msg.into())
 }
 
+/// The form `POST /api/photos` takes, for the API's description: the
+/// handler reads the fields as they arrive.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct PhotoUpload {
+    /// The picture: JPEG, PNG, WebP, GIF or AVIF, at most 20 MB.
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+    spool_id: Option<Uuid>,
+    filament_id: Option<Uuid>,
+    equipment_id: Option<Uuid>,
+    caption: Option<String>,
+}
+
 /// `POST /api/photos` as `multipart/form-data`: one of `spool_id`,
 /// `filament_id` or `equipment_id`, a `file`, and an optional `caption`.
+#[utoipa::path(
+    post,
+    path = "/photos",
+    summary = "Add a photo",
+    request_body(content = inline(PhotoUpload), content_type = "multipart/form-data", description = "One of `spool_id`, `filament_id` or `equipment_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`."),
+    responses((status = 201, body = Photo)),
+)]
 async fn upload(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -116,11 +155,19 @@ async fn upload(
     Ok((StatusCode::CREATED, Json(photo)))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PhotoCaption)]
 struct CaptionBody {
     caption: Option<String>,
 }
 
+#[utoipa::path(
+    patch,
+    path = "/photos/{id}",
+    summary = "Change a photo's caption",
+    request_body = CaptionBody,
+    responses((status = 200, body = Photo)),
+)]
 async fn caption(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -132,6 +179,12 @@ async fn caption(
     ))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/photos/{id}",
+    summary = "Delete a photo",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -142,6 +195,12 @@ async fn remove(
 }
 
 /// The image itself. A photo's file never changes, so browsers may cache it for good.
+#[utoipa::path(
+    get,
+    path = "/photos/{id}/file",
+    summary = "The picture itself",
+    responses((status = 200, description = "The image. It never changes, so it may be cached for good.", body = crate::openapi::File, content_type = "image/*")),
+)]
 async fn file(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

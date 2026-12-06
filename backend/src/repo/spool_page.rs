@@ -29,7 +29,7 @@ pub const MAX_PAGE: i64 = 5000;
 
 /// How a spool list is ordered. Yours always come before spools shared
 /// with you, each other owner's together.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SpoolSort {
     /// Status (open, drying, sealed, then used up), brand, material, color.
@@ -44,7 +44,7 @@ pub enum SpoolSort {
 }
 
 /// Whose spools: all you can see, only yours, or only those shared with you.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Whose {
     #[default]
@@ -54,7 +54,7 @@ pub enum Whose {
 }
 
 /// What `GET /api/spools` takes besides the filters of [`SpoolFilter`].
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct SpoolPaging {
     /// How many to return, at most [`MAX_PAGE`]. Left out: all of them, up
     /// to that many.
@@ -62,6 +62,7 @@ pub struct SpoolPaging {
     /// The `X-Next-Cursor` of the page before.
     pub cursor: Option<String>,
     #[serde(default)]
+    #[param(inline)]
     pub sort: SpoolSort,
     /// Only spools whose color is in this family: `red`, `orange`, `yellow`,
     /// `green`, `blue`, `purple`, `pink`, `brown`, `black`, `grey`, `white`.
@@ -71,12 +72,13 @@ pub struct SpoolPaging {
     pub needs_drying: bool,
     /// `mine` or `shared`; left out, both.
     #[serde(default)]
+    #[param(inline)]
     pub owner: Whose,
 }
 
 /// `GET /api/spools/summary`: counts over every spool the filters match,
 /// for showing beside a list that is only partly loaded.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct SpoolSummary {
     /// Spools the list would show, with `hue`, `needs_drying` and `owner`
     /// applied.

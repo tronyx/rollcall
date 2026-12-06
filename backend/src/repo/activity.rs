@@ -92,7 +92,7 @@ pub async fn record(pool: &Db, e: Entry) {
 }
 
 /// An entry in the feed.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Activity {
     pub id: Uuid,
     pub action: String,

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// How Rollcall reaches a printer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionKind {
     /// Bambu Lab, over the printer's local MQTT broker and FTPS.
@@ -37,7 +37,7 @@ impl ConnectionKind {
 }
 
 /// Whether Rollcall is connected to the printer right now.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum LinkState {
     #[default]
@@ -48,7 +48,7 @@ pub enum LinkState {
 }
 
 /// One of the printer's filament slots, as the printer reports it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Tray {
     /// The slot's number, as `PUT /api/printers/{id}/slots/{slot}` takes
     /// it. On a Bambu Lab printer it is `unit * 4 + position` for the AMS
@@ -76,7 +76,7 @@ pub struct Tray {
 }
 
 /// One AMS unit and the air in it, as the printer reports it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct AmsUnit {
     /// The unit's number, from 0; 128 and up for an AMS HT.
     pub unit: i16,
@@ -91,7 +91,7 @@ pub struct AmsUnit {
 }
 
 /// Something the printer says is wrong with it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, utoipa::ToSchema)]
 pub struct Fault {
     /// The printer's own code, like `HMS_0700_2000_0002_0001` or `0700_8006`.
     pub code: String,
@@ -100,7 +100,7 @@ pub struct Fault {
 }
 
 /// What the printer is doing, as last heard.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct Live {
     pub state: LinkState,
     /// Why it's offline, in plain words.
@@ -121,7 +121,7 @@ pub struct Live {
 }
 
 /// `GET /api/printer-connections`. The secret is never sent back.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct PrinterConnection {
     pub printer_id: Uuid,
     pub kind: ConnectionKind,
@@ -136,7 +136,7 @@ pub struct PrinterConnection {
 }
 
 /// `PUT /api/printers/{id}/connection`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveConnection {
     pub kind: ConnectionKind,
     pub host: String,
@@ -154,14 +154,14 @@ fn yes() -> bool {
 }
 
 /// The spool in one of a printer's slots.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct PrinterSlot {
     pub slot: i16,
     pub spool_id: Uuid,
 }
 
 /// `PUT /api/printers/{id}/slots/{slot}`: `null` empties the slot.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SetSlot {
     pub spool_id: Option<Uuid>,
 }

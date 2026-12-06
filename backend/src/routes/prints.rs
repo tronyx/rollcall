@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -7,16 +8,16 @@ use crate::{
     repo::{activity, prints, projects},
 };
 use axum::{
-    Json, Router,
+    Json,
     body::{Body, HttpBody},
     extract::{Path, Query, State},
     http::StatusCode,
     response::Response,
-    routing::{get, post, put},
 };
 use http_body_util::BodyExt;
 use serde::Deserialize;
 use std::time::Duration;
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 /// Enough for a whole G-code file, for `curl --data-binary @print.gcode`. The
@@ -31,24 +32,29 @@ static WHOLE_FILES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4
 /// How long a whole file waits for its turn before it's turned away.
 const TURN_WAIT: Duration = Duration::from_secs(30);
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/prints", get(list).post(create))
-        .route("/prints/by-hand", post(by_hand))
-        .route("/prints/{id}", get(show).put(update).delete(remove))
-        .route("/prints/{id}/slots", post(add_slot))
-        .route("/prints/{id}/slots/{slot}", put(assign).delete(remove_slot))
-        .route("/prints/{id}/again", post(again))
-        .route("/prints/{id}/printed", post(printed))
-        .route("/prints/{id}/slots/{slot}/undo", post(undo))
-        .route("/slicer-profiles", get(profiles).put(save_profile))
-        .route(
-            "/slicer-profiles/{name}",
-            axum::routing::delete(delete_profile),
-        )
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::default()
+        .merge(area(
+            "Prints",
+            OpenApiRouter::default()
+                .routes(routes!(list, create))
+                .routes(routes!(by_hand))
+                .routes(routes!(show, update, remove))
+                .routes(routes!(add_slot))
+                .routes(routes!(assign, remove_slot))
+                .routes(routes!(again))
+                .routes(routes!(printed))
+                .routes(routes!(undo)),
+        ))
+        .merge(area(
+            "Slicer profiles",
+            OpenApiRouter::default()
+                .routes(routes!(profiles, save_profile))
+                .routes(routes!(delete_profile)),
+        ))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 struct CreateQuery {
     /// The file name the slicer saves; the extension is dropped.
     name: Option<String>,
@@ -81,6 +87,17 @@ fn print_name(raw: Option<&str>) -> String {
 /// `POST /api/prints?name=<file name>` with G-code (or just its comment lines)
 /// as the body. 201 for a new print, 200 when the same upload came moments ago.
 /// It waits to be printed (`awaiting_print`) unless `printed=true`.
+#[utoipa::path(
+    post,
+    path = "/prints",
+    summary = "Add a print from a sliced file",
+    params(CreateQuery),
+    request_body(content = crate::openapi::File, content_type = "application/octet-stream", description = "G-code (or just its comment lines), or a sliced 3MF. At most 256 MB."),
+    responses(
+        (status = 201, description = "The new print.", body = Print),
+        (status = 200, description = "The same upload came moments ago: that print.", body = Print),
+    ),
+)]
 async fn create(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -160,6 +177,13 @@ async fn read_gcode(mut body: Body, max: u64) -> AppResult<String> {
 
 /// `POST /api/prints/by-hand`: logs a print without a slicer's file, with
 /// one filament or several, each from its own spool. All or nothing.
+#[utoipa::path(
+    post,
+    path = "/prints/by-hand",
+    summary = "Log a print without a sliced file",
+    request_body = ByHandPrint,
+    responses((status = 201, body = Print)),
+)]
 async fn by_hand(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -173,6 +197,13 @@ async fn by_hand(
 /// `GET /api/prints`: newest first, a page at a time. The answer is the
 /// array it always was; `X-Next-Cursor` says there are older ones, and
 /// `X-Total-Count` how many match in all.
+#[utoipa::path(
+    get,
+    path = "/prints",
+    summary = "Your prints, newest first",
+    params(PrintFilter, super::paged::Cursor),
+    responses((status = 200, body = [Print])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -183,6 +214,12 @@ async fn list(
     Ok(super::paged::paged(page))
 }
 
+#[utoipa::path(
+    get,
+    path = "/prints/{id}",
+    summary = "One print",
+    responses((status = 200, body = Print)),
+)]
 async fn show(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -192,6 +229,13 @@ async fn show(
 }
 
 /// Sets the print's project and whether it failed.
+#[utoipa::path(
+    put,
+    path = "/prints/{id}",
+    summary = "Set a print's project, and whether it failed",
+    request_body = UpdatePrint,
+    responses((status = 200, body = Print)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -213,6 +257,12 @@ async fn update(
 /// `POST /api/prints/{id}/again`: logs the same print once more.
 /// `POST /api/prints/{id}/printed`: a waiting slice was printed; its
 /// filament comes off the spools now.
+#[utoipa::path(
+    post,
+    path = "/prints/{id}/printed",
+    summary = "Mark a waiting print as printed",
+    responses((status = 200, body = Print)),
+)]
 async fn printed(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -223,6 +273,12 @@ async fn printed(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/prints/{id}/again",
+    summary = "Log the same print once more",
+    responses((status = 201, body = Print)),
+)]
 async fn again(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -233,6 +289,12 @@ async fn again(
     Ok((StatusCode::CREATED, Json(print)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/prints/{id}",
+    summary = "Delete a print and put its filament back",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -256,6 +318,12 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/prints/{id}/slots",
+    summary = "Add a filament to a print",
+    responses((status = 201, body = Print)),
+)]
 async fn add_slot(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -267,6 +335,12 @@ async fn add_slot(
     ))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/prints/{id}/slots/{slot}",
+    summary = "Take a filament off a print",
+    responses((status = 200, body = Print)),
+)]
 async fn remove_slot(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -275,6 +349,13 @@ async fn remove_slot(
     Ok(Json(prints::remove_slot(&s.pool, me.id, id, slot).await?))
 }
 
+#[utoipa::path(
+    put,
+    path = "/prints/{id}/slots/{slot}",
+    summary = "Choose the spool for one of a print's filaments, and log it",
+    request_body = AssignSlot,
+    responses((status = 200, body = Print)),
+)]
 async fn assign(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -306,6 +387,12 @@ async fn assign(
     Ok(Json(print))
 }
 
+#[utoipa::path(
+    post,
+    path = "/prints/{id}/slots/{slot}/undo",
+    summary = "Undo one of a print's filaments: the weight goes back on the spool",
+    responses((status = 200, body = Print)),
+)]
 async fn undo(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -314,11 +401,18 @@ async fn undo(
     Ok(Json(prints::undo(&s.pool, me.id, id, slot).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 struct ProfileQuery {
     filament_id: Option<Uuid>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/slicer-profiles",
+    summary = "The slicer profiles linked to your filaments",
+    params(ProfileQuery),
+    responses((status = 200, body = [SlicerProfile])),
+)]
 async fn profiles(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -327,6 +421,13 @@ async fn profiles(
     Ok(Json(prints::profiles(&s.pool, me.id, q.filament_id).await?))
 }
 
+#[utoipa::path(
+    put,
+    path = "/slicer-profiles",
+    summary = "Link a slicer profile to a filament",
+    request_body = SlicerProfile,
+    responses((status = 200, body = SlicerProfile)),
+)]
 async fn save_profile(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -335,6 +436,12 @@ async fn save_profile(
     Ok(Json(prints::save_profile(&s.pool, me.id, &body).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/slicer-profiles/{name}",
+    summary = "Forget a slicer profile",
+    responses((status = 204)),
+)]
 async fn delete_profile(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

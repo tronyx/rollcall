@@ -49,7 +49,7 @@ pub const DEFAULT_EVENTS: &[&str] = &[
 ];
 
 /// A place notifications go. `token` is never sent back.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Channel {
     pub id: Uuid,
     #[serde(skip)]
@@ -85,7 +85,7 @@ pub struct Channel {
 }
 
 /// `POST` and `PUT /api/notifications/channels`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveChannel {
     pub kind: String,
     pub name: String,
@@ -539,7 +539,7 @@ pub async fn server(pool: &Db) -> AppResult<ServerRow> {
 
 /// `GET /api/admin/integrations`: the mail server and MQTT broker, without
 /// their passwords.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Integrations {
     pub smtp_host: Option<String>,
     pub smtp_port: Option<i32>,
@@ -567,7 +567,7 @@ pub struct Integrations {
 
 /// `PUT /api/admin/integrations`. A password left out keeps the saved one;
 /// empty removes it.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct SaveIntegrations {
     pub smtp_host: Option<String>,
     pub smtp_port: Option<i32>,

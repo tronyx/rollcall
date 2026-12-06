@@ -22,7 +22,7 @@ const MOST_SPOOLS: usize = 50;
 const MOST_MINUTES: i32 = 7 * 24 * 60;
 
 /// One spool's stay in the dryer.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct DryingSession {
     pub id: Uuid,
     pub spool_id: Uuid,
@@ -95,7 +95,7 @@ pub fn minutes(min: i32) -> String {
 }
 
 /// `POST /api/drying`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct StartDrying {
     pub spool_ids: Vec<Uuid>,
     /// Left out, each spool's filament says (or its material).
@@ -113,14 +113,14 @@ pub struct StartDrying {
 }
 
 /// What a spool's filament says about drying it.
-#[derive(Debug, Clone, Copy, Default, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Copy, Default, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Suggested {
     pub temperature_c: Option<i16>,
     pub planned_min: Option<i32>,
 }
 
 /// `GET /api/spools/{id}/drying`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct SpoolDrying {
     /// Newest first; the first is the one running, if one is.
     pub sessions: Vec<DryingSession>,

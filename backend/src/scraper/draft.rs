@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Where a field value came from, highest confidence first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, utoipa::ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldSource {
     /// Shopify product JSON (`/products/<handle>.js`).
@@ -30,7 +32,7 @@ pub enum FieldSource {
 
 /// The parse result's pre-fill data. Field names match `NewFilament` so the
 /// frontend can spread it straight into the "add spool" form.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Draft {
     pub title: Option<String>,
     pub brand_name: Option<String>,

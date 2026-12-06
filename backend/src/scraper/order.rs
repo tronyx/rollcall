@@ -16,7 +16,7 @@ const MAX_ITEMS: usize = 100;
 const CONTEXT_LINES: usize = 4;
 
 /// One filament in an order.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct OrderItem {
     /// The line it was read from, to check it against.
     pub line: String,
