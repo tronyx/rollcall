@@ -12,6 +12,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Fixed
 
+- On a phone, Add spool's remove-color × no longer grows into a big circle over the color, the page behind a dialog no longer scrolls, and the review step no longer slides sideways.
 - A Bambu Lab print that followed another one wasn't logged when it ended, only after Rollcall restarted. The next job's name arrives while the printer still says the last one finished, and that was taken as the new job's end, so its real end looked already reported. Only a print seen running ends now, besides one that finished while Rollcall was down.
 - **Print again** on a Bambu Lab printer wasn't logged: the reprint has the same task and name as the print it repeats, so its end looked already logged. Each run is now a print of its own, and when the printer doesn't share the file, a reprint takes the grams of the last run that printed to the end, once those are known.
 
