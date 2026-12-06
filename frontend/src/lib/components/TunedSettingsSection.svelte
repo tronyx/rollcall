@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
+	import { onLiveChange, touches } from '#lib/state/live.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -65,9 +67,32 @@
 		}
 	}
 
+	// The filament's id, not the filament: reading it again after a change
+	// somewhere else doesn't read the settings and the printers again.
+	const filamentId = $derived(filament.id);
 	$effect(() => {
-		load(filament.id);
+		load(filamentId);
 	});
+
+	// Settings saved in another tab, or a printer added or renamed. Not under
+	// an open form: it shows again once that closes and something changes.
+	onMount(() =>
+		onLiveChange(['filaments', 'tuned', 'printers'], async (changed) => {
+			if (editingId !== null || exportingId !== null || confirmDelete !== null || !loaded) return;
+			const id = filamentId;
+			try {
+				const [r, p] = await Promise.all([
+					touches(changed, 'filaments', 'tuned') ? api.tuned(id) : null,
+					touches(changed, 'printers') ? api.printers() : null
+				]);
+				if (id !== filamentId || editingId !== null) return;
+				if (r) rows = r;
+				if (p) printers = p;
+			} catch {
+				// What's shown stays.
+			}
+		})
+	);
 
 	// Every printer can get more settings, for another nozzle size. The form
 	// starts on one that has none yet. "" stands for "any printer" in the select.

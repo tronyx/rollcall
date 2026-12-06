@@ -36,7 +36,7 @@
 		view.filament = f;
 		view.editing = null;
 		// Names and swatch on the spool come from the filament.
-		view.load(spool.id);
+		view.reload();
 	}
 </script>
 

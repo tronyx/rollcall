@@ -8,7 +8,6 @@
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
-		Brand,
 		Equipment,
 		EquipmentCategory,
 		EquipmentFilter,
@@ -24,11 +23,13 @@
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import Printers from '#lib/components/Printers.svelte';
 	import WearSection from '#lib/components/WearSection.svelte';
+	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { filterEquipment, fittedByPrinter, usedIds } from '#lib/util/equipment.ts';
 	import { onMount } from 'svelte';
 
 	let items = $state<Equipment[]>([]);
-	let brands = $state<Brand[]>([]);
+	// The shared list: a new brand saved here shows up in it by itself.
+	const brands = $derived(lookups.brands.items);
 	let printers = $state<Printer[]>([]);
 	let connections = $state<Connection[]>([]);
 	let spools = $state<Spool[]>([]);
@@ -66,14 +67,12 @@
 
 	onMount(async () => {
 		try {
-			const [all, b, p, s] = await Promise.all([
+			const [all, p, s] = await Promise.all([
 				api.equipment({ include_retired: true }),
-				api.brands(),
 				api.printers(),
 				api.settings()
 			]);
 			items = all;
-			brands = b;
 			printers = p;
 			currency = s.default_currency;
 			loadWear();
@@ -167,10 +166,6 @@
 		editing = null;
 		// Going on or coming off a printer starts or ends what is counted.
 		loadWear();
-		// A new brand shows up in the brand filter.
-		if (e.brand_id && !brands.some((b) => b.id === e.brand_id)) {
-			api.brands().then((b) => (brands = b));
-		}
 	}
 
 	// Keeps the card's picture in step with the item's first photo.

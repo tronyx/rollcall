@@ -1,9 +1,12 @@
 import { CLIENT_ID, serverUrl } from '#lib/api/client.ts';
 import { parseChange, wants } from '#lib/util/live.ts';
 
+/** Every topic at once: the stream was down for a while, so anything may have changed. */
+export const EVERYTHING = '*';
+
 interface Listener {
 	topics: readonly string[] | null;
-	run: () => void;
+	run: (topic: string) => void;
 }
 
 const listeners = new Set<Listener>();
@@ -13,7 +16,7 @@ let retryDelay = 5000;
 let opened = false;
 
 function everyone() {
-	for (const l of listeners) l.run();
+	for (const l of listeners) l.run(EVERYTHING);
 }
 
 function connect() {
@@ -29,7 +32,9 @@ function connect() {
 	s.addEventListener('change', (e) => {
 		const change = parseChange((e as MessageEvent<string>).data);
 		if (!change) return;
-		for (const l of listeners) if (wants(l.topics, change, CLIENT_ID)) l.run();
+		for (const l of listeners) {
+			if (wants(l.topics, change, CLIENT_ID)) l.run(change.topic);
+		}
 	});
 	s.addEventListener('error', () => {
 		// The browser retries a dropped stream itself, but gives up on an error
@@ -56,22 +61,29 @@ function disconnect() {
 /**
  * Calls `fn` when another tab or account changes something under `topics`
  * (the first part of the API path, like `spools`; null for anything),
- * waiting `delay` ms so a burst of changes reloads once. Returns the
+ * waiting `delay` ms so a burst of changes reloads once. `fn` is given the
+ * topics that changed in that time, so it can reload only what they name;
+ * `EVERYTHING` is among them after the connection was down. This tab's own
+ * changes aren't among them: the server leaves the sender out. Returns the
  * function that stops listening; return it from `onMount`.
  */
 export function onLiveChange(
 	topics: readonly string[] | null,
-	fn: () => void,
+	fn: (changed: ReadonlySet<string>) => void,
 	delay = 300
 ): () => void {
 	let timer: ReturnType<typeof setTimeout> | null = null;
+	let changed = new Set<string>();
 	const listener: Listener = {
 		topics,
-		run: () => {
+		run: (topic) => {
+			changed.add(topic);
 			if (timer) clearTimeout(timer);
 			timer = setTimeout(() => {
 				timer = null;
-				fn();
+				const seen = changed;
+				changed = new Set();
+				fn(seen);
 			}, delay);
 		}
 	};
@@ -82,4 +94,9 @@ export function onLiveChange(
 		listeners.delete(listener);
 		if (listeners.size === 0) disconnect();
 	};
+}
+
+/** Whether a set of changed topics has any of `topics` (or says everything may have changed). */
+export function touches(changed: ReadonlySet<string>, ...topics: string[]): boolean {
+	return changed.has(EVERYTHING) || topics.some((t) => changed.has(t));
 }

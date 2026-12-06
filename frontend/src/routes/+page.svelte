@@ -4,17 +4,7 @@
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type {
-		Brand,
-		CustomField,
-		InventoryStats,
-		Location,
-		Material,
-		Reorder,
-		Spool,
-		SpoolFilter,
-		SpoolQuery
-	} from '#lib/api/types.ts';
+	import type { InventoryStats, Reorder, Spool, SpoolFilter, SpoolQuery } from '#lib/api/types.ts';
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
@@ -32,7 +22,8 @@
 	import { SpoolList } from '#lib/state/spoolList.svelte.ts';
 	import StatTiles from '#lib/components/StatTiles.svelte';
 	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
-	import { onLiveChange } from '#lib/state/live.ts';
+	import { onLiveChange, touches } from '#lib/state/live.ts';
+	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { typing } from '#lib/util/shortcuts.ts';
 	import { onMount, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -47,10 +38,9 @@
 	} from '#lib/util/spoolList.ts';
 
 	let stats = $state<InventoryStats | null>(null);
-	let brands = $state<Brand[]>([]);
-	let materials = $state<Material[]>([]);
-	let locations = $state<Location[]>([]);
-	let customFields = $state<CustomField[]>([]);
+	// The shared lists, which keep themselves up to date.
+	const materials = $derived(lookups.materials.items);
+	const locations = $derived(lookups.locations.items);
 	// Filters and sort live in the address, so coming Back from a spool keeps them.
 	const initial = fromParams(page.url.searchParams);
 	let filter = $state<SpoolFilter>(initial.filter);
@@ -93,38 +83,19 @@
 	let pendingPrints = $state(0);
 	let reorders = $state<Reorder[]>([]);
 
-	const LIVE_TOPICS = [
-		'spools',
-		'filaments',
-		'locations',
-		'brands',
-		'materials',
-		'settings',
-		'custom-fields',
-		'prints',
-		'photos',
-		'users'
-	];
+	// What someone else's change can have changed here, by its topic.
+	// The spools and what is counted from them.
+	const STOCK = ['spools', 'filaments', 'prints', 'users'];
+	// Only how the spools show: a name, a picture.
+	const LOOKS = ['locations', 'brands', 'materials', 'photos'];
 
 	async function retry() {
 		await list.reload();
-		if (!list.error) {
-			refreshStats();
-			loadLookups().catch(() => {});
-		}
+		if (!list.error) refreshStats();
 	}
 
 	async function refreshStats() {
 		stats = await api.stats().catch(() => stats);
-	}
-
-	async function loadLookups() {
-		[brands, materials, locations, customFields] = await Promise.all([
-			api.brands(),
-			api.materials(),
-			api.locations(),
-			api.customFields()
-		]);
 	}
 
 	function loadReorders() {
@@ -143,17 +114,18 @@
 	}
 
 	onMount(() => {
-		loadLookups().catch(() => {});
 		refreshStats();
 		loadPendingPrints();
 		loadReorders();
-		// Someone else changed something: show it.
-		return onLiveChange(LIVE_TOPICS, () => {
-			list.reload();
-			refreshStats();
-			loadLookups().catch(() => {});
-			loadPendingPrints();
-			loadReorders();
+		// Someone else changed something: read again what that can have changed.
+		return onLiveChange([...STOCK, ...LOOKS, 'settings', 'reorder'], (changed) => {
+			const stock = touches(changed, ...STOCK);
+			// The low-stock line is a setting, and both the list and the tiles count by it.
+			const settings = touches(changed, 'settings');
+			if (stock || settings || touches(changed, ...LOOKS)) list.reload();
+			if (stock || settings) refreshStats();
+			if (stock || touches(changed, 'reorder')) loadReorders();
+			if (touches(changed, 'prints', 'users')) loadPendingPrints();
 		});
 	});
 
@@ -235,7 +207,6 @@
 	function onCreated(created: Spool) {
 		list.add(created);
 		refreshStats();
-		loadLookups().catch(() => {});
 		loadReorders();
 	}
 
@@ -243,7 +214,6 @@
 	function reloadAll() {
 		list.reload();
 		refreshStats();
-		loadLookups().catch(() => {});
 		loadReorders();
 	}
 
@@ -323,10 +293,10 @@
 			count={list.loading || (list.error && !list.spools.length)
 				? null
 				: (list.total ?? list.spools.length)}
-			{brands}
+			brands={lookups.brands.items}
 			{materials}
 			{locations}
-			fields={customFields}
+			fields={lookups.customFields.items}
 		>
 			{#snippet actions()}
 				{#if sharedCount > 0}
@@ -384,7 +354,7 @@
 		{locations}
 		bind:swapOpen
 		ondone={toggleSelecting}
-		onchanged={(lookups) => (lookups ? reloadAll() : list.reload().then(refreshStats))}
+		onchanged={(places) => (places ? reloadAll() : list.reload().then(refreshStats))}
 	/>
 	<!-- Room so the bar doesn't cover the last spools. -->
 	<div class="h-40" aria-hidden="true"></div>

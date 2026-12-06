@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { HumidityReading } from '#lib/api/types.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import {
 		dateTime,
 		fromLocalInput,
@@ -50,6 +52,27 @@
 		}
 	}
 
+	/** A reading came in somewhere else: shows the newest, keeping the older ones already loaded. */
+	async function refresh() {
+		const id = spoolId;
+		try {
+			const page = await api.humidityPage(id);
+			if (id !== spoolId) return;
+			const oldest = page.items.at(-1)?.measured_at;
+			const have = new Set(page.items.map((r) => r.id));
+			const older =
+				page.next && oldest
+					? readings.filter((r) => !have.has(r.id) && r.measured_at < oldest)
+					: [];
+			readings = [...page.items, ...older];
+			if (!older.length) next = page.next;
+			total = page.total;
+			loaded = true;
+		} catch {
+			// What's shown stays; the next change tries again.
+		}
+	}
+
 	async function loadOlder() {
 		if (!next || loadingOlder) return;
 		loadingOlder = true;
@@ -65,11 +88,18 @@
 		}
 	}
 
+	// The values, not the spool they come from: a spool read again with the
+	// same place doesn't read the readings again.
+	const shownSpool = $derived(spoolId);
+	const shownPlace = $derived(locationId);
 	$effect(() => {
 		// Read again when the spool moves: another place, other readings.
-		void locationId;
-		load(spoolId);
+		void shownPlace;
+		load(shownSpool);
 	});
+
+	// A sensor or another tab added a reading, for the spool or its place.
+	onMount(() => onLiveChange(['spools', 'humidity', 'locations'], refresh));
 
 	function open() {
 		form = { at: toLocalInput(new Date().toISOString()), pct: null, temp: null, note: '' };

@@ -14,19 +14,46 @@ import type {
 	WeightAdjustment,
 	WeightEvent
 } from '#lib/api/types.ts';
+import { touches } from '#lib/state/live.ts';
+import { lookups } from '#lib/state/lookups.svelte.ts';
 import { canEdit, ownsAndWrites } from '#lib/state/session.svelte.ts';
 import { spoolUpdate } from '#lib/util/spoolUpdate.ts';
 
 /** The most weight changes the history asks for. */
 export const HISTORY_LIMIT = 500;
 
+// What a change somewhere else can have changed on the page, by its topic.
+// Who sees what, or a restore: everything.
+const WHOLE = ['users', 'admin', 'backups'];
+// A weight, a status, a move, a print that took from this spool or from one
+// beside it: the history and the filament's other spools.
+const STOCK = ['spools', 'prints', 'models'];
+// A name the filament carries.
+const NAMES = ['brands', 'materials'];
+// Shown on the spool itself (where it is, what loads it, its own fields),
+// so reading the spool again is enough.
+const SPOOL_ONLY = ['locations', 'settings', 'custom-fields', 'printers', 'reusable-spools'];
+
+/** The live-update topics the page's own data comes from; its sections listen for theirs. */
+export const SPOOL_TOPICS = [...WHOLE, ...STOCK, 'filaments', ...NAMES, ...SPOOL_ONLY];
+
+/** What a load reads besides the spool itself. */
+interface Parts {
+	filament: boolean;
+	/** The weight history and the entries that look like duplicates. */
+	history: boolean;
+	/** The other spools of the filament. */
+	related: boolean;
+	/** The inventory, for colors that go with this one. */
+	colors: boolean;
+}
+const ALL: Parts = { filament: true, history: true, related: true, colors: true };
+
 export class SpoolView {
 	spool = $state<Spool | null>(null);
 	filament = $state<Filament | null>(null);
 	events = $state<WeightEvent[]>([]);
 	detailsLoaded = $state(false);
-	locations = $state<Location[]>([]);
-	materials = $state<Material[]>([]);
 	/** How many spools share the filament, anyone's that you can see. */
 	sharedCount = $state<number | null>(null);
 	/** Spools of this filament still in stock, yours only, for the reorder alert. */
@@ -34,7 +61,10 @@ export class SpoolView {
 	duplicates = $state<Spool[]>([]);
 	/** Your other entries of this filament, such as the sealed spools one was taken out of. */
 	siblings = $state<Spool[]>([]);
-	/** All your spools, for colors that go with this one. */
+	/**
+	 * Your spools in stock, for colors that go with this one. Read when the
+	 * page opens, and not again for every change somewhere else.
+	 */
 	allSpools = $state<Spool[]>([]);
 	loadError = $state<string | null>(null);
 	/** No spool at this address: deleted, or a link that was never one. */
@@ -46,6 +76,14 @@ export class SpoolView {
 	actionError = $state<string | null>(null);
 	/** Which edit form is open; one at a time. */
 	editing = $state<'spool' | 'filament' | null>(null);
+
+	// The shared lists, kept up to date while the page shows them.
+	get locations(): Location[] {
+		return lookups.locations.items;
+	}
+	get materials(): Material[] {
+		return lookups.materials.items;
+	}
 
 	// Both are false for a view-only account, whatever was shared with it.
 	readonly canEdit = $derived(canEdit(this.spool));
@@ -82,8 +120,12 @@ export class SpoolView {
 	// the second, and a slow answer must not undo a newer one.
 	#newestLoad = latestOnly();
 
-	/** `quiet` keeps what's shown until the new data is in, for live updates. */
-	async load(spoolId: string, quiet = false) {
+	/**
+	 * Loads the spool and what belongs to it. `quiet` keeps what's shown until
+	 * the new data is in, for live updates; `parts` names what to read besides
+	 * the spool, for a change that only touched some of it.
+	 */
+	async load(spoolId: string, quiet = false, parts: Parts = ALL) {
 		this.loadError = null;
 		this.notFound = false;
 		if (!quiet) this.detailsLoaded = false;
@@ -92,36 +134,34 @@ export class SpoolView {
 				const s = await api.spool(spoolId, { signal });
 				if (signal.aborted) return null;
 				this.spool = s;
-				const [f, ev, locs, mats, all, dups] = await Promise.all([
-					api.filament(s.filament_id, { signal }),
-					api.weightEvents(spoolId, HISTORY_LIMIT, { signal }),
-					api.locations(),
-					api.materials(),
-					api.spools({ include_empty: true }, { signal }),
-					api.spoolDuplicates(spoolId).catch(() => [])
+				const skip = Promise.resolve(null);
+				const [f, ev, dups, of, all] = await Promise.all([
+					parts.filament ? api.filament(s.filament_id, { signal }) : skip,
+					parts.history ? api.weightEvents(spoolId, HISTORY_LIMIT, { signal }) : skip,
+					parts.history ? api.spoolDuplicates(spoolId).catch(() => []) : skip,
+					// Only this filament's spools, not the whole inventory.
+					parts.related
+						? api.spools({ include_empty: true, filament_id: s.filament_id }, { signal })
+						: skip,
+					// The colors are an extra: the page is whole without them.
+					parts.colors ? api.spools({}, { signal }).catch(() => null) : skip
 				]);
-				return { s, f, ev, locs, mats, all, dups };
+				return { s, f, ev, dups, of, all };
 			});
 			if (r === SUPERSEDED || r === null) return;
-			const { s, f, ev, locs, mats, all, dups } = r;
-			this.duplicates = dups;
-			this.allSpools = all;
-			this.filament = f;
-			this.events = ev;
-			this.locations = locs;
-			this.materials = mats;
-			this.sharedCount = all
-				.filter((x) => x.filament_id === s.filament_id)
-				.reduce((n, x) => n + x.spool_count, 0);
-			const mine = all.filter(
-				(x) =>
-					x.filament_id === s.filament_id &&
-					x.access === 'owner' &&
-					x.status !== 'empty' &&
-					x.status !== 'archived'
-			);
-			this.siblings = mine.filter((x) => x.id !== s.id);
-			this.inStock = mine.reduce((n, x) => n + x.spools_left, 0);
+			const { s, f, ev, dups, of, all } = r;
+			if (f) this.filament = f;
+			if (ev) this.events = ev;
+			if (dups) this.duplicates = dups;
+			if (all) this.allSpools = all;
+			if (of) {
+				this.sharedCount = of.reduce((n, x) => n + x.spool_count, 0);
+				const mine = of.filter(
+					(x) => x.access === 'owner' && x.status !== 'empty' && x.status !== 'archived'
+				);
+				this.siblings = mine.filter((x) => x.id !== s.id);
+				this.inStock = mine.reduce((n, x) => n + x.spools_left, 0);
+			}
 			this.detailsLoaded = true;
 		} catch (e) {
 			// 404: it's gone. 400: the address isn't a spool's at all.
@@ -132,9 +172,26 @@ export class SpoolView {
 		}
 	}
 
-	/** Loads the shown spool again without blanking the page. */
+	/**
+	 * Someone else changed something under these topics: reads the spool and
+	 * what they can have changed, and nothing else. The inventory for the
+	 * color suggestions is never read again for it.
+	 */
+	changed(spoolId: string, topics: ReadonlySet<string>) {
+		const whole = touches(topics, ...WHOLE);
+		const stock = whole || touches(topics, ...STOCK);
+		const filaments = whole || touches(topics, 'filaments');
+		return this.load(spoolId, true, {
+			filament: filaments || touches(topics, ...NAMES),
+			history: stock,
+			related: stock || filaments,
+			colors: false
+		});
+	}
+
+	/** After a change made here: loads the shown spool again without blanking the page. */
 	reload() {
-		if (this.spool) return this.load(this.spool.id, true);
+		if (this.spool) return this.load(this.spool.id, true, { ...ALL, colors: false });
 	}
 
 	/**

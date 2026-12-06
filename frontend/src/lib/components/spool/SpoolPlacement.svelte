@@ -47,8 +47,9 @@
 
 	function moved(result: MovedSpools) {
 		view.spool = result.spool;
-		// The locations' counts changed, and so may the entries beside this one.
-		view.load(result.spool.id, true);
+		// The entries beside this one may have changed; the locations' counts
+		// follow by themselves.
+		view.reload();
 	}
 </script>
 

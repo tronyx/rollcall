@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { onMount, untrack } from 'svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import type { Photo, PhotoOwner } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
 	import { fileSize, photoProblem } from '#lib/util/photos.ts';
@@ -40,21 +42,35 @@
 
 	const key = $derived(JSON.stringify(owner));
 
-	async function load(o: PhotoOwner) {
-		loaded = false;
-		error = null;
+	async function load(o: PhotoOwner, quiet = false) {
+		if (!quiet) {
+			loaded = false;
+			error = null;
+		}
 		try {
-			photos = await api.photos(o);
+			const found = await api.photos(o);
+			// Another spool's page by now: these aren't its photos.
+			if (JSON.stringify(o) !== key) return;
+			photos = found;
 			loaded = true;
 		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Could not load photos.';
+			if (!quiet) error = e instanceof ApiError ? e.message : 'Could not load photos.';
 		}
 	}
 
+	// Whose photos, not the object that says so: the page reading its spool
+	// again doesn't read the photos again.
 	$effect(() => {
 		void key;
-		load(owner);
+		untrack(() => load(owner));
 	});
+
+	// Someone else added or deleted a photo. The viewer keeps what it shows.
+	onMount(() =>
+		onLiveChange(['photos'], () => {
+			if (open === null && !progress) load(owner, true);
+		})
+	);
 
 	function changed() {
 		onchange?.(photos);

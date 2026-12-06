@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A spool's time in the dryer: the run it's in now, with how long is left,
 	// and the ones before it.
+	import { untrack } from 'svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { DryingSession, Spool } from '#lib/api/types.ts';
 	import { dryingLeft, dryingPlan, dryingRan, minutesWords } from '#lib/util/care.ts';
@@ -40,11 +41,12 @@
 		}
 	}
 
+	// Read again when the spool goes in or comes out, here or elsewhere, and
+	// not for every other change to it.
+	const stamp = $derived(`${spool.id}|${spool.status}|${spool.last_dried_at}`);
 	$effect(() => {
-		// Read again when the spool goes in or comes out, here or elsewhere.
-		void spool.status;
-		void spool.last_dried_at;
-		load(spool.id);
+		void stamp;
+		load(untrack(() => spool.id));
 	});
 
 	const running = $derived(sessions.find((s) => !s.ended_at) ?? null);

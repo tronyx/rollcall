@@ -22,7 +22,7 @@
 	import WeightActions from '#lib/components/spool/WeightActions.svelte';
 	import WeightHistory from '#lib/components/spool/WeightHistory.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { SpoolView } from '#lib/state/spoolView.svelte.ts';
+	import { SPOOL_TOPICS, SpoolView } from '#lib/state/spoolView.svelte.ts';
 
 	const id = $derived(page.params.id ?? '');
 	const justSplit = $derived(page.url.searchParams.has('split'));
@@ -42,13 +42,19 @@
 		view.load(id);
 	});
 
-	// Someone else changed something: reload, but not under an open form.
-	let changedElsewhere = $state(false);
-	onMount(() => onLiveChange(null, () => (changedElsewhere = true)));
+	// Someone else changed something the page shows: read that again, but not
+	// under an open form. What changed in the meantime waits for it to close.
+	let changedElsewhere = $state.raw<ReadonlySet<string>>(new Set());
+	onMount(() =>
+		onLiveChange(SPOOL_TOPICS, (topics) => {
+			changedElsewhere = new Set([...changedElsewhere, ...topics]);
+		})
+	);
 	$effect(() => {
-		if (!changedElsewhere || view.occupied || !id) return;
-		changedElsewhere = false;
-		view.load(id, true);
+		if (!changedElsewhere.size || view.occupied || !id) return;
+		const topics = changedElsewhere;
+		changedElsewhere = new Set();
+		view.changed(id, topics);
 	});
 
 	/** Drying started or ended. One spool of a sealed entry of several dries as its own entry. */
