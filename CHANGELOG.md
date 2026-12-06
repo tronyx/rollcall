@@ -6,15 +6,32 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.2.1 (beta), 2026-12-06
+
+A small release: an About page, adding spools by barcode, and dependency updates. There are no database changes, so upgrading is a pull and a restart, and going back to 0.2.0 works too.
+
 ### Added
 
 - **Settings › About Rollcall**, for every account: the version, the build's commit, the channel and its Docker tags, and links to the repository, changelog and documentation. Admins also see the newest release, when updates were last checked, a **Check for updates** button, how Rollcall is installed, the platform, the database and its version, and the versions of Rust, the main libraries and the web app's own (`GET /api/about`, `POST /api/update/check`).
 - Adding spools by barcode: scanning a barcode Rollcall doesn't know offers **Add a new spool**, which links the barcode to the new spool's filament when you save. Scanning a linked barcode offers **Add another**, which opens **Buy again** for that filament, even when none of it is left. The scan result has a new `restock_from` field.
 - The update check also looks up the newest release by version number, and the notice shows when a release is newer than this build.
 
+### Fixed
+
+- Two Bambu Studio windows sending to two printers at once crossed their prints. Each slice has a temporary name, so the second slice replaced the first, and the first printer to report took the newest slice: one printer's job name with the other printer's filament. Now a temporary-named slice only replaces one for the same printer preset, and a printer takes the slice whose preset names it (by the printer's name or model), never one that names another of your printers.
+
+- A Bambu Lab printer could skip the next plate of a project as "already logged": its reports don't always repeat the task id, so the new print carried the last one's and looked like the same job. A job is now told apart by its task id and its name.
+
+- The spool list in **Log print** (and the other spool pickers) was cut off by the dialog after two spools. It now floats over the page, opens upward when there's more room above, and shows up to about ten spools.
+
+- Two changes merged a few seconds apart could leave the older build on `:develop`, because the older run finished publishing last. A run now publishes images and downloads only while its commit is still the newest on the branch.
+
 ### Changed
 
 - The README's opening says what Rollcall does now: printers, prints, models and more, not just spools.
+- Dependency updates: uuid 1.29.3, zip 9.9.0, rustls 0.23.47 and lettre 0.11.25 (backend); Svelte 5.60.0, svelte-check 4.7.9 and Vite 8.4.1 (web app).
 
 ## 0.2.0 (beta), 2026-12-06
 

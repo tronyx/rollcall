@@ -34,6 +34,38 @@
 	let query = $state('');
 	let active = $state(0);
 	let listEl = $state<HTMLUListElement>();
+	let inputEl = $state<HTMLInputElement>();
+
+	// The list floats over the page, not inside what holds the field: in a
+	// dialog or a card that scrolls it would be cut off after two rows. It
+	// opens below the field, or above it when there's more room there, as
+	// tall as fits, up to 20 rows' worth.
+	let place = $state('');
+	function measure() {
+		if (!inputEl) return;
+		const r = inputEl.getBoundingClientRect();
+		const gap = 4;
+		const margin = 8;
+		const below = window.innerHeight - r.bottom - gap - margin;
+		const above = r.top - gap - margin;
+		const up = below < 240 && above > below;
+		const height = Math.max(120, Math.min(560, up ? above : below));
+		const vertical = up
+			? `bottom: ${window.innerHeight - r.top + gap}px;`
+			: `top: ${r.bottom + gap}px;`;
+		place = `${vertical} left: ${r.left}px; width: ${r.width}px; max-height: ${height}px;`;
+	}
+	$effect(() => {
+		if (!open) return;
+		measure();
+		// Scrolling the page or the dialog, or a resize, moves the field.
+		window.addEventListener('scroll', measure, true);
+		window.addEventListener('resize', measure);
+		return () => {
+			window.removeEventListener('scroll', measure, true);
+			window.removeEventListener('resize', measure);
+		};
+	});
 
 	const current = $derived(value ? spools.find((s) => s.id === value) : undefined);
 	const shown = $derived(
@@ -102,6 +134,7 @@
 
 <div class="relative {cls}">
 	<input
+		bind:this={inputEl}
 		type="text"
 		role="combobox"
 		aria-label={label}
@@ -143,7 +176,8 @@
 			id="{uid}-list"
 			role="listbox"
 			aria-label={label}
-			class="absolute z-30 mt-1 max-h-72 w-full overflow-auto rounded-lg bg-white py-1 text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+			style={place}
+			class="fixed z-50 overflow-auto rounded-lg bg-white py-1 text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
 		>
 			{#each options as o, i (o.id ?? '')}
 				<li
