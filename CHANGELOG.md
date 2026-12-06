@@ -6,7 +6,9 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- A Bambu Lab print that followed another one wasn't logged when it ended, only after Rollcall restarted. The next job's name arrives while the printer still says the last one finished, and that was taken as the new job's end, so its real end looked already reported. Only a print seen running ends now, besides one that finished while Rollcall was down.
 
 ## 0.2.1 (beta), 2026-12-06
 
