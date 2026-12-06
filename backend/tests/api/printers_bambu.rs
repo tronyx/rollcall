@@ -1,0 +1,910 @@
+//! Bambu Lab printers: prints, RFID tags, print files, AMS telemetry and faults.
+
+use super::*;
+
+#[tokio::test]
+async fn prints_from_a_bambu_printer() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "X1C"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+
+    // The connection needs a serial number and an access code.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01S00A"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // Saved turned off here: the test runs the connection itself, on the
+    // simulated printer's ports.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(
+            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
+                    "secret": "12345678", "enabled": false}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["has_secret"], true);
+    assert!(body.get("secret").is_none());
+    // The red PETG spool is in AMS 1 slot 3.
+    let (status, slots) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/2"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(slots, json!([{"slot": 2, "spool_id": red_id}]));
+
+    let mut files = std::collections::HashMap::new();
+    files.insert(
+        "/cache/Benchy.gcode.3mf".to_string(),
+        sim_bambu::three_mf("PETG", "#FF0000", "Bambu PETG HF @BBL X1C", "12.5"),
+    );
+    files.insert(
+        "/Cube.3mf".to_string(),
+        sim_bambu::three_mf("PLA", "#FFFFFF", "Bambu PLA Basic @BBL X1C", "10"),
+    );
+    let sim = sim_bambu::start("01S00A", "12345678", files).await;
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01S00A".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+            reach: rollcall::net::Reach::Anywhere,
+        },
+        live.clone(),
+    ));
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    let prints = || {
+        let app = app.clone();
+        async move { call(&app, Method::GET, "/prints", None).await.1 }
+    };
+    // A print shows before its slots are logged, so wait for those too.
+    let wait_for = |n: usize, status: &'static str| async move {
+        for _ in 0..100 {
+            let p = prints().await;
+            if p.as_array().unwrap().len() >= n && p[0]["slots"][0]["status"] == status {
+                return p;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("no print logged");
+    };
+
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "ams": {"ams": [{"id": "0", "tray": [
+            {"id": "0", "tray_type": "PLA", "tray_color": "FFFFFFFF"},
+            {"id": "2", "tray_type": "PETG", "tray_color": "FF0000FF"}]}], "tray_now": "255"}}}),
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Benchy", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764500000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let list = wait_for(1, "logged").await;
+    let p = &list[0];
+    assert_eq!(p["name"], "Benchy");
+    assert_eq!(p["printer_name"], "X1C");
+    // Timed from when Rollcall saw it start.
+    assert!(p["duration_s"].as_i64().is_some_and(|s| s < 60), "{p}");
+    assert_eq!(p["slicer"], "BambuStudio 02.04.00.70");
+    assert_eq!(p["slots"][0]["status"], "logged");
+    assert_eq!(p["slots"][0]["spool_id"], red_id.as_str());
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(887.5));
+    {
+        let l = live.read().await;
+        assert_eq!(l.state, rollcall::models::LinkState::Online);
+        assert_eq!(l.trays.len(), 2);
+    }
+
+    // The same end reported again isn't a second print.
+    send(json!({"print": {"gcode_state": "FINISH"}}));
+
+    // A print cancelled at 40% takes 40% of its filament. Nothing says
+    // which spool the white PLA is, so it waits for one.
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Cube", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764503600"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 40, "ams": {"tray_now": "0"}}}));
+    send(json!({"print": {"gcode_state": "FAILED", "mc_percent": 0}}));
+    let list = wait_for(2, "pending").await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    let cube = &list[0];
+    assert_eq!(cube["name"], "Cube (stopped at 40%)");
+    assert_eq!(cube["slots"][0]["grams"].as_f64(), Some(4.0));
+    assert_eq!(cube["slots"][0]["status"], "pending");
+
+    task.abort();
+
+    // A printer that shares no files, like one with internal storage only:
+    // its print waits for its grams, with the spool in the tray it fed from.
+    let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01S00A".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+            reach: rollcall::net::Reach::Anywhere,
+        },
+        live.clone(),
+    ));
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "ams": {"ams": [{"id": "0", "tray": [
+            {"id": "0", "tray_type": "PLA", "tray_color": "FFFFFFFF"},
+            {"id": "2", "tray_type": "PETG", "tray_color": "FF0000FF"}]}], "tray_now": "255"}}}),
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Max_plate_2", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_2.gcode", "gcode_start_time": "1764507200"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 30, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let list = wait_for(3, "pending").await;
+    let max = &list[0];
+    assert_eq!(max["name"], "Max_plate_2", "{list}");
+    assert_eq!(max["slots"].as_array().unwrap().len(), 1);
+    assert!(max["slots"][0]["grams"].is_null());
+    assert_eq!(max["slots"][0]["spool_id"], red_id.as_str());
+    assert_eq!(max["slots"][0]["filament_type"], "PETG");
+    let max_id = max["id"].as_str().unwrap().to_string();
+    // It can't be taken from the spool until the grams are in.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{max_id}/slots/1"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, done) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{max_id}/slots/1"),
+        Some(json!({"spool_id": red_id, "grams": 20.25})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["slots"][0]["status"], "logged");
+    assert_eq!(done["slots"][0]["grams"].as_f64(), Some(20.25));
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(867.25));
+    // It waits on the Prints page, which says why; the printer's card
+    // doesn't keep a message about it.
+    assert_eq!(live.read().await.message, None);
+
+    // One the slicer script already logged isn't logged again.
+    let (status, _) = post_gcode(&app, "Ornament", &orca_gcode(&[("Bambu PETG HF", "5")])).await;
+    assert_eq!(status, StatusCode::CREATED);
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Ornament_plate_1", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764510800"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
+    assert_eq!(list[0]["name"], "Ornament");
+
+    // A slice waiting to be printed is printed when the printer reports it:
+    // its grams come off the spool in the tray it fed from.
+    let (_, before) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    let (status, slice) =
+        post_slice(&app, "Snowflake", &orca_gcode(&[("Generic PETG", "7")])).await;
+    assert_eq!(status, StatusCode::CREATED, "{slice}");
+    assert_eq!(slice["awaiting_print"], true);
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Snowflake_plate_1", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764514400"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let mut done = Value::Null;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (_, p) = call(
+            &app,
+            Method::GET,
+            &format!("/prints/{}", slice["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+        // Printed, and its grams taken off the spool.
+        if p["awaiting_print"] == false && p["slots"][0]["status"] != "pending" {
+            done = p;
+            break;
+        }
+    }
+    assert_eq!(done["awaiting_print"], false, "the slice wasn't printed");
+    assert_eq!(done["printer_id"], printer_id.as_str());
+    assert_eq!(done["slots"][0]["status"], "logged", "{done}");
+    assert_eq!(done["slots"][0]["spool_id"], red_id.as_str());
+    let (_, after) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(
+        before["remaining_weight_g"].as_f64().unwrap()
+            - after["remaining_weight_g"].as_f64().unwrap(),
+        7.0
+    );
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 5, "{list}");
+
+    // A slice under the slicer's temporary file name (".46884.0") can't be
+    // matched by name: a newer temp-named slice replaces it, and the next
+    // print the printer reports is taken as it, under the printer's name.
+    let (_, first) = post_slice(&app, ".111.0", &orca_gcode(&[("Generic PETG", "3")])).await;
+    let (status, slice) = post_slice(&app, ".222.0", &orca_gcode(&[("Generic PETG", "4")])).await;
+    assert_eq!(status, StatusCode::CREATED, "{slice}");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/prints/{}", first["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the older temp slice stayed");
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Star Ornament_plate_1", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764518000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let mut done = Value::Null;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (_, p) = call(
+            &app,
+            Method::GET,
+            &format!("/prints/{}", slice["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+        if p["awaiting_print"] == false && p["slots"][0]["status"] != "pending" {
+            done = p;
+            break;
+        }
+    }
+    assert_eq!(
+        done["awaiting_print"], false,
+        "the temp slice wasn't printed"
+    );
+    assert_eq!(done["name"], "Star Ornament_plate_1", "{done}");
+    assert_eq!(done["slots"][0]["status"], "logged", "{done}");
+    // No second "needs grams" print for the same job.
+    let list = prints().await;
+    assert_eq!(list.as_array().unwrap().len(), 6, "{list}");
+    task.abort();
+
+    // The connection list shows it without its secret.
+    let (_, conns) = call(&app, Method::GET, "/printer-connections", None).await;
+    assert_eq!(conns[0]["serial"], "01S00A");
+    assert_eq!(conns[0]["slots"][0]["slot"], 2);
+    // Deleting the spool empties its slot.
+    call(&app, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    let (_, conns) = call(&app, Method::GET, "/printer-connections", None).await;
+    assert_eq!(conns[0]["slots"], json!([]));
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/printers/{printer_id}/connection"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn bambu_rfid_tags_pick_the_spool() {
+    use rollcall::repo::connections::{TagSeen, match_tags};
+    use std::collections::BTreeMap;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut ids = Vec::new();
+    for (name, hex) in [
+        ("Red", "#ff0000"),
+        ("Blue", "#0000ff"),
+        ("Green", "#00ff00"),
+    ] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(name, hex, 900.0)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let (red, blue, green) = (ids[0].clone(), ids[1].clone(), ids[2].clone());
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "P1S"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(
+            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01P00A",
+                    "secret": "12345678", "enabled": false}),
+        ),
+    )
+    .await;
+    // Red is picked for AMS 1 slot 1 by hand.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/0"),
+        Some(json!({"spool_id": red})),
+    )
+    .await;
+
+    let sim = sim_bambu::start("01P00A", "12345678", Default::default()).await;
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01P00A".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+            reach: rollcall::net::Reach::Anywhere,
+        },
+        live.clone(),
+    ));
+    let tray = |uuid: &str| {
+        json!({"id": "0", "tray_type": "PLA", "tray_color": "FF0000FF",
+               "tray_uuid": uuid, "tag_uid": "04A1B2C3D4E5F6A7"})
+    };
+    let report = |trays: Vec<Value>| {
+        json!({"print": {"gcode_state": "IDLE",
+        "ams": {"ams": [{"id": "0", "tray": trays}], "tray_now": "255"}}})
+    };
+    let tag_of = |id: String| {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, &format!("/spools/{id}"), None)
+                .await
+                .1["printer_tag"]
+                .clone()
+        }
+    };
+    let slots = || {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, "/printer-connections", None)
+                .await
+                .1[0]["slots"]
+                .clone()
+        }
+    };
+    macro_rules! until {
+        ($what:expr, $cond:expr) => {{
+            let mut ok = false;
+            for _ in 0..100 {
+                if $cond {
+                    ok = true;
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            assert!(ok, $what);
+        }};
+    }
+
+    // The tag in Red's slot gets linked to Red.
+    let uuid_red = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
+    sim.reports.send(report(vec![tray(uuid_red)])).unwrap();
+    until!("red linked", tag_of(red.clone()).await == uuid_red);
+    assert_eq!(live.read().await.trays[0].tag.as_deref(), Some(uuid_red));
+
+    // Another spool loaded in its place: the slot waits for a pick.
+    let uuid_blue = "0BADC0FFEE0BADC0FFEE0BADC0FFEE00";
+    sim.reports.send(report(vec![tray(uuid_blue)])).unwrap();
+    until!("slot emptied", slots().await == json!([]));
+    // Red back in slot 2 goes there by itself.
+    let mut red_back = tray(uuid_red);
+    red_back["id"] = json!("1");
+    sim.reports
+        .send(report(vec![tray(uuid_blue), red_back]))
+        .unwrap();
+    until!(
+        "red placed",
+        slots().await == json!([{"slot": 1, "spool_id": red}])
+    );
+    task.abort();
+
+    // Matching straight away, as the half-minute check does.
+    let pid: uuid::Uuid = printer_id.parse().unwrap();
+    let tags = vec![(0, uuid_blue.to_string()), (1, uuid_red.to_string())];
+    let (seen, _) = match_tags(&pool, owner, pid, &tags, &BTreeMap::new())
+        .await
+        .unwrap();
+    // Blue picked by hand for the slot it sits in: its tag gets linked.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/0"),
+        Some(json!({"spool_id": blue})),
+    )
+    .await;
+    let (seen, changed) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    assert!(changed);
+    assert_eq!(tag_of(blue.clone()).await, uuid_blue);
+    // Picking Green instead while the same spool stays loaded moves the tag.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/0"),
+        Some(json!({"spool_id": green})),
+    )
+    .await;
+    let (seen, _) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    assert_eq!(tag_of(green.clone()).await, uuid_blue);
+    assert_eq!(tag_of(blue.clone()).await, Value::Null);
+    // Emptying a slot by hand sticks while the same spool stays loaded.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/1"),
+        Some(json!({"spool_id": null})),
+    )
+    .await;
+    let (seen, _) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    let (_, changed) = match_tags(&pool, owner, pid, &tags, &seen).await.unwrap();
+    assert!(!changed);
+    assert_eq!(
+        seen.get(&1),
+        Some(&TagSeen {
+            tag: uuid_red.into(),
+            spool_id: Some(red.parse().unwrap())
+        })
+    );
+    assert_eq!(slots().await, json!([{"slot": 0, "spool_id": green}]));
+
+    // The spool page can forget a tag.
+    let (status, g) = call(
+        &app,
+        Method::DELETE,
+        &format!("/spools/{green}/printer-tag"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{g}");
+    assert_eq!(g["printer_tag"], Value::Null);
+}
+
+#[tokio::test]
+async fn finds_a_bambu_print_file_under_another_name() {
+    use rollcall::connect::bambu::{Target, fetch_print};
+    let mut files = std::collections::HashMap::new();
+    // Sent from MakerWorld: the job adds the plate's name to the file's.
+    files.insert(
+        "/cache/Spinning Tree.3mf".to_string(),
+        sim_bambu::three_mf("PLA", "#00AA00", "Bambu PLA Basic @BBL X1C", "42.5"),
+    );
+    files.insert(
+        "/cache/Older.3mf".to_string(),
+        sim_bambu::three_mf("PETG", "#FF0000", "Bambu PETG HF @BBL X1C", "3"),
+    );
+    files.insert(
+        "/cache/Zz newest.gcode.3mf".to_string(),
+        sim_bambu::three_mf("ABS", "#000000", "Bambu ABS @BBL X1C", "7.25"),
+    );
+    let sim = sim_bambu::start("01S00F", "12345678", files).await;
+    let target = Target {
+        host: "127.0.0.1".into(),
+        serial: "01S00F".into(),
+        access_code: "12345678".into(),
+        mqtt_port: sim.mqtt_port,
+        ftps_port: sim.ftps_port,
+        reach: rollcall::net::Reach::Anywhere,
+    };
+    let config = rollcall::connect::tls::printer_config();
+    let grams = |p: Option<rollcall::gcode::SlicedPrint>| {
+        p.map(|p| {
+            p.slots
+                .iter()
+                .map(|s| s.grams.to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+
+    let close = fetch_print(
+        config.clone(),
+        &target,
+        "Spinning_Tree_Tree Parts",
+        Some("/data/Metadata/plate_1.gcode"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(grams(close), Some(vec!["42.5".to_string()]));
+    // Nothing like its name: the newest print file in cache/.
+    let newest = fetch_print(config.clone(), &target, "Something%20else", None)
+        .await
+        .unwrap();
+    assert_eq!(grams(newest), Some(vec!["7.25".to_string()]));
+    // The path the printer reports comes first.
+    let reported = fetch_print(
+        config,
+        &target,
+        "Spinning Tree",
+        Some("ftp://cache/Older.3mf"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(grams(reported), Some(vec!["3".to_string()]));
+}
+
+#[tokio::test]
+async fn finds_a_bambu_print_file_in_internal_storage() {
+    use rollcall::connect::bambu::{Target, fetch_print};
+    // A printer with internal storage, printing again from its screen: the
+    // file is in a folder of its own, without the `*`s of the job's name.
+    let mut files = std::collections::HashMap::new();
+    files.insert(
+        "/model_store/Spinning_Snowman_NoAMS_(3MF_A1_Mini)_Snowman 1,3 and Head 1,2.gcode.3mf"
+            .to_string(),
+        sim_bambu::three_mf("PLA", "#FFFFFF", "Bambu PLA Basic @BBL X2D", "18.4"),
+    );
+    files.insert(
+        "/model_store/Zz newer.gcode.3mf".to_string(),
+        sim_bambu::three_mf("PETG", "#FF0000", "Bambu PETG HF @BBL X2D", "3"),
+    );
+    files.insert("/timelapse/video.mp4".to_string(), b"not a print".to_vec());
+    let sim = sim_bambu::start("01S00F", "12345678", files).await;
+    let target = Target {
+        host: "127.0.0.1".into(),
+        serial: "01S00F".into(),
+        access_code: "12345678".into(),
+        mqtt_port: sim.mqtt_port,
+        ftps_port: sim.ftps_port,
+        reach: rollcall::net::Reach::Anywhere,
+    };
+    let print = fetch_print(
+        rollcall::connect::tls::printer_config(),
+        &target,
+        "Spinning_Snowman*NoAMS*(3MF_A1_Mini)_Snowman 1,3 and Head 1,2",
+        Some("/data/Metadata/plate_5.gcode"),
+    )
+    .await
+    .unwrap()
+    .expect("found the print file");
+    assert_eq!(print.slots.len(), 1);
+    assert_eq!(print.slots[0].grams.to_string(), "18.4");
+}
+
+/// A Bambu Lab printer that shares no print file: the AMS's count of what
+/// its spools lost over the print is offered as an estimate of the grams,
+/// which the person still confirms, and the AMS's humidity is noted for the
+/// spools in it.
+#[tokio::test]
+async fn bambu_ams_estimates_grams_and_notes_humidity() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "P3C"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(
+            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01P00C",
+                    "secret": "12345678", "enabled": false}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The red spool is in the second AMS, slot 2: unit 1, tray 1, slot 5.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/5"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let sim = sim_bambu::start("01P00C", "12345678", Default::default()).await;
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01P00C".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+            reach: rollcall::net::Reach::Anywhere,
+        },
+        live.clone(),
+    ));
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    // What the AMS units hold, as the printer reports it: `remain` is the
+    // percent left of `tray_weight` grams, `humidity_raw` the percent of
+    // humidity, `humidity` its level (5 is dry).
+    let ams = |remain: i64, tray_now: &str| {
+        json!({"ams": [
+            {"id": "0", "humidity": "5", "temp": "24.0", "tray": [
+                {"id": "0", "remain": 60, "tray_type": "PLA", "tray_color": "FFFFFFFF",
+                 "tray_weight": "1000"}]},
+            {"id": "1", "humidity": "2", "humidity_raw": "41", "temp": "25.5", "tray": [
+                {"id": "1", "remain": remain, "tray_type": "PETG", "tray_color": "FF0000FF",
+                 "tray_weight": "1000"}]}
+        ], "tray_now": tray_now})
+    };
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "print_error": 0, "hms": [], "ams": ams(85, "255")}}),
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Bracket", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764600000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 40, "ams": ams(84, "5")}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100, "ams": ams(82, "5")}}));
+    let prints = || {
+        let app = app.clone();
+        async move { call(&app, Method::GET, "/prints", None).await.1 }
+    };
+    let mut list = Value::Null;
+    for _ in 0..150 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        list = prints().await;
+        if list.as_array().is_some_and(|l| l.len() == 1) {
+            break;
+        }
+    }
+    let bracket = &list[0];
+    assert_eq!(bracket["name"], "Bracket", "{list}");
+    let slot = &bracket["slots"][0];
+    assert!(slot["grams"].is_null());
+    assert_eq!(slot["status"], "pending");
+    assert_eq!(slot["spool_id"], red_id.as_str());
+    assert_eq!(slot["printer_slot"], 5);
+    assert_eq!(slot["printer_slot_label"], "AMS 2 · slot 2");
+    // 3% of a 1 kg spool. Nothing was taken off the spool for it.
+    assert_eq!(slot["estimated_grams"].as_f64(), Some(30.0), "{slot}");
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(900.0));
+
+    // The count settles a moment after the print: the estimate follows.
+    send(json!({"print": {"ams": ams(81, "255")}}));
+    let mut settled = Value::Null;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        settled = prints().await[0]["slots"][0].clone();
+        if settled["estimated_grams"].as_f64() == Some(40.0) {
+            break;
+        }
+    }
+    assert_eq!(settled["estimated_grams"].as_f64(), Some(40.0), "{settled}");
+    // The person confirms it (here, with another number): only then is the
+    // spool lighter.
+    let id = bracket["id"].as_str().unwrap();
+    let (status, done) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/1"),
+        Some(json!({"spool_id": red_id, "grams": 37.5})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["slots"][0]["status"], "logged");
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(862.5));
+
+    // The AMS the spool sits in reported its humidity in percent: noted
+    // once for the spool, however many reports came.
+    let (_, readings) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{red_id}/humidity"),
+        None,
+    )
+    .await;
+    assert_eq!(readings.as_array().unwrap().len(), 1, "{readings}");
+    assert_eq!(readings[0]["humidity_pct"].as_f64(), Some(41.0));
+    assert_eq!(readings[0]["temperature_c"].as_f64(), Some(25.5));
+    assert_eq!(readings[0]["note"], "From AMS 2");
+
+    // The printer's card: the trays by unit, the units' air, and a fault
+    // while the printer reports one.
+    send(json!({"print": {"print_error": 117473286,
+        "hms": [{"attr": 117448704, "code": 131073}]}}));
+    let mut faults = Vec::new();
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        faults = live.read().await.faults.clone();
+        if faults.len() == 2 {
+            break;
+        }
+    }
+    let codes: Vec<&str> = faults.iter().map(|f| f.code.as_str()).collect();
+    assert_eq!(codes, ["0700_8006", "HMS_0700_2000_0002_0001"]);
+    {
+        let l = live.read().await;
+        let tray = l.trays.iter().find(|t| t.slot == 5).unwrap();
+        assert_eq!((tray.unit, tray.position), (Some(1), Some(1)));
+        assert_eq!(tray.remain_pct, Some(81));
+        assert_eq!(l.ams.len(), 2);
+        assert_eq!(l.ams[0].humidity_level, Some(1));
+        assert_eq!(l.ams[1].humidity_pct, Some(41));
+        assert_eq!(l.ams[1].label, "AMS 2");
+    }
+    task.abort();
+}
+
+/// What a printer itself says is wrong (HMS messages, print errors) goes
+/// out through the `printer_error` event, once for each.
+#[tokio::test]
+async fn printer_faults_are_told_once_each() {
+    use rollcall::models::{Fault, LinkState, Live};
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    st.notify.watch_printers(st.printers.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": url })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X2D" })),
+    )
+    .await;
+    let pid = printer["id"].as_str().unwrap().to_string();
+    let printer_id: uuid::Uuid = pid.parse().unwrap();
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}/connection"),
+        Some(
+            json!({ "kind": "bambu", "host": "192.0.2.1", "serial": "01X", "secret": "12345678" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let fault = |code: &str| Fault {
+        code: code.into(),
+        text: format!("The printer stopped with error {code}."),
+    };
+    let pretend = |faults: Vec<Fault>| {
+        let printers = st.printers.clone();
+        let live = Live {
+            state: LinkState::Online,
+            print_state: Some("PAUSE".into()),
+            job: Some("Benchy".into()),
+            faults,
+            ..Default::default()
+        };
+        async move { printers.pretend(printer_id, live).await }
+    };
+    let messages = |got: &Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>| -> Vec<(String, String)> {
+        got.lock()
+            .unwrap()
+            .iter()
+            .map(|g| {
+                (
+                    g.1["event"].as_str().unwrap_or_default().to_string(),
+                    g.1["message"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect()
+    };
+    pretend(vec![]).await;
+    st.notify.scan(me).await.unwrap();
+    assert!(messages(&got).is_empty());
+
+    pretend(vec![fault("0700_8006")]).await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(
+        messages(&got),
+        [(
+            "printer_error".to_string(),
+            "X2D: The printer stopped with error 0700_8006. (on Benchy)".to_string()
+        )]
+    );
+    // A second fault is told by itself; the first isn't told again.
+    pretend(vec![fault("0700_8006"), fault("HMS_0300_0100_0001_0007")]).await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    let told = messages(&got);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[1].1.contains("HMS_0300_0100_0001_0007"), "{told:?}");
+    // Cleared, then back: that's a new fault.
+    pretend(vec![]).await;
+    st.notify.scan(me).await.unwrap();
+    pretend(vec![fault("0700_8006")]).await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(messages(&got).len(), 3);
+}

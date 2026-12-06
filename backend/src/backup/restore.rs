@@ -1,0 +1,499 @@
+//! Restoring a backup: unlocking and reading it, checking it in full, then
+//! putting the rows and files back.
+
+use super::{
+    BUSY, DATA_FILE, Data, FORMAT, Restored, TABLES, Table, VERSION, crypt, from_json,
+    photo_name_ok, saved_password, usable_secrets, write_secrets,
+};
+use crate::{
+    db::{Arg, Backend, Db, Kind, Tx, q},
+    error::{AppError, AppResult},
+};
+use anyhow::{Context, Result, anyhow, bail};
+use serde_json::Value;
+use std::{collections::HashSet, io::Read, path::Path};
+
+/// Replaces everything in the database, and the photos, with the backup at
+/// `path`. Everyone is signed out. The backup is checked in full first, and
+/// the rows go in as one transaction, so a bad file changes nothing.
+pub async fn restore(db: &Db, uploads: &Path, path: &Path) -> AppResult<Restored> {
+    restore_with(db, uploads, path, false).await
+}
+
+/// `restore`. A backup made with `SECRET_KEY` set holds the saved secrets
+/// encrypted: with a different key here (or none) the restore is refused
+/// before anything changes, unless `without_secrets`, which restores the
+/// rest and leaves the secrets to be entered again.
+pub async fn restore_with(
+    db: &Db,
+    uploads: &Path,
+    path: &Path,
+    without_secrets: bool,
+) -> AppResult<Restored> {
+    restore_opts(
+        db,
+        uploads,
+        path,
+        &RestoreOptions {
+            without_secrets,
+            password: None,
+        },
+    )
+    .await
+}
+
+/// How to restore: see [`restore_with`]. `password` opens a protected
+/// backup; without one, the saved backup password is tried.
+#[derive(Default)]
+pub struct RestoreOptions {
+    pub without_secrets: bool,
+    pub password: Option<String>,
+}
+
+/// The way into a backup file: nothing for a plain one, the key for a
+/// protected one, with the password that gave it.
+pub(crate) struct Unlocked {
+    key: Option<crypt::Key>,
+    password: Option<String>,
+}
+
+/// The error a protected backup that didn't open is refused with: a 409
+/// the page answers by asking for the password (`wrong` when one was
+/// given and isn't it).
+fn locked(e: crypt::Locked) -> AppError {
+    match e {
+        crypt::Locked::Damaged(_) => AppError::BadRequest(e.to_string()),
+        _ => AppError::Ask {
+            code: "backup_password",
+            message: e.to_string(),
+            data: serde_json::json!({ "wrong": e == crypt::Locked::WrongPassword }),
+        },
+    }
+}
+
+/// Opens the way into the backup at `path`: with `password` if one is
+/// given, else with the saved backup password. A protected backup neither
+/// opens is refused, asking for its password.
+pub(crate) async fn unlock(db: &Db, path: &Path, password: Option<&str>) -> AppResult<Unlocked> {
+    let given = password.filter(|p| !p.is_empty()).map(str::to_string);
+    // A saved password this server can't read is as good as none here.
+    let saved = match &given {
+        Some(_) => None,
+        None => saved_password(db).await.ok().flatten(),
+    };
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        if !crypt::is_protected(&path).map_err(anyhow::Error::from)? {
+            return Ok(Unlocked {
+                key: None,
+                password: None,
+            });
+        }
+        let was_given = given.is_some();
+        let Some(password) = given.or(saved) else {
+            return Err(locked(crypt::Locked::NeedsPassword));
+        };
+        match crypt::unlock(&path, &password) {
+            Ok(key) => Ok(Unlocked {
+                key: Some(key),
+                password: Some(password),
+            }),
+            // The saved password not fitting isn't a wrong answer of
+            // the person's: they haven't been asked yet.
+            Err(crypt::Locked::WrongPassword) if !was_given => {
+                Err(locked(crypt::Locked::NeedsPassword))
+            }
+            Err(e) => Err(locked(e)),
+        }
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+}
+
+/// [`restore_with`], with a password for a protected backup.
+pub async fn restore_opts(
+    db: &Db,
+    uploads: &Path,
+    path: &Path,
+    options: &RestoreOptions,
+) -> AppResult<Restored> {
+    let _busy = BUSY.lock().await;
+    let unlocked = unlock(db, path, options.password.as_deref()).await?;
+    // What this server protects its backups with now, to keep doing so.
+    let password_before = saved_password(db).await.ok().flatten();
+    let path = path.to_path_buf();
+    // A file that isn't a usable backup is the caller's mistake (400).
+    let invalid = |e: anyhow::Error| AppError::BadRequest(format!("{e:#}"));
+    let (data, path, unlocked) = tokio::task::spawn_blocking(move || {
+        read_data(&path, &unlocked).map(|d| (d, path, unlocked))
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+    .map_err(invalid)?;
+    let rows = check(&data).map_err(invalid)?;
+    let secrets = usable_secrets(&data, options.without_secrets)?;
+
+    let mut tx = db.begin().await?;
+    write_tables(&mut tx, &rows).await?;
+    write_secrets(&mut tx, &secrets).await?;
+
+    // The photo files go in before the commit, so the rows never name a file
+    // that isn't there. If the commit fails, the startup cleanup removes them.
+    let uploads_dir = uploads.to_path_buf();
+    let (photos, unlocked) = tokio::task::spawn_blocking(move || {
+        extract_photos(&path, &uploads_dir, &unlocked).map(|n| (n, unlocked))
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    tx.commit().await?;
+
+    // The backup's own saved password came back with its secrets, if it
+    // had one this server can read. Without that, backups stay protected:
+    // with the password this backup was opened with (so a new server
+    // protects its backups the same way), or else with the one this
+    // server had, so restoring a backup from before there was a password
+    // doesn't quietly turn protection off.
+    if let Some(password) = unlocked.password.as_ref().or(password_before.as_ref()) {
+        let kept = db
+            .run(
+                q("UPDATE app_settings SET backup_password = $1 WHERE backup_password IS NULL")
+                    .bind(crate::secrets::seal(password)),
+            )
+            .await;
+        if let Err(e) = kept {
+            tracing::warn!("restore: could not keep the backup password: {e}");
+        }
+    }
+    if let Err(e) = crate::repo::photos::remove_orphan_files(db, uploads).await {
+        tracing::warn!("restore: could not clean up old photo files: {e}");
+    }
+    if let Err(e) = crate::repo::library::remove_orphan_files(db, uploads).await {
+        tracing::warn!("restore: could not clean up old model files: {e}");
+    }
+    // A backup from before costs were kept with each print has none.
+    if let Err(e) = crate::repo::snapshots::backfill(db).await {
+        tracing::warn!("restore: could not record costs for older history: {e}");
+    }
+    let count = |t: &str| data.tables.get(t).map_or(0, Vec::len);
+    let restored = Restored {
+        created_at: data.created_at,
+        users: count("users"),
+        spools: count("spools"),
+        photos,
+    };
+    tracing::info!(
+        users = restored.users,
+        spools = restored.spools,
+        photos = restored.photos,
+        "restored the backup from {}",
+        data.created_at
+    );
+    Ok(restored)
+}
+
+/// The most a backup's data (every table, as JSON) unpacks to. It's read
+/// whole, so a ZIP made to unpack to more can't fill the memory.
+const MAX_DATA_BYTES: u64 = 512 * 1024 * 1024;
+
+/// A backup file as the zip reader reads it: as it is, or decrypted a
+/// chunk at a time.
+pub(super) enum Source {
+    Plain(std::fs::File),
+    Protected(Box<crypt::Reader<std::fs::File>>),
+}
+
+impl Read for Source {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(f) => f.read(buf),
+            Self::Protected(r) => r.read(buf),
+        }
+    }
+}
+
+impl std::io::Seek for Source {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        match self {
+            Self::Plain(f) => f.seek(to),
+            Self::Protected(r) => r.seek(to),
+        }
+    }
+}
+
+pub(super) fn open_zip(path: &Path, unlocked: &Unlocked) -> Result<zip::ZipArchive<Source>> {
+    let opening = || format!("opening {}", path.display());
+    let source = match &unlocked.key {
+        None => Source::Plain(std::fs::File::open(path).with_context(opening)?),
+        Some(key) => Source::Protected(Box::new(key.reader(path).with_context(opening)?)),
+    };
+    zip::ZipArchive::new(source).context("this isn't a Rollcall backup (not a zip file)")
+}
+
+pub(super) fn read_data(path: &Path, unlocked: &Unlocked) -> Result<Data> {
+    let mut zip = open_zip(path, unlocked)?;
+    let mut entry = zip
+        .by_name(DATA_FILE)
+        .map_err(|_| anyhow!("this isn't a Rollcall backup (no {DATA_FILE})"))?;
+    // What it unpacks to is counted: the size the ZIP gives is only its word.
+    let mut text = String::new();
+    (&mut entry)
+        .take(MAX_DATA_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_DATA_BYTES {
+        bail!(
+            "this backup's data is larger than Rollcall restores ({} MB)",
+            MAX_DATA_BYTES / 1024 / 1024
+        );
+    }
+    let data: Data = serde_json::from_str(&text).context("reading the backup's data")?;
+    if data.format != FORMAT {
+        bail!("this isn't a Rollcall backup");
+    }
+    if data.version > VERSION {
+        bail!("this backup is from a newer version of Rollcall; update Rollcall first");
+    }
+    Ok(data)
+}
+
+/// Tables that older versions backed up and this one no longer has (phone
+/// scanning). A backup that has them restores without them.
+const RETIRED: &[&str] = &["barcodes"];
+
+/// Each table's columns and rows, as values ready to insert.
+pub(super) type Rows = Vec<(&'static Table, Vec<&'static str>, Vec<Vec<Arg>>)>;
+
+/// Turns the backup into values, refusing tables or columns this version
+/// doesn't know. Columns the backup lacks get their defaults.
+pub(super) fn check(data: &Data) -> Result<Rows> {
+    for name in data.tables.keys() {
+        if !TABLES.iter().any(|t| t.name == name) && !RETIRED.contains(&name.as_str()) {
+            bail!(
+                "this backup has a table this version of Rollcall doesn't know ({name}); update Rollcall first"
+            );
+        }
+    }
+    let mut out = Vec::new();
+    for t in TABLES {
+        let rows = data
+            .tables
+            .get(t.name)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let mut present: HashSet<&str> = HashSet::new();
+        for row in rows {
+            for col in row.keys() {
+                let Some((c, _)) = t.columns.iter().find(|(c, _)| c == col) else {
+                    bail!(
+                        "this backup has a column this version of Rollcall doesn't know ({}.{col}); update Rollcall first",
+                        t.name
+                    );
+                };
+                present.insert(c);
+            }
+        }
+        let cols: Vec<(&'static str, Kind)> = t
+            .columns
+            .iter()
+            .filter(|(c, _)| present.contains(c))
+            .copied()
+            .collect();
+        let values = rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                cols.iter()
+                    .map(|(c, k)| {
+                        from_json(*k, row.get(*c).unwrap_or(&Value::Null))
+                            .with_context(|| format!("{} row {}, {c}", t.name, i + 1))
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        out.push((t, cols.iter().map(|(c, _)| *c).collect(), values));
+    }
+    let users = &out
+        .iter()
+        .find(|(t, ..)| t.name == "users")
+        .expect("users")
+        .2;
+    if users.is_empty() {
+        bail!("this backup has no accounts");
+    }
+    for row in data
+        .tables
+        .get("photos")
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let name = row.get("file_name").and_then(Value::as_str).unwrap_or("");
+        if !photo_name_ok(name) {
+            bail!("this backup has a photo with an unexpected file name ({name})");
+        }
+    }
+    let model_rows = data
+        .tables
+        .get("model_files")
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for row in model_rows {
+        let name = row.get("file_name").and_then(Value::as_str).unwrap_or("");
+        let ok = match row.get("source").and_then(Value::as_str) {
+            Some("upload") => photo_name_ok(name),
+            _ => crate::model_files::safe_relative(name).is_some(),
+        };
+        if !ok {
+            bail!("this backup has a model file with an unexpected name ({name})");
+        }
+    }
+    for row in data
+        .tables
+        .get("models")
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        if let Some(name) = row.get("thumbnail").and_then(Value::as_str)
+            && !photo_name_ok(name)
+        {
+            bail!("this backup has a model picture with an unexpected name ({name})");
+        }
+    }
+    Ok(out)
+}
+
+pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
+    let backend = tx.backend();
+    tx.run(q("DELETE FROM sessions")).await?;
+    for (t, ..) in rows.iter().rev() {
+        if t.name != "app_settings" {
+            tx.run(q(format!("DELETE FROM {}", t.name)))
+                .await
+                .with_context(|| format!("emptying {}", t.name))?;
+        }
+    }
+    for (t, cols, values) in rows {
+        if values.is_empty() {
+            continue;
+        }
+        let sql = if t.name == "app_settings" {
+            let sets: Vec<String> = cols
+                .iter()
+                .enumerate()
+                .map(|(i, c)| format!("{c} = ${}", i + 1))
+                .collect();
+            format!("UPDATE app_settings SET {}", sets.join(", "))
+        } else {
+            let marks: Vec<String> = (1..=cols.len()).map(|i| format!("${i}")).collect();
+            // PostgreSQL makes its own ids for weight events unless told not to.
+            let overriding = if backend == Backend::Postgres && t.name == "spool_weight_events" {
+                " OVERRIDING SYSTEM VALUE"
+            } else {
+                ""
+            };
+            format!(
+                "INSERT INTO {} ({}){overriding} VALUES ({})",
+                t.name,
+                cols.join(", "),
+                marks.join(", ")
+            )
+        };
+        for (i, row) in values.iter().enumerate() {
+            let mut query = q(sql.clone());
+            for v in row {
+                query = query.bind(v.clone());
+            }
+            tx.run(query)
+                .await
+                .with_context(|| format!("restoring {} row {}", t.name, i + 1))?;
+        }
+    }
+    if backend == Backend::Postgres {
+        tx.run(q(
+            "SELECT setval(pg_get_serial_sequence('spool_weight_events', 'id'), \
+             coalesce((SELECT max(id) FROM spool_weight_events), 0) + 1, false)",
+        ))
+        .await?;
+    }
+    settle_roles(tx, rows).await?;
+    Ok(())
+}
+
+/// A backup from before accounts had roles says only who is an admin, and
+/// its accounts would all come back as members: its admins get their role
+/// from `is_admin`, and everyone else is a member. Either way `is_admin`
+/// then says what the role says, as it does everywhere else. (API tokens
+/// from such a backup come back with full access, as they had.)
+async fn settle_roles(tx: &mut Tx, rows: &Rows) -> Result<()> {
+    let has_roles = rows
+        .iter()
+        .any(|(t, cols, _)| t.name == "users" && cols.contains(&"role"));
+    if !has_roles {
+        tx.run(q("UPDATE users SET role = 'admin' WHERE is_admin"))
+            .await
+            .context("giving the backup's admins their role")?;
+    }
+    tx.run(q("UPDATE users SET is_admin = $1 WHERE role = 'admin'").bind(true))
+        .await?;
+    tx.run(q("UPDATE users SET is_admin = $1 WHERE role <> 'admin'").bind(false))
+        .await?;
+    Ok(())
+}
+
+/// Writes the backup's photos into `uploads`. Returns how many.
+fn extract_photos(path: &Path, uploads: &Path, unlocked: &Unlocked) -> Result<usize> {
+    std::fs::create_dir_all(uploads)?;
+    let mut zip = open_zip(path, unlocked)?;
+    let mut n = 0;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i)?;
+        // A name that isn't valid text can't be one of ours.
+        let Ok(full) = entry.name() else { continue };
+        let (dir, name) = if let Some(n) = full.strip_prefix("photos/") {
+            (uploads.to_path_buf(), n.to_string())
+        } else if let Some(n) = full.strip_prefix("models/") {
+            (uploads.join("models"), n.to_string())
+        } else {
+            continue;
+        };
+        if !photo_name_ok(&name) || !entry.is_file() {
+            continue;
+        }
+        std::fs::create_dir_all(&dir)?;
+        let target = dir.join(&name);
+        let tmp = dir.join(format!(".{name}.restoring"));
+        let mut out = std::fs::File::create(&tmp)?;
+        std::io::copy(&mut entry, &mut out)?;
+        out.sync_all()?;
+        std::fs::rename(&tmp, &target)?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+
+    fn data(tables: &[&str]) -> Data {
+        Data {
+            format: "rollcall".into(),
+            version: 1,
+            created_at: Utc::now(),
+            database: "sqlite".into(),
+            tables: tables.iter().map(|t| (t.to_string(), Vec::new())).collect(),
+            secrets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn retired_tables_are_skipped() {
+        // These backups have no accounts, so both fail, but only the
+        // unknown table is refused for being unknown.
+        let unknown = |tables: &[&str]| match check(&data(tables)) {
+            Ok(_) => false,
+            Err(e) => e.to_string().contains("doesn't know"),
+        };
+        assert!(!unknown(&["spools", "barcodes"]));
+        assert!(unknown(&["spools", "mystery"]));
+    }
+}
