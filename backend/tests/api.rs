@@ -18600,3 +18600,40 @@ async fn an_octoprint_error_is_told_once() {
     st.notify.scan(me).await.unwrap();
     assert_eq!(errors(&got).len(), 2);
 }
+
+/// HueForge models one color, so a filament with several is left out of
+/// its file whatever the number, never written as its first color.
+#[tokio::test]
+async fn hueforge_leaves_out_filaments_of_several_colors() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut red = new_spool("Red", "#c8102e", 800.0);
+    red["filament"]["td_value"] = json!(1.2);
+    call(&app, Method::POST, "/spools", Some(red)).await;
+    for (name, colors) in [
+        ("Duo", json!(["#ff0000", "#0000ff"])),
+        (
+            "Rainbow",
+            json!(["#ff0000", "#00ff00", "#0000ff", "#ffff00"]),
+        ),
+    ] {
+        let mut spool = new_spool(name, "#ff0000", 800.0);
+        spool["filament"]["td_value"] = json!(2);
+        spool["filament"]["color_hexes"] = colors;
+        let (status, made) = call(&app, Method::POST, "/spools", Some(spool)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+
+    let req = Request::builder()
+        .uri("/filaments/hueforge.csv")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-skipped"], "2");
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let csv = String::from_utf8(bytes.to_vec()).unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 2, "{csv}");
+    assert!(lines[1].contains(",#C8102E,Red,1.2,"), "{csv}");
+}

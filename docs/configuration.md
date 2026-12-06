@@ -137,6 +137,15 @@ secrets:
 
 A newline at the end of the file is ignored.
 
+A secret's file holds a password or a key in plain text, so let only the accounts that need it read it. A Compose secret that comes from a file keeps that file's owner and permissions inside the container, and Rollcall reads it as the user it runs as: UID and GID 10001 in the image, or your [`PUID` and `PGID`](docker.md#-the-container). Give the file to that group and close it to everyone else:
+
+```bash
+sudo chgrp 10001 database_url.txt
+chmod 640 database_url.txt
+```
+
+The same goes for any other `NAME_FILE` setting, such as `SECRET_KEY_FILE`. A file that is `644` works too, but then every account on the host can read the password. One that Rollcall can't read stops it as it starts, with `reading DATABASE_URL_FILE` and `Permission denied` in the log; see [Troubleshooting](troubleshooting.md#-reading-database_url_file-and-permission-denied). Keep these files out of Git and out of backups that leave the machine unencrypted.
+
 ## 📚 The filament catalog
 
 **Search the community catalog** in **+ Add spool** searches two community databases, both under the MIT license:
