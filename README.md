@@ -40,7 +40,7 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 - **Paste a link**: Rollcall reads the product page (Shopify stores, schema.org data, Amazon pages, spec tables) and fills in the form. An optional AI step, a model on your own server or Claude, fills the gaps. See [Link parser](docs/link-parser.md).
 - **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), over 20,000 colors together.
 - **Order emails**: paste an order confirmation and add everything in it at once, with quantities and prices.
-- **Barcodes**: a USB or Bluetooth scanner, or a phone's camera, links a box's barcode to its filament once and finds it after that.
+- **Barcodes**: a USB or Bluetooth scanner, or a phone's camera. Scan a new box to add its spool, and the barcode is linked to that filament, so the next box of it is a scan and a save.
 - **Spreadsheets**: import and export your spools as CSV, and export a HueForge filament library.
 
 ### Labels and tags

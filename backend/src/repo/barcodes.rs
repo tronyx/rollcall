@@ -53,6 +53,9 @@ pub struct ScanResult {
     pub filament: Option<LinkedFilament>,
     /// Your spools of that filament that aren't used up, fullest first.
     pub spools: Vec<SpoolView>,
+    /// A spool of yours of that filament, used up ones included, that
+    /// **Add another** ("Buy again") starts from: your newest one.
+    pub restock_from: Option<Uuid>,
 }
 
 async fn linked(pool: &Db, me: Uuid, code: &str) -> AppResult<Option<LinkedFilament>> {
@@ -96,6 +99,12 @@ pub async fn lookup(pool: &Db, me: Uuid, raw: &str) -> AppResult<ScanResult> {
         }
     }
     let filament = linked(pool, me, &code).await?;
+    let restock_from = filament.as_ref().and_then(|f| {
+        all.iter()
+            .filter(|s| s.filament_id == f.id && s.owner_id == me)
+            .max_by_key(|s| s.created_at)
+            .map(|s| s.id)
+    });
     let mut of_it: Vec<SpoolView> = match &filament {
         Some(f) => all
             .into_iter()
@@ -115,6 +124,7 @@ pub async fn lookup(pool: &Db, me: Uuid, raw: &str) -> AppResult<ScanResult> {
         spool_id: by_label,
         filament,
         spools: of_it,
+        restock_from,
     })
 }
 

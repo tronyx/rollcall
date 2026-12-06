@@ -9,6 +9,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Added
 
 - **Settings › About Rollcall**, for every account: the version, the build's commit, the channel and its Docker tags, and links to the repository, changelog and documentation. Admins also see the newest release, when updates were last checked, a **Check for updates** button, how Rollcall is installed, the platform, the database and its version, and the versions of Rust, the main libraries and the web app's own (`GET /api/about`, `POST /api/update/check`).
+- Adding spools by barcode: scanning a barcode Rollcall doesn't know offers **Add a new spool**, which links the barcode to the new spool's filament when you save. Scanning a linked barcode offers **Add another**, which opens **Buy again** for that filament, even when none of it is left. The scan result has a new `restock_from` field.
 - The update check also looks up the newest release by version number, and the notice shows when a release is newer than this build.
 
 ### Changed

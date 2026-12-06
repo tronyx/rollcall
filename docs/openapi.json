@@ -6292,6 +6292,14 @@
               }
             ]
           },
+          "restock_from": {
+            "description": "A spool of yours of that filament, used up ones included, that\n**Add another** (\"Buy again\") starts from: your newest one.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "spool_id": {
             "description": "A spool you can see whose label code is this.",
             "format": "uuid",
@@ -6311,6 +6319,7 @@
         "required": [
           "code",
           "filament",
+          "restock_from",
           "spool_id",
           "spools"
         ],

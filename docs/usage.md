@@ -290,7 +290,9 @@ What happens:
 
 - A Rollcall QR label or a location's NFC link opens that spool or shows that location's spools.
 - A spool's **label code** opens that spool.
-- A barcode Rollcall doesn't know yet, such as the UPC or EAN on a box, asks which of your filaments it's on, once. After that, scanning it lists your spools of that filament that aren't used up, fullest first, so you can open one. **Unlink** forgets it. A 12-digit UPC and the same code read as a 13-digit EAN are the same barcode.
+- A barcode Rollcall doesn't know yet, such as the UPC or EAN on a box, offers two things. **Add a new spool** opens **Add spool**, and when you save, the barcode is linked to that spool's filament. Or pick which of your filaments it's on. Either way you do it once.
+- After that, scanning it lists your spools of that filament that aren't used up, fullest first, so you can open one. **Add another** opens [Buy again](#%EF%B8%8F-buying-a-filament-again) from your newest spool of that filament, used up or not, so a new box of the same filament takes a scan and a save. **Unlink** forgets the barcode.
+- A 12-digit UPC and the same code read as a 13-digit EAN are the same barcode.
 
 Codes are your own: each account links its own. Nothing is looked up online.
 

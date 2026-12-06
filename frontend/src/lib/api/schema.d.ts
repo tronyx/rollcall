@@ -4627,6 +4627,12 @@ export interface components {
             filament: components["schemas"]["LinkedFilament"] | null;
             /**
              * Format: uuid
+             * @description A spool of yours of that filament, used up ones included, that
+             *     **Add another** ("Buy again") starts from: your newest one.
+             */
+            restock_from: string | null;
+            /**
+             * Format: uuid
              * @description A spool you can see whose label code is this.
              */
             spool_id: string | null;
