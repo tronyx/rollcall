@@ -107,3 +107,38 @@ pub async fn delete_profile(pool: &Db, me: Uuid, name: &str) -> AppResult<()> {
     }
     Ok(())
 }
+
+/// How far apart two colors can be and still count as the same: a slicer's
+/// "Bambu Green" and the catalog's differ by a few steps at most, while
+/// neighbouring colors in a range (Bambu Green, Mistletoe Green) are further.
+const SAME_COLOR: i32 = 40;
+
+/// Whether two `#RRGGBB` colors are the same, give or take [`SAME_COLOR`].
+pub(crate) fn same_color(a: &str, b: &str) -> bool {
+    let rgb = |c: &str| -> Option<[i32; 3]> {
+        let h = crate::gcode::hex_color(c)?;
+        let v = |i: usize| i32::from_str_radix(&h[i..i + 2], 16).ok();
+        Some([v(1)?, v(3)?, v(5)?])
+    };
+    match (rgb(a), rgb(b)) {
+        (Some(a), Some(b)) => {
+            let d: i32 = a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum();
+            d <= SAME_COLOR * SAME_COLOR
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn same_color() {
+        use super::same_color;
+        assert!(same_color("#00AE42", "#00ae42"));
+        assert!(same_color("#00AE42", "#05B048FF"));
+        // Bambu Green and Mistletoe Green, black and charcoal: different.
+        assert!(!same_color("#00AE42", "#3F8E43"));
+        assert!(!same_color("#000000", "#3E3E3E"));
+        assert!(!same_color("#000000", ""));
+    }
+}
