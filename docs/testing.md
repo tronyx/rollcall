@@ -21,7 +21,7 @@ The API tests run on the database that `TEST_DATABASE_URL` names (or `DATABASE_U
 
 The user needs permission to create databases. The test databases are left behind, so use a throwaway server.
 
-- **API tests** (`backend/tests/api.rs`) call the real router: a spool's whole life (adding it, weight changes and undo, the dashboard numbers), search and filters, and validation errors.
+- **API tests** (`backend/tests/api/`) call the real router: a spool's whole life (adding it, weight changes and undo, the dashboard numbers), search and filters, and validation errors. They are one test program, `api`, with a module for each area (`spools.rs`, `prints.rs`, `printers.rs`, `backups.rs`, `auth.rs` and so on) and the helpers they share in `main.rs`. A new test goes next to related tests in the module for its area; `cargo test --test api <name>` runs the ones whose name matches.
 - **Parser tests** run the link parser on saved product pages in `backend/tests/fixtures/`. They never use the network, so a store changing its page can't break the build.
 - **Unit tests** next to the code cover the color and brand tables, the title and text patterns, and the safety check for private addresses.
 

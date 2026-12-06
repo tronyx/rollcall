@@ -120,7 +120,9 @@ rollcall/
 │   │       └── sites/           # amazon.rs, shopify.rs, spec_table.rs
 │   ├── examples/parse_file.rs   # run the parser on a saved page
 │   └── tests/
-│       ├── api.rs               # end-to-end API tests, on the database TEST_DATABASE_URL names
+│       ├── api/                 # end-to-end API tests, on the database TEST_DATABASE_URL names: one test program
+│       │   ├── main.rs          # the helpers every area shares: a fresh database, the signed-in app, `call`, stand-in servers
+│       │   └── *.rs             # one module per area: spools, filaments, prints, printers, auth, sharing, backups, ...
 │       └── fixtures/            # saved pages for scraper tests (no live network in CI)
 ├── frontend/
 │   ├── package.json             # #lib/* subpath import for src/lib
