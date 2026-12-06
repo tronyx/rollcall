@@ -23,8 +23,10 @@ use tokio::{
 };
 use tokio_rustls::client::TlsStream;
 
-/// The biggest file fetched; a print's 3MF is usually a few megabytes.
-const MAX_FILE: usize = 512 * 1024 * 1024;
+/// The biggest file fetched; a print's 3MF is usually a few megabytes. It's
+/// held in memory while it's read, so this is also what one download can
+/// take (see `bambu::fetch_print` for how many run at once).
+const MAX_FILE: usize = 256 * 1024 * 1024;
 const STEP: Duration = Duration::from_secs(20);
 
 pub struct Ftps {

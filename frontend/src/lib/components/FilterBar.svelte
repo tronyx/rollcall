@@ -11,6 +11,7 @@
 		type ColorFamily,
 		type SpoolSort
 	} from '#lib/util/spoolList.ts';
+	import { FINISHES } from '#lib/util/finish.ts';
 
 	let {
 		filter = $bindable(),
@@ -64,6 +65,7 @@
 			filter.brand_id,
 			filter.location_id,
 			filter.color,
+			filter.finish,
 			filter.fields
 		].filter(Boolean).length
 	);
@@ -118,7 +120,7 @@
 	{/if}
 	<div
 		id="spool-filters"
-		class="grid-cols-2 gap-2 sm:grid sm:grid-cols-5 {open ? 'grid' : 'hidden'}"
+		class="grid-cols-2 gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-6 {open ? 'grid' : 'hidden'}"
 	>
 		<select bind:value={filter.material_family} class={field} aria-label="Material">
 			<option value={undefined}>All materials</option>
@@ -141,6 +143,10 @@
 			class={field}
 			aria-label="Color"
 		/>
+		<select bind:value={filter.finish} class={field} aria-label="Finish">
+			<option value={undefined}>All finishes</option>
+			{#each FINISHES as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
+		</select>
 		<select bind:value={sort} class={field} aria-label="Sort by">
 			{#each SORTS as o (o.value)}<option value={o.value}>Sort: {o.label}</option>{/each}
 		</select>

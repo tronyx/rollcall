@@ -113,6 +113,13 @@ fn quiet(topic: &str) -> bool {
     matches!(topic, "" | "auth" | "events" | "mcp")
 }
 
+/// Topics whose changes can end a share: a location or its shares, an
+/// account an admin deletes, a restore. Only these need to know who could
+/// see things before the change as well as after it.
+fn ends_shares(topic: &str) -> bool {
+    matches!(topic, "locations" | "admin" | "backups")
+}
+
 /// The id a tab sent, if it looks like one.
 fn client_id(headers: &HeaderMap) -> Option<String> {
     let id = headers.get(CLIENT_HEADER)?.to_str().ok()?;
@@ -161,8 +168,13 @@ pub async fn announce(State(state): State<AppState>, req: Request, next: Next) -
     };
     let client = client_id(req.headers());
     // Who could see it before, too: a share that this change removes still
-    // needs the other account to reload.
-    let before = audience(&state.pool, me).await.unwrap_or_default();
+    // needs the other account to reload. Nothing else changes who sees
+    // what, so other requests ask once, afterwards.
+    let before = if ends_shares(&topic) {
+        audience(&state.pool, me).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
 
     let res = next.run(req).await;
     if res.status().is_success() {

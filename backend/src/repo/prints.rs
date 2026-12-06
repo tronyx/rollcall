@@ -3,8 +3,8 @@ use crate::{
     error::{AppError, AppResult},
     gcode::SlicedPrint,
     models::{
-        AssignSlot, Print, PrintFilter, PrintOutcome, PrintSlot, PrintSlotStatus, PrintSpool,
-        SlicerProfile, SpoolStatus, WeightAdjustment, WeightEventKind,
+        AssignSlot, ByHandPrint, Measured, Print, PrintFilter, PrintOutcome, PrintSlot,
+        PrintSlotStatus, PrintSpool, SlicerProfile, SpoolStatus, WeightAdjustment, WeightEventKind,
     },
     repo::spools,
 };
@@ -44,6 +44,7 @@ pub async fn create(
         PrintOutcome::Success,
         "Logged from the slicer",
         !printed,
+        None,
     )
     .await?;
     if created.1 && !printed {
@@ -57,13 +58,23 @@ pub async fn create(
                     .bind(created.0.id),
             )
             .await?;
-        let older = waiting.into_iter().filter_map(|(id, n)| {
-            (n.to_lowercase() == name.to_lowercase() || (temp_name(&n) && temp_name(name)))
-                .then_some(id)
-        });
-        for id in older {
-            pool.run(q("DELETE FROM prints WHERE id = $1").bind(id))
-                .await?;
+        let older: Vec<Uuid> = waiting
+            .into_iter()
+            .filter_map(|(id, n)| {
+                (n.to_lowercase() == name.to_lowercase() || (temp_name(&n) && temp_name(name)))
+                    .then_some(id)
+            })
+            .collect();
+        if !older.is_empty() {
+            let marks: Vec<String> = (1..=older.len()).map(|i| format!("${i}")).collect();
+            let mut delete = q(format!(
+                "DELETE FROM prints WHERE id IN ({})",
+                marks.join(", ")
+            ));
+            for id in older {
+                delete = delete.bind(id);
+            }
+            pool.run(delete).await?;
         }
     }
     Ok(created)
@@ -169,18 +180,23 @@ pub async fn printed(
         Some((printer_id, _)) => super::connections::job_seconds(pool, printer_id).await?,
         None => None,
     };
+    // It finished now. A printer that Rollcall saw start it says when that
+    // was; marked printed by hand, the start isn't known. When the slice
+    // was made (`created_at`) stays as it is.
+    let finished_at = now();
+    let started_at = seconds.map(|s| finished_at - chrono::Duration::seconds(s));
     // Only one caller gets to confirm it: a printer's report and a tap on
     // Printed it at the same moment mustn't both take the filament.
     let confirmed = pool
         .run(
             q(r#"
-        UPDATE prints SET awaiting_print = false, created_at = $2,
+        UPDATE prints SET awaiting_print = false, finished_at = $2, started_at = $7,
                printer_id = coalesce($3, printer_id), fingerprint = coalesce($4, fingerprint),
                outcome = $5, duration_s = coalesce($6, duration_s)
         WHERE id = $1 AND awaiting_print
         "#)
             .bind(id)
-            .bind(now())
+            .bind(finished_at)
             .bind(printer.map(|(p, _)| p))
             .bind(printer.map(|(p, job)| format!("printer:{p}:{job}")))
             .bind(if finished {
@@ -188,7 +204,8 @@ pub async fn printed(
             } else {
                 PrintOutcome::Failed
             })
-            .bind(seconds.and_then(|d| i32::try_from(d).ok())),
+            .bind(seconds.and_then(|d| i32::try_from(d).ok()))
+            .bind(started_at),
         )
         .await?;
     if confirmed == 0 {
@@ -240,7 +257,7 @@ async fn log_known_slots(
         if let Some(spool_id) = spool {
             // A spool that's gone or no longer yours leaves the slot waiting,
             // and a slot someone logged or skipped by hand just now is theirs.
-            match log_slot(pool, me, id, slot, spool_id, note).await {
+            match log_slot(pool, me, id, slot, spool_id, Taking::measured(note)).await {
                 Ok(_) => {}
                 Err(AppError::NotFound(_) | AppError::Forbidden(_) | AppError::Conflict(_)) => {}
                 Err(e) => return Err(e),
@@ -275,10 +292,12 @@ pub async fn create_from_printer(
     // How long it really ran beats the slicer's estimate, unless a finished
     // print took under half of it: Rollcall only saw it partway through.
     let mut sliced = sliced.clone();
+    let mut ran = None;
     if let Some(s) = super::connections::job_seconds(pool, printer_id).await?
         && !(finished && sliced.duration_s.is_some_and(|e| s * 2 < e))
     {
         sliced.duration_s = Some(s);
+        ran = Some(s);
     }
     let created = insert(
         pool,
@@ -291,6 +310,7 @@ pub async fn create_from_printer(
         outcome,
         "Logged from the printer",
         false,
+        ran,
     )
     .await?;
     if created.1 {
@@ -323,35 +343,49 @@ async fn insert(
     outcome: PrintOutcome,
     note: &str,
     awaiting: bool,
+    // How long a printer was seen running it, when it was.
+    ran_s: Option<i64>,
 ) -> AppResult<(Print, bool)> {
     if sliced.slots.is_empty() {
         return Err(AppError::BadRequest(
             "no filament use found; send G-code from OrcaSlicer or Bambu Studio".into(),
         ));
     }
-    let existing: Option<Uuid> = pool
+    let mut tx = pool.begin().await?;
+    // One at a time for each account: the same upload arriving twice at
+    // the same moment (a slicer script run twice, a retry) would otherwise
+    // find no earlier copy both times, and be logged twice.
+    super::settings::lock_account(&mut tx, me).await?;
+    let at = now();
+    let existing: Option<Uuid> = tx
         .scalar_opt(
-            q(r#"
-        SELECT id FROM prints
-        WHERE owner_id = $3 AND fingerprint = $1 AND created_at > $2
-        ORDER BY created_at DESC LIMIT 1
-        "#)
+            q(format!(
+                "SELECT id FROM prints p \
+                 WHERE p.owner_id = $3 AND p.fingerprint = $1 AND {PRINTED_AT} > $2 \
+                 ORDER BY {PRINTED_AT} DESC LIMIT 1"
+            ))
             .bind(&fingerprint)
-            .bind(now() - chrono::Duration::minutes(DUPLICATE_MINUTES))
+            .bind(at - chrono::Duration::minutes(DUPLICATE_MINUTES))
             .bind(me),
         )
         .await?;
     if let Some(id) = existing {
+        drop(tx);
         return Ok((get(pool, me, id).await?, false));
     }
 
-    let mut tx = pool.begin().await?;
     let id = new_id();
+    // A print that isn't waiting to be printed finished now.
+    let finished_at = (!awaiting).then_some(at);
+    let started_at = finished_at
+        .zip(ran_s)
+        .map(|(end, s)| end - chrono::Duration::seconds(s));
     tx.run(
         q(r#"
         INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at,
-                            printer_id, outcome, duration_s, awaiting_print)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                            printer_id, outcome, duration_s, awaiting_print, started_at,
+                            finished_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         "#)
         .bind(id)
         .bind(name)
@@ -359,11 +393,13 @@ async fn insert(
         .bind(&sliced.printer)
         .bind(&fingerprint)
         .bind(me)
-        .bind(now())
+        .bind(at)
         .bind(printer_id)
         .bind(outcome)
         .bind(sliced.duration_s.and_then(|d| i32::try_from(d).ok()))
-        .bind(awaiting),
+        .bind(awaiting)
+        .bind(started_at)
+        .bind(finished_at),
     )
     .await?;
     for s in &sliced.slots {
@@ -431,6 +467,7 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
         PrintOutcome::Success,
         "Printed again",
         false,
+        None,
     )
     .await?;
     pool.run(
@@ -442,6 +479,12 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
     .await?;
     get(pool, me, new.id).await
 }
+
+/// When a print was printed, for putting prints in order and telling
+/// recent ones: when it finished, or for a slice still waiting (and a
+/// record from a backup made before prints had a finish time) when it was
+/// made. For the `prints` table as `p`.
+pub(crate) const PRINTED_AT: &str = "coalesce(p.finished_at, p.created_at)";
 
 fn fingerprint(name: &str, p: &SlicedPrint) -> String {
     let slots: Vec<String> = p
@@ -592,6 +635,27 @@ fn changed() -> AppError {
     )
 }
 
+/// How a slot's grams come off its spool: the note for the weight history,
+/// who measured them, and whether to ask before the spool is used up (see
+/// `WeightAdjustment::allow_empty`).
+#[derive(Clone, Copy)]
+struct Taking<'a> {
+    note: &'a str,
+    measured: Measured,
+    allow_empty: Option<bool>,
+}
+
+impl<'a> Taking<'a> {
+    /// Grams a slicer or printer gave, taken as they are.
+    fn measured(note: &'a str) -> Self {
+        Self {
+            note,
+            measured: Measured::BySlicer,
+            allow_empty: None,
+        }
+    }
+}
+
 /// Deducts a pending slot's grams from the spool. The slot is claimed and
 /// the spool's weight changed in one transaction: of two requests for the
 /// same slot at the same moment, one takes the filament and the other is
@@ -602,7 +666,7 @@ async fn log_slot(
     print_id: Uuid,
     slot: i16,
     spool_id: Uuid,
-    note: &str,
+    taking: Taking<'_>,
 ) -> AppResult<spools::WeightChange> {
     // Checked here for a quick, plain answer; the claim below is what holds.
     let row = slot_row(pool, print_id, slot).await?;
@@ -649,8 +713,10 @@ async fn log_slot(
             delta_g: Some(-grams),
             gross_reading_g: None,
             print_name: Some(row.print_name),
-            note: Some(note.into()),
+            note: Some(taking.note.into()),
             undoes: None,
+            allow_empty: taking.allow_empty,
+            measured: taking.measured,
         },
     )
     .await?;
@@ -685,7 +751,11 @@ pub async fn assign(
     }
     match (body.spool_id, body.skip) {
         (Some(spool_id), false) => {
-            log_slot(pool, me, print_id, slot, spool_id, "Logged from the slicer").await?;
+            let taking = Taking {
+                allow_empty: body.allow_empty,
+                ..Taking::measured("Logged from the slicer")
+            };
+            log_slot(pool, me, print_id, slot, spool_id, taking).await?;
             if body.remember.unwrap_or(true) {
                 remember_preset(pool, me, print_id, slot, spool_id).await?;
             }
@@ -837,10 +907,11 @@ pub async fn create_needing_grams(
     // last day is this print too.
     let recent: Vec<String> = pool
         .column(
-            q(
-                "SELECT name FROM prints WHERE owner_id = $1 AND printer_id IS NULL \
-               AND NOT awaiting_print AND fingerprint NOT LIKE 'by-hand:%' AND created_at > $2",
-            )
+            q(format!(
+                "SELECT p.name FROM prints p WHERE p.owner_id = $1 AND p.printer_id IS NULL \
+                 AND NOT p.awaiting_print AND p.fingerprint NOT LIKE 'by-hand:%' \
+                 AND {PRINTED_AT} > $2"
+            ))
             .bind(me)
             .bind(now() - chrono::Duration::hours(24)),
         )
@@ -854,26 +925,28 @@ pub async fn create_needing_grams(
         trays.to_vec()
     };
     let seconds = super::connections::job_seconds(pool, printer_id).await?;
+    let at = now();
     let mut tx = pool.begin().await?;
     let id = new_id();
     tx.run(
         q(r#"
         INSERT INTO prints (id, name, fingerprint, owner_id, created_at, printer_id, outcome,
-                            duration_s)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                            duration_s, started_at, finished_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $5)
         "#)
         .bind(id)
         .bind(name)
         .bind(&fingerprint)
         .bind(me)
-        .bind(now())
+        .bind(at)
         .bind(printer_id)
         .bind(if finished {
             PrintOutcome::Success
         } else {
             PrintOutcome::Failed
         })
-        .bind(seconds.and_then(|d| i32::try_from(d).ok())),
+        .bind(seconds.and_then(|d| i32::try_from(d).ok()))
+        .bind(seconds.map(|s| at - chrono::Duration::seconds(s))),
     )
     .await?;
     for (i, t) in trays.iter().enumerate() {
@@ -969,6 +1042,8 @@ async fn undo_slot(
                 print_name: None,
                 note: Some(format!("Undo print: {}", row.print_name)),
                 undoes: row.weight_event_id,
+                allow_empty: None,
+                measured: Measured::BySlicer,
             },
         )
         .await?;
@@ -1024,8 +1099,8 @@ pub async fn log_by_hand(
     let mut tx = pool.begin().await?;
     tx.run(
         q(r#"
-        INSERT INTO prints (id, name, fingerprint, owner_id, created_at)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO prints (id, name, fingerprint, owner_id, created_at, finished_at)
+        VALUES ($1, $2, $3, $4, $5, $5)
         "#)
         .bind(id)
         .bind(name)
@@ -1046,8 +1121,12 @@ pub async fn log_by_hand(
     )
     .await?;
     tx.commit().await?;
-    let note = body.note.as_deref().unwrap_or("Logged by hand");
-    match log_slot(pool, me, id, 1, spool_id, note).await {
+    let taking = Taking {
+        note: body.note.as_deref().unwrap_or("Logged by hand"),
+        measured: Measured::ByHand,
+        allow_empty: body.allow_empty,
+    };
+    match log_slot(pool, me, id, 1, spool_id, taking).await {
         Ok(change) => Ok(change),
         Err(e) => {
             pool.run(q("DELETE FROM prints WHERE id = $1").bind(id))
@@ -1057,8 +1136,135 @@ pub async fn log_by_hand(
     }
 }
 
+/// Logs a print of several filaments by hand, each taken from its own
+/// spool, as one print. All or nothing: the print, its filaments and every
+/// spool's weight change in one transaction, so a spool that can't give
+/// (gone, view only, or one that would be used up when the request asks
+/// first) leaves all of them as they were.
+pub async fn log_several_by_hand(pool: &Db, me: Uuid, body: &ByHandPrint) -> AppResult<Print> {
+    if body.filaments.is_empty() || body.filaments.len() > MAX_SLOTS as usize {
+        return Err(AppError::BadRequest(format!(
+            "A print has between 1 and {MAX_SLOTS} filaments."
+        )));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::with_capacity(body.filaments.len());
+    for f in &body.filaments {
+        // Weights are kept to 0.01 g.
+        let grams = f.grams.round_dp(2);
+        if grams <= Decimal::ZERO {
+            return Err(AppError::BadRequest(
+                "Each filament needs the grams it used, more than 0.".into(),
+            ));
+        }
+        if !seen.insert(f.spool_id) {
+            return Err(AppError::BadRequest(
+                "Pick each spool once; add its grams together.".into(),
+            ));
+        }
+        spools::require_edit(pool, me, f.spool_id).await?;
+        let spool = spools::get_spool(pool, me, f.spool_id).await?;
+        rows.push((f.spool_id, grams, spool.material_code, spool.color_hex));
+    }
+    let name: String = body
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or("Untitled print")
+        .chars()
+        .take(200)
+        .collect();
+
+    let id = new_id();
+    let mut tx = pool.begin().await?;
+    // Every spool's row first, in one order whatever order they were given
+    // in, then the slots: see `spools::lock`.
+    let mut order: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+    order.sort();
+    for spool_id in order {
+        spools::lock(&mut tx, spool_id).await?;
+    }
+    tx.run(
+        q(r#"
+        INSERT INTO prints (id, name, fingerprint, owner_id, created_at)
+        VALUES ($1, $2, $3, $4, $5)
+        "#)
+        .bind(id)
+        .bind(&name)
+        .bind(format!("{BY_HAND}{id}"))
+        .bind(me)
+        .bind(now()),
+    )
+    .await?;
+    for (i, (spool_id, grams, material, color)) in rows.into_iter().enumerate() {
+        let slot = (i + 1) as i16;
+        tx.run(
+            q(r#"
+            INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, status, spool_id)
+            VALUES ($1, $2, $3, $4, $5, 'logged', $6)
+            "#)
+            .bind(id)
+            .bind(slot)
+            .bind(grams)
+            .bind(material)
+            .bind(color)
+            .bind(spool_id),
+        )
+        .await?;
+        let event = spools::adjust_weight_in(
+            &mut tx,
+            spool_id,
+            WeightAdjustment {
+                kind: WeightEventKind::Print,
+                delta_g: Some(-grams),
+                gross_reading_g: None,
+                print_name: Some(name.clone()),
+                note: Some("Logged by hand".into()),
+                undoes: None,
+                allow_empty: body.allow_empty,
+                measured: Measured::ByHand,
+            },
+        )
+        .await
+        .map_err(|e| which_spool(e, spool_id))?;
+        tx.run(
+            q("UPDATE print_slots SET weight_event_id = $3 WHERE print_id = $1 AND slot = $2")
+                .bind(id)
+                .bind(slot)
+                .bind(event.id),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    get(pool, me, id).await
+}
+
+/// Says which spool a refusal is about, for a print of several.
+fn which_spool(e: AppError, spool_id: Uuid) -> AppError {
+    match e {
+        AppError::Ask {
+            code,
+            message,
+            mut data,
+        } => {
+            if let Some(d) = data.as_object_mut() {
+                d.insert("spool_id".into(), serde_json::json!(spool_id));
+            }
+            AppError::Ask {
+                code,
+                message,
+                data,
+            }
+        }
+        other => other,
+    }
+}
+
 /// Undoes a weight event that a print logged: a print logged by hand is
-/// removed, and a slicer's or printer's goes back to waiting for a spool.
+/// removed (one of several filaments logged by hand goes back to waiting
+/// on the Prints page), and a slicer's or printer's goes back to waiting
+/// for a spool.
 /// `None` when no print of yours logged that event on that spool.
 pub async fn undo_event(
     pool: &Db,
@@ -1100,7 +1306,12 @@ pub async fn undo_event(
         }
         return Ok(None);
     };
-    let by_hand = fingerprint.starts_with(BY_HAND);
+    // A print logged by hand with one filament is only that filament; with
+    // several, the others stay logged, so the print stays too.
+    let filaments: i64 = pool
+        .scalar(q("SELECT count(*) FROM print_slots WHERE print_id = $1").bind(print_id))
+        .await?;
+    let by_hand = fingerprint.starts_with(BY_HAND) && filaments <= 1;
     let change = match undo_slot(pool, me, print_id, slot, by_hand).await {
         // Another undo removed the print between finding it and here.
         Err(AppError::NotFound("print slot")) => return Err(already_undone()),
@@ -1221,6 +1432,8 @@ struct PrintRow {
     slicer: Option<String>,
     printer_preset: Option<String>,
     created_at: chrono::DateTime<chrono::Utc>,
+    started_at: Option<chrono::DateTime<chrono::Utc>>,
+    finished_at: Option<chrono::DateTime<chrono::Utc>>,
     printer_id: Option<Uuid>,
     printer_name: Option<String>,
     project_id: Option<Uuid>,
@@ -1272,8 +1485,10 @@ async fn load(
 ) -> AppResult<Vec<Print>> {
     let prints: Vec<PrintRow> = pool
         .all(
-            q(r#"
-        SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.printer_id,
+            q(format!(
+                r#"
+        SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.started_at,
+               p.finished_at, p.printer_id,
                pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
                md.name AS model_name, p.outcome, p.duration_s, pr.power_w, p.awaiting_print
         FROM prints p
@@ -1286,9 +1501,10 @@ async fn load(
           AND (NOT $2 OR (NOT p.awaiting_print
                           AND EXISTS (SELECT 1 FROM print_slots ps
                                       WHERE ps.print_id = p.id AND ps.status = 'pending')))
-        ORDER BY p.created_at DESC, p.id DESC
+        ORDER BY {PRINTED_AT} DESC, p.id DESC
         LIMIT $3
-        "#)
+        "#
+            ))
             .bind(id)
             .bind(pending)
             .bind(limit)
@@ -1380,6 +1596,8 @@ async fn load(
             slicer: p.slicer,
             printer_preset: p.printer_preset,
             created_at: p.created_at,
+            started_at: p.started_at,
+            finished_at: p.finished_at,
             awaiting_print: p.awaiting_print,
             printer_id: p.printer_id,
             printer_name: p.printer_name,

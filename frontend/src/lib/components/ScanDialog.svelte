@@ -121,7 +121,7 @@
 			{#if result.filament}
 				{@const f = result.filament}
 				<div class="flex items-center gap-3">
-					<ColorSwatch hex={f.color_hex} size="sm" label={f.color_name} />
+					<ColorSwatch of={f} size="sm" label={f.color_name} />
 					<p class="min-w-0 flex-1 font-medium">{name(f)}</p>
 					<button
 						type="button"

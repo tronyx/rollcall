@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { BackupFile, BackupSettings, Restored } from '#lib/api/types.ts';
 	import { session } from '#lib/state/session.svelte.ts';
@@ -101,14 +102,34 @@
 		window.location.assign(`${resolve('/login')}?restored=${when}`);
 	}
 
-	const restore = (name: string) =>
-		run('restore', async () => restored(await api.restoreBackup(name)), 'Could not restore.');
+	// A backup whose saved secrets this server's SECRET_KEY can't read: the
+	// one refused, so it can be restored without them.
+	let lockedOut = $state<string | null>(null);
 
-	const restoreFile = () =>
+	async function restoring(what: string, action: () => Promise<Restored>) {
+		lockedOut = null;
+		try {
+			restored(await action());
+		} catch (e) {
+			if (e instanceof ApiError && e.status === 409 && e.message.includes('SECRET_KEY'))
+				lockedOut = what;
+			throw e;
+		}
+	}
+
+	const restore = (name: string, withoutSecrets = false) =>
+		run(
+			'restore',
+			() => restoring(name, () => api.restoreBackup(name, withoutSecrets)),
+			'Could not restore.'
+		);
+
+	const restoreFile = (withoutSecrets = false) =>
 		run(
 			'restore',
 			async () => {
-				if (upload) restored(await api.restoreUpload(upload));
+				const file = upload;
+				if (file) await restoring('upload', () => api.restoreUpload(file, withoutSecrets));
 			},
 			'Could not restore that file.'
 		);
@@ -140,7 +161,8 @@
 </div>
 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
 	A backup holds every account, spool, setting and photo. It restores on any database Rollcall
-	supports, so it's also how you move to another one.
+	supports, so it's also how you move to another one. Saved passwords and tokens are in it only when
+	the server has a <code>SECRET_KEY</code>, and then encrypted: restoring needs the same key.
 </p>
 
 {#if settings}
@@ -182,12 +204,32 @@
 		Saved on the server in <code class="break-all">{folder}</code>.
 		{#if settings.last_backup_at}The last one was made {dateTime(settings.last_backup_at)}.{/if}
 	</p>
+	{#if settings.last_error}
+		<Notice kind="warning" class="mt-2">
+			The automatic backup has been failing{settings.last_error_at
+				? ` since ${dateTime(settings.last_error_at)}`
+				: ''}: {settings.last_error}
+		</Notice>
+	{/if}
 {/if}
 
 {#if notice}<p class="mt-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">
 		{notice}
 	</p>{/if}
 {#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
+{#if lockedOut}
+	<div class="mt-2 flex flex-wrap items-center gap-2">
+		<button
+			type="button"
+			disabled={busy}
+			class={danger}
+			onclick={() => (lockedOut === 'upload' ? restoreFile(true) : restore(lockedOut!, true))}
+		>
+			{working === 'restore' ? 'Restoring…' : 'Restore without the saved secrets'}
+		</button>
+		<button type="button" class={button} onclick={() => (lockedOut = null)}>Cancel</button>
+	</div>
+{/if}
 
 {#if settings}
 	{#if backups.length}
@@ -280,7 +322,7 @@
 				<span class={warning}>
 					Replace everything with {upload.name}? Everyone is signed out.
 				</span>
-				<button type="button" disabled={busy} class={danger} onclick={restoreFile}>
+				<button type="button" disabled={busy} class={danger} onclick={() => restoreFile()}>
 					{working === 'restore' ? 'Restoring…' : 'Restore'}
 				</button>
 				<button

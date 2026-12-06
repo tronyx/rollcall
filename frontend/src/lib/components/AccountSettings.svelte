@@ -1,16 +1,24 @@
 <script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
 	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
 	import { copyText } from '#lib/util/clipboard.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { ApiToken, NewApiToken } from '#lib/api/types.ts';
+	import type { ApiToken, NewApiToken, StorageUse } from '#lib/api/types.ts';
 	import { session } from '#lib/state/session.svelte.ts';
-	import { dateTime } from '#lib/util/format.ts';
+	import { dateTime, storageSize } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
 
 	let tokens = $state<ApiToken[]>([]);
+	// What this account's photos and model files take, when it could be read.
+	let storage = $state<StorageUse | null>(null);
+	const storagePct = $derived(
+		storage?.quota_bytes
+			? Math.min(100, Math.round((storage.used_bytes / storage.quota_bytes) * 100))
+			: null
+	);
 	let tokenName = $state('');
 	let created = $state<NewApiToken | null>(null);
 	let copied = $state<'yes' | 'no' | null>(null);
@@ -26,6 +34,11 @@
 	const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
 	onMount(async () => {
+		// Only for showing: the page works without it.
+		api
+			.storage()
+			.then((s) => (storage = s))
+			.catch(() => {});
 		try {
 			tokens = await api.tokens();
 		} catch (e) {
@@ -109,6 +122,39 @@
 <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
 	Signed in as <strong>{session.user?.username}</strong>{session.user?.is_admin ? ' (admin)' : ''}.
 </p>
+{#if storage}
+	<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+		{#if storage.quota_bytes != null}
+			Your photos and uploaded model files take
+			<strong>{storageSize(storage.used_bytes)}</strong> of the
+			{storageSize(storage.quota_bytes)} each account has on this server.
+		{:else}
+			Your photos and uploaded model files take
+			<strong>{storageSize(storage.used_bytes)}</strong>.
+		{/if}
+	</p>
+	{#if storagePct != null}
+		<div
+			class="mt-2 h-2 max-w-sm overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
+			role="progressbar"
+			aria-label="Storage used"
+			aria-valuemin="0"
+			aria-valuemax="100"
+			aria-valuenow={storagePct}
+		>
+			<div
+				class="h-full rounded-full {storagePct >= 90 ? 'bg-red-600' : 'bg-orange-600'}"
+				style:width="{storagePct}%"
+			></div>
+		</div>
+		{#if storagePct >= 90}
+			<Notice kind="warning" class="mt-2 max-w-sm">
+				{storagePct >= 100 ? 'Your storage is full.' : 'Your storage is almost full.'} Delete photos or
+				model files you no longer need to make room.
+			</Notice>
+		{/if}
+	{/if}
+{/if}
 
 <div class="mt-4 grid gap-6 md:grid-cols-2">
 	<form onsubmit={changePassword} class="space-y-3">

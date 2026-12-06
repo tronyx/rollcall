@@ -7,6 +7,8 @@ import {
 	sortByName,
 	spoolChoices,
 	spoolLabel,
+	spoolsToLogFrom,
+	spoolWhere,
 	tempName
 } from './prints';
 
@@ -119,6 +121,26 @@ describe('labels', () => {
 				label_code: 'R-0001'
 			})
 		).toBe('Bambu Lab PLA Basic · Jade White · #R-0001');
+		// A product name that doesn't say the material gets it after.
+		const galaxy = {
+			brand_name: 'Polymaker',
+			material_code: 'PETG',
+			product_name: 'PolyLite',
+			color_name: 'Galaxy Blue',
+			label_code: null
+		};
+		expect(spoolLabel(galaxy)).toBe('Polymaker PolyLite (PETG) · Galaxy Blue');
+		expect(spoolLabel({ ...galaxy, product_name: null })).toBe('Polymaker PETG · Galaxy Blue');
+		expect(spoolLabel({ ...galaxy, product_name: 'petg-cf pro' })).toBe(
+			'Polymaker petg-cf pro · Galaxy Blue'
+		);
+		// "Replay" has "PLA" in it, but not as a word.
+		expect(spoolLabel({ ...galaxy, material_code: 'PLA', product_name: 'Replay' })).toBe(
+			'Polymaker Replay (PLA) · Galaxy Blue'
+		);
+		expect(spoolLabel({ ...galaxy, material_code: 'PA6-CF', product_name: 'Fiberon PA6-CF' })).toBe(
+			'Polymaker Fiberon PA6-CF · Galaxy Blue'
+		);
 		expect(colorDistance('#000000', '#000000')).toBe(0);
 		expect(colorDistance(null, '#000000')).toBe(500);
 	});
@@ -174,5 +196,48 @@ describe('tempName', () => {
 		// A model really called 90160 is a name.
 		expect(tempName('90160')).toBe(false);
 		expect(tempName('...')).toBe(false);
+	});
+});
+
+describe('telling spools apart', () => {
+	const s = (
+		color_name: string,
+		status: string,
+		access = 'owner',
+		location: string | null = null
+	) => ({
+		brand_name: 'Bambu Lab',
+		material_code: 'PLA',
+		product_name: null,
+		color_name,
+		label_code: null,
+		status,
+		access,
+		location_name: location
+	});
+
+	it('says the material, the place and whether it is open', () => {
+		expect(spoolWhere(s('Black', 'active', 'owner', 'AMS Slot 2'))).toBe('PLA · AMS Slot 2 · open');
+		expect(spoolWhere(s('Black', 'sealed'))).toBe('PLA · No location · sealed');
+		expect(spoolWhere({ ...s('Black', 'drying', 'edit', 'Shelf'), owner_username: 'alice' })).toBe(
+			"PLA · Shelf · drying · alice's"
+		);
+	});
+
+	it('offers open spools first, and none that are used up or view only', () => {
+		const list = [
+			s('White', 'sealed'),
+			s('Red', 'empty'),
+			s('Green', 'active', 'view'),
+			s('Blue', 'drying'),
+			s('Yellow', 'active'),
+			s('Black', 'active', 'edit')
+		];
+		expect(spoolsToLogFrom(list).map((x) => x.color_name)).toEqual([
+			'Black',
+			'Yellow',
+			'Blue',
+			'White'
+		]);
 	});
 });

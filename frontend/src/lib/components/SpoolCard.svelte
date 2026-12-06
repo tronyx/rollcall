@@ -16,13 +16,19 @@
 	import { autofocus } from '#lib/actions/focus.ts';
 	import { onDestroy } from 'svelte';
 	import MenuIcon from './MenuIcon.svelte';
+	import Notice from './Notice.svelte';
+	import ConfirmInline from './ConfirmInline.svelte';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import { checkDeduct, maxDeduct, quickLabel } from '#lib/util/deduct.ts';
 
 	let {
 		spool,
 		onChanged,
 		selecting = false,
 		selected = false,
-		onSelect
+		onSelect,
+		onBuyAgain,
+		onLogSeveral
 	}: {
 		spool: Spool;
 		onChanged: (s: Spool) => void;
@@ -30,6 +36,10 @@
 		selecting?: boolean;
 		selected?: boolean;
 		onSelect?: (id: string) => void;
+		/** Opens "Buy again" for a used-up spool of yours. Without it, the button isn't offered. */
+		onBuyAgain?: (s: Spool) => void;
+		/** Opens the form for a print of several filaments, starting with this spool. */
+		onLogSeveral?: (s: Spool) => void;
 	} = $props();
 
 	let busy = $state(false);
@@ -37,6 +47,11 @@
 	let lastEvent = $state<WeightEvent | null>(null);
 	let openedBy = $state(false);
 	let logOpen = $state(false);
+	// The field for an amount that isn't on a button.
+	let customOpen = $state(false);
+	let customGrams = $state<number | null>(null);
+	// A deduction of more than is left, waiting for "take the rest".
+	let asking = $state<{ body: WeightAdjustment; message: string } | null>(null);
 	let printGrams = $state<number | null>(null);
 	let printName = $state('');
 	let undoTimer: ReturnType<typeof setTimeout> | undefined;
@@ -65,31 +80,79 @@
 			lastEvent = body.kind === 'correction' ? null : res.event;
 			clearTimeout(undoTimer);
 			undoTimer = setTimeout(() => (lastEvent = null), 8000);
+			asking = null;
 			return true;
 		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Something went wrong.';
+			// The spool holds less than this card knew (it changed somewhere
+			// else): ask with what the server says is left.
+			if (e instanceof ApiError && e.code === 'would_empty' && body.allow_empty === false) {
+				asking = { body, message: `${e.message} Take what's there and mark it used up?` };
+			} else error = e instanceof ApiError ? e.message : 'Something went wrong.';
 			return false;
 		} finally {
 			busy = false;
 		}
 	}
 
-	const deduct = (g: number) => adjust({ kind: 'quick_adjust', delta_g: -g });
+	/**
+	 * Takes filament off, but never more than is left without a word: that
+	 * waits for "Take the rest". More than the spool ever held is a typo.
+	 */
+	async function take(body: WeightAdjustment): Promise<boolean> {
+		const g = -(body.delta_g ?? 0);
+		error = null;
+		const check = checkDeduct(spool, g);
+		if (check === 'impossible') {
+			error = `That's more than this spool ever held (${grams(spool.initial_weight_g)}). Check the number.`;
+			return false;
+		}
+		if (check === 'empties') {
+			asking = {
+				body,
+				message: `Only ${grams(spool.remaining_weight_g)} is left, less than ${grams(g)}. Take the rest and mark it used up?`
+			};
+			return false;
+		}
+		return adjust({ ...body, allow_empty: false });
+	}
+
+	const deduct = (g: number) => take({ kind: 'quick_adjust', delta_g: -g });
+
+	async function takeTheRest() {
+		if (!asking) return;
+		if (await adjust({ ...asking.body, allow_empty: true })) closeForms();
+	}
+
+	function closeForms() {
+		logOpen = false;
+		customOpen = false;
+		printGrams = null;
+		customGrams = null;
+		printName = '';
+	}
 
 	async function logPrint(e: SubmitEvent) {
 		e.preventDefault();
 		if (!printGrams || printGrams <= 0) return;
-		const ok = await adjust({
+		const ok = await take({
 			kind: 'print',
 			delta_g: -printGrams,
 			print_name: printName.trim() || undefined
 		});
-		if (ok) {
-			logOpen = false;
-			printGrams = null;
-			printName = '';
-		}
+		if (ok) closeForms();
 	}
+
+	async function takeCustom(e: SubmitEvent) {
+		e.preventDefault();
+		if (!customGrams || customGrams <= 0) return;
+		if (await deduct(customGrams)) closeForms();
+	}
+
+	// A used-up spool steps back, but what can be done with it stays clear.
+	const dim = $derived(!selecting && (spool.status === 'empty' || spool.status === 'archived'));
+	const usedUp = $derived(
+		spool.remaining_weight_g <= 0 || spool.status === 'empty' || spool.status === 'archived'
+	);
 
 	function undo() {
 		if (!lastEvent || lastEvent.delta_g === 0) return;
@@ -109,7 +172,6 @@
 	class="relative flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 dark:bg-slate-900 {selected
 		? 'ring-2 ring-orange-500'
 		: 'ring-slate-200 dark:ring-slate-800'}"
-	class:opacity-60={!selecting && (spool.status === 'empty' || spool.status === 'archived')}
 >
 	{#if selecting}
 		<button
@@ -131,12 +193,8 @@
 			</span>
 		</button>
 	{/if}
-	<header class="relative flex items-start gap-3">
-		<ColorSwatch
-			hex={spool.color_hex}
-			secondary={spool.color_hex_secondary}
-			label="{spool.color_name} swatch"
-		/>
+	<header class="relative flex items-start gap-3" class:opacity-60={dim}>
+		<ColorSwatch of={spool} label="{spool.color_name} swatch" />
 		<div class="min-w-0 flex-1">
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<h2 class="truncate font-semibold">
@@ -213,10 +271,13 @@
 				</p>
 			{/if}
 		</div>
-		{#if !selecting}<FavoriteButton {spool} {onChanged} class="-mt-1 -mr-1" />{/if}
+		<!-- A star is the owner's (or an editor's) to give: not offered to look-only. -->
+		{#if !selecting && spool.access !== 'view'}
+			<FavoriteButton {spool} {onChanged} class="-mt-1 -mr-1" />
+		{/if}
 	</header>
 
-	<div>
+	<div class:opacity-60={dim}>
 		<div class="flex items-baseline justify-between text-sm">
 			<span
 				class="text-lg font-semibold tabular-nums {spool.is_low_stock
@@ -251,7 +312,18 @@
 		</div>
 	</div>
 
-	{#if logOpen}
+	{#if asking}
+		<Notice kind="warning">
+			<p class="mb-2">{asking.message}</p>
+			<ConfirmInline
+				confirm="Take the rest"
+				cancel="Cancel"
+				{busy}
+				onconfirm={takeTheRest}
+				oncancel={() => (asking = null)}
+			/>
+		</Notice>
+	{:else if logOpen}
 		<form onsubmit={logPrint} class="flex flex-col gap-2">
 			<div class="flex gap-2">
 				<label class="flex w-28 shrink-0 flex-col gap-1 text-xs text-slate-600 dark:text-slate-400">
@@ -260,6 +332,7 @@
 						type="number"
 						inputmode="decimal"
 						min="0.01"
+						max={maxDeduct(spool)}
 						step="0.01"
 						bind:value={printGrams}
 						use:autofocus
@@ -289,38 +362,98 @@
 				<button
 					type="button"
 					class="{btn} flex-1 ring-slate-300 dark:ring-slate-700"
-					onclick={() => (logOpen = false)}
+					onclick={closeForms}
 				>
 					Cancel
 				</button>
 			</div>
+			{#if onLogSeveral}
+				<button
+					type="button"
+					class="self-start text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
+					onclick={() => {
+						closeForms();
+						onLogSeveral(spool);
+					}}
+				>
+					More than one filament? Log them together
+				</button>
+			{/if}
 		</form>
-	{:else if spool.access !== 'view'}
-		<div class="flex gap-2">
+	{:else if customOpen}
+		<form onsubmit={takeCustom} class="flex items-end gap-2">
+			<label class="flex w-28 shrink-0 flex-col gap-1 text-xs text-slate-600 dark:text-slate-400">
+				Grams to take
+				<input
+					type="number"
+					inputmode="decimal"
+					min="0.1"
+					max={maxDeduct(spool)}
+					step="0.1"
+					bind:value={customGrams}
+					use:autofocus
+					class="w-full rounded-lg border-0 px-3 py-2 text-sm text-slate-900 ring-1 ring-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"
+					required
+				/>
+			</label>
 			<button
-				type="button"
-				disabled={!canDeduct}
-				onclick={() => deduct(10)}
-				aria-label="Take 10 g from {spool.color_name}"
-				class="{btn} flex-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+				type="submit"
+				disabled={busy}
+				class="{btn} flex-1 bg-orange-700 text-white ring-orange-700"
 			>
-				−10g
+				Take
 			</button>
 			<button
 				type="button"
-				disabled={!canDeduct}
-				onclick={() => deduct(50)}
-				aria-label="Take 50 g from {spool.color_name}"
-				class="{btn} flex-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+				class="{btn} flex-1 ring-slate-300 dark:ring-slate-700"
+				onclick={closeForms}
 			>
-				−50g
+				Cancel
+			</button>
+		</form>
+	{:else if spool.access === 'view'}
+		<!-- Nothing to press: say why, instead of leaving a gap. -->
+		<p class="text-xs text-slate-600 dark:text-slate-400">
+			View only: {spool.owner_username ?? 'its owner'} shared this spool with you to look at.
+		</p>
+	{:else if usedUp && spool.access === 'owner' && onBuyAgain}
+		<button
+			type="button"
+			onclick={() => onBuyAgain(spool)}
+			aria-label="{spool.is_refill ? 'Refill' : 'Buy again'}: {spool.color_name}"
+			class="{btn} relative z-10 bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
+		>
+			{spool.is_refill ? 'Refill' : 'Buy again'}
+		</button>
+	{:else}
+		<div class="flex gap-1.5">
+			{#each prefs.quick as g, i (i)}
+				<button
+					type="button"
+					disabled={!canDeduct}
+					onclick={() => deduct(g)}
+					aria-label="Take {g} g from {spool.color_name}"
+					class="{btn} flex-1 !px-1.5 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+				>
+					{quickLabel(g)}
+				</button>
+			{/each}
+			<button
+				type="button"
+				disabled={!canDeduct}
+				onclick={() => (customOpen = true)}
+				aria-label="Take another amount from {spool.color_name}"
+				title="Another amount"
+				class="{btn} !px-2.5 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+			>
+				−…
 			</button>
 			<button
 				type="button"
 				disabled={!canDeduct}
 				onclick={() => (logOpen = true)}
 				aria-label="Log a print from {spool.color_name}"
-				class="{btn} flex-[1.4] bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
+				class="{btn} flex-[1.4] !px-2 whitespace-nowrap bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
 			>
 				Log print
 			</button>

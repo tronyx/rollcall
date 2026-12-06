@@ -31,9 +31,9 @@ During development the SvelteKit dev server (port 5173) proxies `/api` to the ba
 7. **OpenGraph and meta tags**.
 8. **Title regex**: brand, material, color phrase ("Galaxy Blue"), weight, diameter.
 9. **Visible page text regex** (scripts and styles excluded): temperature ranges, speeds, drying conditions.
-10. **Optional AI pass** with structured output, Claude or an OpenAI-compatible local model as picked in **Settings › AI** (or `ANTHROPIC_API_KEY`), only when essentials are still missing. It only fills gaps.
+10. **Optional AI pass** with structured output, Claude or an OpenAI-compatible local model as picked in **Settings › AI** (or `ANTHROPIC_API_KEY`), only when essentials are still missing. It only fills gaps. The prompt lists the material codes from the `materials` table.
 11. **URL hints**: brand from the store domain, material and color from the slug.
-12. **Derived**: swatch hex from the color name, canonical brand spelling, product name from a short title.
+12. **Derived**: swatch hex from the color name, finish from the product and color names, canonical brand spelling, product name from a short title.
 
 The frontend highlights fields that came from guesses (amber) or were not found (red). Nothing is saved until the user confirms.
 
@@ -71,6 +71,7 @@ rollcall/
 │   │   ├── net.rs               # local or public addresses: how far an account's channels and printers may reach
 │   │   ├── events.rs            # live updates: announce middleware, GET /api/events (server-sent events); tells the streams and background jobs when the server shuts down
 │   │   ├── gcode.rs             # reads each filament's grams from a slicer's G-code comments
+│   │   ├── materials.rs         # material codes: how one is written, and the family and defaults a new one starts with
 │   │   ├── connect/             # printer connections: one background task per printer
 │   │   │   ├── mod.rs           # starts and restarts them, logs a print when it ends
 │   │   │   ├── bambu.rs         # Bambu Lab: follows the MQTT reports, finds each filament's AMS slot
@@ -82,7 +83,10 @@ rollcall/
 │   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
 │   │   ├── mcp.rs               # MCP server for AI assistants (POST /api/mcp); changes only when the account allows them
 │   │   ├── notify/              # notifications (ntfy, webhook, email, Home Assistant), checked after changes and every 15 minutes
-│   │   │   └── homeassistant.rs # Home Assistant sensors over MQTT, with discovery
+│   │   │   ├── homeassistant.rs # Home Assistant sensors over MQTT, with discovery, availability and TLS
+│   │   │   └── ingest.rs        # humidity and scale readings that arrive on MQTT topics
+│   │   ├── secrets.rs           # encrypts saved passwords and tokens with SECRET_KEY (ChaCha20-Poly1305)
+│   │   ├── metrics.rs           # Prometheus text at GET /metrics, behind METRICS_TOKEN
 │   │   ├── routes/              # one module per resource
 │   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH
 │   │   │   ├── spools.rs        # CRUD, weight changes, duplicates and merging, CSV
@@ -135,7 +139,8 @@ rollcall/
 See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the single-file schema for [SQLite](../backend/migrations/sqlite/0001_initial_schema.sql) and [MySQL/MariaDB](../backend/migrations/mysql/0001_initial_schema.sql). Key choices:
 
 - **Filament vs spool.** `filaments` is the product (brand, material, color, manufacturer specs, scraped source). `spools` is a physical roll with its own weight, price, location and status. A second roll of the same color reuses the filament row and its specs.
-- **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. Status and event kinds are a fixed list of text values, kept by a `CHECK`, because code branches on them.
+- **Materials and locations are tables, not enums**, so you can add "PLA-WOOD" or "AMS Slot 5" from the UI. A material is created the first time a filament names its code (`repo::lookups::material_id_by_code`), with defaults worked out from the code in `materials.rs`; admins rename and remove them. Status and event kinds are a fixed list of text values, kept by a `CHECK`, because code branches on them.
+- **A filament's colors** are `color_hex` and `color_hex_secondary` for the first two, and `extra_color_hexes` (comma-separated) for the rest; the API gives them as one list, `color_hexes`. `finish` and `multi_color` are text values kept by a `CHECK`. One component, `ColorSwatch.svelte`, draws them everywhere, with the finishes in `app.css` (`.swatch`).
 - **Weights are net grams** (`NUMERIC(8,1)`; SQLite keeps them as numbers without a fixed scale). Tare is stored per spool so a scale weigh-in can be converted: `remaining = gross - tare`.
 - **Several spools in one entry.** `spools.spool_count` says how many rolls a row stands for; `initial_weight_g` and `remaining_weight_g` are totals across them, so the `remaining <= initial × 1.1` check still holds. The API adds `spool_weight_g` (one roll) and `spools_left`. A weigh-in measures the roll in use and adds the unopened ones as full. `is_refill` marks filament sold without a spool.
 - **Duplicates** are your other entries with the same filament, refill flag and roll size (`repo::spools::duplicates`). `merge_spools` adds them into one row in a transaction, moves their photos, humidity readings, prints and missing custom values, logs one correction, and deletes them.
@@ -146,9 +151,13 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **Accounts** (`users`, `sessions`, `api_tokens`; `0007_accounts.sql`). Passwords are Argon2id hashes. A browser session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and an API token is sent as `Authorization: Bearer`; the database keeps only the SHA-256 of either. `auth::require_user` guards every API route but `/health` and `/auth/*`. `app_settings.registration_enabled` decides whether anyone but the first account can register. Changes that could remove the last admin first write the single `app_settings` row, so they run one at a time.
 - **Per-account inventory** (`0008_per_account_inventory.sql`). `locations`, `printers`, `filaments`, `spools`, `equipment`, `prints`, and `slicer_profiles` have an `owner_id`; their unique names and codes are unique per owner. Rows from before accounts get the first admin, or, on an install with no account yet, are adopted by the first account (`repo::accounts::adopt_unowned`). Per-account settings are in `user_settings`; `app_settings` holds the defaults for new accounts. `location_shares` gives another account `view` or `edit` access to a location's spools, and `repo::spool_access` builds the SQL that gives `owner`, `edit`, `view`, or NULL for a spool. Every query filters by the signed-in account; repo functions take `me`.
 - **Keys are UUIDv7**, made by the app (`db::new_id`), so new rows sort by creation time and index inserts stay local. They're `UUID` on PostgreSQL and 16 bytes (`BLOB`, `BINARY(16)`) on the others.
+- **A print's times.** `prints.created_at` is when the row was made (the upload, the slice) and never moves. `finished_at` is when it was printed: set when a slice is confirmed, a printer reports the job, or a print is logged as printed, and null while a slice waits. `started_at` is the finish less the time the printer measured, so only printer-reported prints have one. Lists, the 10-minute duplicate window, power costs and the usage months go by `coalesce(finished_at, created_at)` (`repo::prints::PRINTED_AT`). Usage months are months on the reader's clock: the page sends its offset from UTC as `tz`.
+- **One at a time for each account.** Two things must not happen twice at once: the same G-code upload being logged, and a second default printer (MySQL has no partial unique index to stop it). Both transactions start by writing the account's `user_settings` row (`repo::settings::lock_account`), which the database holds until they end, the same way account changes use the `app_settings` row.
+- **Storage limit.** `app_settings.storage_quota_mb` (null for none) caps each account's uploads. `repo::storage` adds up the photos of what the account owns and its uploaded model files, and photo and model uploads check the room left before they keep anything. Two uploads at the same moment can together pass the limit by one upload; the next one is refused.
+- **Reads have limits.** Printer answers, print files, archives and uploads are read through caps (`connect::http`, `connect::threemf::Archive`, `gcode::Comments`, `model_files`), streamed where they can be large, and parsed on the blocking pool, so a large or hostile file costs neither memory nor the async workers.
 - **Times are UTC**, set by the app (`db::now`) rather than the database, so every backend stores the same values: `TIMESTAMPTZ`, `DATETIME(6)`, or RFC 3339 text on SQLite.
-- **One set of queries.** They're written once, with `$1` placeholders, in SQL all three databases understand (no `ILIKE`, `FILTER`, `RETURNING`, or `::` casts). `db::Query` collects the values and binds them with each driver's types; for MySQL, `$N` becomes `?`. The few statements that differ, such as upserts, come from helpers in `db`. Rows decode with `sqlx::FromRow`, and `db::Dec` reads `NUMERIC` columns on SQLite, which has no decimal type.
+- **One set of queries.** They're written once, with `$1` placeholders, in SQL all three databases understand (no `ILIKE`, `FILTER`, `RETURNING`, or `::` casts). `db::Query` collects the values and binds them with each driver's types; for MySQL, `$N` becomes `?`, outside quoted text and comments. The few statements that differ, such as upserts, come from helpers in `db`. Rows decode with `sqlx::FromRow`, and `db::Dec` reads `NUMERIC` columns on SQLite, which has no decimal type.
 - **TD value** (HueForge transmission distance) is stored per filament.
 - **Label designs** (`label_templates`) are JSON the labels page writes and reads (`frontend/src/lib/util/labelDesign.ts`); the server checks only that each is a JSON object of at most 16 KB.
-- **Live updates** need no table. After a signed-in change succeeds, `events::announce` sends the first part of its path (the topic) and the tab's `X-Rollcall-Client` id to the accounts that can see it: the actor and everyone they share locations with in either direction, counted before and after the change so an unshare reaches the other account. `GET /api/events` passes on the ones for the signed-in account. They live in memory, so one Rollcall process serves them; a page that reconnects reloads everything.
+- **Live updates** need no table. After a signed-in change succeeds, `events::announce` sends the first part of its path (the topic) and the tab's `X-Rollcall-Client` id to the accounts that can see it: the actor and everyone they share locations with in either direction, counted after the change, and also before it for the changes that can end a share (locations, accounts, a restore), so an unshare reaches the other account. `GET /api/events` passes on the ones for the signed-in account. They live in memory, so one Rollcall process serves them; a page that reconnects reloads everything.
 - **Dashboard** totals are counted over the spools you can see; each spool is low by its owner's threshold in `user_settings` (default 200 g).

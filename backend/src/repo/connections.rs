@@ -6,7 +6,7 @@ use crate::{
     models::{ConnectionKind, PrinterSlot, SaveConnection, SpoolStatus, trim_opt},
     repo::spools,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 /// A connection as stored, secret included. Never sent to a browser.
@@ -30,13 +30,19 @@ impl Stored {
     pub fn has_secret(&self) -> bool {
         self.secret.as_deref().is_some_and(|s| !s.is_empty())
     }
+
+    /// With the secret as it was typed (it may be stored encrypted).
+    fn opened(mut self) -> Self {
+        self.secret = crate::secrets::open_opt(self.secret);
+        self
+    }
 }
 
 const COLUMNS: &str = "c.printer_id, p.owner_id, c.kind, c.host, c.serial, c.username, \
                        c.secret, c.enabled";
 
 pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
-    Ok(pool
+    let rows: Vec<Stored> = pool
         .all(
             q(format!(
                 "SELECT {COLUMNS} FROM printer_connections c \
@@ -44,11 +50,12 @@ pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Stored>> {
             ))
             .bind(me),
         )
-        .await?)
+        .await?;
+    Ok(rows.into_iter().map(Stored::opened).collect())
 }
 
 pub async fn get(pool: &Db, printer_id: Uuid) -> AppResult<Option<Stored>> {
-    Ok(pool
+    let row: Option<Stored> = pool
         .opt(
             q(format!(
                 "SELECT {COLUMNS} FROM printer_connections c \
@@ -56,17 +63,19 @@ pub async fn get(pool: &Db, printer_id: Uuid) -> AppResult<Option<Stored>> {
             ))
             .bind(printer_id),
         )
-        .await?)
+        .await?;
+    Ok(row.map(Stored::opened))
 }
 
 /// Every connection that's turned on, for starting them all.
 pub async fn enabled(pool: &Db) -> AppResult<Vec<Stored>> {
-    Ok(pool
+    let rows: Vec<Stored> = pool
         .all(q(format!(
             "SELECT {COLUMNS} FROM printer_connections c \
              JOIN printers p ON p.id = c.printer_id WHERE c.enabled"
         )))
-        .await?)
+        .await?;
+    Ok(rows.into_iter().map(Stored::opened).collect())
 }
 
 async fn own_printer(pool: &Db, me: Uuid, printer_id: Uuid) -> AppResult<()> {
@@ -103,6 +112,8 @@ pub async fn save(pool: &Db, me: Uuid, printer_id: Uuid, input: SaveConnection) 
         .as_ref()
         .is_some_and(|e| e.kind() == Some(input.kind) && e.host.trim().eq_ignore_ascii_case(&host));
     let keeps_secret = same_printer && existing.as_ref().is_some_and(Stored::has_secret);
+    // As it is stored: encrypted when `SECRET_KEY` is set.
+    let secret = crate::secrets::seal_opt(secret);
     match input.kind {
         ConnectionKind::Bambu => {
             if serial.is_none() {
@@ -226,6 +237,59 @@ pub async fn slots(pool: &Db, printer_id: Uuid) -> AppResult<Vec<PrinterSlot>> {
                 .bind(printer_id),
         )
         .await?)
+}
+
+/// The spools in the slots of all your printers, by printer, in one read.
+pub async fn all_slots(pool: &Db, me: Uuid) -> AppResult<HashMap<Uuid, Vec<PrinterSlot>>> {
+    let rows: Vec<(Uuid, i16, Uuid)> = pool
+        .all(
+            q(r#"
+            SELECT ps.printer_id, ps.slot, ps.spool_id FROM printer_slots ps
+            JOIN printers p ON p.id = ps.printer_id
+            WHERE p.owner_id = $1 ORDER BY ps.printer_id, ps.slot
+            "#)
+            .bind(me),
+        )
+        .await?;
+    let mut out: HashMap<Uuid, Vec<PrinterSlot>> = HashMap::new();
+    for (printer_id, slot, spool_id) in rows {
+        out.entry(printer_id)
+            .or_default()
+            .push(PrinterSlot { slot, spool_id });
+    }
+    Ok(out)
+}
+
+/// The spool each of these RFID tags is linked to, among the ones `owner`
+/// may change: their own first, then the one changed last. One read for
+/// all the tags a printer reports. The keys are lowercase, since MySQL
+/// compares tags without regard to case.
+async fn tagged_spools(
+    pool: &Db,
+    owner: Uuid,
+    tags: &[(i16, String)],
+) -> AppResult<HashMap<String, Uuid>> {
+    if tags.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let marks: Vec<String> = (0..tags.len()).map(|i| format!("${}", i + 2)).collect();
+    let mut query = q(format!(
+        "SELECT s.printer_tag, s.id FROM spools s \
+         WHERE s.printer_tag IN ({}) AND {} IN ('owner', 'edit') \
+         ORDER BY (s.owner_id = $1) DESC, s.updated_at DESC",
+        marks.join(", "),
+        super::spool_access("s.owner_id", "s.location_id", "$1")
+    ))
+    .bind(owner);
+    for (_, tag) in tags {
+        query = query.bind(tag);
+    }
+    let rows: Vec<(String, Uuid)> = pool.all(query).await?;
+    let mut out = HashMap::new();
+    for (tag, spool) in rows {
+        out.entry(tag.to_lowercase()).or_insert(spool);
+    }
+    Ok(out)
 }
 
 /// Puts a spool in one of the printer's slots, or empties it, by hand. An
@@ -384,6 +448,7 @@ pub async fn match_tags(
     let mut changed = false;
     let mut cleared = BTreeMap::new();
     let mut current = slots(pool, printer_id).await?;
+    let mut tagged = tagged_spools(pool, owner, tags).await?;
     for (slot, tag) in tags {
         let picked = current.iter().find(|s| s.slot == *slot).map(|s| s.spool_id);
         let prev = before.get(slot).filter(|p| p.tag == *tag);
@@ -397,18 +462,7 @@ pub async fn match_tags(
         let linked: Option<Uuid> = if repicked {
             None
         } else {
-            pool.column(
-                q(format!(
-                    "SELECT s.id FROM spools s WHERE s.printer_tag = $1 AND {} IN ('owner', 'edit') \
-                     ORDER BY (s.owner_id = $2) DESC, s.updated_at DESC LIMIT 1",
-                    super::spool_access("s.owner_id", "s.location_id", "$2")
-                ))
-                .bind(tag)
-                .bind(owner),
-            )
-            .await?
-            .into_iter()
-            .next()
+            tagged.get(&tag.to_lowercase()).copied()
         };
         match (linked, picked) {
             (Some(spool), p) if p != Some(spool) => {
@@ -421,6 +475,8 @@ pub async fn match_tags(
                     .await?;
                 if repicked || has.is_none() {
                     link_tag(pool, owner, spool, tag).await?;
+                    // The links changed: read them again for the slots left.
+                    tagged = tagged_spools(pool, owner, tags).await?;
                 } else {
                     // The picked spool has its own tag, so another spool
                     // was loaded: the slot needs picking again.

@@ -407,9 +407,41 @@ pub struct Target {
     pub public_only: bool,
 }
 
+/// How many print files are downloaded and read at once, over every
+/// printer: a file is held in memory until it's read, so this and the
+/// largest file fetched bound what the downloads can take together.
+static FETCHES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+/// How long a download waits for its turn.
+const FETCH_WAIT: Duration = Duration::from_secs(120);
+/// How long one download and its reading may take in all.
+const FETCH_TIME: Duration = Duration::from_secs(15 * 60);
+
 /// Downloads and reads the print's 3MF, saying in the log which file it read
 /// and why it couldn't use it.
 pub async fn fetch_print(
+    config: Arc<rustls::ClientConfig>,
+    t: &Target,
+    name: &str,
+    gcode_file: Option<&str>,
+) -> std::io::Result<Option<SlicedPrint>> {
+    let _turn = match tokio::time::timeout(FETCH_WAIT, FETCHES.acquire()).await {
+        Ok(Ok(turn)) => turn,
+        _ => {
+            return Err(std::io::Error::other(
+                "other printers' files are still being read",
+            ));
+        }
+    };
+    match tokio::time::timeout(FETCH_TIME, fetch_print_now(config, t, name, gcode_file)).await {
+        Ok(done) => done,
+        Err(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "the print file took too long to download",
+        )),
+    }
+}
+
+async fn fetch_print_now(
     config: Arc<rustls::ClientConfig>,
     t: &Target,
     name: &str,
@@ -512,7 +544,15 @@ pub async fn fetch_print(
     let Some((path, bytes)) = found else {
         return Ok(None);
     };
-    let sliced = threemf::parse(&bytes, plate);
+    // Unpacking is work for a thread of its own, not one that serves requests.
+    let size = bytes.len();
+    let (sliced, holds) = tokio::task::spawn_blocking(move || {
+        let sliced = threemf::parse(&bytes, plate);
+        let holds = sliced.is_none().then(|| threemf::describe(&bytes));
+        (sliced, holds)
+    })
+    .await
+    .map_err(std::io::Error::other)?;
     match &sliced {
         Some(p) => tracing::info!(
             "printer {}: read {name:?} from {path}: {} filament(s)",
@@ -520,11 +560,10 @@ pub async fn fetch_print(
             p.slots.len()
         ),
         None => tracing::info!(
-            "printer {}: {path} ({} bytes) has no filament amounts for {name:?} \
+            "printer {}: {path} ({size} bytes) has no filament amounts for {name:?} \
              (plate {plate:?}, reported file {gcode_file:?}); {}",
             t.host,
-            bytes.len(),
-            threemf::describe(&bytes)
+            holds.unwrap_or_default()
         ),
     }
     Ok(sliced)

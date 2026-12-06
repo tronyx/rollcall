@@ -1,4 +1,7 @@
-use super::{AcquisitionKind, LocationKind, NewFilament, SpoolStatus, WeightEventKind};
+use super::{
+    AcquisitionKind, ExtraColors, Finish, LocationKind, MultiColor, NewFilament, SpoolStatus,
+    WeightEventKind,
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -59,6 +62,19 @@ pub struct SpoolView {
     pub color_name: String,
     pub color_hex: Option<String>,
     pub color_hex_secondary: Option<String>,
+    /// Every color of the filament in order, the two above included. Computed.
+    #[sqlx(skip)]
+    pub color_hexes: Vec<String>,
+    #[serde(skip)]
+    #[sqlx(try_from = "Option<String>")]
+    pub extra_color_hexes: ExtraColors,
+    /// How several colors are carried; `None` when unknown or one color.
+    pub multi_color: Option<MultiColor>,
+    /// How the filament looks printed; `None` when unknown.
+    pub finish: Option<Finish>,
+    /// HueForge transmission distance (mm), which says how see-through it is.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub td_value: Option<Decimal>,
     #[sqlx(try_from = "crate::db::Dec")]
     pub diameter_mm: Decimal,
     pub image_url: Option<String>,
@@ -123,6 +139,8 @@ pub struct SpoolFilter {
     /// Only starred spools.
     #[serde(default)]
     pub favorite: bool,
+    /// Only filaments with this finish, e.g. `silk`.
+    pub finish: Option<Finish>,
     /// Custom field filters, from `field.<id>=value` in the query string.
     #[serde(skip)]
     pub fields: Vec<(Uuid, String)>,
@@ -223,6 +241,30 @@ pub struct WeightAdjustment {
     /// print's event puts the print back too.
     #[serde(default)]
     pub undoes: Option<i64>,
+    /// Whether this may use the spool up. Left out (a script, a scale, an
+    /// older app), a deduction of more than is left takes what's there, as
+    /// it always has. `false` asks first: such a deduction, or a weigh-in
+    /// at or under the empty spool's weight, is refused with the code
+    /// `would_empty` and changes nothing. `true` says the person was asked
+    /// and meant it.
+    #[serde(default)]
+    pub allow_empty: Option<bool>,
+    /// Who measured it; never read from a request, so what a person sends
+    /// is always checked as typed.
+    #[serde(skip)]
+    pub measured: Measured,
+}
+
+/// Where a deduction's grams come from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Measured {
+    /// Typed by a person (or sent for one): an amount the spool could never
+    /// have held is a slip of the finger, and is refused.
+    #[default]
+    ByHand,
+    /// Read from a slicer's file or reported by a printer: a long print can
+    /// outlast its spool, so it takes what's there.
+    BySlicer,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -239,6 +281,40 @@ pub struct WeightEvent {
     pub print_name: Option<String>,
     pub note: Option<String>,
     pub created_at: DateTime<Utc>,
+}
+
+/// `POST /api/spools/{id}/move`: puts a spool in a location (or none) and,
+/// in the same step, says what happens to the spools already there.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MoveSpool {
+    pub location_id: Option<Uuid>,
+    /// What the spools already in `location_id` do. `leave` by default.
+    #[serde(default)]
+    pub occupants: Occupants,
+    /// With `occupants: "move"`: where they go; left out, to no location.
+    #[serde(default)]
+    pub occupants_to: Option<Uuid>,
+}
+
+/// What happens to the spools in a location another spool moves into.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Occupants {
+    /// They stay, beside the one moving in.
+    #[default]
+    Leave,
+    /// They go where the one moving in came from.
+    Swap,
+    /// They go to `occupants_to`.
+    Move,
+}
+
+/// What a move did: the spool where it is now, and the spools that made
+/// room for it, where they are now.
+#[derive(Debug, Clone, Serialize)]
+pub struct MovedSpools {
+    pub spool: SpoolView,
+    pub moved_out: Vec<SpoolView>,
 }
 
 /// `POST /api/spools/batch`: one change to several spools.

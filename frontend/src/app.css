@@ -170,19 +170,42 @@ textarea {
 
 /* Filament color swatches (ColorSwatch.svelte). The rim is mixed from the
    color itself, darker on light pages and lighter on dark ones, so white shows
-   on a white card and black on a dark one. Two-tone filaments split
-   diagonally, rim included. */
+   on a white card and black on a dark one. Filaments of several colors get
+   their fill and rim from the component (--sw-fill, --sw-rim-fill): split
+   side by side or blended from the hub out, rim included. */
 .swatch {
 	--sw2: var(--sw);
 	--sw-toward: black;
 	--sw-keep: 60%;
 	--sw-rim: color-mix(in oklab, var(--sw) var(--sw-keep), var(--sw-toward));
 	--sw-rim2: color-mix(in oklab, var(--sw2) var(--sw-keep), var(--sw-toward));
+	--sw-fill: linear-gradient(var(--sw), var(--sw));
+	--sw-rim-fill: linear-gradient(var(--sw-rim), var(--sw-rim));
+	--sw-none: linear-gradient(transparent, transparent);
 	border: 1.5px solid transparent;
 	background:
-		linear-gradient(135deg, var(--sw) 50%, var(--sw2) 50%) padding-box,
-		linear-gradient(135deg, var(--sw-rim) 50%, var(--sw-rim2) 50%) border-box;
+		var(--sw-fill) padding-box,
+		var(--sw-under, var(--sw-none)) padding-box,
+		var(--sw-rim-fill) border-box;
 	print-color-adjust: exact;
+}
+/* What lies over the color: the finish, and the wound filament at the sizes
+   that show a hub. */
+.swatch::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	pointer-events: none;
+	background: var(--sw-over, var(--sw-none)), var(--sw-wind, var(--sw-none));
+}
+.swatch[data-hub] {
+	--sw-wind: repeating-radial-gradient(
+		circle,
+		rgb(0 0 0 / 0.09) 0 1px,
+		rgb(255 255 255 / 0.05) 1px 2px,
+		transparent 2px 3px
+	);
 }
 /* The hub of the spool, at the sizes that show one. */
 .swatch-hub {
@@ -192,6 +215,7 @@ textarea {
 .swatch[data-empty] {
 	--sw-rim: var(--color-slate-500);
 	--sw-rim2: var(--color-slate-500);
+	--sw-wind: var(--sw-none);
 	background:
 		repeating-conic-gradient(var(--sw-check-a) 0 25%, var(--sw-check-b) 0 50%) 50% /
 			var(--sw-check, 10px) var(--sw-check, 10px) padding-box,
@@ -199,6 +223,79 @@ textarea {
 	--sw-check-a: var(--color-slate-300);
 	--sw-check-b: var(--color-slate-100);
 }
+
+/* Finishes. A filament whose finish isn't known stays a plain color. */
+.swatch[data-finish='glossy'] {
+	--sw-over:
+		radial-gradient(120% 120% at 30% 20%, rgb(255 255 255 / 0.5), transparent 42%),
+		radial-gradient(120% 120% at 72% 88%, rgb(0 0 0 / 0.2), transparent 48%);
+}
+.swatch[data-finish='matte'] {
+	--sw-over:
+		radial-gradient(closest-side, transparent 62%, rgb(0 0 0 / 0.12)),
+		linear-gradient(rgb(148 148 148 / 0.2), rgb(148 148 148 / 0.2));
+}
+.swatch[data-finish='silk'] {
+	--sw-over: conic-gradient(
+		from 20deg,
+		rgb(255 255 255 / 0.6) 0 5%,
+		transparent 19% 40%,
+		rgb(255 255 255 / 0.5) 49% 55%,
+		rgb(0 0 0 / 0.12) 68% 88%,
+		rgb(255 255 255 / 0.6)
+	);
+}
+/* See-through, like tinted glass: the component thins the color (by the TD
+   value when there is one) so the surface behind shows, denser at the edge
+   and with two glints. Not a checker, which is how "no color" looks. */
+.swatch[data-finish='translucent'] {
+	--sw-back: white;
+	--sw-under: linear-gradient(var(--sw-back), var(--sw-back));
+	--sw-over:
+		radial-gradient(120% 120% at 30% 20%, rgb(255 255 255 / 0.75), transparent 36%),
+		radial-gradient(55% 55% at 72% 80%, rgb(255 255 255 / 0.4), transparent 70%),
+		radial-gradient(
+			closest-side,
+			transparent 50%,
+			color-mix(in srgb, var(--sw) 60%, transparent) 100%
+		);
+}
+.swatch[data-finish='sparkle'] {
+	--sw-over:
+		radial-gradient(circle, rgb(255 255 255 / 0.9) 0 0.6px, transparent 1.1px) 0 0 / 7px 9px,
+		radial-gradient(circle, rgb(255 255 255 / 0.6) 0 0.5px, transparent 1px) 3px 5px / 11px 7px,
+		radial-gradient(circle, rgb(0 0 0 / 0.3) 0 0.5px, transparent 1px) 5px 2px / 9px 11px;
+}
+.swatch[data-finish='glow'] {
+	--sw-over: radial-gradient(closest-side, rgb(255 255 255 / 0.6), transparent 85%);
+	box-shadow:
+		0 0 0 2px color-mix(in srgb, var(--sw) 30%, transparent),
+		0 0 7px 1px color-mix(in srgb, var(--sw) 75%, transparent);
+}
+.swatch[data-finish='marble'] {
+	--sw-over:
+		radial-gradient(circle, rgb(30 30 30 / 0.55) 0 0.6px, transparent 1.1px) 1px 2px / 6px 7px,
+		radial-gradient(circle, rgb(30 30 30 / 0.4) 0 0.8px, transparent 1.3px) 4px 0 / 11px 9px,
+		linear-gradient(
+			118deg,
+			transparent 36%,
+			rgb(60 60 60 / 0.28) 38% 40%,
+			transparent 43% 68%,
+			rgb(60 60 60 / 0.2) 70% 71%,
+			transparent 73%
+		);
+}
+.swatch[data-finish='wood'] {
+	--sw-over:
+		repeating-linear-gradient(98deg, rgb(60 30 0 / 0.3) 0 1px, transparent 1px 4px),
+		repeating-linear-gradient(94deg, rgb(60 30 0 / 0.14) 0 3px, transparent 3px 11px);
+}
+.swatch[data-finish='carbon'] {
+	--sw-over:
+		repeating-linear-gradient(45deg, rgb(255 255 255 / 0.16) 0 1.5px, transparent 1.5px 3px),
+		repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.3) 0 1.5px, transparent 1.5px 3px);
+}
+
 /* On dark pages, and on surfaces that are dark whatever the mode (the wall view). */
 .dark .swatch:not([data-surface='paper']),
 .swatch[data-surface='dark'] {
@@ -208,8 +305,12 @@ textarea {
 		--sw-check-a: var(--color-slate-600);
 		--sw-check-b: var(--color-slate-800);
 	}
+	&[data-finish='translucent'] {
+		--sw-back: var(--color-slate-900);
+	}
 }
-/* Printed labels: white paper and often a one-color printer, so a black rim. */
+/* Printed labels: white paper and often a one-color printer, so the colors
+   alone, with a black rim. The component leaves the finish off. */
 .swatch[data-surface='paper'] {
 	--sw-rim: black;
 	--sw-rim2: black;

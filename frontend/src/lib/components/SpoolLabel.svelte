@@ -70,8 +70,7 @@
 			<div class="flex items-center justify-between gap-1">
 				{#if design.swatch}
 					<ColorSwatch
-						hex={spool.color_hex}
-						secondary={spool.color_hex_secondary}
+						of={spool}
 						size="custom"
 						surface="paper"
 						style="width: {3.2 * unit}mm; height: {3.2 * unit}mm; --sw-check: 2mm"

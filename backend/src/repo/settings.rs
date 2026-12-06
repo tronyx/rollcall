@@ -1,5 +1,5 @@
 use crate::{
-    db::{Db, new_id, now, q},
+    db::{Db, Tx, new_id, now, q},
     error::{AppError, AppResult},
     models::{AppSettings, NewPrinter, Printer, trim_opt},
 };
@@ -9,11 +9,15 @@ use uuid::Uuid;
 const PRINTER_COLUMNS: &str =
     "id, name, model, nozzle_diameter_mm, is_default, notes, hardened_nozzle, power_w";
 
+/// The most one tap of a quick-deduct button takes.
+const MAX_QUICK_DEDUCT_G: Decimal = Decimal::from_parts(5000, 0, 0, false, 0);
+
 pub async fn get_settings(pool: &Db, me: Uuid) -> AppResult<AppSettings> {
     Ok(pool
         .one(
             q(
-                "SELECT low_stock_threshold_g, default_currency, electricity_rate \
+                "SELECT low_stock_threshold_g, default_currency, electricity_rate, \
+                        humidity_alert_pct, quick_deduct_1_g, quick_deduct_2_g \
                FROM user_settings WHERE user_id = $1",
             )
             .bind(me),
@@ -33,17 +37,40 @@ pub async fn update_settings(
             "the electricity rate can't be negative".into(),
         ));
     }
+    input.humidity_alert_pct = input.humidity_alert_pct.map(|p| p.round_dp(1));
+    if input
+        .humidity_alert_pct
+        .is_some_and(|p| p < Decimal::ZERO || p > Decimal::ONE_HUNDRED)
+    {
+        return Err(AppError::BadRequest(
+            "the humidity to be told about is 0 to 100 percent".into(),
+        ));
+    }
+    // To a tenth of a gram, and no more than a large spool holds.
+    for amount in [&mut input.quick_deduct_1_g, &mut input.quick_deduct_2_g] {
+        *amount = amount.map(|g| g.round_dp(1));
+        if amount.is_some_and(|g| g <= Decimal::ZERO || g > MAX_QUICK_DEDUCT_G) {
+            return Err(AppError::BadRequest(format!(
+                "A quick amount is more than 0 g and at most {MAX_QUICK_DEDUCT_G} g."
+            )));
+        }
+    }
     pool.run(
         q(r#"
         UPDATE user_settings SET low_stock_threshold_g = $2, default_currency = $3, updated_at = $4,
-                                 electricity_rate = $5
+                                 electricity_rate = $5, humidity_alert_pct = $6,
+                                 quick_deduct_1_g = coalesce($7, quick_deduct_1_g),
+                                 quick_deduct_2_g = coalesce($8, quick_deduct_2_g)
         WHERE user_id = $1
         "#)
         .bind(me)
         .bind(input.low_stock_threshold_g)
         .bind(input.default_currency.trim().to_uppercase())
         .bind(now())
-        .bind(input.electricity_rate),
+        .bind(input.electricity_rate)
+        .bind(input.humidity_alert_pct)
+        .bind(input.quick_deduct_1_g)
+        .bind(input.quick_deduct_2_g),
     )
     .await?;
     get_settings(pool, me).await
@@ -61,8 +88,24 @@ pub async fn list_printers(pool: &Db, me: Uuid) -> AppResult<Vec<Printer>> {
         .await?)
 }
 
+/// Makes one account's changes of a kind go in one at a time: a transaction
+/// that starts with this writes the account's settings row, which holds a
+/// row lock (PostgreSQL, MySQL) or the write lock (SQLite) until it ends.
+/// New prints use it so the same upload can't land twice, and printers so
+/// only one is the default.
+pub(super) async fn lock_account(tx: &mut Tx, me: Uuid) -> AppResult<()> {
+    tx.run(
+        q("UPDATE user_settings SET updated_at = $2 WHERE user_id = $1")
+            .bind(me)
+            .bind(now()),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Inserts (`id` is None) or replaces a printer. Making it the default
-/// clears the flag on the others in the same transaction.
+/// clears the flag on the others in the same transaction; MySQL has no
+/// index to keep it to one, so two saves at once take turns.
 pub async fn save_printer(
     pool: &Db,
     me: Uuid,
@@ -84,6 +127,7 @@ pub async fn save_printer(
     let at = now();
     let mut tx = pool.begin().await?;
     if input.is_default {
+        lock_account(&mut tx, me).await?;
         tx.run(
             q(r#"
             UPDATE printers SET is_default = false, updated_at = $3

@@ -15,6 +15,12 @@ pub struct InventoryStats {
     pub low_stock_count: i64,
     #[sqlx(try_from = "crate::db::Dec")]
     pub low_stock_threshold_g: Decimal,
+    /// Of `spools_in_stock`, the ones that are someone else's, in a
+    /// location shared with you. The rest are yours.
+    pub shared_spools_in_stock: i64,
+    /// Of `remaining_kg`, what is on those spools.
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub shared_remaining_kg: Decimal,
 }
 
 /// `GET /api/stats/usage`: what your prints took from your spools.
@@ -73,4 +79,8 @@ pub struct UsageGroup {
 pub struct UsageQuery {
     /// How many months back, this one included. Default 12, at most 120.
     pub months: Option<u32>,
+    /// The minutes your clock is ahead of UTC (behind is negative), so a
+    /// month starts at your midnight: `-300` for UTC-5, `60` for UTC+1.
+    /// A browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.
+    pub tz: Option<i32>,
 }

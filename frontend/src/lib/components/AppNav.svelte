@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { asset, resolve } from '$app/paths';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { api } from '#lib/api/client.ts';
+	import { session } from '#lib/state/session.svelte.ts';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 
 	// The same bar on every page, so each page is one tap from the others.
@@ -72,24 +74,46 @@
 	// The page you're on, when it's one of those under More.
 	const inMore = $derived(extras.find((l) => l.match(current)));
 
-	let moreOpen = $state(false);
+	// The menus that drop from the bar: More (phones) and the account's.
+	let open = $state<'more' | 'account' | null>(null);
+	const moreOpen = $derived(open === 'more');
+	const accountOpen = $derived(open === 'account');
 	let moreButton = $state<HTMLButtonElement>();
-	afterNavigate(() => (moreOpen = false));
+	let accountButton = $state<HTMLButtonElement>();
+	afterNavigate(() => (open = null));
 
-	/** Closes the More menu on a tap or a Tab outside it, and on Escape. */
-	function dismissable(node: HTMLElement) {
+	const accountHref = `${resolve('/settings')}#account`;
+	let signingOut = $state(false);
+	async function signOut() {
+		signingOut = true;
+		try {
+			// Signed out here whatever the server says: a session it can't be
+			// told about still ends when this browser forgets it.
+			await api.logout().catch(() => {});
+			session.user = null;
+			open = null;
+			await goto(resolve('/login'));
+		} finally {
+			signingOut = false;
+		}
+	}
+
+	/** Closes a menu on a tap or a Tab outside it, and on Escape. */
+	function dismissable(node: HTMLElement, which: 'more' | 'account') {
 		const outside = (e: Event) => {
-			if (moreOpen && !node.contains(e.target as Node)) moreOpen = false;
+			if (open === which && !node.contains(e.target as Node)) open = null;
 		};
 		// Only when the focus lands somewhere else on the page: a tap that takes
 		// the focus nowhere must not close the menu under the finger.
 		const left = (e: FocusEvent) => {
-			if (e.relatedTarget && !node.contains(e.relatedTarget as Node)) moreOpen = false;
+			if (open === which && e.relatedTarget && !node.contains(e.relatedTarget as Node)) {
+				open = null;
+			}
 		};
 		const key = (e: KeyboardEvent) => {
-			if (e.key !== 'Escape' || !moreOpen) return;
-			moreOpen = false;
-			moreButton?.focus();
+			if (e.key !== 'Escape' || open !== which) return;
+			open = null;
+			(which === 'more' ? moreButton : accountButton)?.focus();
 		};
 		document.addEventListener('pointerdown', outside);
 		node.addEventListener('focusout', left);
@@ -135,13 +159,13 @@
 				</li>
 			{/each}
 			<!-- Phones: the rest of the pages, one tap away. -->
-			<li class="relative min-w-0 flex-1 sm:hidden" use:dismissable>
+			<li class="relative min-w-0 flex-1 sm:hidden" use:dismissable={'more'}>
 				<button
 					bind:this={moreButton}
 					type="button"
 					aria-expanded={moreOpen}
 					aria-controls="nav-more"
-					onclick={() => (moreOpen = !moreOpen)}
+					onclick={() => (open = moreOpen ? null : 'more')}
 					class="{item} w-full {inMore ? on : off}"
 				>
 					<MenuIcon name="more" class="size-5 shrink-0" />
@@ -169,8 +193,85 @@
 							</a>
 						</li>
 					{/each}
+					{#if session.user}
+						<!-- Whose inventory this is, and the way out. -->
+						<li class="mt-1 border-t border-slate-200 pt-1 dark:border-slate-700">
+							<a
+								href={accountHref}
+								class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold {off}"
+							>
+								<MenuIcon name="user" class="size-5 shrink-0" />
+								<span class="min-w-0">
+									<span class="block truncate">{session.user.username}</span>
+									<span class="block text-xs font-normal text-slate-500 dark:text-slate-400">
+										Your account
+									</span>
+								</span>
+							</a>
+						</li>
+						<li>
+							<button
+								type="button"
+								onclick={signOut}
+								disabled={signingOut}
+								class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold disabled:opacity-50 {off}"
+							>
+								<MenuIcon name="move" class="size-5 shrink-0" />
+								Sign out
+							</button>
+						</li>
+					{/if}
 				</ul>
 			</li>
+			{#if session.user}
+				<!-- With room for it: who is signed in, on the bar itself. -->
+				<li class="relative hidden sm:block" use:dismissable={'account'}>
+					<button
+						bind:this={accountButton}
+						type="button"
+						aria-expanded={accountOpen}
+						aria-controls="nav-account"
+						aria-label="Signed in as {session.user.username}. Account menu"
+						onclick={() => (open = accountOpen ? null : 'account')}
+						class="{item} max-w-36 {accountOpen ? on : off}"
+					>
+						<MenuIcon name="user" class="size-5 shrink-0" />
+						<span class="max-w-full truncate">{session.user.username}</span>
+					</button>
+					<ul
+						id="nav-account"
+						hidden={!accountOpen}
+						class="absolute top-full right-0 z-40 mt-1 w-56 rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+					>
+						<li class="px-3 py-2 text-sm text-slate-600 dark:text-slate-300">
+							Signed in as
+							<strong class="font-semibold break-all text-slate-900 dark:text-slate-100">
+								{session.user.username}
+							</strong>{session.user.is_admin ? ' (admin)' : ''}
+						</li>
+						<li>
+							<a
+								href={accountHref}
+								class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold {off}"
+							>
+								<MenuIcon name="user" class="size-5 shrink-0" />
+								Your account
+							</a>
+						</li>
+						<li>
+							<button
+								type="button"
+								onclick={signOut}
+								disabled={signingOut}
+								class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold disabled:opacity-50 {off}"
+							>
+								<MenuIcon name="move" class="size-5 shrink-0" />
+								Sign out
+							</button>
+						</li>
+					</ul>
+				</li>
+			{/if}
 		</ul>
 	</nav>
 </header>

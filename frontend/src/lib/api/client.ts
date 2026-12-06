@@ -36,6 +36,7 @@ import type {
 	ShareAccess,
 	Material,
 	MaterialDefaults,
+	NewMaterial,
 	KnownSpool,
 	NewReusableSpool,
 	ReusableSpool,
@@ -50,12 +51,16 @@ import type {
 	SaveChannel,
 	Integrations,
 	SaveIntegrations,
+	MqttInput,
+	MqttInputs,
+	SaveMqttInput,
 	PrintOutcome,
 	Reorder,
 	Project,
 	NewProject,
 	PlannedFilament,
 	UsageStats,
+	StorageUse,
 	AssignSlot,
 	SlicerProfile,
 	PhotoOwner,
@@ -75,6 +80,9 @@ import type {
 	UpdateSpool,
 	WeightAdjustment,
 	WeightChange,
+	ByHandPrint,
+	MoveSpool,
+	MovedSpools,
 	WeightEvent,
 	LibraryModel,
 	LibraryModelDetail,
@@ -109,34 +117,236 @@ export class ApiError extends Error {
 	}
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-	let res: Response;
+/** How long an ordinary request may take before it is given up on. */
+export const TIMEOUT_MS = 20_000;
+/** For work that is slow by nature: reading a product page, a model, a restore. */
+export const SLOW_TIMEOUT_MS = 120_000;
+/** For uploads, which take as long as the file is large. */
+export const UPLOAD_TIMEOUT_MS = 15 * 60_000;
+/** A request still unanswered after this long shows as slow on the page. */
+export const SLOW_AFTER_MS = 6_000;
+/** A read that is started again from the slow notice is tried this many times at most. */
+const MAX_TRIES = 3;
+
+/** What a request can be told beside its body. */
+export interface RequestOptions {
+	/** Aborts the request, for one that a newer one replaces. It then fails with the code `aborted`. */
+	signal?: AbortSignal;
+	/** Milliseconds before it is given up on, in place of the usual time. */
+	timeout?: number;
+}
+
+/** Whether an error is a request that was cancelled on purpose, which is nothing to show. */
+export function isAborted(e: unknown): boolean {
+	return e instanceof ApiError && e.code === 'aborted';
+}
+
+/** The requests taking longer than usual right now. */
+export interface SlowRequests {
+	/** Reads: safe to start again. */
+	reads: number;
+	/** Changes: starting one again could make it twice, so these can only be given up on. */
+	writes: number;
+}
+
+interface Pending {
+	write: boolean;
+	slow: boolean;
+	/** Stops this try: `retry` starts a read again, `stop` gives up on it. */
+	stop: (why: 'retry' | 'stop') => void;
+}
+
+const pending = new Set<Pending>();
+const watchers = new Set<(s: SlowRequests) => void>();
+
+function slowNow(): SlowRequests {
+	let reads = 0;
+	let writes = 0;
+	for (const p of pending) {
+		if (!p.slow) continue;
+		if (p.write) writes += 1;
+		else reads += 1;
+	}
+	return { reads, writes };
+}
+
+function tellWatchers() {
+	const now = slowNow();
+	for (const w of watchers) w(now);
+}
+
+/**
+ * The requests that are taking longer than usual, as a store: `$slowRequests`
+ * in a component. The layout shows a notice from it.
+ */
+export const slowRequests = {
+	subscribe(fn: (s: SlowRequests) => void): () => void {
+		watchers.add(fn);
+		fn(slowNow());
+		return () => watchers.delete(fn);
+	}
+};
+
+/** Starts the slow reads again. Changes are left alone: see `stopWaiting`. */
+export function retrySlow() {
+	for (const p of [...pending]) if (p.slow && !p.write) p.stop('retry');
+}
+
+/** Gives up on every slow request; each fails with the code `timeout`. */
+export function stopWaiting() {
+	for (const p of [...pending]) if (p.slow) p.stop('stop');
+}
+
+const TIMEOUT_MESSAGE =
+	"The Rollcall server didn't answer in time. Check the connection and try again.";
+const STOPPED_MESSAGE =
+	'Stopped waiting for the Rollcall server. If you were saving something, check whether it was saved before trying again.';
+
+type Attempt =
+	{ res: Response } | { failed: 'timeout' | 'stopped' | 'aborted' | 'retry' | 'network' };
+
+/** One try at a request: the answer, or how it ended without one. */
+async function attempt(
+	url: string,
+	init: RequestInit,
+	write: boolean,
+	timeout: number,
+	outer: AbortSignal | undefined
+): Promise<Attempt> {
+	if (outer?.aborted) return { failed: 'aborted' };
+	const controller = new AbortController();
+	let ended: 'timeout' | 'stopped' | 'aborted' | 'retry' | null = null;
+	const end = (why: Exclude<typeof ended, null>) => {
+		if (ended) return;
+		ended = why;
+		controller.abort();
+	};
+	// AbortSignal.timeout where there is one (it isn't throttled in a tab in
+	// the background the way a timer is); a timer on older browsers.
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const onTimeout = () => end('timeout');
+	const timed = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeout) : null;
+	if (timed) timed.addEventListener('abort', onTimeout, { once: true });
+	else timer = setTimeout(onTimeout, timeout);
+	const onOuter = () => end('aborted');
+	outer?.addEventListener('abort', onOuter, { once: true });
+
+	const entry: Pending = {
+		write,
+		slow: false,
+		stop: (why) => end(why === 'retry' && !write ? 'retry' : 'stopped')
+	};
+	pending.add(entry);
+	const slowTimer = setTimeout(() => {
+		entry.slow = true;
+		tellWatchers();
+	}, SLOW_AFTER_MS);
 	try {
-		// FormData and Blob bodies carry their own content type.
-		const form = body instanceof FormData || body instanceof Blob;
-		const headers: Record<string, string> = { 'x-rollcall-client': CLIENT_ID };
-		if (body !== undefined && !form) headers['content-type'] = 'application/json';
-		res = await fetch(serverUrl(`/api${path}`), {
-			method,
-			headers,
-			body: body === undefined ? undefined : form ? body : JSON.stringify(body)
-		});
+		return { res: await fetch(url, { ...init, signal: controller.signal }) };
 	} catch {
-		throw new ApiError(0, 'network', "Can't reach the Rollcall server.");
+		return { failed: ended ?? 'network' };
+	} finally {
+		clearTimeout(timer);
+		clearTimeout(slowTimer);
+		timed?.removeEventListener('abort', onTimeout);
+		outer?.removeEventListener('abort', onOuter);
+		pending.delete(entry);
+		if (entry.slow) tellWatchers();
+	}
+}
+
+async function request<T>(
+	method: string,
+	path: string,
+	body?: unknown,
+	opts: RequestOptions = {}
+): Promise<T> {
+	// FormData and Blob bodies carry their own content type.
+	const form = body instanceof FormData || body instanceof Blob;
+	const headers: Record<string, string> = { 'x-rollcall-client': CLIENT_ID };
+	if (body !== undefined && !form) headers['content-type'] = 'application/json';
+	const init: RequestInit = {
+		method,
+		headers,
+		body: body === undefined ? undefined : form ? (body as BodyInit) : JSON.stringify(body)
+	};
+	const write = method !== 'GET';
+	const timeout = opts.timeout ?? (form ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
+
+	let res: Response | undefined;
+	for (let tries = 1; !res; tries += 1) {
+		const a = await attempt(serverUrl(`/api${path}`), init, write, timeout, opts.signal);
+		if ('res' in a) res = a.res;
+		else if (a.failed === 'retry' && tries < MAX_TRIES) continue;
+		else if (a.failed === 'aborted') throw new ApiError(0, 'aborted', 'Cancelled.');
+		else if (a.failed === 'stopped') throw new ApiError(0, 'timeout', STOPPED_MESSAGE);
+		else if (a.failed === 'network') {
+			throw new ApiError(0, 'network', "Can't reach the Rollcall server.");
+		} else throw new ApiError(0, 'timeout', TIMEOUT_MESSAGE);
 	}
 	// Signed out (or the session expired): back to the login page.
 	if (res.status === 401 && !path.startsWith('/auth/')) onSignedOut();
 	if (res.status === 204) return undefined as T;
-	const data = await res.json().catch(() => null);
+	// The body can stall or break off like the request itself.
+	const text = await res.text().catch(() => null);
+	let data: unknown = null;
+	let json = false;
+	if (text) {
+		try {
+			data = JSON.parse(text);
+			json = true;
+		} catch {
+			// Not JSON: an error page, or something in between answering.
+		}
+	}
 	if (!res.ok) {
+		const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
 		throw new ApiError(
 			res.status,
-			data?.error?.code ?? 'unknown',
-			errorMessage(res.status, data?.error?.code, data?.error?.message),
-			data && typeof data === 'object' ? data : null
+			err?.code ?? 'unknown',
+			errorMessage(res.status, err?.code, err?.message),
+			data && typeof data === 'object' ? (data as Record<string, unknown>) : null
 		);
 	}
-	return data as T;
+	if (text === null) throw new ApiError(0, 'network', "Can't reach the Rollcall server.");
+	// A page where data should be (a proxy's sign-in or error page, say) is
+	// not an answer, whatever its status says.
+	if (text && !json) {
+		throw new ApiError(
+			res.status,
+			'bad_response',
+			"The answer didn't come from Rollcall. Something between this device and the server, such as a proxy or a sign-in page, may be in the way."
+		);
+	}
+	return (text ? data : undefined) as T;
+}
+
+/** What `latestOnly` answers for a call that a newer one replaced. */
+export const SUPERSEDED = Symbol('superseded');
+
+/**
+ * For a request that is made again and again while only the newest answer
+ * matters (a search as you type, a page that moves to another spool): each
+ * call aborts the one before it, and an older answer that still arrives is
+ * dropped. The call resolves to `SUPERSEDED` when a newer one replaced it;
+ * its own failures are thrown as usual.
+ */
+export function latestOnly() {
+	let current: AbortController | null = null;
+	return async function run<T>(
+		fn: (signal: AbortSignal) => Promise<T>
+	): Promise<T | typeof SUPERSEDED> {
+		current?.abort();
+		const mine = new AbortController();
+		current = mine;
+		try {
+			const value = await fn(mine.signal);
+			return current === mine ? value : SUPERSEDED;
+		} catch (e) {
+			if (current !== mine || isAborted(e)) return SUPERSEDED;
+			throw e;
+		}
+	};
 }
 
 let onSignedOut = () => {};
@@ -163,6 +373,9 @@ export function toQuery(params: object): string {
 	return s ? `?${s}` : '';
 }
 
+/** For calls that are slow by nature. */
+const SLOW: RequestOptions = { timeout: SLOW_TIMEOUT_MS };
+
 export const api = {
 	authStatus: () => request<AuthStatus>('GET', '/auth/status'),
 	updateStatus: () => request<UpdateStatus>('GET', '/update'),
@@ -187,20 +400,33 @@ export const api = {
 	aiSettings: () => request<AiSettings>('GET', '/admin/ai'),
 	saveAiSettings: (body: SaveAiSettings) => request<AiSettings>('PUT', '/admin/ai', body),
 	/** Asks the chosen model to read a short sample. */
-	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test'),
+	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, SLOW),
 	updateBackupSettings: (body: BackupSettings) =>
 		request<BackupSettings>('PUT', '/admin/backups/settings', body),
-	createBackup: () => request<BackupFile>('POST', '/admin/backups'),
+	createBackup: () => request<BackupFile>('POST', '/admin/backups', undefined, SLOW),
 	deleteBackup: (name: string) =>
 		request<void>('DELETE', `/admin/backups/${encodeURIComponent(name)}`),
-	restoreBackup: (name: string) =>
-		request<Restored>('POST', `/admin/backups/${encodeURIComponent(name)}/restore`),
-	restoreUpload: (file: Blob) => request<Restored>('POST', '/admin/restore', file),
+	/** `withoutSecrets` restores a backup whose saved secrets this server's `SECRET_KEY` can't read, leaving them out. */
+	restoreBackup: (name: string, withoutSecrets = false) =>
+		request<Restored>(
+			'POST',
+			`/admin/backups/${encodeURIComponent(name)}/restore${withoutSecrets ? '?without_secrets=true' : ''}`,
+			undefined,
+			SLOW
+		),
+	restoreUpload: (file: Blob, withoutSecrets = false) =>
+		request<Restored>(
+			'POST',
+			`/admin/restore${withoutSecrets ? '?without_secrets=true' : ''}`,
+			file
+		),
 	/** Where the browser downloads a backup from. */
 	backupUrl: (name: string) => serverUrl(`/api/admin/backups/${encodeURIComponent(name)}`),
 	stats: () => request<InventoryStats>('GET', '/stats'),
-	spools: (filter: SpoolFilter = {}) => request<Spool[]>('GET', `/spools${toQuery(filter)}`),
-	spool: (id: string) => request<Spool>('GET', `/spools/${id}`),
+	spools: (filter: SpoolFilter = {}, opts?: RequestOptions) =>
+		request<Spool[]>('GET', `/spools${toQuery(filter)}`, undefined, opts),
+	spool: (id: string, opts?: RequestOptions) =>
+		request<Spool>('GET', `/spools/${id}`, undefined, opts),
 	createSpool: (body: CreateSpool) => request<Spool>('POST', '/spools', body),
 	/** Your other entries of the same filament and spool size. */
 	spoolDuplicates: (id: string) => request<Spool[]>('GET', `/spools/${id}/duplicates`),
@@ -229,8 +455,8 @@ export const api = {
 		request<CustomField>('PUT', `/custom-fields/${id}`, body),
 	deleteCustomField: (id: string) => request<void>('DELETE', `/custom-fields/${id}`),
 	/** Colors from the community filament catalog matching every word of `q`. */
-	catalog: (q: string, limit = 20) =>
-		request<CatalogSearch>('GET', `/catalog${toQuery({ q, limit })}`),
+	catalog: (q: string, limit = 20, opts?: RequestOptions) =>
+		request<CatalogSearch>('GET', `/catalog${toQuery({ q, limit })}`, undefined, opts),
 	labelTemplates: () => request<LabelTemplate[]>('GET', '/label-templates'),
 	createLabelTemplate: (body: SaveLabelTemplate) =>
 		request<LabelTemplate>('POST', '/label-templates', body),
@@ -240,9 +466,16 @@ export const api = {
 	deleteSpool: (id: string) => request<void>('DELETE', `/spools/${id}`),
 	adjustWeight: (id: string, body: WeightAdjustment) =>
 		request<WeightChange>('POST', `/spools/${id}/weight`, body),
-	weightEvents: (id: string, limit = 50) =>
-		request<WeightEvent[]>('GET', `/spools/${id}/weight-events?limit=${limit}`),
-	filament: (id: string) => request<Filament>('GET', `/filaments/${id}`),
+	/**
+	 * Puts the spool in a location and, when asked, moves the spools already
+	 * there out of its way in the same step.
+	 */
+	moveSpool: (id: string, body: MoveSpool) =>
+		request<MovedSpools>('POST', `/spools/${id}/move`, body),
+	weightEvents: (id: string, limit = 50, opts?: RequestOptions) =>
+		request<WeightEvent[]>('GET', `/spools/${id}/weight-events?limit=${limit}`, undefined, opts),
+	filament: (id: string, opts?: RequestOptions) =>
+		request<Filament>('GET', `/filaments/${id}`, undefined, opts),
 	/** Your filaments and the ones on spools shared with you. */
 	filaments: () => request<Filament[]>('GET', '/filaments'),
 	/** What a scanned code is. */
@@ -260,9 +493,10 @@ export const api = {
 	reorders: () => request<Reorder[]>('GET', '/reorder'),
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
-	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }),
+	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }, SLOW),
 	/** The filament in a pasted order email; saves nothing. */
-	parseOrder: (text: string) => request<{ items: OrderItem[] }>('POST', '/orders/parse', { text }),
+	parseOrder: (text: string) =>
+		request<{ items: OrderItem[] }>('POST', '/orders/parse', { text }, SLOW),
 	brands: () => request<Brand[]>('GET', '/brands'),
 	materials: () => request<Material[]>('GET', '/materials'),
 	spoolWeights: () => request<KnownSpool[]>('GET', '/spool-weights'),
@@ -274,6 +508,10 @@ export const api = {
 	deleteReusableSpool: (id: string) => request<void>('DELETE', `/reusable-spools/${id}`),
 	updateMaterial: (id: string, body: MaterialDefaults) =>
 		request<Material>('PUT', `/materials/${id}`, body),
+	/** Admins: a material by its code. Anyone also adds one by saving a filament of it. */
+	createMaterial: (body: NewMaterial) => request<Material>('POST', '/materials', body),
+	/** Admins: only a material no filament is of. */
+	deleteMaterial: (id: string) => request<void>('DELETE', `/materials/${id}`),
 	locations: () => request<Location[]>('GET', '/locations'),
 	activity: (q: { before?: string; spool_id?: string; limit?: number } = {}) => {
 		const p = new URLSearchParams();
@@ -297,7 +535,7 @@ export const api = {
 	deletePrinter: (id: string) => request<void>('DELETE', `/printers/${id}`),
 	printerConnections: () => request<PrinterConnection[]>('GET', '/printer-connections'),
 	saveConnection: (printerId: string, body: SaveConnection) =>
-		request<PrinterConnection>('PUT', `/printers/${printerId}/connection`, body),
+		request<PrinterConnection>('PUT', `/printers/${printerId}/connection`, body, SLOW),
 	deleteConnection: (printerId: string) =>
 		request<void>('DELETE', `/printers/${printerId}/connection`),
 	setPrinterSlot: (printerId: string, slot: number, spoolId: string | null) =>
@@ -337,7 +575,8 @@ export const api = {
 	/** Replaces what the project plans to use. */
 	setPlannedFilaments: (projectId: string, plan: { filament_id: string; grams: number }[]) =>
 		request<PlannedFilament[]>('PUT', `/projects/${projectId}/filaments`, plan),
-	models: (filter: ModelFilter = {}) => request<LibraryModel[]>('GET', `/models${toQuery(filter)}`),
+	models: (filter: ModelFilter = {}, opts?: RequestOptions) =>
+		request<LibraryModel[]>('GET', `/models${toQuery(filter)}`, undefined, opts),
 	model: (id: string) => request<LibraryModelDetail>('GET', `/models/${id}`),
 	/** Files (STL, 3MF, OBJ, STEP or a ZIP of them) as one new model. */
 	/**
@@ -368,10 +607,11 @@ export const api = {
 	setModelThumbnail: (id: string, image: Blob) =>
 		request<LibraryModel>('PUT', `/models/${id}/thumbnail`, image),
 	clearModelThumbnail: (id: string) => request<void>('DELETE', `/models/${id}/thumbnail`),
-	modelFacets: () => request<ModelFacets>('GET', '/models/facets'),
+	modelFacets: (opts?: RequestOptions) =>
+		request<ModelFacets>('GET', '/models/facets', undefined, opts),
 	modelDuplicates: () => request<DuplicateFiles[]>('GET', '/models/duplicates'),
 	batchModels: (body: ModelBatch) => request<{ changed: number }>('POST', '/models/batch', body),
-	scanLibrary: () => request<LibraryScan>('POST', '/models/scan'),
+	scanLibrary: () => request<LibraryScan>('POST', '/models/scan', undefined, SLOW),
 	/** A link a slicer can open the file from, for a few minutes. */
 	modelFileOpenLink: (id: string) =>
 		request<{ url: string; expires_at: string }>('POST', `/model-files/${id}/open-link`),
@@ -388,14 +628,22 @@ export const api = {
 		request<NotificationChannel>('PUT', `/notifications/channels/${id}`, body),
 	deleteChannel: (id: string) => request<void>('DELETE', `/notifications/channels/${id}`),
 	testChannel: (id: string) =>
-		request<NotificationChannel>('POST', `/notifications/channels/${id}/test`),
+		request<NotificationChannel>('POST', `/notifications/channels/${id}/test`, undefined, SLOW),
+	mqttInputs: () => request<MqttInputs>('GET', '/mqtt-inputs'),
+	createMqttInput: (body: SaveMqttInput) => request<MqttInput>('POST', '/mqtt-inputs', body),
+	deleteMqttInput: (id: string) => request<void>('DELETE', `/mqtt-inputs/${id}`),
 	integrations: () => request<Integrations>('GET', '/admin/integrations'),
 	saveIntegrations: (body: SaveIntegrations) =>
 		request<Integrations>('PUT', '/admin/integrations', body),
 	mcpSettings: () => request<{ write: boolean }>('GET', '/mcp/settings'),
 	saveMcpSettings: (body: { write: boolean }) =>
 		request<{ write: boolean }>('PUT', '/mcp/settings', body),
-	usage: (months = 12) => request<UsageStats>('GET', `/stats/usage${toQuery({ months })}`),
+	/** Months are the months on this device's clock: `tz` is its minutes ahead of UTC. */
+	usage: (months = 12) =>
+		request<UsageStats>(
+			'GET',
+			`/stats/usage${toQuery({ months, tz: -new Date().getTimezoneOffset() })}`
+		),
 	/** G-code, or just its comment lines (see `gcodeSummary`). */
 	/** Logs a print from G-code you've printed, taking its filament now. */
 	logPrint: (name: string, gcode: string) =>
@@ -404,6 +652,8 @@ export const api = {
 			`/prints${toQuery({ name, printed: true })}`,
 			new Blob([gcode], { type: 'text/plain' })
 		),
+	/** Logs a print by hand, of one filament or several; all or nothing. */
+	logPrintByHand: (body: ByHandPrint) => request<Print>('POST', '/prints/by-hand', body),
 	assignPrintSlot: (id: string, slot: number, body: AssignSlot) =>
 		request<Print>('PUT', `/prints/${id}/slots/${slot}`, body),
 	undoPrintSlot: (id: string, slot: number) =>
@@ -427,5 +677,7 @@ export const api = {
 		request<TunedSettings>('PUT', `/filaments/${filamentId}/tuned`, body),
 	deleteTuned: (id: string) => request<void>('DELETE', `/tuned/${id}`),
 	settings: () => request<AppSettings>('GET', '/settings'),
+	/** The room your photos and uploaded model files take. */
+	storage: () => request<StorageUse>('GET', '/storage'),
 	updateSettings: (body: AppSettings) => request<AppSettings>('PUT', '/settings', body)
 };

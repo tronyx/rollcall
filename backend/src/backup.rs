@@ -55,8 +55,14 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("app_settings", "id"),
     // When this server last made a backup, which the backup can't say.
     ("app_settings", "last_backup_at"),
-    // Saved secrets stay out of backup files; they are entered again after
-    // a restore into another database.
+    ("app_settings", "last_backup_error"),
+    ("app_settings", "last_backup_error_at"),
+    // When an MQTT topic was last heard, and what it said.
+    ("mqtt_inputs", "last_seen_at"),
+    ("mqtt_inputs", "last_result"),
+    // Saved secrets aren't in a backup's tables. With `SECRET_KEY` set they
+    // travel encrypted, in the backup's `secrets`; without it they stay out
+    // and are entered again after a restore into another database.
     ("app_settings", "ai_api_key"),
     ("app_settings", "smtp_password"),
     ("app_settings", "mqtt_password"),
@@ -145,6 +151,7 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("registration_enabled", Kind::Bool),
             ("local_network_for_all", Kind::Bool),
+            ("storage_quota_mb", Kind::I32),
             ("backup_enabled", Kind::Bool),
             ("backup_interval_hours", Kind::I32),
             ("backup_keep", Kind::I32),
@@ -158,6 +165,8 @@ pub const TABLES: &[Table] = &[
             ("smtp_security", Kind::Text),
             ("smtp_username", Kind::Text),
             ("smtp_from", Kind::Text),
+            ("mqtt_tls", Kind::Text),
+            ("mqtt_ca", Kind::Text),
             ("mqtt_enabled", Kind::Bool),
             ("mqtt_host", Kind::Text),
             ("mqtt_port", Kind::I32),
@@ -174,6 +183,9 @@ pub const TABLES: &[Table] = &[
             ("updated_at", Kind::Time),
             ("mcp_write", Kind::Bool),
             ("electricity_rate", Kind::Dec),
+            ("humidity_alert_pct", Kind::Dec),
+            ("quick_deduct_1_g", Kind::Dec),
+            ("quick_deduct_2_g", Kind::Dec),
         ],
     },
     Table {
@@ -226,6 +238,9 @@ pub const TABLES: &[Table] = &[
             ("color_name", Kind::Text),
             ("color_hex", Kind::Text),
             ("color_hex_secondary", Kind::Text),
+            ("extra_color_hexes", Kind::Text),
+            ("multi_color", Kind::Text),
+            ("finish", Kind::Text),
             ("diameter_mm", Kind::Dec),
             ("nominal_weight_g", Kind::Dec),
             ("typical_tare_g", Kind::Dec),
@@ -398,6 +413,9 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
             ("owner_id", Kind::Uuid),
+            ("nozzle_diameter_mm", Kind::Dec),
+            ("plate_surface", Kind::Text),
+            ("installed", Kind::Bool),
         ],
     },
     Table {
@@ -479,6 +497,8 @@ pub const TABLES: &[Table] = &[
             ("duration_s", Kind::I32),
             ("model_id", Kind::Uuid),
             ("awaiting_print", Kind::Bool),
+            ("started_at", Kind::Time),
+            ("finished_at", Kind::Time),
         ],
     },
     Table {
@@ -550,6 +570,7 @@ pub const TABLES: &[Table] = &[
             ("on_low_stock", Kind::Bool),
             ("on_print_pending", Kind::Bool),
             ("on_drying_due", Kind::Bool),
+            ("events", Kind::Text),
             ("enabled", Kind::Bool),
             ("created_at", Kind::Time),
         ],
@@ -559,6 +580,18 @@ pub const TABLES: &[Table] = &[
         columns: &[
             ("owner_id", Kind::Uuid),
             ("event_key", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "mqtt_inputs",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("topic", Kind::Text),
+            ("kind", Kind::Text),
+            ("spool_id", Kind::Uuid),
+            ("location_id", Kind::Uuid),
             ("created_at", Kind::Time),
         ],
     },
@@ -586,6 +619,110 @@ struct Data {
     /// The database it came from, for the record.
     database: String,
     tables: BTreeMap<String, Vec<Map<String, Value>>>,
+    /// Saved secrets, encrypted with the server's `SECRET_KEY`; none
+    /// without one. A restore needs the same key to read them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    secrets: Vec<SavedSecret>,
+}
+
+/// One encrypted secret of a backup: a column of `secrets::COLUMNS`, and
+/// the row it's in (none for `app_settings`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SavedSecret {
+    table: String,
+    column: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    row: Option<Uuid>,
+    value: String,
+}
+
+/// The encrypted secrets to put in a backup. Plain ones never go in.
+async fn read_secrets(db: &Db) -> Result<Vec<SavedSecret>> {
+    let mut out = Vec::new();
+    if !crate::secrets::enabled() {
+        return Ok(out);
+    }
+    for (table, id, column) in crate::secrets::COLUMNS {
+        let sql = match id {
+            Some(id) => format!("SELECT {id}, {column} FROM {table} WHERE {column} IS NOT NULL"),
+            None => format!("SELECT {column} FROM {table} WHERE {column} IS NOT NULL"),
+        };
+        let kinds: &[Kind] = match id {
+            Some(_) => &[Kind::Uuid, Kind::Text],
+            None => &[Kind::Text],
+        };
+        for row in db.rows(q(sql), kinds).await? {
+            let (row, value) = match row.as_slice() {
+                [Arg::Uuid(Some(id)), Arg::Text(Some(v))] => (Some(*id), v.clone()),
+                [Arg::Text(Some(v))] => (None, v.clone()),
+                _ => continue,
+            };
+            if crate::secrets::is_sealed(&value) {
+                out.push(SavedSecret {
+                    table: table.to_string(),
+                    column: column.to_string(),
+                    row,
+                    value,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A backup's secrets as they go into this database: each readable one,
+/// encrypted with the key this server has now. One this server can't read
+/// refuses the restore, unless it was asked to go without them.
+fn usable_secrets(data: &Data, without: bool) -> AppResult<Vec<SavedSecret>> {
+    let mut out = Vec::new();
+    let mut unreadable = 0;
+    for s in &data.secrets {
+        let known = crate::secrets::COLUMNS
+            .iter()
+            .any(|(t, id, c)| *t == s.table && *c == s.column && id.is_some() == s.row.is_some());
+        if !known {
+            continue;
+        }
+        match crate::secrets::open(&s.value) {
+            Some(plain) => out.push(SavedSecret {
+                value: crate::secrets::seal(&plain),
+                ..s.clone()
+            }),
+            None => unreadable += 1,
+        }
+    }
+    if unreadable > 0 && !without {
+        return Err(AppError::Conflict(format!(
+            "This backup holds {unreadable} saved secrets (printer access codes, notification \
+             tokens, passwords) encrypted with a SECRET_KEY that isn't the one this server has. \
+             Set the key the backup was made with (as SECRET_KEY, or as SECRET_KEY_OLD next to \
+             a new one) and restore again, or restore without the saved secrets and enter them \
+             again afterwards."
+        )));
+    }
+    Ok(out)
+}
+
+async fn write_secrets(tx: &mut Tx, secrets: &[SavedSecret]) -> Result<()> {
+    for s in secrets {
+        let Some((table, id, column)) = crate::secrets::COLUMNS
+            .iter()
+            .find(|(t, _, c)| *t == s.table && *c == s.column)
+        else {
+            continue;
+        };
+        let query = match (id, s.row) {
+            (Some(id), Some(row)) => q(format!("UPDATE {table} SET {column} = $1 WHERE {id} = $2"))
+                .bind(s.value.as_str())
+                .bind(row),
+            (None, None) => q(format!("UPDATE {table} SET {column} = $1")).bind(s.value.as_str()),
+            _ => continue,
+        };
+        tx.run(query)
+            .await
+            .with_context(|| format!("restoring a saved secret in {table}"))?;
+    }
+    Ok(())
 }
 
 /// A backup file in `BACKUP_DIR`.
@@ -738,6 +875,7 @@ async fn read_tables(db: &Db) -> Result<Data> {
         created_at: now(),
         database: db.backend().name().into(),
         tables,
+        secrets: read_secrets(db).await?,
     })
 }
 
@@ -909,6 +1047,19 @@ pub async fn prune(dir: &Path, keep: usize) -> Result<usize> {
 /// `path`. Everyone is signed out. The backup is checked in full first, and
 /// the rows go in as one transaction, so a bad file changes nothing.
 pub async fn restore(db: &Db, uploads: &Path, path: &Path) -> AppResult<Restored> {
+    restore_with(db, uploads, path, false).await
+}
+
+/// `restore`. A backup made with `SECRET_KEY` set holds the saved secrets
+/// encrypted: with a different key here (or none) the restore is refused
+/// before anything changes, unless `without_secrets`, which restores the
+/// rest and leaves the secrets to be entered again.
+pub async fn restore_with(
+    db: &Db,
+    uploads: &Path,
+    path: &Path,
+    without_secrets: bool,
+) -> AppResult<Restored> {
     let _busy = BUSY.lock().await;
     let path = path.to_path_buf();
     // A file that isn't a usable backup is the caller's mistake (400).
@@ -918,9 +1069,11 @@ pub async fn restore(db: &Db, uploads: &Path, path: &Path) -> AppResult<Restored
         .map_err(anyhow::Error::from)?
         .map_err(invalid)?;
     let rows = check(&data).map_err(invalid)?;
+    let secrets = usable_secrets(&data, without_secrets)?;
 
     let mut tx = db.begin().await?;
     write_tables(&mut tx, &rows).await?;
+    write_secrets(&mut tx, &secrets).await?;
 
     // The photo files go in before the commit, so the rows never name a file
     // that isn't there. If the commit fails, the startup cleanup removes them.
@@ -953,6 +1106,10 @@ pub async fn restore(db: &Db, uploads: &Path, path: &Path) -> AppResult<Restored
     Ok(restored)
 }
 
+/// The most a backup's data (every table, as JSON) unpacks to. It's read
+/// whole, so a ZIP made to unpack to more can't fill the memory.
+const MAX_DATA_BYTES: u64 = 512 * 1024 * 1024;
+
 fn open_zip(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
     let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     zip::ZipArchive::new(file).context("this isn't a Rollcall backup (not a zip file)")
@@ -963,8 +1120,17 @@ fn read_data(path: &Path) -> Result<Data> {
     let mut entry = zip
         .by_name(DATA_FILE)
         .map_err(|_| anyhow!("this isn't a Rollcall backup (no {DATA_FILE})"))?;
+    // What it unpacks to is counted: the size the ZIP gives is only its word.
     let mut text = String::new();
-    entry.read_to_string(&mut text)?;
+    (&mut entry)
+        .take(MAX_DATA_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_DATA_BYTES {
+        bail!(
+            "this backup's data is larger than Rollcall restores ({} MB)",
+            MAX_DATA_BYTES / 1024 / 1024
+        );
+    }
     let data: Data = serde_json::from_str(&text).context("reading the backup's data")?;
     if data.format != FORMAT {
         bail!("this isn't a Rollcall backup");
@@ -1179,15 +1345,51 @@ pub struct BackupSettings {
     pub keep: i32,
     #[serde(default, skip_deserializing)]
     pub last_backup_at: Option<DateTime<Utc>>,
+    /// Why the automatic backup has been failing, and since when; None
+    /// once one works.
+    #[serde(default, skip_deserializing)]
+    pub last_error: Option<String>,
+    #[serde(default, skip_deserializing)]
+    pub last_error_at: Option<DateTime<Utc>>,
 }
 
 pub async fn settings(db: &Db) -> AppResult<BackupSettings> {
     Ok(db
         .one(q(
             "SELECT backup_enabled AS enabled, backup_interval_hours AS interval_hours, \
-             backup_keep AS keep, last_backup_at FROM app_settings",
+             backup_keep AS keep, last_backup_at, last_backup_error AS last_error, \
+             last_backup_error_at AS last_error_at FROM app_settings",
         ))
         .await?)
+}
+
+/// Notes that the automatic backup failed. The time is the first failure
+/// since one worked, so a backup that fails every minute is one thing to
+/// tell, not one a minute.
+async fn failed(db: &Db, why: &str) -> AppResult<()> {
+    let why: String = why.chars().take(500).collect();
+    db.run(
+        q("UPDATE app_settings SET last_backup_error = $1, \
+           last_backup_error_at = coalesce(last_backup_error_at, $2)")
+        .bind(why)
+        .bind(now()),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Tells the admins' open pages, and the notifications, that the backups
+/// changed.
+async fn announce(db: &Db, events: &crate::events::Events) {
+    let admins: Vec<Uuid> = db
+        .column(q("SELECT id FROM users WHERE is_admin"))
+        .await
+        .unwrap_or_default();
+    events.send(crate::events::Change {
+        topic: "backups".into(),
+        client: None,
+        users: admins,
+    });
 }
 
 pub async fn update_settings(db: &Db, s: &BackupSettings) -> AppResult<BackupSettings> {
@@ -1211,8 +1413,14 @@ pub async fn update_settings(db: &Db, s: &BackupSettings) -> AppResult<BackupSet
 /// Makes a backup now, notes the time, and deletes the oldest beyond `keep`.
 pub async fn run_now(db: &Db, uploads: &Path, dir: &Path) -> Result<BackupFile> {
     let file = create(db, uploads, dir).await?;
-    db.run(q("UPDATE app_settings SET last_backup_at = $1").bind(file.created_at))
-        .await?;
+    db.run(
+        q(
+            "UPDATE app_settings SET last_backup_at = $1, last_backup_error = NULL, \
+           last_backup_error_at = NULL",
+        )
+        .bind(file.created_at),
+    )
+    .await?;
     let keep = settings(db).await.map(|s| s.keep).unwrap_or(7);
     let removed = prune(dir, usize::try_from(keep).unwrap_or(7)).await?;
     if removed > 0 {
@@ -1255,9 +1463,18 @@ pub fn spawn_schedule(db: Db, uploads: PathBuf, dir: PathBuf, events: crate::eve
                 && s.last_backup_at.is_none_or(|last| {
                     now() - last >= chrono::Duration::hours(i64::from(s.interval_hours))
                 });
-            if due && let Err(e) = run_now(&db, &uploads, &dir).await {
-                tracing::error!("automatic backup failed: {e:#}");
+            if !due {
+                continue;
             }
+            let result = run_now(&db, &uploads, &dir).await;
+            crate::metrics::task("backup", result.is_ok());
+            if let Err(e) = &result {
+                tracing::error!("automatic backup failed: {e:#}");
+                if let Err(e) = failed(&db, &format!("{e:#}")).await {
+                    tracing::warn!("backup schedule: {e}");
+                }
+            }
+            announce(&db, &events).await;
         }
     });
 }
@@ -1273,6 +1490,7 @@ mod tests {
             created_at: Utc::now(),
             database: "sqlite".into(),
             tables: tables.iter().map(|t| (t.to_string(), Vec::new())).collect(),
+            secrets: Vec::new(),
         }
     }
 

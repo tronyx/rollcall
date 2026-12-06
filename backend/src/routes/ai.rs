@@ -48,7 +48,11 @@ async fn test(State(s): State<AppState>, _: Admin) -> AppResult<Json<Tested>> {
     let Some(model) = s.scraper.ai() else {
         return Err(AppError::BadRequest("No AI step is chosen.".into()));
     };
-    match model.extract("https://example.com/sample", SAMPLE).await {
+    let materials = crate::repo::lookups::material_codes(&s.pool).await?;
+    match model
+        .extract("https://example.com/sample", SAMPLE, &materials)
+        .await
+    {
         Ok(draft) if draft.brand_name.is_some() || draft.material_code.is_some() => {
             Ok(Json(Tested { draft }))
         }

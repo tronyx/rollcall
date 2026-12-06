@@ -13,17 +13,24 @@
 		CatalogSize,
 		Spool,
 		SpoolStatus,
-		AcquisitionKind
+		AcquisitionKind,
+		Finish,
+		FilamentLook,
+		MultiColor
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from './AcquisitionFields.svelte';
 	import SpoolKindField from './SpoolKindField.svelte';
 	import ReusableSpoolField from './ReusableSpoolField.svelte';
 	import SpoolWeightSuggestions from './SpoolWeightSuggestions.svelte';
 	import DuplicateMerge from './DuplicateMerge.svelte';
+	import ExistingFilament from './ExistingFilament.svelte';
 	import CatalogSearch from './CatalogSearch.svelte';
 	import { storeName } from '#lib/util/format.ts';
 	import { catalogName } from '#lib/util/catalog.ts';
-	import ColorSwatch from './ColorSwatch.svelte';
+	import FilamentLookFields from './FilamentLookFields.svelte';
+	import MaterialPicker from './MaterialPicker.svelte';
+	import { finishLabel, guessFinish, guessMultiColor, materialCode } from '#lib/util/finish.ts';
+	import { colorList } from '#lib/util/swatch.ts';
 
 	let {
 		open = $bindable(false),
@@ -31,7 +38,8 @@
 		locations,
 		onCreated,
 		onMerged,
-		onImportOrder
+		onImportOrder,
+		onBuyAgain
 	}: {
 		open: boolean;
 		materials: Material[];
@@ -41,6 +49,8 @@
 		onMerged: (s: Spool) => void;
 		/** Opens the order import instead. */
 		onImportOrder?: () => void;
+		/** Opens "Buy again" for a filament that's already here, instead of this form. */
+		onBuyAgain?: (s: Spool) => void;
 	} = $props();
 
 	type Form = {
@@ -48,7 +58,9 @@
 		material_code: string;
 		product_name: string;
 		color_name: string;
-		color_hex: string;
+		colors: string[];
+		finish: Finish | null;
+		multi_color: MultiColor | null;
 		diameter_mm: number;
 		nozzle_temp_min_c: number | null;
 		nozzle_temp_max_c: number | null;
@@ -73,6 +85,7 @@
 		location_id: string;
 		status: SpoolStatus;
 		label_code: string;
+		lot_number: string;
 		notes: string;
 	};
 
@@ -82,7 +95,9 @@
 		material_code: 'PLA',
 		product_name: '',
 		color_name: '',
-		color_hex: '#888888',
+		colors: [],
+		finish: null,
+		multi_color: null,
 		diameter_mm: 1.75,
 		nozzle_temp_min_c: null,
 		nozzle_temp_max_c: null,
@@ -107,6 +122,7 @@
 		location_id: '',
 		status: 'sealed',
 		label_code: '',
+		lot_number: '',
 		notes: ''
 	});
 
@@ -122,7 +138,13 @@
 	let error = $state<Problem | null>(null);
 	let parsed = $state<ParseResult | null>(null);
 	let form = $state<Form>(emptyForm());
-	let hexTouched = $state(false);
+	// Until someone picks a finish (or the catalog gives one), it follows the
+	// names: "Silk Gold" is silk. The same for how several colors sit together.
+	let finishSet = $state(false);
+	let multiSet = $state(false);
+	const names = $derived([form.product_name, form.color_name]);
+	const finish = $derived(finishSet ? form.finish : guessFinish(form.material_code, names));
+	const multi = $derived(multiSet ? form.multi_color : guessMultiColor(names));
 	// The catalog color the form was filled from, if any.
 	let fromCatalog = $state<CatalogEntry | null>(null);
 	// The empty spool weight the catalog gave, if any.
@@ -148,7 +170,8 @@
 		url = '';
 		parsed = null;
 		error = null;
-		hexTouched = false;
+		finishSet = false;
+		multiSet = false;
 		fromCatalog = null;
 		form = emptyForm();
 	}
@@ -194,18 +217,18 @@
 		}
 	}
 
-	function applyDraft(d: ParseDraft, finalUrl: string | null) {
+	function applyDraft(d: ParseDraft & FilamentLook, finalUrl: string | null) {
 		const f = emptyForm();
 		form = {
 			...f,
 			brand_name: d.brand_name ?? '',
-			material_code:
-				d.material_code && materials.some((m) => m.code === d.material_code)
-					? d.material_code
-					: f.material_code,
+			// A material that isn't in the list yet is added with the spool.
+			material_code: (d.material_code && materialCode(d.material_code)) || f.material_code,
 			product_name: d.product_name ?? '',
 			color_name: d.color_name ?? '',
-			color_hex: d.color_hex ?? f.color_hex,
+			colors: colorList(d),
+			finish: d.finish ?? null,
+			multi_color: d.multi_color ?? null,
 			diameter_mm: d.diameter_mm ?? 1.75,
 			nozzle_temp_min_c: d.nozzle_temp_min_c,
 			nozzle_temp_max_c: d.nozzle_temp_max_c,
@@ -222,7 +245,8 @@
 			// Where the link came from, such as "amazon.com".
 			vendor: storeName(finalUrl)
 		};
-		hexTouched = !!d.color_hex;
+		finishSet = !!d.finish;
+		multiSet = !!d.multi_color;
 	}
 
 	function applyCatalog(e: CatalogEntry, size: CatalogSize | null) {
@@ -242,7 +266,6 @@
 		// The maker's empty spool; a refill doesn't come with one.
 		catalogTare = size?.tare_g ?? null;
 		form.tare_weight_g = form.is_refill ? null : catalogTare;
-		hexTouched = !!e.color_hex;
 		fromCatalog = e;
 		step = 'review';
 	}
@@ -277,7 +300,9 @@
 					material_code: form.material_code,
 					product_name: text(form.product_name),
 					color_name: form.color_name.trim(),
-					color_hex: hexTouched ? form.color_hex : null,
+					color_hexes: form.colors,
+					multi_color: form.colors.length > 1 ? multi : null,
+					finish,
 					diameter_mm: form.diameter_mm,
 					nominal_weight_g: num(form.initial_weight_g),
 					nozzle_temp_min_c: num(form.nozzle_temp_min_c),
@@ -311,6 +336,7 @@
 				location_id: form.location_id || null,
 				status: form.status,
 				label_code: text(form.label_code),
+				lot_number: text(form.lot_number),
 				notes: text(form.notes)
 			});
 			const dups = await api.spoolDuplicates(spool.id).catch(() => []);
@@ -519,6 +545,19 @@
 				</p>
 			{/if}
 
+			{#if onBuyAgain}
+				<ExistingFilament
+					brand={form.brand_name}
+					material={form.material_code}
+					product={form.product_name}
+					color={form.color_name}
+					onBuyAgain={(s) => {
+						close();
+						onBuyAgain(s);
+					}}
+				/>
+			{/if}
+
 			<section class="grid grid-cols-2 gap-3">
 				<h3 class="col-span-2 text-sm font-semibold">Filament</h3>
 				<label class="col-span-2 sm:col-span-1">
@@ -531,13 +570,13 @@
 				</label>
 				<label class="col-span-2 sm:col-span-1">
 					<span class={label}>Material * {@render hintBadge(hint('material_code'))}</span>
-					<select
-						required
+					<MaterialPicker
 						bind:value={form.material_code}
-						class="{input} {ringFor(hint('material_code'))}"
-					>
-						{#each materials as m (m.id)}<option value={m.code}>{m.display_name}</option>{/each}
-					</select>
+						{materials}
+						{input}
+						ring={ringFor(hint('material_code'))}
+						names
+					/>
 				</label>
 				<label class="col-span-2">
 					<span class={label}>Product line {@render hintBadge(hint('product_name'))}</span>
@@ -555,27 +594,7 @@
 						class="{input} {ringFor(hint('color_name'))}"
 					/>
 				</label>
-				<div class="col-span-2 sm:col-span-1">
-					<span class={label}>Swatch {@render hintBadge(hint('color_hex'))}</span>
-					<div class="mt-1 flex items-center gap-2">
-						<ColorSwatch
-							hex={hexTouched ? form.color_hex : null}
-							label="Selected color"
-							size="md"
-						/>
-						<input
-							type="color"
-							bind:value={form.color_hex}
-							oninput={() => (hexTouched = true)}
-							class="h-11 w-16 cursor-pointer rounded-lg bg-transparent"
-							aria-label="Pick swatch color"
-						/>
-						<span class="font-mono text-xs text-slate-500 dark:text-slate-400">
-							{hexTouched ? form.color_hex.toUpperCase() : 'none'}
-						</span>
-					</div>
-				</div>
-				<label>
+				<label class="col-span-2 sm:col-span-1">
 					<span class={label}>Diameter</span>
 					<select bind:value={form.diameter_mm} class={input}>
 						<option value={1.75}>1.75 mm</option>
@@ -583,6 +602,32 @@
 						<option value={3}>3.00 mm</option>
 					</select>
 				</label>
+				<FilamentLookFields
+					bind:colors={form.colors}
+					bind:multi={
+						() => multi,
+						(v) => {
+							form.multi_color = v;
+							multiSet = true;
+						}
+					}
+					bind:finish={
+						() => finish,
+						(v) => {
+							form.finish = v;
+							finishSet = true;
+						}
+					}
+					name={form.color_name}
+					td={fromCatalog?.td_value}
+					finishNote={!finishSet && finish
+						? `${finishLabel(finish)}, going by the name. Change it if that's wrong.`
+						: ''}
+					{input}
+					{label}
+				>
+					{#snippet colorHint()}{@render hintBadge(hint('color_hex'))}{/snippet}
+				</FilamentLookFields>
 			</section>
 
 			<details
@@ -719,6 +764,15 @@
 				<label>
 					<span class={label}>Label code</span>
 					<input bind:value={form.label_code} placeholder="R-0042" class={input} />
+				</label>
+				<label>
+					<span class={label}>Lot number</span>
+					<input
+						bind:value={form.lot_number}
+						placeholder="from the box, optional"
+						autocomplete="off"
+						class={input}
+					/>
 				</label>
 				<label class="col-span-2">
 					<span class={label}>Notes</span>

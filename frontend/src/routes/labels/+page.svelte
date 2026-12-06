@@ -89,11 +89,11 @@
 			const all = await api.spools({ include_empty: true });
 			spools = all;
 			const wanted = (page.url.searchParams.get('ids') ?? '').split(',').filter(Boolean);
+			// From a spool or a selection, those are chosen. From the menu nothing is:
+			// most visits are for the few new spools, not a label for every one.
 			if (wanted.length) {
 				selected = all.filter((s) => wanted.includes(s.id)).map((s) => s.id);
 				pickerOpen = selected.length === 0;
-			} else {
-				selected = labelable(all).map((s) => s.id);
 			}
 			error = null;
 		} catch (e) {
@@ -189,9 +189,17 @@
 		selected = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
 	}
 
-	function selectShown(on: boolean) {
-		const ids = new Set(shown.map((s) => s.id));
-		selected = on ? [...new Set([...selected, ...ids])] : selected.filter((id) => !ids.has(id));
+	const inStock = $derived(labelable(spools));
+	const filtering = $derived(q.trim() !== '');
+
+	/** Every spool in stock; used-up and archived ones are ticked by hand. */
+	function selectAll() {
+		selected = inStock.map((s) => s.id);
+	}
+
+	/** Adds the spools the filter shows to what is chosen. */
+	function selectShown() {
+		selected = [...new Set([...selected, ...shown.map((s) => s.id)])];
 	}
 
 	// One label per page at the label's size for label printers; a grid with
@@ -206,6 +214,8 @@
 
 	const card =
 		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
+	const pick =
+		'rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
 	const input =
 		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const label = 'mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400';
@@ -407,21 +417,28 @@
 					class="{input} max-w-xs"
 					aria-label="Filter spools"
 				/>
-				<button
-					type="button"
-					onclick={() => selectShown(true)}
-					class="rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
-				>
-					Select all
+				<button type="button" onclick={selectAll} disabled={!inStock.length} class={pick}>
+					Select all in stock
 				</button>
+				{#if filtering}
+					<button type="button" onclick={selectShown} disabled={!shown.length} class={pick}>
+						Select shown ({shown.length})
+					</button>
+				{/if}
 				<button
 					type="button"
-					onclick={() => selectShown(false)}
-					class="rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+					onclick={() => (selected = [])}
+					disabled={!selected.length}
+					class={pick}
 				>
 					Select none
 				</button>
 			</div>
+			{#if !loading && !selected.length && spools.length}
+				<p class="mt-2 text-sm text-slate-600 dark:text-slate-300" role="status">
+					Nothing is chosen yet. Tick the spools that need a label, or use the buttons above.
+				</p>
+			{/if}
 			{#if loading}
 				<p class="py-6 text-center text-sm text-slate-500 dark:text-slate-400">Loading spools…</p>
 			{:else if !shown.length}
@@ -439,12 +456,7 @@
 									onchange={() => toggle(s.id)}
 									class="size-4 accent-orange-600"
 								/>
-								<ColorSwatch
-									hex={s.color_hex}
-									secondary={s.color_hex_secondary}
-									size="sm"
-									label="{s.color_name} swatch"
-								/>
+								<ColorSwatch of={s} size="sm" label="{s.color_name} swatch" />
 								<span class="min-w-0 truncate text-sm">
 									<span class="font-medium">{s.color_name}</span>
 									<span class="text-slate-500 dark:text-slate-400">

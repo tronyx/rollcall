@@ -31,7 +31,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - **Dashboard**: card or list view, search, filters by material, brand, color, location and your fields, starred spools, low-stock and reorder alerts, and bulk changes to many spools at once.
 - **Locations**: dry boxes, shelves and AMS slots, nested inside each other with how many spools each holds. Add many at once, and share one with other accounts to view or edit.
 - **Drying and humidity**: each material says how long an open spool stays dry, and a spool past it gets a **needs drying** tag. Log hygrometer readings with a trend line.
-- **Filament details**: the maker's temperatures, abrasive materials flagged against printers without a hardened nozzle, the HueForge TD value, and colors from your stock that go with a spool.
+- **Filament details**: the maker's temperatures, abrasive materials flagged against printers without a hardened nozzle, the HueForge TD value, and colors from your stock that go with a spool. Add your own materials next to the ones Rollcall comes with, and give a filament a finish (silk, matte, translucent, sparkle and more) and up to eight colors, which its swatch shows.
 
 ### Adding spools
 
@@ -64,8 +64,8 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 
 - **Stats**: prints, filament used, cost and failed-print waste by month, material, brand, printer and project, and a share image of your stock.
 - **Activity**: who added, changed, moved, weighed or printed with what.
-- **Notifications**: low stock, prints waiting for a spool and spools due for drying, through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a webhook.
-- **Home Assistant and AI assistants**: sensors over MQTT with discovery, a scale endpoint, and an MCP server so an assistant such as Claude can answer questions about your inventory.
+- **Notifications**: low stock, prints that finished, failed or wait for a spool, printers that go offline or report an error, damp filament, drying, failed backups and more, picked per channel, through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a signed webhook.
+- **Home Assistant and AI assistants**: sensors over MQTT with discovery (TLS too), humidity sensors and scales read from MQTT topics, a scale endpoint, Prometheus metrics, and an MCP server so an assistant such as Claude can answer questions about your inventory.
 - **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
 
 ### Running it
@@ -125,6 +125,7 @@ cd frontend && npm install && npm run dev   # web interface on :5173, in a secon
 | [🖥️ Installing without Docker](docs/native-install.md) | Running Rollcall as a service on Linux (Debian, Ubuntu, RHEL, Oracle Linux and others) or FreeBSD, with each database |
 | [🐳 Docker](docs/docker.md) | The images, their tags, the database volume, updates, and backups |
 | [⚙️ Configuration](docs/configuration.md) | Every environment variable |
+| [📡 Webhooks, MQTT and metrics](docs/metrics-and-webhooks.md) | The body of each webhook and how to check its signature, the MQTT topics Rollcall publishes and reads, and the Prometheus metrics |
 | [🔀 Reverse proxy](docs/reverse-proxy.md) | HTTPS and your own address with nginx, Nginx Proxy Manager, Apache, Caddy, Traefik, HAProxy or Cloudflare Tunnel, and under a sub-path |
 | [🔗 Link parser](docs/link-parser.md) | How Rollcall reads a product page, and what it does when a store blocks it |
 | [🏗️ Architecture](docs/architecture.md) | The stack, the repository layout, and the data model |

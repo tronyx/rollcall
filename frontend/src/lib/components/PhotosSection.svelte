@@ -169,7 +169,7 @@
 		<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 	{:else if loaded && photos.length === 0}
 		<p class="text-sm text-slate-600 dark:text-slate-400">
-			No photos yet. JPEG, PNG, WebP, GIF or AVIF, up to 20 MB each.
+			{readonly ? 'No photos.' : 'No photos yet. JPEG, PNG, WebP, GIF or AVIF, up to 20 MB each.'}
 		</p>
 	{:else}
 		<ul class="grid grid-cols-3 gap-2 sm:grid-cols-4">

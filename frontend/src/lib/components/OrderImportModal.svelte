@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Location, Material, OrderItem, Spool } from '#lib/api/types.ts';
+	import type { Finish, Location, Material, OrderItem, Spool } from '#lib/api/types.ts';
+	import { FINISHES, materialCode } from '#lib/util/finish.ts';
+	import MaterialPicker from './MaterialPicker.svelte';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 
 	let {
@@ -23,6 +25,7 @@
 		color_name: string;
 		color_hex: string;
 		hexKnown: boolean;
+		finish: Finish | null;
 		weight_g: number;
 		diameter_mm: number;
 		quantity: number;
@@ -55,7 +58,8 @@
 	}
 
 	function toRow(i: OrderItem): Row {
-		const code = materials.some((m) => m.code === i.material_code) ? i.material_code : 'PLA';
+		// A material that isn't in the list yet is added with the spool.
+		const code = (i.material_code && materialCode(i.material_code)) || 'PLA';
 		return {
 			include: true,
 			line: i.line,
@@ -64,6 +68,7 @@
 			color_name: i.color_name ?? '',
 			color_hex: i.color_hex ?? '#888888',
 			hexKnown: i.color_hex != null,
+			finish: i.finish,
 			weight_g: i.weight_g ?? 1000,
 			diameter_mm: i.diameter_mm ?? 1.75,
 			quantity: i.quantity,
@@ -119,6 +124,8 @@
 						product_name: null,
 						color_name: r.color_name.trim(),
 						color_hex: r.hexKnown ? r.color_hex : null,
+						// Left out, the server goes by the color's name.
+						...(r.finish && { finish: r.finish }),
 						diameter_mm: Number(r.diameter_mm) || 1.75,
 						nominal_weight_g: weight,
 						nozzle_temp_min_c: null,
@@ -234,9 +241,12 @@
 							</label>
 							<label>
 								<span class={label}>Material</span>
-								<select bind:value={r.material_code} class={input} disabled={r.added}>
-									{#each materials as m (m.id)}<option value={m.code}>{m.code}</option>{/each}
-								</select>
+								<MaterialPicker
+									bind:value={r.material_code}
+									{materials}
+									{input}
+									disabled={r.added}
+								/>
 							</label>
 							<label class="col-span-2 sm:col-span-2">
 								<span class={label}>Color</span>
@@ -295,6 +305,18 @@
 									class="{input} uppercase"
 									disabled={r.added}
 								/>
+							</label>
+							<label class="sm:col-span-2">
+								<span class={label}>Finish</span>
+								<select
+									class={input}
+									value={r.finish ?? ''}
+									onchange={(e) => (r.finish = (e.currentTarget.value || null) as Finish | null)}
+									disabled={r.added}
+								>
+									<option value="">From the name</option>
+									{#each FINISHES as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
+								</select>
 							</label>
 						</div>
 						{#if r.added}

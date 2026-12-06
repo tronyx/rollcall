@@ -3,6 +3,8 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Material } from '#lib/api/types.ts';
 	import { untrack } from 'svelte';
+	import FilamentLookFields from './FilamentLookFields.svelte';
+	import MaterialPicker from './MaterialPicker.svelte';
 
 	let {
 		filament,
@@ -42,8 +44,9 @@
 				material_code: form.material_code,
 				product_name: blank(form.product_name),
 				color_name: form.color_name,
-				color_hex: blank(form.color_hex),
-				color_hex_secondary: blank(form.color_hex_secondary),
+				color_hexes: form.color_hexes,
+				multi_color: form.color_hexes.length > 1 ? form.multi_color : null,
+				finish: form.finish,
 				diameter_mm: Number(form.diameter_mm),
 				nominal_weight_g: num(form.nominal_weight_g),
 				typical_tare_g: num(form.typical_tare_g),
@@ -116,9 +119,7 @@
 	</label>
 	<label>
 		<span class={label}>Material *</span>
-		<select bind:value={form.material_code} class={input}>
-			{#each materials as m (m.id)}<option value={m.code}>{m.code}</option>{/each}
-		</select>
+		<MaterialPicker bind:value={form.material_code} {materials} {input} />
 	</label>
 	<label class="col-span-2 sm:col-span-1">
 		<span class={label}>Product line</span>
@@ -128,25 +129,15 @@
 		<span class={label}>Color *</span>
 		<input type="text" bind:value={form.color_name} class={input} required />
 	</label>
-	<label>
-		<span class={label}>Swatch</span>
-		<div class="flex items-center gap-2">
-			<input
-				type="color"
-				value={form.color_hex ?? '#888888'}
-				oninput={(e) => (form.color_hex = e.currentTarget.value.toUpperCase())}
-				class="mt-1 h-11 w-12 shrink-0 rounded border-0 bg-transparent"
-				aria-label="Pick swatch color"
-			/>
-			<input
-				type="text"
-				bind:value={form.color_hex}
-				placeholder="#RRGGBB"
-				aria-label="Swatch color as a hex code"
-				class="{input} font-mono"
-			/>
-		</div>
-	</label>
+	<FilamentLookFields
+		bind:colors={form.color_hexes}
+		bind:multi={form.multi_color}
+		bind:finish={form.finish}
+		name={form.color_name}
+		td={form.td_value}
+		{input}
+		{label}
+	/>
 	<label>
 		<span class={label}>Diameter</span>
 		<select bind:value={form.diameter_mm} class={input}>

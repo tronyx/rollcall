@@ -183,8 +183,9 @@ fn tools(write: bool) -> Vec<Value> {
             "Find spools in the inventory. With no arguments, lists every spool that isn't empty.",
             json!({
                 "query": { "type": "string", "description": "Words to match, all of them, in brand, material, color, product, label code, lot number, notes or location" },
-                "material": { "type": "string", "description": "Material family, like PLA or PETG" },
+                "material": { "type": "string", "description": "Material family, like PLA or PETG (PETG also finds PCTG and PET-CF). Installs add their own materials, so any code in use works" },
                 "color": { "type": "string", "description": "Part of a color name" },
+                "finish": { "type": "string", "enum": ["matte", "glossy", "silk", "translucent", "sparkle", "glow", "marble", "wood", "carbon"], "description": "How the filament looks printed" },
                 "status": { "type": "string", "enum": ["sealed", "active", "drying", "empty", "archived"] },
                 "low_stock": { "type": "boolean", "description": "Only spools under the low-stock weight" },
                 "needs_drying": { "type": "boolean", "description": "Only open spools due for drying" },
@@ -196,7 +197,7 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "get_spool",
             "Get a spool",
-            "One spool in full: filament, temperatures, weights, location, purchase, and its latest weight changes.",
+            "One spool in full: filament (material, finish, every color of a multi-color one), temperatures, weights, location, purchase, and its latest weight changes.",
             json!({ "spool": spool }),
             &["spool"],
             true,
@@ -212,8 +213,11 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "usage_stats",
             "Filament usage",
-            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste.",
-            json!({ "months": { "type": "integer", "minimum": 1, "maximum": 120, "default": 12 } }),
+            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste. Months are UTC months unless utc_offset_minutes says where the person's clock is.",
+            json!({
+                "months": { "type": "integer", "minimum": 1, "maximum": 120, "default": 12 },
+                "utc_offset_minutes": { "type": "integer", "minimum": -840, "maximum": 840, "default": 0, "description": "Minutes the person's clock is ahead of UTC (behind is negative), so months start at their midnight" }
+            }),
             &[],
             true,
         ),
@@ -249,7 +253,7 @@ fn tools(write: bool) -> Vec<Value> {
         out.push(tool(
             "log_print",
             "Log a print",
-            "Takes the grams a print used from a spool, and lists it with the prints.",
+            "Takes the grams a print used from a spool, and lists it with the prints. More than the spool has left uses it up (it shows as empty); more than the spool ever held is refused as a slip.",
             json!({
                 "spool": spool,
                 "grams": { "type": "number", "exclusiveMinimum": 0 },
@@ -296,6 +300,8 @@ fn brief(s: &SpoolView) -> Value {
         "material": s.material_code,
         "color": s.color_name,
         "color_hex": s.color_hex,
+        "color_hexes": s.color_hexes,
+        "finish": s.finish.map(|f| f.as_str()),
         "status": s.status.as_str(),
         "remaining_g": s.remaining_weight_g,
         "remaining_pct": s.remaining_pct,
@@ -358,6 +364,16 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                 q: text_arg(args, "query").map(Into::into),
                 material_family: text_arg(args, "material").map(str::to_uppercase),
                 color: text_arg(args, "color").map(Into::into),
+                finish: text_arg(args, "finish")
+                    .map(|v| v.parse::<crate::models::Finish>())
+                    .transpose()
+                    .map_err(|_| {
+                        Problem::Tool(
+                            "finish is one of: matte, glossy, silk, translucent, sparkle, glow, \
+                             marble, wood, carbon"
+                                .into(),
+                        )
+                    })?,
                 low_stock: args["low_stock"].as_bool().unwrap_or(false),
                 include_empty: args["include_empty"].as_bool().unwrap_or(false)
                     || matches!(status, Some(SpoolStatus::Empty | SpoolStatus::Archived)),
@@ -402,7 +418,14 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
         }
         "usage_stats" => {
             let months = args["months"].as_u64().unwrap_or(12).clamp(1, 120) as u32;
-            serde_json::to_value(stats::usage(pool, me, months).await?).unwrap_or_default()
+            let tz = args["utc_offset_minutes"]
+                .as_i64()
+                .map_or(Some(0), |m| i32::try_from(m).ok())
+                .and_then(|m| stats::clock(m).ok())
+                .ok_or_else(|| {
+                    Problem::Tool("utc_offset_minutes must be from -840 to 840".into())
+                })?;
+            serde_json::to_value(stats::usage(pool, me, months, tz).await?).unwrap_or_default()
         }
         "list_prints" => {
             let list = prints::list(
@@ -420,21 +443,37 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
         }
         "list_printers" => {
             let printers = settings::list_printers(pool, me).await?;
+            // One read each for the connections, the slots and the spools
+            // in them, however many printers there are.
+            let connected: std::collections::HashSet<Uuid> =
+                crate::repo::connections::list(pool, me)
+                    .await?
+                    .into_iter()
+                    .map(|c| c.printer_id)
+                    .collect();
+            let mut slots = crate::repo::connections::all_slots(pool, me).await?;
+            let ids: Vec<Uuid> = slots.values().flatten().map(|sl| sl.spool_id).collect();
+            let held: std::collections::HashMap<Uuid, _> = spools::get_spools(pool, me, &ids)
+                .await?
+                .into_iter()
+                .map(|sp| (sp.id, sp))
+                .collect();
             let mut out = Vec::new();
             for p in printers {
-                let conn = crate::repo::connections::get(pool, p.id).await?;
-                let (live, slots) = match &conn {
-                    Some(_) => (
+                let (live, slots) = if connected.contains(&p.id) {
+                    (
                         Some(s.printers.live(p.id).await),
-                        crate::repo::connections::slots(pool, p.id).await?,
-                    ),
-                    None => (None, Vec::new()),
+                        slots.remove(&p.id).unwrap_or_default(),
+                    )
+                } else {
+                    (None, Vec::new())
                 };
-                let mut loaded = Vec::new();
-                for sl in slots {
-                    let spool = spools::get_spool(pool, me, sl.spool_id).await.ok();
-                    loaded.push(json!({ "slot": sl.slot, "spool": spool.as_ref().map(brief) }));
-                }
+                let loaded: Vec<Value> = slots
+                    .iter()
+                    .map(
+                        |sl| json!({ "slot": sl.slot, "spool": held.get(&sl.spool_id).map(brief) }),
+                    )
+                    .collect();
                 out.push(json!({
                     "id": p.id,
                     "name": p.name,
@@ -470,6 +509,8 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     print_name: text_arg(args, "name").map(Into::into),
                     note: Some("From an AI assistant".into()),
                     undoes: None,
+                    allow_empty: None,
+                    measured: Default::default(),
                 },
             )
             .await?;
@@ -501,6 +542,8 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                             .collect(),
                     ),
                     undoes: None,
+                    allow_empty: None,
+                    measured: Default::default(),
                 },
             )
             .await?;
@@ -526,6 +569,7 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     skip: false,
                     remember: Some(true),
                     grams: None,
+                    allow_empty: None,
                 },
             )
             .await?;

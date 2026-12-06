@@ -4,7 +4,7 @@ use crate::{
     error::AppResult,
     models::{
         Brand, KnownSpool, Location, LocationShare, Material, MaterialDefaults, NewLocation,
-        NewLocations, NewReusableSpool, ReusableSpool, ShareLocation,
+        NewLocations, NewMaterial, NewReusableSpool, ReusableSpool, ShareLocation,
     },
     repo::lookups,
 };
@@ -19,8 +19,11 @@ use uuid::Uuid;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/brands", get(brands))
-        .route("/materials", get(materials))
-        .route("/materials/{id}", put(update_material))
+        .route("/materials", get(materials).post(create_material))
+        .route(
+            "/materials/{id}",
+            put(update_material).delete(delete_material),
+        )
         .route(
             "/reusable-spools",
             get(reusable_spools).post(create_reusable_spool),
@@ -46,6 +49,29 @@ async fn brands(State(s): State<AppState>) -> AppResult<Json<Vec<Brand>>> {
 
 async fn materials(State(s): State<AppState>) -> AppResult<Json<Vec<Material>>> {
     Ok(Json(lookups::list_materials(&s.pool).await?))
+}
+
+/// `POST /api/materials` (admins): a material by its code. Anyone also
+/// adds one by saving a filament of a material the list doesn't have.
+async fn create_material(
+    State(s): State<AppState>,
+    _: Admin,
+    Json(body): Json<NewMaterial>,
+) -> AppResult<(StatusCode, Json<Material>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(lookups::create_material(&s.pool, &body).await?),
+    ))
+}
+
+/// `DELETE /api/materials/{id}` (admins): only one no filament is of.
+async fn delete_material(
+    State(s): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    lookups::delete_material(&s.pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn update_material(

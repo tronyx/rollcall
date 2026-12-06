@@ -2,13 +2,16 @@ use crate::{
     AppState,
     auth::{Admin, CurrentUser},
     error::{AppError, AppResult},
-    repo::notifications::{self, Channel, Integrations, SaveChannel, SaveIntegrations},
+    repo::{
+        mqtt_inputs::{self, MqttInput, SaveMqttInput},
+        notifications::{self, Channel, Integrations, SaveChannel, SaveIntegrations},
+    },
 };
 use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use uuid::Uuid;
 
@@ -21,6 +24,50 @@ pub fn routes() -> Router<AppState> {
             "/admin/integrations",
             get(integrations).put(save_integrations),
         )
+        .route("/mqtt-inputs", get(inputs).post(add_input))
+        .route("/mqtt-inputs/{id}", delete(remove_input))
+}
+
+/// `GET /api/mqtt-inputs`: the MQTT topics your sensors are read from,
+/// and whether the server has a broker to read them on.
+#[derive(serde::Serialize)]
+struct Inputs {
+    /// The admin has turned the MQTT broker on (Email and Home Assistant).
+    broker: bool,
+    inputs: Vec<MqttInput>,
+}
+
+async fn inputs(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Inputs>> {
+    let server = notifications::server(&s.pool).await?;
+    Ok(Json(Inputs {
+        broker: server.mqtt_enabled && server.mqtt_host.is_some(),
+        inputs: mqtt_inputs::list(&s.pool, me.id).await?,
+    }))
+}
+
+/// `POST /api/mqtt-inputs`: listens to a topic for a humidity sensor or a
+/// scale. The broker connection starts again to subscribe to it.
+async fn add_input(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<SaveMqttInput>,
+) -> AppResult<(StatusCode, Json<MqttInput>)> {
+    let input = mqtt_inputs::create(&s.pool, me.id, body).await?;
+    s.notify.reload_mqtt();
+    Ok((StatusCode::CREATED, Json(input)))
+}
+
+async fn remove_input(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    mqtt_inputs::delete(&s.pool, me.id, id).await?;
+    s.notify.reload_mqtt();
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list(
@@ -81,6 +128,7 @@ async fn integrations(State(s): State<AppState>, Admin(_): Admin) -> AppResult<J
     Ok(Json(notifications::integrations(
         row,
         s.notify.mqtt_status(),
+        crate::secrets::unreadable(&s.pool).await?,
     )))
 }
 
@@ -96,5 +144,6 @@ async fn save_integrations(
     } else {
         "off".to_string()
     };
-    Ok(Json(notifications::integrations(row, status)))
+    let unreadable = crate::secrets::unreadable(&s.pool).await?;
+    Ok(Json(notifications::integrations(row, status, unreadable)))
 }

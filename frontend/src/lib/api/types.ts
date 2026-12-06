@@ -5,6 +5,11 @@ export type WeightEventKind = 'initial' | 'print' | 'quick_adjust' | 'weigh_in' 
 export type LocationKind = 'dry_box' | 'ams_slot' | 'printer' | 'dryer' | 'shelf' | 'other';
 export type SpecSource = 'manual' | 'scraped' | 'llm';
 export type AcquisitionKind = 'bought' | 'gift' | 'other';
+/** How a filament looks printed, which the swatch draws. */
+export type Finish =
+	'matte' | 'glossy' | 'silk' | 'translucent' | 'sparkle' | 'glow' | 'marble' | 'wood' | 'carbon';
+/** How a filament of several colors carries them: side by side in the strand, or one after another along it. */
+export type MultiColor = 'coextruded' | 'gradient';
 
 export interface Spool {
 	id: string;
@@ -44,8 +49,17 @@ export interface Spool {
 	filament_id: string;
 	product_name: string | null;
 	color_name: string;
+	/** The first color, or the only one. */
 	color_hex: string | null;
 	color_hex_secondary: string | null;
+	/** Every color of the filament in order, the two above included. */
+	color_hexes: string[];
+	/** Null when unknown, or with one color. */
+	multi_color: MultiColor | null;
+	/** Null when unknown. */
+	finish: Finish | null;
+	/** HueForge transmission distance (mm), which says how see-through it is. */
+	td_value: number | null;
 	diameter_mm: number;
 	image_url: string | null;
 	brand_id: string;
@@ -110,6 +124,8 @@ export interface SpoolFilter {
 	include_empty?: boolean;
 	/** Only starred spools. */
 	favorite?: boolean;
+	/** Only filaments with this finish. */
+	finish?: Finish;
 	/** Custom field filters, by field id. */
 	fields?: Record<string, string>;
 }
@@ -127,12 +143,31 @@ export interface FilamentSpecs {
 	td_value?: number | null;
 }
 
-export interface NewFilament extends FilamentSpecs {
+/** How a filament looks, as sent when adding or changing one. */
+export interface FilamentLook {
+	/**
+	 * Every color in order, up to eight. When sent it wins over `color_hex`
+	 * and `color_hex_secondary`, which become its first two.
+	 */
+	color_hexes?: string[];
+	/** Left out: guessed from the names (new) or kept (changed). Null: unknown. */
+	multi_color?: MultiColor | null;
+	/** Left out: guessed from the names (new) or kept (changed). Null: unknown. */
+	finish?: Finish | null;
+}
+
+/**
+ * A filament defined inline when adding a spool. The brand and the material
+ * (by its code, like `PETG` or `PCTG`) are added if they're new.
+ */
+export interface NewFilament extends FilamentSpecs, FilamentLook {
 	brand_name: string;
 	material_code: string;
 	product_name: string | null;
 	color_name: string;
-	color_hex: string | null;
+	/** The first color, for clients that send one or two. `color_hexes` wins. */
+	color_hex?: string | null;
+	color_hex_secondary?: string | null;
 	diameter_mm: number;
 	nominal_weight_g: number | null;
 	typical_tare_g?: number | null;
@@ -153,8 +188,15 @@ export interface Filament extends FilamentSpecs {
 	material_code: string;
 	product_name: string | null;
 	color_name: string;
+	/** The first color, or the only one. */
 	color_hex: string | null;
 	color_hex_secondary: string | null;
+	/** Every color in order, the two above included. */
+	color_hexes: string[];
+	/** Null when unknown, or with one color. */
+	multi_color: MultiColor | null;
+	/** Null when unknown. */
+	finish: Finish | null;
 	diameter_mm: number;
 	nominal_weight_g: number | null;
 	typical_tare_g: number | null;
@@ -170,14 +212,19 @@ export interface Filament extends FilamentSpecs {
 	updated_at: string;
 }
 
-/** `PUT /api/filaments/{id}`: replaces every field, so send them all. */
-export interface UpdateFilament extends FilamentSpecs {
+/**
+ * `PUT /api/filaments/{id}`: replaces every field, so send them all. (The
+ * colors after the second, the finish and the color kind are kept when left
+ * out, for clients from before they existed.)
+ */
+export interface UpdateFilament extends FilamentSpecs, FilamentLook {
 	brand_name: string;
 	material_code: string;
 	product_name: string | null;
 	color_name: string;
-	color_hex: string | null;
-	color_hex_secondary: string | null;
+	/** The first two colors, unless `color_hexes` is sent. */
+	color_hex?: string | null;
+	color_hex_secondary?: string | null;
 	diameter_mm: number;
 	nominal_weight_g: number | null;
 	typical_tare_g: number | null;
@@ -231,6 +278,7 @@ export interface CreateSpool {
 	acquisition?: AcquisitionKind;
 	discounted?: boolean;
 	discount_note?: string | null;
+	lot_number?: string | null;
 	notes?: string | null;
 }
 
@@ -242,6 +290,34 @@ export interface WeightAdjustment {
 	note?: string;
 	/** For a correction that undoes an event: its id. Undoing a print's event puts the print back too. */
 	undoes?: number;
+	/**
+	 * `false`: refuse (409 `would_empty`, with `remaining_g`) a deduction of
+	 * more than is left, or a weigh-in at or under the empty spool's weight.
+	 * `true`: the person was asked and meant it.
+	 */
+	allow_empty?: boolean;
+}
+
+/** `POST /api/prints/by-hand`: a print of one filament or several, without a slicer's file. */
+export interface ByHandPrint {
+	name?: string;
+	filaments: { spool_id: string; grams: number }[];
+	/** As for a weight change; a refusal names the `spool_id` it is about. */
+	allow_empty?: boolean;
+}
+
+/** `POST /api/spools/{id}/move`. */
+export interface MoveSpool {
+	location_id: string | null;
+	/** What the spools already there do: stay, go where this one came from, or go to `occupants_to`. */
+	occupants?: 'leave' | 'swap' | 'move';
+	occupants_to?: string | null;
+}
+
+/** What a move did: the spool, and the ones that made room for it. */
+export interface MovedSpools {
+	spool: Spool;
+	moved_out: Spool[];
 }
 
 export interface WeightEvent {
@@ -270,6 +346,10 @@ export interface InventoryStats {
 	remaining_kg: number;
 	low_stock_count: number;
 	low_stock_threshold_g: number;
+	/** Of `spools_in_stock`, the ones that are someone else's, shared with you. */
+	shared_spools_in_stock: number;
+	/** Of `remaining_kg`, what is on those. */
+	shared_remaining_kg: number;
 }
 
 export interface Brand {
@@ -308,9 +388,23 @@ export interface Material {
 	default_bed_temp_max_c: number | null;
 	/** Days an opened spool stays dry enough; null: no drying reminder. */
 	dry_after_days: number | null;
+	/** How many filaments, of every account, are of it. One in use can't be removed. */
+	filament_count: number;
 }
 
-export type MaterialDefaults = Omit<Material, 'id' | 'code' | 'family'>;
+/** `PUT /api/materials/{id}` (admins). The code and family change only when sent. */
+export type MaterialDefaults = Omit<Material, 'id' | 'code' | 'family' | 'filament_count'> & {
+	code?: string;
+	family?: string;
+};
+
+/**
+ * `POST /api/materials` (admins). What is left out comes from the code: its
+ * family, whether it's abrasive, and the defaults of its family's material.
+ */
+export type NewMaterial = { code: string; display_name?: string; family?: string } & Partial<
+	Omit<Material, 'id' | 'code' | 'family' | 'display_name' | 'filament_count'>
+>;
 
 export type Access = 'owner' | 'edit' | 'view';
 export type ShareAccess = 'view' | 'edit';
@@ -492,6 +586,11 @@ export interface AppSettings {
 	default_currency: string;
 	/** What a kWh costs, in `default_currency`; null leaves power out of costs. */
 	electricity_rate: number | null;
+	/** A spool's humidity reading over this, in percent, is told through your notifications; null tells none. */
+	humidity_alert_pct: number | null;
+	/** The grams the two quick-deduct buttons take. Left out of an update, they stay. */
+	quick_deduct_1_g?: number | null;
+	quick_deduct_2_g?: number | null;
 }
 
 export type FieldSource =
@@ -518,6 +617,8 @@ export interface ParseDraft extends FilamentSpecs {
 	nominal_weight_g: number | null;
 	price: number | null;
 	currency: string | null;
+	/** Guessed from the names; never among `missing`. */
+	finish?: Finish | null;
 }
 
 export interface ParseResult {
@@ -571,6 +672,12 @@ export interface Equipment {
 	discounted: boolean;
 	discount_note: string | null;
 	notes: string | null;
+	/** A nozzle's (or hotend's) diameter. */
+	nozzle_diameter_mm: number | null;
+	/** A build plate's surface, like "Textured PEI". */
+	plate_surface: string | null;
+	/** With a printer: on it now (true), or a spare or alternative for it (false). */
+	installed: boolean;
 	created_at: string;
 	updated_at: string;
 	/** The first photo, shown on the card. */
@@ -594,6 +701,10 @@ export interface SaveEquipment {
 	discounted: boolean;
 	discount_note: string | null;
 	notes: string | null;
+	nozzle_diameter_mm?: number | null;
+	plate_surface?: string | null;
+	/** On the printer now, rather than a spare for it. Needs `printer_id`. */
+	installed?: boolean;
 }
 
 export interface EquipmentFilter {
@@ -630,7 +741,12 @@ export interface Print {
 	name: string;
 	slicer: string | null;
 	printer_preset: string | null;
+	/** When it was logged or sliced. This never moves. */
 	created_at: string;
+	/** When the printer started it, when that is known. */
+	started_at: string | null;
+	/** When it finished or was marked printed; null while it waits to be printed. */
+	finished_at: string | null;
 	/**
 	 * Sliced but not printed yet: it takes no filament until a connected
 	 * printer reports it or it's marked printed, and goes after 7 days.
@@ -770,6 +886,8 @@ export interface AssignSlot {
 	remember?: boolean;
 	/** The grams it used, for a slot without them. Alone, it only sets them. */
 	grams?: number;
+	/** `false`: refuse (409 `would_empty`) when the spool holds less than the slot's grams. */
+	allow_empty?: boolean;
 }
 
 export interface SlicerProfile {
@@ -814,6 +932,14 @@ export interface AdminSettings {
 	registration_enabled: boolean;
 	/** Whether non-admins may point notifications and printers at local network addresses. */
 	local_network_for_all: boolean;
+	/** The megabytes of photos and model files each account may upload; null for no limit. */
+	storage_quota_mb: number | null;
+}
+
+/** What your photos and uploaded model files take, and the limit if the admin set one. */
+export interface StorageUse {
+	used_bytes: number;
+	quota_bytes: number | null;
 }
 
 /** How often Rollcall backs up by itself, and how many backups it keeps. */
@@ -822,6 +948,9 @@ export interface BackupSettings {
 	interval_hours: number;
 	keep: number;
 	last_backup_at?: string | null;
+	/** Why the automatic backup has been failing, and since when; null once one works. */
+	last_error?: string | null;
+	last_error_at?: string | null;
 }
 
 export interface BackupFile {
@@ -868,7 +997,13 @@ export interface CatalogEntry {
 	material_code: string;
 	product_name: string;
 	color_name: string;
+	/** The first color, or the only one. */
 	color_hex: string | null;
+	/** Every color in order, for a filament of several. */
+	color_hexes: string[];
+	multi_color: MultiColor | null;
+	/** What the source says, else what the name does. */
+	finish: Finish | null;
 	nozzle_temp_min_c: number | null;
 	nozzle_temp_max_c: number | null;
 	bed_temp_min_c: number | null;
@@ -945,6 +1080,19 @@ export type ChannelKind =
 	| 'pushover'
 	| 'gotify';
 
+/** The events a channel picks one by one, besides low stock, prints that wait and drying due. */
+export type NotificationEvent =
+	| 'print_finished'
+	| 'print_failed'
+	| 'printer_offline'
+	| 'printer_error'
+	| 'humidity_high'
+	| 'spool_emptied'
+	| 'drying_finished'
+	| 'backup_failed'
+	| 'backup_ok'
+	| 'update_available';
+
 /** Where notifications go. The token is never sent back. */
 export interface NotificationChannel {
 	id: string;
@@ -952,11 +1100,12 @@ export interface NotificationChannel {
 	name: string;
 	/** ntfy: the topic's address; webhook: where to POST; Home Assistant: its address. */
 	url: string | null;
-	/** Email: the address; Home Assistant: the notify service. */
+	/** Email: the address; Home Assistant: the notify service; webhook: `hmac` to sign the body with the token instead of sending it. */
 	target: string | null;
 	on_low_stock: boolean;
 	on_print_pending: boolean;
 	on_drying_due: boolean;
+	events: NotificationEvent[];
 	enabled: boolean;
 	last_sent_at: string | null;
 	last_error: string | null;
@@ -974,6 +1123,8 @@ export interface SaveChannel {
 	on_low_stock: boolean;
 	on_print_pending: boolean;
 	on_drying_due: boolean;
+	/** Left out, a new channel gets the server's defaults and a saved one keeps its own. */
+	events?: NotificationEvent[];
 	enabled: boolean;
 }
 
@@ -991,18 +1142,59 @@ export interface Integrations {
 	mqtt_username: string | null;
 	mqtt_password_set: boolean;
 	mqtt_prefix: string;
+	/** `on` checks the broker's certificate; `insecure` encrypts without checking. */
+	mqtt_tls: 'off' | 'on' | 'insecure';
+	/** The authority that signed the broker's certificate, as PEM. */
+	mqtt_ca: string | null;
 	/** `off`, `connecting`, `connected`, or `error: …`. */
 	mqtt_status: string;
+	/** Saved secrets are encrypted in the database (`SECRET_KEY` is set). */
+	secrets_encrypted: boolean;
+	/** Saved secrets that can't be read: `SECRET_KEY` is missing or changed. */
+	secrets_unreadable: number;
 }
 
 export type SaveIntegrations = Omit<
 	Integrations,
-	'smtp_password_set' | 'mqtt_password_set' | 'mqtt_status'
+	| 'smtp_password_set'
+	| 'mqtt_password_set'
+	| 'mqtt_status'
+	| 'secrets_encrypted'
+	| 'secrets_unreadable'
 > & {
 	/** Left out keeps the saved one; empty removes it. */
 	smtp_password?: string;
 	mqtt_password?: string;
 };
+
+/** An MQTT topic a sensor of yours is read from. */
+export interface MqttInput {
+	id: string;
+	topic: string;
+	kind: 'humidity' | 'scale';
+	spool_id: string | null;
+	location_id: string | null;
+	/** The spool or location, in words. */
+	target: string | null;
+	last_seen_at: string | null;
+	/** What came of the last message: the reading, or why it wasn't used. */
+	last_result: string | null;
+	created_at: string;
+}
+
+export interface MqttInputs {
+	/** An admin has turned the MQTT broker on. */
+	broker: boolean;
+	inputs: MqttInput[];
+}
+
+export interface SaveMqttInput {
+	topic: string;
+	kind: 'humidity' | 'scale';
+	/** The spool's id or label code. */
+	spool?: string | null;
+	location_id?: string | null;
+}
 
 /** A filament with fewer spools left than you keep. */
 export interface Reorder {
@@ -1056,6 +1248,8 @@ export interface OrderItem {
 	material_code: string;
 	color_name: string | null;
 	color_hex: string | null;
+	/** How it looks printed, when the line says ("Silk", "Matte"). */
+	finish: Finish | null;
 	/** One spool's filament weight. */
 	weight_g: number | null;
 	diameter_mm: number | null;

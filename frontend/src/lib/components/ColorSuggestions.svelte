@@ -32,12 +32,7 @@
 									href={resolve('/spools/[id]', { id: x.id })}
 									class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm ring-1 ring-slate-200 hover:bg-slate-50 pointer-coarse:min-h-11 dark:ring-slate-700 dark:hover:bg-slate-800"
 								>
-									<ColorSwatch
-										hex={x.color_hex}
-										secondary={x.color_hex_secondary}
-										label=""
-										size="sm"
-									/>
+									<ColorSwatch of={x} label="" size="sm" />
 									<span>{x.color_name}</span>
 									<span class="text-xs text-slate-500 dark:text-slate-400">{x.brand_name}</span>
 								</a>
@@ -61,12 +56,7 @@
 										href={resolve('/spools/[id]', { id: c.spool.id })}
 										class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm ring-1 ring-slate-200 hover:bg-slate-50 pointer-coarse:min-h-11 dark:ring-slate-700 dark:hover:bg-slate-800"
 									>
-										<ColorSwatch
-											hex={c.spool.color_hex}
-											secondary={c.spool.color_hex_secondary}
-											label=""
-											size="sm"
-										/>
+										<ColorSwatch of={c.spool} label="" size="sm" />
 										<span>{c.spool.color_name}</span>
 									</a>
 								{:else}

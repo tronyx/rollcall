@@ -22,6 +22,9 @@ pub const PREVIEWABLE: &[&str] = &["stl", "3mf", "obj"];
 pub const MAX_UNPACKED_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// And at this many files.
 pub const MAX_ZIP_FILES: usize = 2000;
+/// A ZIP with more entries than this, of any kind, isn't opened: each one
+/// costs time to look at, model file or not.
+pub const MAX_ZIP_ENTRIES: usize = 100_000;
 /// A picture bigger than this isn't kept as a thumbnail.
 const MAX_THUMBNAIL_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -115,6 +118,9 @@ pub struct UnpackedZip {
 pub fn unpack_zip(zip_path: &Path, dir: &Path) -> Result<UnpackedZip> {
     let file = std::fs::File::open(zip_path)?;
     let mut zip = zip::ZipArchive::new(file).context("that ZIP file can't be opened")?;
+    if zip.len() > MAX_ZIP_ENTRIES {
+        bail!("that ZIP has more than {MAX_ZIP_ENTRIES} files in it");
+    }
     let mut out = UnpackedZip::default();
     let result = unpack_into(&mut zip, dir, &mut out);
     if result.is_err() {
@@ -145,9 +151,14 @@ fn unpack_into(
         }
         let Some(format) = format_of(&name) else {
             if out.image.is_none() && entry.size() <= MAX_THUMBNAIL_BYTES && is_picture(&name) {
+                // The size is what the ZIP says; what unpacks is counted.
                 let mut bytes = Vec::new();
-                entry.read_to_end(&mut bytes)?;
-                if crate::models::sniff_image(&bytes).is_some() {
+                (&mut entry)
+                    .take(MAX_THUMBNAIL_BYTES + 1)
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() as u64 <= MAX_THUMBNAIL_BYTES
+                    && crate::models::sniff_image(&bytes).is_some()
+                {
                     out.image = Some(bytes);
                 }
             }
@@ -225,12 +236,18 @@ pub fn threemf_thumbnail(path: &Path) -> Option<Vec<u8>> {
         .min_by_key(|(r, n)| (*r, n.len()))?
         .1
         .clone();
-    let mut entry = zip.by_name(&best).ok()?;
+    let entry = zip.by_name(&best).ok()?;
     if entry.size() > MAX_THUMBNAIL_BYTES {
         return None;
     }
     let mut bytes = Vec::new();
-    entry.read_to_end(&mut bytes).ok()?;
+    entry
+        .take(MAX_THUMBNAIL_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_THUMBNAIL_BYTES {
+        return None;
+    }
     crate::models::sniff_image(&bytes).map(|_| bytes)
 }
 
@@ -241,42 +258,35 @@ const MAX_SLICED_BYTES: u64 = 256 * 1024 * 1024;
 /// takes, or for a project never sliced, the filaments each plate is set
 /// to print with. Empty for any other 3MF.
 pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
+    use crate::connect::threemf;
     use crate::models::{SlicedFilament, SlicedPlate};
     use regex::Regex;
     use std::sync::LazyLock;
     static PLATE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^Metadata/plate_(\d+)\.gcode$").unwrap());
-    static INDEX: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"key="index"\s+value="(\d+)""#).unwrap());
     let Ok(meta) = std::fs::metadata(path) else {
         return Vec::new();
     };
     if meta.len() > MAX_SLICED_BYTES {
         return Vec::new();
     }
-    let Ok(bytes) = std::fs::read(path) else {
-        return Vec::new();
-    };
-    let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(bytes.as_slice())) else {
+    // Read from the disk as it goes, with one limit on what's unpacked for
+    // all the plates together.
+    let Some(mut zip) = std::fs::File::open(path)
+        .ok()
+        .and_then(|f| threemf::Archive::open(std::io::BufReader::new(f)))
+    else {
         return Vec::new();
     };
     let mut numbers: Vec<u32> = zip
-        .file_names()
-        .filter_map(Result::ok)
-        .filter_map(|n| PLATE.captures(&n)?.get(1)?.as_str().parse().ok())
+        .names()
+        .iter()
+        .filter_map(|n| PLATE.captures(n)?.get(1)?.as_str().parse().ok())
         .collect();
-    if let Ok(mut f) = zip.by_name("Metadata/slice_info.config") {
-        let mut s = String::new();
-        if f.read_to_string(&mut s).is_ok() {
-            numbers.extend(
-                INDEX
-                    .captures_iter(&s)
-                    .filter_map(|c| c.get(1)?.as_str().parse::<u32>().ok()),
-            );
-        }
-    }
+    numbers.extend(zip.listed_plates());
     numbers.sort_unstable();
     numbers.dedup();
+    numbers.truncate(threemf::MAX_PLATES);
     let plates: Vec<Option<u32>> = if numbers.is_empty() {
         vec![None]
     } else {
@@ -285,7 +295,7 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
     let sliced: Vec<SlicedPlate> = plates
         .into_iter()
         .filter_map(|p| {
-            let sliced = crate::connect::threemf::parse(&bytes, p)?;
+            let sliced = zip.plate(p)?;
             Some(SlicedPlate {
                 plate: p.unwrap_or(1),
                 sliced: true,
@@ -312,7 +322,7 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
         return sliced;
     }
     // Never sliced: the filaments each plate is set to print with.
-    crate::connect::threemf::project_plates(&bytes)
+    zip.project_plates()
         .into_iter()
         .map(|(plate, filaments)| SlicedPlate {
             plate,

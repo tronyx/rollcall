@@ -12,7 +12,13 @@ pub struct Print {
     pub name: String,
     pub slicer: Option<String>,
     pub printer_preset: Option<String>,
+    /// When the record was made: the slice uploaded, or the print logged.
     pub created_at: DateTime<Utc>,
+    /// When it started printing, if a connected printer was seen running it.
+    pub started_at: Option<DateTime<Utc>>,
+    /// When it finished, or was marked printed. None while it waits to be
+    /// printed. Prints are listed, and counted into months, by this.
+    pub finished_at: Option<DateTime<Utc>>,
     /// Sliced but not printed yet: it takes no filament until a connected
     /// printer reports it or it's marked printed, and goes after 7 days.
     pub awaiting_print: bool,
@@ -46,7 +52,7 @@ pub struct UpdatePrint {
 }
 
 /// A field that was sent, even as null, as `Some`.
-fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+pub(super) fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -145,6 +151,30 @@ pub struct AssignSlot {
     /// The grams it used, for a slot that doesn't have them yet (or to
     /// correct a pending one). Alone, it only sets them.
     pub grams: Option<Decimal>,
+    /// `false`: refuse, with the code `would_empty`, when the spool holds
+    /// less than the slot's grams. Left out or `true`: take what's there.
+    #[serde(default)]
+    pub allow_empty: Option<bool>,
+}
+
+/// `POST /api/prints/by-hand`: a print logged without a slicer's file, of
+/// one filament or several.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ByHandPrint {
+    pub name: Option<String>,
+    pub filaments: Vec<ByHandFilament>,
+    /// As for `POST /api/spools/{id}/weight`: `false` refuses, with the code
+    /// `would_empty` and the `spool_id` it is about, when a spool holds less
+    /// than its grams.
+    #[serde(default)]
+    pub allow_empty: Option<bool>,
+}
+
+/// One filament of a print logged by hand: the spool and the grams it gave.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ByHandFilament {
+    pub spool_id: Uuid,
+    pub grams: Decimal,
 }
 
 /// `PUT /api/slicer-profiles`: this slicer preset is this filament.

@@ -3,8 +3,9 @@ use crate::{
     db::{Db, Dec, OptDec, Tx, ilike, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Access, CreateSpool, MAX_SPOOL_COUNT, SpoolFilter, SpoolStatus, SpoolView, UpdateSpool,
-        WeightAdjustment, WeightEvent, WeightEventKind, trim_opt,
+        Access, CreateSpool, MAX_SPOOL_COUNT, Measured, MoveSpool, MovedSpools, Occupants,
+        SpoolFilter, SpoolStatus, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
+        WeightEventKind, trim_opt,
     },
 };
 use chrono::{DateTime, Utc};
@@ -20,6 +21,17 @@ async fn query_spools(
     id: Option<Uuid>,
     f: &SpoolFilter,
 ) -> AppResult<Vec<SpoolView>> {
+    query_spools_among(pool, me, id, None, f).await
+}
+
+/// `among`, when given, keeps only the spools with those ids.
+async fn query_spools_among(
+    pool: &Db,
+    me: Uuid,
+    id: Option<Uuid>,
+    among: Option<&[Uuid]>,
+    f: &SpoolFilter,
+) -> AppResult<Vec<SpoolView>> {
     let terms = search_terms(f.q.as_deref());
     let color = f.color.as_deref().and_then(contains_pattern);
     let access = spool_access("s.owner_id", "s.location_id", "$10");
@@ -29,6 +41,12 @@ async fn query_spools(
         .collect();
     let (custom_sql, custom_binds) =
         super::custom::filter_sql(pool, me, &f.fields, 11 + terms.len()).await?;
+    // The ids come last, after two values for each custom field filter.
+    let among_sql = among.map_or(String::new(), |ids| {
+        let first = 11 + terms.len() + 2 * custom_binds.len();
+        let marks: Vec<String> = (0..ids.len()).map(|i| format!("${}", first + i)).collect();
+        format!(" AND s.id IN ({})", marks.join(", "))
+    });
     let sql = format!(
         r#"
         SELECT
@@ -42,6 +60,7 @@ async fn query_spools(
             s.lot_number, s.printer_tag,
             s.opened_at, s.last_dried_at, s.emptied_at, s.notes, s.created_at, s.updated_at,
             f.id AS filament_id, f.product_name, f.color_name, f.color_hex, f.color_hex_secondary,
+            f.extra_color_hexes, f.multi_color, f.finish, f.td_value,
             f.diameter_mm, f.image_url,
             b.id AS brand_id, b.name AS brand_name,
             m.id AS material_id, m.code AS material_code,
@@ -76,6 +95,7 @@ async fn query_spools(
                OR s.status NOT IN ('empty', 'archived'))
           {search_sql}
           {custom_sql}
+          {among_sql}
         ORDER BY
             CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
                           WHEN 'empty' THEN 3 ELSE 4 END,
@@ -100,14 +120,28 @@ async fn query_spools(
     for (field, value) in custom_binds {
         query = query.bind(field).bind(value);
     }
+    for id in among.unwrap_or_default() {
+        query = query.bind(*id);
+    }
     let mut rows: Vec<SpoolView> = pool.all(query).await?;
     if f.favorite {
         rows.retain(|s| s.favorite);
+    }
+    if let Some(finish) = f.finish {
+        rows.retain(|s| s.finish == Some(finish));
     }
     super::custom::attach(pool, &mut rows).await?;
     Ok(rows
         .into_iter()
         .map(|mut s| {
+            // What the owner paid is the owner's business: someone who may
+            // only look at a spool doesn't get its price. Someone who may
+            // edit it does, since an edit sends the price back.
+            if s.access == Access::View.as_str() {
+                s.purchase_price = None;
+                s.discounted = false;
+                s.discount_note = None;
+            }
             // Here rather than in SQL, so it rounds the same on every backend.
             s.remaining_pct = (Decimal::ONE_HUNDRED * s.remaining_weight_g / s.initial_weight_g)
                 .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
@@ -118,6 +152,11 @@ async fn query_spools(
             s.remaining_length_m = s
                 .density_g_cm3
                 .and_then(|d| length_m(s.remaining_weight_g, d, s.diameter_mm));
+            s.color_hexes = crate::models::color_list(
+                s.color_hex.as_ref(),
+                s.color_hex_secondary.as_ref(),
+                &s.extra_color_hexes,
+            );
             s
         })
         .collect())
@@ -231,6 +270,28 @@ pub async fn get_spool(pool: &Db, me: Uuid, id: Uuid) -> AppResult<SpoolView> {
         .into_iter()
         .next()
         .ok_or(AppError::NotFound("spool"))
+}
+
+/// The spools with these ids that you can see, in one read, in the order of
+/// `ids`. Ones you can't see, or that are gone, are left out.
+pub async fn get_spools(pool: &Db, me: Uuid, ids: &[Uuid]) -> AppResult<Vec<SpoolView>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut unique = ids.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    let all = SpoolFilter {
+        include_empty: true,
+        ..SpoolFilter::default()
+    };
+    let mut found: std::collections::HashMap<Uuid, SpoolView> =
+        query_spools_among(pool, me, None, Some(&unique), &all)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+    Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
 }
 
 /// What you may do with a spool, and who owns it. Not found if you can't see it.
@@ -397,17 +458,11 @@ pub(crate) async fn create_spool_in(
     Ok(spool_id)
 }
 
-/// Someone with edit access can move a spool only between the owner's
-/// locations that are shared with them to edit.
-pub async fn update_spool(
-    pool: &Db,
-    me: Uuid,
-    id: Uuid,
-    mut input: UpdateSpool,
-) -> AppResult<SpoolView> {
-    let owner = require_edit(pool, me, id).await?;
-    check_filament_owner(pool, input.filament_id, owner).await?;
-    match input.location_id {
+/// Whether the account may put a spool of `owner`'s in a location, or in
+/// none: someone with edit access can move a spool only between the
+/// owner's locations that are shared with them to edit.
+async fn check_place(pool: &Db, me: Uuid, owner: Uuid, location: Option<Uuid>) -> AppResult<()> {
+    match location {
         Some(loc) => {
             if lookups::editable_location_owner(pool, me, loc).await? != owner {
                 return Err(AppError::BadRequest(
@@ -422,6 +477,117 @@ pub async fn update_spool(
         }
         None => {}
     }
+    Ok(())
+}
+
+/// Moves a spool into a location and, with `occupants` set, moves the
+/// spools already there out of its way in the same transaction: to where
+/// it came from (a swap) or to another location. Either every spool moves
+/// or none does. Spools that are used up or archived aren't in the way and
+/// stay. Returns the spool and the ones that moved out, as they are now,
+/// with each one as it was before (for the activity feed).
+pub async fn move_spool(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    input: MoveSpool,
+) -> AppResult<(MovedSpools, Vec<SpoolView>)> {
+    let owner = require_edit(pool, me, id).await?;
+    check_place(pool, me, owner, input.location_id).await?;
+    let before = get_spool(pool, me, id).await?;
+    let came_from = before.location_id;
+
+    // Who is in the way, and where they go.
+    let mut out: Vec<SpoolView> = Vec::new();
+    let mut out_to = None;
+    if let (Some(to), true) = (
+        input.location_id,
+        input.occupants != Occupants::Leave && input.location_id != came_from,
+    ) {
+        out_to = match input.occupants {
+            Occupants::Swap => came_from,
+            _ => input.occupants_to,
+        };
+        if out_to == Some(to) {
+            return Err(AppError::BadRequest(
+                "Pick another location for the spool that's there now.".into(),
+            ));
+        }
+        let ids: Vec<(Uuid,)> = pool
+            .all(
+                q(r#"
+                SELECT id FROM spools
+                WHERE location_id = $1 AND id <> $2 AND status NOT IN ('empty', 'archived')
+                ORDER BY id
+                "#)
+                .bind(to)
+                .bind(id),
+            )
+            .await?;
+        for (other,) in ids {
+            let other_owner = require_edit(pool, me, other).await?;
+            check_place(pool, me, other_owner, out_to).await?;
+            out.push(get_spool(pool, me, other).await?);
+        }
+    }
+
+    let mut tx = pool.begin().await?;
+    // Every row in one order, so two swaps of the same spools can't wait on
+    // each other.
+    let mut all: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> =
+        out.iter().map(|s| (s.id, s.location_id, out_to)).collect();
+    all.push((id, came_from, input.location_id));
+    all.sort_by_key(|m| m.0);
+    let at = now();
+    for (spool, from, to) in all {
+        // Only from where it was read: a spool someone moved in the meantime
+        // is left where they put it, and the whole move is called off.
+        let n = tx
+            .run(
+                q(r#"
+                UPDATE spools SET location_id = $2, updated_at = $3
+                WHERE id = $1 AND coalesce(location_id, $1) = coalesce($4, $1)
+                "#)
+                .bind(spool)
+                .bind(to)
+                .bind(at)
+                .bind(from),
+            )
+            .await?;
+        if n == 0 {
+            return Err(AppError::Conflict(
+                "A spool was just moved from somewhere else; reload and try again.".into(),
+            ));
+        }
+    }
+    tx.commit().await?;
+
+    let mut befores = vec![before];
+    let mut moved_out = Vec::with_capacity(out.len());
+    for s in out {
+        moved_out.push(get_spool(pool, me, s.id).await?);
+        befores.push(s);
+    }
+    Ok((
+        MovedSpools {
+            spool: get_spool(pool, me, id).await?,
+            moved_out,
+        },
+        befores,
+    ))
+}
+
+/// Someone with edit access can move a spool only between the owner's
+/// locations that are shared with them to edit.
+pub async fn update_spool(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    mut input: UpdateSpool,
+) -> AppResult<SpoolView> {
+    let owner = require_edit(pool, me, id).await?;
+    check_filament_owner(pool, input.filament_id, owner).await?;
+    check_place(pool, me, owner, input.location_id).await?;
     check_spool_count(input.spool_count)?;
 
     let mut tx = pool.begin().await?;
@@ -756,6 +922,7 @@ pub(crate) async fn adjust_weight_in(
         )
         .await?
         .ok_or(AppError::NotFound("spool"))?;
+    check_adjustment(&input, &cur)?;
 
     let mut target = compute_new_weight(
         input.kind,
@@ -819,6 +986,75 @@ pub(crate) async fn adjust_weight_in(
             .bind(event_id),
         )
         .await?)
+}
+
+/// Refuses what can't be right, and asks before a spool is used up when the
+/// request says to (`WeightAdjustment::allow_empty`). Checked with the
+/// spool's row locked, so it holds against a change from somewhere else.
+fn check_adjustment(input: &WeightAdjustment, cur: &CurrentWeight) -> AppResult<()> {
+    let ask = input.allow_empty == Some(false);
+    let whole = |g: Decimal| g.round_dp(1).normalize();
+    match input.kind {
+        WeightEventKind::WeighIn => {
+            let Some(gross) = input.gross_reading_g else {
+                return Ok(());
+            };
+            if gross < Decimal::ZERO {
+                return Err(AppError::BadRequest(
+                    "A scale reading can't be less than 0 g.".into(),
+                ));
+            }
+            if let Some(tare) = cur.tare_weight_g
+                && ask
+                && gross <= tare
+            {
+                return Err(would_empty(
+                    format!(
+                        "{} g is no more than the empty spool weighs ({} g), so this would \
+                         mark the spool as used up.",
+                        whole(gross),
+                        whole(tare)
+                    ),
+                    cur.remaining_weight_g,
+                ));
+            }
+        }
+        WeightEventKind::Print | WeightEventKind::QuickAdjust | WeightEventKind::Correction => {
+            let Some(delta) = input.delta_g.filter(|d| *d < Decimal::ZERO) else {
+                return Ok(());
+            };
+            let ever = (cur.initial_weight_g * MAX_OVERFILL).round_dp(2);
+            if input.measured == Measured::ByHand && -delta > ever {
+                return Err(AppError::BadRequest(format!(
+                    "{} g is more than this spool ever held ({} g). Check the number.",
+                    whole(-delta),
+                    whole(cur.initial_weight_g)
+                )));
+            }
+            if ask && input.kind != WeightEventKind::Correction && -delta > cur.remaining_weight_g {
+                return Err(would_empty(
+                    format!(
+                        "Only {} g is left on this spool, less than the {} g to take.",
+                        whole(cur.remaining_weight_g),
+                        whole(-delta)
+                    ),
+                    cur.remaining_weight_g,
+                ));
+            }
+        }
+        WeightEventKind::Initial => {}
+    }
+    Ok(())
+}
+
+/// The answer to a change that would use a spool up, when the request
+/// asked to be told first.
+fn would_empty(message: String, remaining: Decimal) -> AppError {
+    AppError::Ask {
+        code: "would_empty",
+        message,
+        data: serde_json::json!({ "remaining_g": remaining }),
+    }
 }
 
 /// Adds a row to the weight log and returns its id. Call inside the
@@ -933,8 +1169,8 @@ pub async fn duplicates(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<SpoolVie
     if this.access != Access::Owner.as_str() || this.status != SpoolStatus::Sealed {
         return Ok(Vec::new());
     }
-    let ids: Vec<(Uuid,)> = pool
-        .all(
+    let ids: Vec<Uuid> = pool
+        .column(
             q(r#"
         SELECT id FROM spools
         WHERE owner_id = $1 AND filament_id = $2 AND id <> $3
@@ -947,14 +1183,11 @@ pub async fn duplicates(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<SpoolVie
             .bind(this.is_refill),
         )
         .await?;
-    let mut out = Vec::new();
-    for (other,) in ids {
-        let s = get_spool(pool, me, other).await?;
-        if (s.spool_weight_g - this.spool_weight_g).abs() <= Decimal::ONE {
-            out.push(s);
-        }
-    }
-    Ok(out)
+    Ok(get_spools(pool, me, &ids)
+        .await?
+        .into_iter()
+        .filter(|s| (s.spool_weight_g - this.spool_weight_g).abs() <= Decimal::ONE)
+        .collect())
 }
 
 #[derive(sqlx::FromRow)]

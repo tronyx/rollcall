@@ -29,7 +29,8 @@ async fn usage(
     CurrentUser(me): CurrentUser,
     Query(q): Query<UsageQuery>,
 ) -> AppResult<Json<UsageStats>> {
+    let tz = stats::clock(q.tz.unwrap_or(0))?;
     Ok(Json(
-        stats::usage(&s.pool, me.id, q.months.unwrap_or(12)).await?,
+        stats::usage(&s.pool, me.id, q.months.unwrap_or(12), tz).await?,
     ))
 }

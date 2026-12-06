@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { goto, replaceState } from '$app/navigation';
-	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
+	import { api, ApiError, latestOnly, serverUrl, SUPERSEDED } from '#lib/api/client.ts';
 	import type {
 		DuplicateFiles,
 		LibraryModel,
@@ -53,16 +53,21 @@
 		!!(filter.q || filter.tag || filter.designer || filter.license || filter.format)
 	);
 
+	// Typing in the search asks again and again: only the newest answer is shown.
+	const newest = latestOnly();
 	async function load() {
 		try {
-			[models, facets] = await Promise.all([api.models(filter), api.modelFacets()]);
+			const r = await newest((signal) =>
+				Promise.all([api.models(filter, { signal }), api.modelFacets({ signal })])
+			);
+			if (r === SUPERSEDED) return;
+			[models, facets] = r;
 			error = null;
 			queueThumbnails();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load your models.';
-		} finally {
-			loading = false;
 		}
+		loading = false;
 	}
 
 	let searchTimer: ReturnType<typeof setTimeout> | null = null;
