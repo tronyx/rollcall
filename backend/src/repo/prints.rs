@@ -1422,23 +1422,36 @@ pub async fn add_slot(pool: &Db, me: Uuid, print_id: Uuid) -> AppResult<Print> {
 }
 
 /// Takes a filament that hasn't been logged off a print. A print keeps at
-/// least one.
+/// least one: the count and the removal happen in one transaction that
+/// holds the print's row, so of two requests that each take one of a
+/// print's last two filaments at the same moment, the second is refused.
 pub async fn remove_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppResult<Print> {
-    let print = get(pool, me, print_id).await?;
-    let row = slot_row(pool, print_id, slot).await?;
-    if row.status == PrintSlotStatus::Logged {
+    get(pool, me, print_id).await?;
+    let mut tx = pool.begin().await?;
+    // Writing the print's row locks it until the transaction ends (and on
+    // SQLite makes this the one writer), so the filaments counted below are
+    // still the print's filaments when one of them goes.
+    tx.run(q("UPDATE prints SET name = name WHERE id = $1").bind(print_id))
+        .await?;
+    let slots: Vec<(i16, PrintSlotStatus)> = tx
+        .all(q("SELECT slot, status FROM print_slots WHERE print_id = $1").bind(print_id))
+        .await?;
+    let Some((_, status)) = slots.iter().find(|(n, _)| *n == slot) else {
+        return Err(AppError::NotFound("print slot"));
+    };
+    if *status == PrintSlotStatus::Logged {
         return Err(AppError::Conflict(
             "this filament is already logged; undo it first".into(),
         ));
     }
-    if print.slots.len() <= 1 {
+    if slots.len() <= 1 {
         return Err(AppError::Conflict(
             "a print needs at least one filament".into(),
         ));
     }
     // Not one that was logged at the same moment: its grams would be gone
     // from the spool with nothing left to undo.
-    let removed = pool
+    let removed = tx
         .run(
             q("DELETE FROM print_slots WHERE print_id = $1 AND slot = $2 AND status <> 'logged'")
                 .bind(print_id)
@@ -1448,6 +1461,7 @@ pub async fn remove_slot(pool: &Db, me: Uuid, print_id: Uuid, slot: i16) -> AppR
     if removed == 0 {
         return Err(changed());
     }
+    tx.commit().await?;
     get(pool, me, print_id).await
 }
 

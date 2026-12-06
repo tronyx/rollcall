@@ -220,7 +220,7 @@ pub(super) async fn run(
         access_code: row.secret.clone().unwrap_or_default(),
         mqtt_port: bambu::MQTT_PORT,
         ftps_port: bambu::FTPS_PORT,
-        public_only: reach == Reach::Public,
+        reach,
     };
     follow(pool, events, row.printer_id, row.owner_id, target, live).await
 }

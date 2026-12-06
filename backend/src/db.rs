@@ -13,8 +13,8 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, NaiveDate, SubsecRound, Utc};
 use rust_decimal::{Decimal, prelude::FromPrimitive};
 use sqlx::{
-    Arguments, Database, Decode, FromRow, MySql, MySqlPool, PgPool, Postgres, Sqlite, SqlitePool,
-    Type, TypeInfo, ValueRef,
+    Arguments, AssertSqlSafe, Database, Decode, FromRow, MySql, MySqlPool, PgPool, Postgres,
+    Sqlite, SqlitePool, Type, TypeInfo, ValueRef,
     error::BoxDynError,
     mysql::{MySqlArguments, MySqlConnectOptions, MySqlPoolOptions, MySqlRow},
     postgres::{PgArguments, PgPoolOptions, PgRow},
@@ -102,6 +102,10 @@ pub async fn connect(database_url: &str) -> Result<Db> {
             let opts = MySqlConnectOptions::from_str(&url)
                 .with_context(ctx)?
                 .charset("utf8mb4")
+                // Named, so text sent in a query compares the way it always
+                // has here. Left out, sqlx 0.9 lets the server pick, and
+                // MySQL 8 and MariaDB each pick another one.
+                .collation("utf8mb4_unicode_ci")
                 .timezone(Some("+00:00".into()));
             Db::MySql(
                 MySqlPoolOptions::new()
@@ -374,6 +378,13 @@ pub struct Query {
     args: Vec<Arg>,
 }
 
+/// A query's text as sqlx takes it. sqlx accepts a string built at run time
+/// only with this assertion that nothing a person typed is part of it. That
+/// is the rule for every query here: the text is put together from
+/// constants (column lists, placeholders, each database's spelling), and
+/// every value goes through [`Query::bind`].
+type Sql = AssertSqlSafe<Cow<'static, str>>;
+
 pub fn q(sql: impl Into<Cow<'static, str>>) -> Query {
     Query {
         sql: sql.into(),
@@ -388,10 +399,10 @@ impl Query {
         self
     }
 
-    fn pg(&self) -> Result<(&str, PgArguments), sqlx::Error> {
+    fn pg(self) -> Result<(Sql, PgArguments), sqlx::Error> {
         let mut out = PgArguments::default();
-        for a in &self.args {
-            let r = match a.clone() {
+        for a in self.args {
+            let r = match a {
                 Arg::Uuid(v) => out.add(v),
                 Arg::Text(v) => out.add(v),
                 Arg::Bool(v) => out.add(v),
@@ -406,13 +417,13 @@ impl Query {
             };
             r.map_err(sqlx::Error::Encode)?;
         }
-        Ok((&self.sql, out))
+        Ok((AssertSqlSafe(self.sql), out))
     }
 
-    fn sqlite(&self) -> Result<(&str, SqliteArguments<'static>), sqlx::Error> {
+    fn sqlite(self) -> Result<(Sql, SqliteArguments), sqlx::Error> {
         let mut out = SqliteArguments::default();
-        for a in &self.args {
-            let r = match a.clone() {
+        for a in self.args {
+            let r = match a {
                 Arg::Uuid(v) => out.add(v),
                 Arg::Text(v) => out.add(v),
                 Arg::Bool(v) => out.add(v),
@@ -432,12 +443,12 @@ impl Query {
             };
             r.map_err(sqlx::Error::Encode)?;
         }
-        Ok((&self.sql, out))
+        Ok((AssertSqlSafe(self.sql), out))
     }
 
     /// MySQL only knows `?`: each `$N` becomes `?` and its value is bound in
     /// that position, repeated as often as the placeholder is.
-    fn mysql(&self) -> Result<(String, MySqlArguments), sqlx::Error> {
+    fn mysql(self) -> Result<(Sql, MySqlArguments), sqlx::Error> {
         let (sql, order) = mysql_placeholders(&self.sql);
         let mut out = MySqlArguments::default();
         for n in order {
@@ -460,7 +471,7 @@ impl Query {
             };
             r.map_err(sqlx::Error::Encode)?;
         }
-        Ok((sql, out))
+        Ok((AssertSqlSafe(Cow::Owned(sql)), out))
     }
 }
 
@@ -582,8 +593,7 @@ macro_rules! dispatch {
                 $body
             }
             Target::MySql($ex) => {
-                let (sql, $args) = $query.mysql()?;
-                let $sql = sql.as_str();
+                let ($sql, $args) = $query.mysql()?;
                 $body
             }
         }

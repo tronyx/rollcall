@@ -2,7 +2,7 @@
 name = "rollcall"
 version = "0.1.1"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.94"
 description = "Self-hosted 3D printer filament inventory"
 license = "MIT"
 publish = false
@@ -16,12 +16,15 @@ http-body-util = "0.1"
 tower-http = { version = "0.7", features = ["catch-panic", "cors", "trace", "compression-gzip"] }
 
 # Database
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",
     "tls-rustls",
     "postgres",
     "sqlite",
     "mysql",
+    # A MySQL 8 server reached without TLS sends its password this way
+    # (caching_sha2_password); sqlx 0.9 leaves it out unless asked.
+    "mysql-rsa",
     "macros",
     "migrate",
     "uuid",

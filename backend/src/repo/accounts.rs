@@ -288,19 +288,6 @@ pub async fn reach(pool: &Db, user_id: Uuid) -> AppResult<crate::net::Reach> {
     })
 }
 
-/// Whether this account may reach local network addresses: admins always,
-/// everyone else while the admin setting allows it. An unknown account may not.
-pub async fn may_reach_local_network(pool: &Db, user_id: Uuid) -> AppResult<bool> {
-    let is_admin: Option<bool> = pool
-        .scalar_opt(q("SELECT is_admin FROM users WHERE id = $1").bind(user_id))
-        .await?;
-    match is_admin {
-        Some(true) => Ok(true),
-        Some(false) => local_network_for_all(pool).await,
-        None => Ok(false),
-    }
-}
-
 /// Replaces the password, signs out every session except `keep`, and
 /// revokes every API token, so a leaked session or token stops working.
 pub async fn set_password(

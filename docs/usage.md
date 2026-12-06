@@ -603,7 +603,7 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 | **Print finished** | A print finished | No |
 | **Print failed or stopped** | A print failed, or was cancelled | Yes |
 | **Printer offline, and back** | A connected printer has been out of reach for ten minutes (so turning it off and on isn't told), and when it answers again | Yes |
-| **Printer error** | A Klipper printer reports an error, a Prusa printer reports one or waits for you, or a Bambu Lab printer reports a problem (once for each of its codes) | Yes |
+| **Printer error** | A Klipper printer reports an error, a Prusa printer reports one or waits for you, a printer behind OctoPrint reports one (also when OctoPrint has dropped the printer for it, which it calls "Offline after error"), or a Bambu Lab printer reports a problem (once for each of its codes) | Yes |
 | **Humidity over your limit** | A spool's or a location's humidity reading is over the limit you set under **Settings › General** (see [humidity](#-humidity)) | Yes |
 | **Spool used up** | A spool becomes empty | No |
 | **Drying finished** | A [drying run](#%EF%B8%8F-drying) reached its planned time, or a spool set to **Drying** by hand has been in for its filament's drying time (or its material's) | No |
@@ -803,7 +803,7 @@ The order number sets the order the fields appear in. A field's type can't chang
 
 Text that a spreadsheet would run as a formula, such as a note starting with `=`, `+`, `-` or `@`, is written with a `'` in front, so it shows as text. Adding spools from the file takes the `'` off again.
 
-**Download for HueForge (CSV)** below it saves your filaments that have a color and a TD value in HueForge's filament library layout, to load into HueForge's library. Two-color filaments are left out, as HueForge models one color, and the ones you have in stock are marked as owned.
+**Download for HueForge (CSV)** below it saves your filaments that have a color and a TD value in HueForge's filament library layout, to load into HueForge's library. Filaments with more than one color are left out, as HueForge models one color, and the ones you have in stock are marked as owned.
 
 To add many spools at once, fill in a CSV file with the same columns and choose it under **Add spools from a CSV file**:
 
@@ -899,7 +899,7 @@ The main endpoints are:
 | `POST /api/prints/by-hand` | Log a print of several filaments without a file: `{ "name", "filaments": [{ "spool_id", "grams" }], "allow_empty" }` (1 to 32 filaments, each spool once). All are taken or none; returns the print (201) |
 | `GET /api/spools/{id}/weight-events?limit=50` | A spool's weight history, newest first; `limit` up to 500 |
 | `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other sealed entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
-| `GET /api/filaments/hueforge.csv` | Your filaments with a color and a TD value, in HueForge's filament library layout (`Brand,Type,Color,Name,TD,Tags,Secondary_Type,Secondary_Color,Secondary_Strength,Owned,Uuid`). Two-color filaments are left out; `X-Skipped` says how many were |
+| `GET /api/filaments/hueforge.csv` | Your filaments with a color and a TD value, in HueForge's filament library layout (`Brand,Type,Color,Name,TD,Tags,Secondary_Type,Secondary_Color,Secondary_Strength,Owned,Uuid`). Filaments with more than one color are left out; `X-Skipped` counts those and the ones without a color or a TD value |
 | `PUT /api/spools/{id}/favorite` | Star a spool or take its star off: `{ "favorite": true }`. `GET /api/spools?favorite=true` lists only starred spools |
 | `POST /api/spools/batch` | One change to up to 500 spools: `{ "ids": [...], "action": "move", "location_id": … }`, `"action": "status", "status": …`, `"action": "favorite", "favorite": …` or `"action": "delete"`. Returns `changed` and, for any spool it couldn't change, `failed` with the reason |
 | `POST /api/spools/{id}/split` | Takes one spool out of an entry of several into its own entry; returns the new entry (201) |

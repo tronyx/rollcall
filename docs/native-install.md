@@ -210,7 +210,7 @@ A PostgreSQL or MySQL/MariaDB database stays on its server.
 
 ## 🧩 Other systems
 
-On another CPU or system (FreeBSD on ARM, OpenBSD, NetBSD, illumos, macOS, 32-bit ARM), build Rollcall from source. You need Rust 1.88 or newer, Node.js 26 with npm, and a C compiler:
+On another CPU or system (FreeBSD on ARM, OpenBSD, NetBSD, illumos, macOS, 32-bit ARM), build Rollcall from source. You need Rust 1.94 or newer, Node.js 26 with npm, and a C compiler:
 
 ```bash
 git clone https://github.com/tronyx/rollcall.git

@@ -285,24 +285,6 @@ pub async fn reaches_local_network(target: &str) -> bool {
     Reach::Public.refuses_target(target).await
 }
 
-/// Connects to `host:port`. With `public_only`, the name is looked up once,
-/// refused if any address is local, and only the addresses checked are
-/// connected to, so a second DNS answer can't change where it goes.
-pub async fn tcp_connect(
-    host: &str,
-    port: u16,
-    public_only: bool,
-) -> std::io::Result<tokio::net::TcpStream> {
-    let host = host.trim_matches(['[', ']']);
-    if !public_only {
-        return tokio::net::TcpStream::connect((host, port)).await;
-    }
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await?.collect();
-    let addrs = public_only_addrs(host, addrs)
-        .map_err(|e| std::io::Error::other(format!("{e}: {LOCAL_OFF}")))?;
-    tokio::net::TcpStream::connect(&addrs[..]).await
-}
-
 /// Why a non-admin can't connect to a local network address.
 pub const LOCAL_OFF: &str = "an admin has turned off local network addresses for non-admins";
 
@@ -432,15 +414,6 @@ mod tests {
         assert!(public_only_addrs("x", vec![a("8.8.8.8:0")]).is_ok());
         assert!(public_only_addrs("x", vec![a("8.8.8.8:0"), a("10.0.0.1:0")]).is_err());
         assert!(public_only_addrs("x", vec![]).is_err());
-    }
-
-    #[tokio::test]
-    async fn checked_connections_refuse_local_addresses() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        assert!(tcp_connect("127.0.0.1", port, true).await.is_err());
-        assert!(tcp_connect("localhost", port, true).await.is_err());
-        assert!(tcp_connect("127.0.0.1", port, false).await.is_ok());
     }
 
     #[tokio::test]

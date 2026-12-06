@@ -9084,7 +9084,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -9168,7 +9168,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -9405,7 +9405,7 @@ async fn bambu_rfid_tags_pick_the_spool() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -12653,7 +12653,7 @@ async fn finds_a_bambu_print_file_under_another_name() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        public_only: false,
+        reach: rollcall::net::Reach::Anywhere,
     };
     let config = rollcall::connect::tls::printer_config();
     let grams = |p: Option<rollcall::gcode::SlicedPrint>| {
@@ -12714,7 +12714,7 @@ async fn finds_a_bambu_print_file_in_internal_storage() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        public_only: false,
+        reach: rollcall::net::Reach::Anywhere,
     };
     let print = fetch_print(
         rollcall::connect::tls::printer_config(),
@@ -17251,7 +17251,7 @@ async fn bambu_ams_estimates_grams_and_notes_humidity() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -18434,4 +18434,248 @@ async fn newest_print_has_settled(app: &Router, list: &Value) -> bool {
     let (_, log) = call(app, Method::GET, "/activity?limit=200", None).await;
     log.as_array()
         .is_some_and(|entries| entries.iter().any(|e| e["print_id"] == id))
+}
+
+// ---- B4: sqlx 0.9 and the backend leftovers ----
+
+/// A print keeps one filament however its others are taken off: removed
+/// from everywhere at once (two tabs, an assistant and the page), all but
+/// one go, and the request that would take the last one is refused. Runs
+/// on several threads so the requests really overlap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_print_keeps_one_filament_when_removals_race() {
+    const FILAMENTS: usize = 4;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let gcode = orca_gcode(&[("Generic PETG @System", "10")]);
+    let (status, print) = post_gcode(&app, "Vase.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let print = print["id"].as_str().unwrap().to_string();
+    let slots_of = |p: &Value| -> Vec<i64> {
+        p["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["slot"].as_i64().unwrap())
+            .collect()
+    };
+
+    // A few rounds, to give a race more than one chance to show.
+    for round in 1..=3 {
+        let mut p = Value::Null;
+        for _ in 1..FILAMENTS {
+            let (status, added) =
+                call(&app, Method::POST, &format!("/prints/{print}/slots"), None).await;
+            assert_eq!(status, StatusCode::CREATED, "{added}");
+            p = added;
+        }
+        let slots = slots_of(&p);
+        assert_eq!(slots.len(), FILAMENTS, "round {round}: {p}");
+        let removals = slots
+            .iter()
+            .map(|n| (Method::DELETE, format!("/prints/{print}/slots/{n}"), None))
+            .collect();
+        let statuses = at_once(&app, removals).await;
+        let removed = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+        assert_eq!(removed, FILAMENTS - 1, "round {round}: {statuses:?}");
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+        assert_eq!(slots_of(&p).len(), 1, "round {round}: {p}");
+    }
+
+    // One at a time it says why, and a filament that isn't there is not found.
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+    let last = slots_of(&p)[0];
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("/prints/{print}/slots/{last}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "a print needs at least one filament"
+    );
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("/prints/{print}/slots/31"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+/// A printer behind OctoPrint that reports an error is told once, whatever
+/// OctoPrint calls the state while it lasts, and again for the next error.
+#[tokio::test]
+async fn an_octoprint_error_is_told_once() {
+    use rollcall::models::{LinkState, Live};
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    st.notify.watch_printers(st.printers.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": url })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Ender" })),
+    )
+    .await;
+    let pid = printer["id"].as_str().unwrap().to_string();
+    let printer_id: uuid::Uuid = pid.parse().unwrap();
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}/connection"),
+        Some(
+            json!({ "kind": "octoprint", "host": "192.0.2.1", "secret": "octo-key",
+                     "enabled": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // OctoPrint itself answers all along; the state is its printer's.
+    let says = |print_state: &str| {
+        let printers = st.printers.clone();
+        let live = Live {
+            state: LinkState::Online,
+            print_state: Some(print_state.to_string()),
+            job: Some("Benchy".to_string()),
+            ..Default::default()
+        };
+        async move { printers.pretend(printer_id, live).await }
+    };
+    let errors = |got: &Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>| -> Vec<String> {
+        got.lock()
+            .unwrap()
+            .iter()
+            .filter(|g| g.1["event"] == "printer_error")
+            .map(|g| g.1["message"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+
+    says("Printing").await;
+    st.notify.scan(me).await.unwrap();
+    assert!(errors(&got).is_empty(), "{:?}", errors(&got));
+
+    // The printer reports an error, and OctoPrint then drops it: one error.
+    for state in [
+        "Error",
+        "Error: Too many consecutive timeouts",
+        "Offline after error",
+    ] {
+        says(state).await;
+        st.notify.scan(me).await.unwrap();
+        st.notify.scan(me).await.unwrap();
+        assert_eq!(
+            errors(&got),
+            ["Ender: It reports an error, on Benchy"],
+            "{state}"
+        );
+    }
+
+    // Plainly offline (someone disconnected it) isn't an error, and clears it.
+    says("Offline").await;
+    st.notify.scan(me).await.unwrap();
+    says("Operational").await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(errors(&got).len(), 1);
+
+    // The next error is told again, also when the first thing Rollcall
+    // sees of it is that OctoPrint dropped the printer.
+    says("Offline after error").await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(errors(&got).len(), 2);
+}
+
+/// HueForge models one color, so a filament with several is left out of
+/// its file whatever the number, never written as its first color.
+#[tokio::test]
+async fn hueforge_leaves_out_filaments_of_several_colors() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut red = new_spool("Red", "#c8102e", 800.0);
+    red["filament"]["td_value"] = json!(1.2);
+    call(&app, Method::POST, "/spools", Some(red)).await;
+    for (name, colors) in [
+        ("Duo", json!(["#ff0000", "#0000ff"])),
+        (
+            "Rainbow",
+            json!(["#ff0000", "#00ff00", "#0000ff", "#ffff00"]),
+        ),
+    ] {
+        let mut spool = new_spool(name, "#ff0000", 800.0);
+        spool["filament"]["td_value"] = json!(2);
+        spool["filament"]["color_hexes"] = colors;
+        let (status, made) = call(&app, Method::POST, "/spools", Some(spool)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+
+    let req = Request::builder()
+        .uri("/filaments/hueforge.csv")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-skipped"], "2");
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let csv = String::from_utf8(bytes.to_vec()).unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 2, "{csv}");
+    assert!(lines[1].contains(",#C8102E,Red,1.2,"), "{csv}");
+}
+
+/// A Bambu Lab printer's connections keep to how far its owner may
+/// connect, like the other kinds' do: someone who isn't an admin never
+/// gets to the machine Rollcall runs on, for the printer's state (MQTT) or
+/// its print files (FTPS), while an admin does.
+#[tokio::test]
+async fn bambu_connections_keep_to_the_owners_reach() {
+    use rollcall::connect::bambu::{Session, Target, fetch_print};
+    use rollcall::net::{LOCAL_OFF, Reach, THIS_MACHINE_OFF};
+    let sim = sim_bambu::start("01S00F", "12345678", Default::default()).await;
+    let target = |host: &str, reach: Reach| Target {
+        host: host.into(),
+        serial: "01S00F".into(),
+        access_code: "12345678".into(),
+        mqtt_port: sim.mqtt_port,
+        ftps_port: sim.ftps_port,
+        reach,
+    };
+    let config = rollcall::connect::tls::printer_config();
+
+    for (reach, why) in [
+        (Reach::Network, THIS_MACHINE_OFF),
+        (Reach::Public, LOCAL_OFF),
+    ] {
+        for host in ["127.0.0.1", "localhost"] {
+            let t = target(host, reach);
+            let e = match Session::open(config.clone(), &t).await {
+                Ok(_) => panic!("{reach:?} reached {host} over MQTT"),
+                Err(e) => e,
+            };
+            assert!(e.to_string().contains(why), "{reach:?} {host}: {e}");
+            let e = fetch_print(config.clone(), &t, "Benchy", None)
+                .await
+                .unwrap_err();
+            assert!(e.to_string().contains(why), "{reach:?} {host}: {e}");
+        }
+    }
+    // An admin's printer may be anywhere, this machine included.
+    let admin = target("127.0.0.1", Reach::Anywhere);
+    assert!(Session::open(config.clone(), &admin).await.is_ok());
+    assert!(fetch_print(config, &admin, "Benchy", None).await.is_ok());
 }
