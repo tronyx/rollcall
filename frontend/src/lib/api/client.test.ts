@@ -6,6 +6,7 @@ import {
 	api,
 	ApiError,
 	handleSignedOut,
+	handleViewOnly,
 	isAborted,
 	latestOnly,
 	retrySlow,
@@ -153,6 +154,27 @@ describe('request', () => {
 		expect(out).toHaveBeenCalledTimes(1);
 		await failure(api.login({ username: 'a', password: 'b' }));
 		expect(out).toHaveBeenCalledTimes(1);
+	});
+
+	it('tells the view-only handler when a change is refused for that, and for nothing else', async () => {
+		const told = vi.fn();
+		handleViewOnly(told);
+		const refused = (code: string, message: string) =>
+			vi.stubGlobal('fetch', answering(json({ error: { code, message } }, 403)));
+		refused('view_only', "This account is view only, so it can't change anything.");
+		const e = await failure(api.deleteToken('abc'));
+		expect(told).toHaveBeenCalledTimes(1);
+		// The page that asked still gets the error, in the server's plain words.
+		expect(e.status).toBe(403);
+		expect(e.code).toBe('view_only');
+		expect(e.message).toMatch(/view only/);
+		// Another 403 is the page's own to show.
+		refused('forbidden', 'Only an admin can do that.');
+		await failure(api.users());
+		refused('token_scope', 'This API token is read-only.');
+		await failure(api.users());
+		expect(told).toHaveBeenCalledTimes(1);
+		handleViewOnly(() => {});
 	});
 });
 

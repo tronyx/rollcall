@@ -90,6 +90,7 @@ pub const TABLES: &[Table] = &[
             ("is_admin", Kind::Bool),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("role", Kind::Text),
         ],
     },
     Table {
@@ -101,6 +102,8 @@ pub const TABLES: &[Table] = &[
             ("token_hash", Kind::Bytes),
             ("created_at", Kind::Time),
             ("last_used_at", Kind::Time),
+            ("scope", Kind::Text),
+            ("expires_at", Kind::Time),
         ],
     },
     Table {
@@ -1299,6 +1302,28 @@ async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
         ))
         .await?;
     }
+    settle_roles(tx, rows).await?;
+    Ok(())
+}
+
+/// A backup from before accounts had roles says only who is an admin, and
+/// its accounts would all come back as members: its admins get their role
+/// from `is_admin`, and everyone else is a member. Either way `is_admin`
+/// then says what the role says, as it does everywhere else. (API tokens
+/// from such a backup come back with full access, as they had.)
+async fn settle_roles(tx: &mut Tx, rows: &Rows) -> Result<()> {
+    let has_roles = rows
+        .iter()
+        .any(|(t, cols, _)| t.name == "users" && cols.contains(&"role"));
+    if !has_roles {
+        tx.run(q("UPDATE users SET role = 'admin' WHERE is_admin"))
+            .await
+            .context("giving the backup's admins their role")?;
+    }
+    tx.run(q("UPDATE users SET is_admin = $1 WHERE role = 'admin'").bind(true))
+        .await?;
+    tx.run(q("UPDATE users SET is_admin = $1 WHERE role <> 'admin'").bind(false))
+        .await?;
     Ok(())
 }
 

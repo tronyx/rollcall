@@ -19,6 +19,11 @@ pub enum AppError {
     Unauthorized(String),
     #[error("{0}")]
     Forbidden(String),
+    /// Refused for what the caller is, with a code of its own so the app
+    /// can say it once and plainly: `view_only` for a view-only account,
+    /// `token_scope` for an API token that may not do this.
+    #[error("{message}")]
+    Denied { code: &'static str, message: String },
     /// More was sent than Rollcall takes: a file over its limit, or one
     /// that would put an account over its storage limit.
     #[error("{0}")]
@@ -49,6 +54,7 @@ impl AppError {
             Self::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.clone()),
             Self::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.clone()),
             Self::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m.clone()),
+            Self::Denied { code, message } => (StatusCode::FORBIDDEN, code, message.clone()),
             Self::TooLarge(m) => (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "payload_too_large",

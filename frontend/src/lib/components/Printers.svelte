@@ -274,6 +274,7 @@
 					{:else}
 						<button
 							type="button"
+							data-write
 							class="{link} rounded px-2 py-2"
 							aria-label="Edit {p.name}"
 							onclick={() => startEdit(p)}
@@ -282,6 +283,7 @@
 						</button>
 						<button
 							type="button"
+							data-write
 							class="rounded px-2 py-2 text-sm text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
 							aria-label="Delete {p.name}"
 							onclick={() => (confirmId = p.id)}

@@ -1,12 +1,15 @@
 use crate::{
     AppState,
-    auth::{self, Admin, CurrentUser},
+    auth::{self, Admin, CurrentUser, Rights},
     error::{AppError, AppResult},
     models::{
         AdminSettings, ApiToken, AuthStatus, ChangePassword, CreateApiToken, Credentials,
-        NewApiToken, SetPassword, UpdateAdminSettings, UpdateUser, User,
+        NewApiToken, NewUser, Role, SetPassword, TokenScope, UpdateAdminSettings, UpdateUser, User,
     },
-    repo::{accounts, storage},
+    repo::{
+        accounts::{self, RoleChange},
+        storage,
+    },
     site::Caller,
 };
 use axum::{
@@ -191,17 +194,61 @@ async fn tokens(
     Ok(Json(accounts::list_tokens(&s.pool, user.id).await?))
 }
 
+/// The longest a token can be set to last: ten years.
+const MAX_TOKEN_DAYS: i64 = 3650;
+
+/// A new token is `write` unless it says otherwise: enough for the slicer
+/// script and a scale, and not for backups, accounts or server settings.
 async fn create_token(
     State(s): State<AppState>,
     CurrentUser(user): CurrentUser,
+    rights: Rights,
     Json(body): Json<CreateApiToken>,
 ) -> AppResult<(StatusCode, Json<NewApiToken>)> {
     let name = body.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("Give the token a name.".into()));
     }
+    let scope = match body.scope {
+        // A view-only account's tokens only read, and say so.
+        None if rights.view_only() => TokenScope::Read,
+        Some(scope) if rights.view_only() && scope != TokenScope::Read => {
+            return Err(AppError::BadRequest(
+                "A view-only account's tokens are read-only. Pick read access.".into(),
+            ));
+        }
+        None => TokenScope::Write,
+        Some(scope) => scope,
+    };
+    // A token can't make one that does more than it may itself.
+    if rights.scope.is_some_and(|own| scope > own) {
+        return Err(AppError::Denied {
+            code: "token_scope",
+            message: "An API token can't make a token with more access than it has.".into(),
+        });
+    }
+    let expires_at = match body.expires_in_days {
+        None => None,
+        Some(days) if (1..=MAX_TOKEN_DAYS).contains(&days) => {
+            Some(crate::db::now() + chrono::Duration::days(days))
+        }
+        Some(_) => {
+            return Err(AppError::BadRequest(format!(
+                "A token lasts between 1 and {MAX_TOKEN_DAYS} days, or leave it out for one \
+                 that doesn't expire."
+            )));
+        }
+    };
     let secret = format!("{}{}", auth::TOKEN_PREFIX, auth::new_secret());
-    let token = accounts::create_token(&s.pool, user.id, name, &auth::hash_secret(&secret)).await?;
+    let token = accounts::create_token_with(
+        &s.pool,
+        user.id,
+        name,
+        &auth::hash_secret(&secret),
+        scope,
+        expires_at,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(NewApiToken { token, secret })))
 }
 
@@ -218,16 +265,18 @@ async fn users(State(s): State<AppState>, _: Admin) -> AppResult<Json<Vec<User>>
     Ok(Json(accounts::list_users(&s.pool).await?))
 }
 
-/// An admin can add an account even while registration is off.
+/// An admin can add an account even while registration is off, and say
+/// what it may do: a member unless `role` says otherwise.
 async fn add_user(
     State(s): State<AppState>,
     _: Admin,
-    Json(body): Json<Credentials>,
+    Json(body): Json<NewUser>,
 ) -> AppResult<(StatusCode, Json<User>)> {
     let username = auth::check_username(&body.username)?;
     auth::check_password(&body.password)?;
     let hash = auth::hash_password(&body.password).await?;
-    let user = accounts::create_user(&s.pool, &username, &hash, true).await?;
+    let role = body.role.unwrap_or(Role::Member);
+    let user = accounts::create_user_as(&s.pool, &username, &hash, true, role).await?;
     Ok((StatusCode::CREATED, Json(user)))
 }
 
@@ -237,7 +286,18 @@ async fn update_user(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateUser>,
 ) -> AppResult<Json<User>> {
-    Ok(Json(accounts::set_admin(&s.pool, id, body.is_admin).await?))
+    let change = match (body.role, body.is_admin) {
+        (Some(role), _) => RoleChange::To(role),
+        (None, Some(is_admin)) => RoleChange::Admin(is_admin),
+        (None, None) => {
+            return Err(AppError::BadRequest(
+                "Say which role the account gets: admin, member or viewer.".into(),
+            ));
+        }
+    };
+    let user = accounts::set_role(&s.pool, id, change).await?;
+    tracing::info!(username = %user.username, role = user.role.as_str(), "account role changed");
+    Ok(Json(user))
 }
 
 async fn delete_user(

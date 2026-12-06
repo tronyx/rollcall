@@ -214,7 +214,7 @@
 		/>
 	</section>
 	{#if selectedPrinter}
-		<section class="{card} mb-6">
+		<section class="{card} mb-6" data-write-all>
 			<PrinterConnection
 				printer={selectedPrinter}
 				connection={selectedConnection}
@@ -244,6 +244,7 @@
 	</h2>
 	<button
 		type="button"
+		data-write
 		onclick={() => (editing = 'new')}
 		class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800"
 	>
@@ -351,6 +352,7 @@
 					</div>
 					<button
 						type="button"
+						data-write
 						class="-m-2 shrink-0 rounded p-2 text-sm font-semibold text-orange-700 dark:text-orange-400"
 						aria-label="Edit {e.name}"
 						onclick={() => (editing = e.id)}

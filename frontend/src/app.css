@@ -125,6 +125,21 @@ textarea {
 	@apply rounded-lg px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-slate-700 ring-1 ring-slate-400 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800;
 }
 
+/* A view-only account (the layout sets `data-view-only` on the page): what
+   changes things isn't offered. Give a control, or a block of them, the
+   `data-write` attribute and it is hidden for that account; every "+ Add"
+   button is, without being marked. A block where every button and field
+   changes something (a list of prints with their actions, say) takes
+   `data-write-all` instead: its buttons, fields and forms are hidden, apart
+   from any marked `data-read`. The server refuses the change either way. */
+:root[data-view-only] [data-write],
+:root[data-view-only] .btn-add,
+:root[data-view-only]
+	[data-write-all]
+	:is(button, select, input, textarea, form, label:has(select, input, textarea)):not([data-read]) {
+	display: none !important;
+}
+
 /* A row of chips that scrolls sideways fades out at the end it continues past
    (src/lib/actions/scrollFade.ts sets how far). */
 @utility scroll-fade-x {

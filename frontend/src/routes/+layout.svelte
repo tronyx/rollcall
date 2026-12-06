@@ -5,7 +5,8 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, handleSignedOut } from '#lib/api/client.ts';
-	import { session } from '#lib/state/session.svelte.ts';
+	import { session, viewOnly } from '#lib/state/session.svelte.ts';
+	import ViewOnlyNotice from '#lib/components/ViewOnlyNotice.svelte';
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
 	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
@@ -26,6 +27,12 @@
 		if (!session.user) return;
 		loadPrefs();
 		return onLiveChange(['settings'], loadPrefs);
+	});
+
+	// A view-only account: the stylesheet hides what changes things (every
+	// `data-write` control and "+ Add" button) from this one attribute.
+	$effect(() => {
+		document.documentElement.toggleAttribute('data-view-only', viewOnly());
 	});
 
 	let checked = $state(false);
@@ -61,6 +68,7 @@
 </script>
 
 <SlowNotice />
+<ViewOnlyNotice />
 <div
 	class={wall
 		? 'min-h-dvh'

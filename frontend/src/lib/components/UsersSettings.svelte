@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { User } from '#lib/api/types.ts';
+	import type { Role, User } from '#lib/api/types.ts';
+	import { ROLES } from '#lib/util/auth.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { dayOf } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
@@ -16,6 +17,7 @@
 	let adding = $state(false);
 	let newName = $state('');
 	let newPassword = $state('');
+	let newRole = $state<Role>('member');
 
 	// The account whose password is being reset, or being confirmed for removal.
 	let resetId = $state<string | null>(null);
@@ -86,18 +88,31 @@
 	const addUser = (e: SubmitEvent) => {
 		e.preventDefault();
 		return run(async () => {
-			const user = await api.addUser({ username: newName.trim(), password: newPassword });
+			const user = await api.addUser({
+				username: newName.trim(),
+				password: newPassword,
+				role: newRole
+			});
 			users = byName([...users, user]);
 			adding = false;
 			newName = '';
 			newPassword = '';
+			newRole = 'member';
+			if (user.role === 'viewer') {
+				notice = `${user.username} can look and can't change anything. To show them your spools, share your locations with them under Settings › Locations.`;
+			}
 		}, 'Could not add the account.');
 	};
 
-	const setAdmin = (u: User, isAdmin: boolean) =>
+	const setRole = (u: User, role: Role) =>
 		run(async () => {
-			const updated = await api.setAdmin(u.id, isAdmin);
+			const updated = await api.setRole(u.id, role);
 			users = users.map((x) => (x.id === updated.id ? updated : x));
+			// Your own role changed: the rest of the app follows.
+			if (updated.id === session.user?.id) session.user = updated;
+			notice = `${updated.username} is now ${
+				updated.role === 'admin' ? 'an admin' : updated.role === 'viewer' ? 'view only' : 'a member'
+			}.`;
 		}, 'Could not change the account.');
 
 	const saveReset = (e: SubmitEvent, u: User) => {
@@ -200,7 +215,7 @@
 	{#if adding}
 		<form
 			onsubmit={addUser}
-			class="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end dark:bg-slate-800/50"
+			class="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end dark:bg-slate-800/50"
 		>
 			<label>
 				<span class={label}>Username</span>
@@ -217,9 +232,18 @@
 					class={input}
 				/>
 			</label>
+			<label>
+				<span class={label}>Role</span>
+				<select bind:value={newRole} class={input}>
+					{#each ROLES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
+				</select>
+			</label>
 			<span class="flex gap-2">
 				<button type="submit" disabled={busy} class={primary}>Add</button>
 				<button type="button" class={button} onclick={() => (adding = false)}>Cancel</button>
+			</span>
+			<span class="text-xs text-slate-500 sm:col-span-4 dark:text-slate-400">
+				{ROLES.find((r) => r.value === newRole)?.hint}
 			</span>
 		</form>
 	{/if}
@@ -231,10 +255,14 @@
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div>
 						<span class="font-medium">{u.username}</span>
-						{#if u.is_admin}<span
+						{#if u.role === 'admin'}<span
 								class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800 dark:bg-orange-950 dark:text-orange-200"
 							>
 								Admin
+							</span>{:else if u.role === 'viewer'}<span
+								class="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-800 dark:bg-slate-700 dark:text-slate-100"
+							>
+								View only
 							</span>{/if}
 						{#if me}<span class="text-xs text-slate-500 dark:text-slate-400"> (you)</span>{/if}
 						<div class="text-xs text-slate-500 dark:text-slate-400">
@@ -256,15 +284,22 @@
 						</span>
 					{:else}
 						<span class="flex flex-wrap gap-2">
+							<select
+								value={u.role}
+								disabled={busy}
+								aria-label="Role of {u.username}"
+								title={ROLES.find((r) => r.value === u.role)?.hint}
+								onchange={async (e) => {
+									const picker = e.currentTarget;
+									await setRole(u, picker.value as Role);
+									// A refused change (the last admin, say) puts the picker back.
+									picker.value = users.find((x) => x.id === u.id)?.role ?? u.role;
+								}}
+								class="rounded-lg border-0 bg-white py-1.5 pr-8 pl-3 text-sm font-medium ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
+							>
+								{#each ROLES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
+							</select>
 							{#if !me}
-								<button
-									type="button"
-									disabled={busy}
-									class={button}
-									onclick={() => setAdmin(u, !u.is_admin)}
-								>
-									{u.is_admin ? 'Remove admin' : 'Make admin'}
-								</button>
 								<button
 									type="button"
 									class={button}
@@ -301,6 +336,14 @@
 			</li>
 		{/each}
 	</ul>
+	<dl
+		class="mt-3 grid gap-x-2 gap-y-1 text-xs text-slate-500 sm:grid-cols-[auto_1fr] dark:text-slate-400"
+	>
+		{#each ROLES as r (r.value)}
+			<dt class="font-semibold text-slate-700 dark:text-slate-200">{r.label}</dt>
+			<dd>{r.hint}</dd>
+		{/each}
+	</dl>
 {/if}
 {#if notice}<p class="mt-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">
 		{notice}

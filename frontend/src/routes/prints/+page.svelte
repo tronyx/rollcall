@@ -372,7 +372,7 @@
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-xl font-bold tracking-tight">Prints</h1>
-	<div class="flex flex-wrap gap-2">
+	<div class="flex flex-wrap gap-2" data-write>
 		<button
 			type="button"
 			onclick={() => (loggingByHand = true)}
@@ -488,7 +488,7 @@
 </div>
 
 {#if project}
-	<section class="{card} mb-4">
+	<section class="{card} mb-4" data-write-all>
 		{#if renaming}
 			<form
 				class="flex flex-wrap gap-2"
@@ -622,7 +622,7 @@
 		{/if}
 	</div>
 {:else}
-	<ul class="space-y-3">
+	<ul class="space-y-3" data-write-all>
 		{#each shown as p (p.id)}
 			<li class={card}>
 				<div class="flex flex-wrap items-start justify-between gap-2">
