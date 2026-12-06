@@ -2,6 +2,8 @@
 	import { inTreeOrder, locationLabel } from '#lib/util/locations.ts';
 	import type { Brand, CustomField, Location, Material, SpoolFilter } from '#lib/api/types.ts';
 	import CustomFieldInput from './CustomFieldInput.svelte';
+	import ColorSwatch from './ColorSwatch.svelte';
+	import { scrollFade } from '#lib/actions/scrollFade.ts';
 	import {
 		COLOR_FAMILIES,
 		filtering,
@@ -9,6 +11,7 @@
 		type ColorFamily,
 		type SpoolSort
 	} from '#lib/util/spoolList.ts';
+	import { FINISHES } from '#lib/util/finish.ts';
 
 	let {
 		filter = $bindable(),
@@ -62,6 +65,7 @@
 			filter.brand_id,
 			filter.location_id,
 			filter.color,
+			filter.finish,
 			filter.fields
 		].filter(Boolean).length
 	);
@@ -92,7 +96,12 @@
 		</button>
 	</div>
 	{#if chips.length > 1}
-		<div class="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5" role="group" aria-label="Color">
+		<div
+			class="scroll-fade-x -mx-1 flex gap-1.5 px-1 py-0.5"
+			role="group"
+			aria-label="Color"
+			use:scrollFade
+		>
 			{#each chips as c (c.id)}
 				<button
 					type="button"
@@ -103,11 +112,7 @@
 						? 'bg-orange-50 text-orange-900 ring-orange-400 dark:bg-orange-950/60 dark:text-orange-100 dark:ring-orange-600'
 						: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 				>
-					<span
-						class="size-4 rounded-full ring-1 ring-black/15 dark:ring-white/40"
-						style:background-color={c.swatch}
-						aria-hidden="true"
-					></span>
+					<ColorSwatch hex={c.swatch} size="custom" class="size-4" />
 					{c.label}
 				</button>
 			{/each}
@@ -115,7 +120,7 @@
 	{/if}
 	<div
 		id="spool-filters"
-		class="grid-cols-2 gap-2 sm:grid sm:grid-cols-5 {open ? 'grid' : 'hidden'}"
+		class="grid-cols-2 gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-6 {open ? 'grid' : 'hidden'}"
 	>
 		<select bind:value={filter.material_family} class={field} aria-label="Material">
 			<option value={undefined}>All materials</option>
@@ -138,6 +143,10 @@
 			class={field}
 			aria-label="Color"
 		/>
+		<select bind:value={filter.finish} class={field} aria-label="Finish">
+			<option value={undefined}>All finishes</option>
+			{#each FINISHES as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
+		</select>
 		<select bind:value={sort} class={field} aria-label="Sort by">
 			{#each SORTS as o (o.value)}<option value={o.value}>Sort: {o.label}</option>{/each}
 		</select>
@@ -200,7 +209,7 @@
 					aria-pressed={compact === o.v}
 					onclick={() => (compact = o.v)}
 					class="px-3 py-1 text-xs font-medium first:rounded-l-lg last:rounded-r-lg {compact === o.v
-						? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+						? 'toggle-on'
 						: 'text-slate-700 dark:text-slate-200'}"
 				>
 					{o.label}

@@ -2,3 +2,7 @@ node_modules
 /.svelte-kit
 /build
 .env
+
+# What a failed `npm run e2e` leaves behind
+test-results/
+playwright-report/

@@ -6,6 +6,16 @@
 
 Check `DATABASE_URL`, including its start (`postgres://`, `mysql://`, `mariadb://` or `sqlite://`). In Docker Compose the host is the service name (`db`), not `localhost`. The server tries to connect once when it starts and exits if the database isn't ready, so start the database first, or use `restart: unless-stopped` and the `depends_on` health check from [Installation](installation.md#-with-docker-compose).
 
+## 🔑 "reading DATABASE_URL_FILE" and "Permission denied"
+
+Rollcall reads the file as the user it runs as: UID and GID 10001 in the image, or your `PUID` and `PGID`. A Compose secret that comes from a file keeps that file's owner and permissions, so the file itself has to let that user read it. Give it to Rollcall's group, then restart:
+
+```bash
+sudo chgrp 10001 database_url.txt
+chmod 640 database_url.txt
+docker compose restart rollcall
+```
+
 ## 📂 PostgreSQL 18 won't start with an old volume
 
 A volume made by PostgreSQL 17 or older, mounted at `/var/lib/postgresql/data`, does not work with PostgreSQL 18. Mount the volume at `/var/lib/postgresql`. To keep old data, dump it with the old version (`pg_dump`) and restore it into the new one.
@@ -34,11 +44,23 @@ Another admin can reset your password in **Settings › Accounts**. If there's n
 
 ## 🚦 "Too many failed sign-ins"
 
-After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking passwords from that address until the 15 minutes are up. Wait, or restart Rollcall to clear the count. Behind a reverse proxy, make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address (see [reverse proxy](reverse-proxy.md)).
+After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking passwords from that address until the 15 minutes are up. Wait, or restart Rollcall to clear the count.
+
+Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address, and ten wrong passwords by anyone make everyone wait (see [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy)).
+
+"Too many failed sign-ins for this account" means 30 wrong passwords for that one username in 15 minutes, from any number of addresses. That stops someone guessing one account's password from many addresses. It doesn't apply from an address the account has signed in from since Rollcall last started, so the account's owner can usually still sign in from home. Signed-in browsers and API tokens aren't affected either way.
+
+## 🚧 "This request came from another site's page"
+
+Rollcall refuses a change that a browser says another site's page sent. If you see it on Rollcall's own pages, your reverse proxy changes the `Host` header. Pass `Host` through, or set `PUBLIC_URL` to the address you open Rollcall at. See [requests from other sites](configuration.md#-requests-from-other-sites).
 
 ## 🌐 "An admin has turned off local network addresses for non-admins"
 
 An admin turned off **Let everyone connect to addresses on the local network** in **Settings › Accounts**. Ask an admin to turn it on, to set up the printer or channel for you, or use a public address.
+
+## 🖥️ "Only an admin can use an address on the machine Rollcall runs on"
+
+A printer connection or notification channel of an account that isn't an admin can't point at Rollcall's own machine (`localhost`, `127.0.0.1`, `::1`) or at a link-local address (`169.254.x.x`, `fe80::...`), whatever the local network setting says. Use the device's address on your network, such as `192.168.1.50`, or ask an admin to set it up. A connection saved before this rule stays offline with the same message.
 
 ## 🧾 The slicer script says HTTP 401
 
@@ -50,10 +72,14 @@ The printer card on **Printers and equipment** says why:
 
 - **Refused the access code**: the code changes when you turn LAN mode off and on. Copy it again from the printer's network settings.
 - **Can't reach the printer** or **refused the connection**: check the IP address, that Rollcall's server is on the same network, and that nothing blocks ports 8883 and 990. On newer firmware, turn on **LAN Only** mode and **Developer Mode** on the printer.
-- **Couldn't download the print**: Rollcall reads each print's file from the printer's storage. Check that the printer has its SD card (or internal storage) in, and that Developer Mode is on.
+- **Couldn't download the print**: Rollcall reads each print's file from the printer's storage. Check that the printer has its SD card (or internal storage) in, and that Developer Mode is on. Rollcall tries a print that ended three times, a few seconds apart, before it gives up on it and the printer's card says why; a print given up on isn't logged later, so add it on the Prints page.
 - **Couldn't find the filament used by "…" in the printer's copy of it**: Rollcall couldn't find or read the print's file on the printer. It looks for the path the printer reports, then a file named like the print in `cache/`, the root and the folders in the root, then the newest print file. The log line before it, `no print file for …`, lists what each folder holds; include it if you [open an issue](https://github.com/tronyx/rollcall/issues/new/choose).
 - **A print from the printer has a needs grams tag on the Prints page**: the printer has no copy of the print's file Rollcall can read (common on printers without an SD card, and for prints started on the screen or from MakerWorld). The print is logged with the slots and spools it used; enter its grams on the Prints page to take them off the spool. The printer's card doesn't show a message for this.
 - **A print isn't on the Prints page**: look in the log for lines about that printer, such as `grep printer data/logs/rollcall.*.log`. Rollcall logs a print it saw start; one that started while Rollcall was stopped is left out.
+- **A needs grams print has no estimate**: the estimate comes from the percent the AMS counts for a spool with a Bambu Lab RFID tag. There is none for a spool without a tag, for the external spool holder, when the spool was swapped during the print, or when the print used less than one percent of the spool (10 g of a 1 kg spool). Enter the grams from the slicer instead.
+- **The estimate looks wrong**: the AMS counts in whole percent and can be off by a few, more so on a spool it has only just read. Correct the number before you choose **Take**; Rollcall never takes an estimate by itself.
+- **No humidity readings from the AMS**: Rollcall adds them only when the AMS reports its humidity in percent, and only to spools picked for that unit's slots under **Spools in the printer**. Older AMS firmware reports a level from 1 to 5 alone, which shows on the printer's card but isn't recorded.
+- **A problem shows on the card that the printer no longer shows**: Rollcall shows what the printer last reported. Clear the message on the printer's screen; the card follows with the printer's next report.
 
 ## 🔌 A Klipper printer won't connect
 
@@ -63,6 +89,8 @@ The printer card on **Printers and equipment** says why:
 - **Can't reach Moonraker**: check the address and port. Moonraker listens on 7125; if only port 80 is open, add `:80` to the address. Rollcall's server must reach the printer on your network.
 - **Print history is off**: add a `[history]` section to `moonraker.conf` and restart Moonraker.
 - **Couldn't find the filament used**: the slicer didn't write the grams into the G-code. OrcaSlicer, PrusaSlicer and SuperSlicer write them by default; other slicers may not.
+- **Prints show up late, or the card lags a few seconds behind**: Rollcall couldn't open Moonraker's WebSocket and is asking every few seconds instead. Prints are still logged. If Rollcall reaches Moonraker through a reverse proxy, let it pass WebSocket upgrades on `/websocket`, or use Moonraker's own port, 7125.
+- **The `rollcall_set_spool` macro does nothing**: it needs the WebSocket (see above), and Klipper must be running when Rollcall connects. Klipper's log says `Remote method 'rollcall_set_spool' not registered` when Rollcall isn't connected as an agent, for example because another program already holds that place. When the macro names a label code no spool of yours has, the printer's card says so.
 
 ## 🔌 A Prusa printer won't connect
 
@@ -73,10 +101,73 @@ The printer card on **Printers and equipment** says why:
 - **PrusaLink is too old**: Rollcall uses PrusaLink's `/api/v1` API. Update the printer's firmware, or PrusaLink on a Raspberry Pi.
 - **Couldn't find the filament used**: the print file doesn't say how much filament it needs. Slice it with PrusaSlicer.
 
+## 🔌 OctoPrint won't connect
+
+The printer card on **Printers and equipment** says why:
+
+- **Refused the API key**: make a new key under **Settings › Application Keys** in OctoPrint and save it on the card. A key from a user who can't see the printer's state doesn't work.
+- **Can't reach OctoPrint** or **answers, but not like OctoPrint**: check the address and the port. OctoPi answers on port 80; OctoPrint started by itself listens on 5000, so use an address like `192.168.1.80:5000`.
+- **Every print waits with a needs grams tag**: Rollcall turns OctoPrint's filament length into grams with the spool picked for each tool. Pick a spool for every tool the print uses under **Spools in the printer**, and check that its filament has a density. Prints from the printer's SD card, and files OctoPrint hasn't finished analysing, have no length at all.
+- **The card says OctoPrint has no printer**: OctoPrint runs but has no serial connection to the printer. Choose **Connect** in OctoPrint.
+
+## 📦 "That doesn't fit in the storage this server gives each account"
+
+An admin set **Storage for each account (MB)** in **Settings › Accounts**, and your photos and uploaded model files have reached it. **Settings › Your account** shows how much you use. Delete photos or model files you no longer need, or ask an admin for more room. When the message names the owner instead, the photo is for a spool someone shared with you, and it is their storage that is full.
+
+## 📏 "G-code can be up to 256 MB" and other size limits
+
+Rollcall caps what it reads so that one large or broken file can't use up the server's memory. An upload over a limit is refused with a `413` and a message, and a file on a printer over its limit is skipped, with a warning in the log:
+
+| What | Limit |
+| --- | --- |
+| A G-code upload (**+ Add from G-code**, or the API) | 256 MB. The slicer script sends only a few kilobytes |
+| A photo | 20 MB |
+| A model upload, all its files together | 4 GB |
+| A backup file restored from your computer | 4 GB. Put a larger one in `BACKUP_DIR` and restore it from the list or with `rollcall restore` |
+| A print file Rollcall reads from a Klipper or Prusa printer | 4 GB, read in passing without keeping it |
+| A sliced 3MF Rollcall fetches from a Bambu Lab printer | 256 MB |
+| What a 3MF or ZIP may unpack to | 4 GB, and 100,000 files in a ZIP |
+
+## 🔑 "Saved passwords and tokens can't be read"
+
+Rollcall encrypts the passwords and tokens it saves for printers, notifications, AI, mail and MQTT when [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) is set. If the key is missing or was changed, they can't be read: printers stop connecting and notifications fail, and **Settings › Email and Home Assistant** says how many are affected. Start Rollcall with the key they were saved with again (check that `SECRET_KEY` or `SECRET_KEY_FILE` still reaches the container), or enter each one again.
+
+To change the key on purpose, set the new one as `SECRET_KEY` and the old one as `SECRET_KEY_OLD` for one start.
+
+## 💾 "This backup holds saved secrets encrypted with a SECRET_KEY that isn't the one this server has"
+
+The backup was made on a server with another `SECRET_KEY`. Set that key and restore again, or restore without the secrets and enter them again afterwards: **Restore without the saved secrets** under **Settings › Backups**, or `rollcall restore FILE --without-secrets`.
+
+## 🔒 "This backup is protected with a password"
+
+The backup was made while a backup password was set, and the password this server has saved isn't that one (or it has none: a new server, or the password was changed or removed since). Type the password the backup was made with when the page asks, or give it to `rollcall restore FILE --password-file FILE`. "That isn't this backup's password" means the one you gave doesn't open it; nothing was changed. There is no way around a lost password: see [password-protected backups](docker.md#-password-protected-backups).
+
+## ☁️ Backups aren't copied to the remote storage
+
+**Settings › Backups** shows what the storage answered, and **Save and try it** asks it again:
+
+- `SignatureDoesNotMatch` or `InvalidAccessKeyId` (403): the access key or secret key is wrong, or the server's clock is off by more than a few minutes. Signed requests carry the time.
+- `NoSuchBucket` (404), or a redirect: the bucket's name or region is wrong, or **Put the bucket in the path** is set the wrong way for this storage. MinIO and most self-hosted storage want it on; Amazon S3 wants it off.
+- `AccessDenied` (403) when everything else is right: the key may write but not list or delete. It needs all three on that bucket.
+- A certificate error: the storage's certificate isn't one the server trusts. Use an address whose certificate is, or plain `http://` on your own network.
+- "didn't pass its check": a backup that fails its [check](docker.md#-checking-that-a-backup-restores) is never copied. The message says what the check found.
+
+## 📨 The MQTT broker won't connect with encryption on
+
+The status next to the switch under **Settings › Email and Home Assistant** gives the reason. A certificate error means the broker's certificate isn't from a public authority: paste the authority that signed it under **Certificate authority**, and use the host name the certificate was made for. Check the port too: brokers usually listen for TLS on 8883 and without it on 1883.
+
+## 📱 Rollcall can't be installed as an app
+
+**Settings › Appearance** says why under **Install as an app**. The usual reason is plain HTTP: browsers install apps, and run the part that keeps the app's files, only on HTTPS pages (and `localhost`). Put Rollcall behind a [reverse proxy](reverse-proxy.md) with HTTPS and open it at that address. A certificate the browser doesn't trust, such as a self-signed one you clicked through, counts as not secure for this.
+
+If the browser has no install button, look in its menu for **Install app** or **Add to Home screen**; on an iPhone or iPad it's under **Share**. If a sign-in page of your proxy sits in front of Rollcall, sign in there first: the browser fetches `manifest.webmanifest` and `service-worker.js` from Rollcall's address, and both must come back from Rollcall and not as the proxy's sign-in page.
+
+The installed app keeps only Rollcall's own files, never your data. To clear them, remove the app, or clear the site's data in the browser; Rollcall fetches them again the next time it's opened.
+
 ## 🔄 Pages don't update by themselves
 
 Live updates come over one long-lived request to `/api/events`. A reverse proxy that buffers responses or closes idle requests stops them. Rollcall sends `X-Accel-Buffering: no`, which nginx honors, and a keep-alive every 15 seconds. For other proxies, turn off response buffering for `/api/events` and allow requests to stay open for at least a minute. [Reverse proxy](reverse-proxy.md) has working setups for the common ones. Pages still show changes when you reload them.
 
 ## 🪲 Still stuck?
 
-[Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log: the files in `logs/` in the data volume, or `docker compose logs rollcall`.
+[Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log: the files in `logs/` in the data volume, or `docker compose logs rollcall`. Every response has an `X-Request-Id` header (the browser's developer tools show it under **Network**), and the log lines of that request carry the same id, which helps find the ones for a request that failed.

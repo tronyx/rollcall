@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct InventoryStats {
     pub spools_in_stock: i64,
     pub spools_sealed: i64,
@@ -15,10 +15,20 @@ pub struct InventoryStats {
     pub low_stock_count: i64,
     #[sqlx(try_from = "crate::db::Dec")]
     pub low_stock_threshold_g: Decimal,
+    /// Of `spools_in_stock`, the ones that are someone else's, in a
+    /// location shared with you. The rest are yours.
+    pub shared_spools_in_stock: i64,
+    /// Of `remaining_kg`, what is on those spools.
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub shared_remaining_kg: Decimal,
 }
 
-/// `GET /api/stats/usage`: what your prints took from your spools.
-#[derive(Debug, Clone, Default, Serialize)]
+/// `GET /api/stats/usage`: what your prints took from your spools, and what
+/// left them some other way (`other_grams`: weigh-ins, quick deducts, "set
+/// remaining", a scale). The two are kept apart, so nothing counts twice.
+/// Every amount is as it was when the filament was taken: a spool deleted,
+/// or a price changed, since then changes nothing here.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct UsageStats {
     pub totals: UsageTotals,
     /// One per month from the first in range to now, oldest first.
@@ -30,7 +40,7 @@ pub struct UsageStats {
     pub top_projects: Vec<UsageGroup>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct UsageTotals {
     pub prints: i64,
     pub failed_prints: i64,
@@ -39,6 +49,11 @@ pub struct UsageTotals {
     pub failed_grams: Decimal,
     pub costs: BTreeMap<String, Decimal>,
     pub failed_costs: BTreeMap<String, Decimal>,
+    /// Grams that left spools other than by a logged print. For each spool
+    /// and month it is what its weigh-ins, quick deducts and corrections
+    /// took, less what they put back, and never less than nothing.
+    pub other_grams: Decimal,
+    pub other_costs: BTreeMap<String, Decimal>,
     /// Prints with a slot that still needs a spool picked: their grams
     /// aren't counted until one is.
     pub pending_prints: i64,
@@ -50,7 +65,7 @@ pub struct UsageTotals {
     pub power_currency: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct UsageMonth {
     /// "2026-11".
     pub month: String,
@@ -58,19 +73,30 @@ pub struct UsageMonth {
     pub grams: Decimal,
     pub failed_grams: Decimal,
     pub costs: BTreeMap<String, Decimal>,
+    /// Used other than by a logged print: see `UsageTotals::other_grams`.
+    pub other_grams: Decimal,
+    pub other_costs: BTreeMap<String, Decimal>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct UsageGroup {
     pub id: Option<Uuid>,
     pub name: String,
     pub prints: i64,
+    /// Grams its prints took.
     pub grams: Decimal,
     pub costs: BTreeMap<String, Decimal>,
+    /// Used other than by a logged print; always 0 for printers and projects.
+    pub other_grams: Decimal,
+    pub other_costs: BTreeMap<String, Decimal>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct UsageQuery {
     /// How many months back, this one included. Default 12, at most 120.
     pub months: Option<u32>,
+    /// The minutes your clock is ahead of UTC (behind is negative), so a
+    /// month starts at your midnight: `-300` for UTC-5, `60` for UTC+1.
+    /// A browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.
+    pub tz: Option<i32>,
 }

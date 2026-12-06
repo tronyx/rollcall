@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { User } from '#lib/api/types.ts';
+	import type { Role, User } from '#lib/api/types.ts';
+	import { ROLES } from '#lib/util/auth.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { dayOf } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
@@ -8,11 +9,15 @@
 	let users = $state<User[]>([]);
 	let registration = $state(false);
 	let localNetwork = $state(true);
+	// The megabytes each account may upload: empty for no limit.
+	let quota = $state<number | string | null>(null);
+	let savedQuota = $state<number | null>(null);
 	let loaded = $state(false);
 
 	let adding = $state(false);
 	let newName = $state('');
 	let newPassword = $state('');
+	let newRole = $state<Role>('member');
 
 	// The account whose password is being reset, or being confirmed for removal.
 	let resetId = $state<string | null>(null);
@@ -33,6 +38,7 @@
 			users = u;
 			registration = s.registration_enabled;
 			localNetwork = s.local_network_for_all;
+			quota = savedQuota = s.storage_quota_mb;
 			loaded = true;
 		} catch (e) {
 			error = message(e, 'Could not load the accounts.');
@@ -64,21 +70,49 @@
 				.local_network_for_all;
 		}, 'Could not change the setting.');
 
+	/** What the field holds, as megabytes or null for no limit. */
+	const quotaValue = $derived(quota == null || quota === '' ? null : Number(quota));
+
+	const saveQuota = (e: SubmitEvent) => {
+		e.preventDefault();
+		return run(async () => {
+			const s = await api.updateAdminSettings({ storage_quota_mb: quotaValue });
+			quota = savedQuota = s.storage_quota_mb;
+			notice =
+				savedQuota == null
+					? 'Accounts can upload without a limit.'
+					: `Each account can upload up to ${savedQuota} MB of photos and model files.`;
+		}, 'Could not change the storage limit.');
+	};
+
 	const addUser = (e: SubmitEvent) => {
 		e.preventDefault();
 		return run(async () => {
-			const user = await api.addUser({ username: newName.trim(), password: newPassword });
+			const user = await api.addUser({
+				username: newName.trim(),
+				password: newPassword,
+				role: newRole
+			});
 			users = byName([...users, user]);
 			adding = false;
 			newName = '';
 			newPassword = '';
+			newRole = 'member';
+			if (user.role === 'viewer') {
+				notice = `${user.username} can look and can't change anything. To show them your spools, share your locations with them under Settings › Locations.`;
+			}
 		}, 'Could not add the account.');
 	};
 
-	const setAdmin = (u: User, isAdmin: boolean) =>
+	const setRole = (u: User, role: Role) =>
 		run(async () => {
-			const updated = await api.setAdmin(u.id, isAdmin);
+			const updated = await api.setRole(u.id, role);
 			users = users.map((x) => (x.id === updated.id ? updated : x));
+			// Your own role changed: the rest of the app follows.
+			if (updated.id === session.user?.id) session.user = updated;
+			notice = `${updated.username} is now ${
+				updated.role === 'admin' ? 'an admin' : updated.role === 'viewer' ? 'view only' : 'a member'
+			}.`;
 		}, 'Could not change the account.');
 
 	const saveReset = (e: SubmitEvent, u: User) => {
@@ -97,20 +131,12 @@
 			users = users.filter((x) => x.id !== u.id);
 			removeId = null;
 		}, 'Could not remove the account.');
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const button =
-		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h2 class="font-semibold">Accounts</h2>
 	{#if loaded && !adding}
-		<button type="button" class={button} onclick={() => (adding = true)}>+ Add account</button>
+		<button type="button" class="btn-add" onclick={() => (adding = true)}>+ Add account</button>
 	{/if}
 </div>
 
@@ -155,29 +181,61 @@
 		</span>
 	</label>
 
+	<form onsubmit={saveQuota} class="mt-3 flex flex-wrap items-end gap-2">
+		<label class="min-w-0 flex-1 sm:max-w-xs">
+			<span class="block text-sm font-medium">Storage for each account (MB)</span>
+			<input
+				type="number"
+				inputmode="numeric"
+				min="1"
+				max="1048576"
+				step="1"
+				placeholder="No limit"
+				bind:value={quota}
+				class="field mt-1 w-full"
+			/>
+		</label>
+		<button type="submit" disabled={busy || quotaValue === savedQuota} class="btn-outline">
+			Save
+		</button>
+		<span class="block w-full text-xs text-slate-500 dark:text-slate-400">
+			The most room an account's photos and uploaded model files can take. Leave it empty for no
+			limit. Nothing is deleted when an account is over it: it can't add more until it makes room.
+		</span>
+	</form>
+
 	{#if adding}
 		<form
 			onsubmit={addUser}
-			class="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end dark:bg-slate-800/50"
+			class="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end dark:bg-slate-800/50"
 		>
 			<label>
-				<span class={label}>Username</span>
-				<input type="text" bind:value={newName} required maxlength="40" class={input} />
+				<span class="field-label">Username</span>
+				<input type="text" bind:value={newName} required maxlength="40" class="field mt-1 w-full" />
 			</label>
 			<label>
-				<span class={label}>Password</span>
+				<span class="field-label">Password</span>
 				<input
 					type="text"
 					bind:value={newPassword}
 					required
 					minlength="8"
 					autocomplete="off"
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
+			<label>
+				<span class="field-label">Role</span>
+				<select bind:value={newRole} class="field mt-1 w-full">
+					{#each ROLES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
+				</select>
+			</label>
 			<span class="flex gap-2">
-				<button type="submit" disabled={busy} class={primary}>Add</button>
-				<button type="button" class={button} onclick={() => (adding = false)}>Cancel</button>
+				<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5">Add</button>
+				<button type="button" class="btn-outline" onclick={() => (adding = false)}>Cancel</button>
+			</span>
+			<span class="text-xs text-slate-500 sm:col-span-4 dark:text-slate-400">
+				{ROLES.find((r) => r.value === newRole)?.hint}
 			</span>
 		</form>
 	{/if}
@@ -189,10 +247,14 @@
 				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div>
 						<span class="font-medium">{u.username}</span>
-						{#if u.is_admin}<span
+						{#if u.role === 'admin'}<span
 								class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800 dark:bg-orange-950 dark:text-orange-200"
 							>
 								Admin
+							</span>{:else if u.role === 'viewer'}<span
+								class="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-800 dark:bg-slate-700 dark:text-slate-100"
+							>
+								View only
 							</span>{/if}
 						{#if me}<span class="text-xs text-slate-500 dark:text-slate-400"> (you)</span>{/if}
 						<div class="text-xs text-slate-500 dark:text-slate-400">
@@ -210,22 +272,31 @@
 							>
 								Remove
 							</button>
-							<button type="button" class={button} onclick={() => (removeId = null)}>Keep</button>
+							<button type="button" class="btn-outline" onclick={() => (removeId = null)}>
+								Keep
+							</button>
 						</span>
 					{:else}
 						<span class="flex flex-wrap gap-2">
+							<select
+								value={u.role}
+								disabled={busy}
+								aria-label="Role of {u.username}"
+								title={ROLES.find((r) => r.value === u.role)?.hint}
+								onchange={async (e) => {
+									const picker = e.currentTarget;
+									await setRole(u, picker.value as Role);
+									// A refused change (the last admin, say) puts the picker back.
+									picker.value = users.find((x) => x.id === u.id)?.role ?? u.role;
+								}}
+								class="rounded-lg border-0 bg-white py-1.5 pr-8 pl-3 text-sm font-medium ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
+							>
+								{#each ROLES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
+							</select>
 							{#if !me}
 								<button
 									type="button"
-									disabled={busy}
-									class={button}
-									onclick={() => setAdmin(u, !u.is_admin)}
-								>
-									{u.is_admin ? 'Remove admin' : 'Make admin'}
-								</button>
-								<button
-									type="button"
-									class={button}
+									class="btn-outline"
 									onclick={() => {
 										resetId = resetId === u.id ? null : u.id;
 										resetPassword = '';
@@ -233,7 +304,7 @@
 								>
 									Reset password
 								</button>
-								<button type="button" class={button} onclick={() => (removeId = u.id)}>
+								<button type="button" class="btn-outline" onclick={() => (removeId = u.id)}>
 									Remove
 								</button>
 							{/if}
@@ -243,22 +314,30 @@
 				{#if resetId === u.id}
 					<form onsubmit={(e) => saveReset(e, u)} class="mt-2 flex items-end gap-2">
 						<label class="min-w-0 flex-1">
-							<span class={label}>New password for {u.username}</span>
+							<span class="field-label">New password for {u.username}</span>
 							<input
 								type="text"
 								bind:value={resetPassword}
 								required
 								minlength="8"
 								autocomplete="off"
-								class={input}
+								class="field mt-1 w-full"
 							/>
 						</label>
-						<button type="submit" disabled={busy} class={primary}>Set</button>
+						<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5">Set</button>
 					</form>
 				{/if}
 			</li>
 		{/each}
 	</ul>
+	<dl
+		class="mt-3 grid gap-x-2 gap-y-1 text-xs text-slate-500 sm:grid-cols-[auto_1fr] dark:text-slate-400"
+	>
+		{#each ROLES as r (r.value)}
+			<dt class="font-semibold text-slate-700 dark:text-slate-200">{r.label}</dt>
+			<dd>{r.hint}</dd>
+		{/each}
+	</dl>
 {/if}
 {#if notice}<p class="mt-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">
 		{notice}

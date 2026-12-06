@@ -8,14 +8,19 @@ pub mod ai;
 pub mod barcodes;
 pub mod connections;
 pub mod custom;
+pub mod drying;
 pub mod equipment;
 pub mod filaments;
 pub mod hueforge;
 pub mod humidity;
+pub mod jobs;
 pub mod labels;
 pub mod library;
 pub mod lookups;
+pub mod metrics;
+pub mod mqtt_inputs;
 pub mod notifications;
+pub mod page;
 pub mod photos;
 pub mod power;
 pub mod prints;
@@ -23,10 +28,20 @@ pub mod projects;
 pub mod reorder;
 pub mod scale;
 pub mod settings;
+pub mod snapshots;
 pub mod spool_csv;
+pub mod spool_page;
 pub mod spools;
 pub mod stats;
+pub mod storage;
 pub mod tuned;
+pub mod wear;
+
+/// Asks the database for nothing, to learn whether it answers: for the
+/// health check.
+pub async fn ping(pool: &crate::db::Db) -> Result<(), sqlx::Error> {
+    pool.run(crate::db::q("SELECT 1")).await.map(|_| ())
+}
 
 /// Turns user text into a lowercase `LIKE` pattern for [`crate::db::ilike`],
 /// escaping the wildcards it contains with `!`.
@@ -45,10 +60,54 @@ pub(crate) fn contains_pattern(input: &str) -> Option<String> {
 
 /// SQL for what account `me` may do with a spool: 'owner', 'edit', 'view',
 /// or NULL when it can't see the spool.
+///
+/// `owner` and `location` are the spool's columns and must carry the spool
+/// table's alias (`s.owner_id`, `s.location_id`). A bare `location_id`
+/// would bind to `location_shares` inside the subquery and compare the
+/// share with itself, so every share the account holds would match every
+/// spool; that is refused here rather than left to review.
+///
+/// The subquery returns at most one row: `location_shares` has the primary
+/// key `(location_id, user_id)` and both are fixed by the comparison.
 pub(crate) fn spool_access(owner: &str, location: &str, me: &str) -> String {
+    assert!(
+        is_qualified(owner) && is_qualified(location),
+        "spool_access needs table-qualified columns, got {owner:?} and {location:?}"
+    );
     format!(
         "(CASE WHEN {owner} = {me} THEN 'owner' ELSE \
          (SELECT ls.access FROM location_shares ls \
           WHERE ls.location_id = {location} AND ls.user_id = {me}) END)"
     )
+}
+
+/// `alias.column`, where the alias isn't the one the share subquery uses.
+fn is_qualified(column: &str) -> bool {
+    column
+        .split_once('.')
+        .is_some_and(|(table, name)| !table.is_empty() && table != "ls" && !name.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spool_access_compares_the_share_with_the_spool() {
+        let sql = spool_access("s.owner_id", "s.location_id", "$2");
+        assert!(sql.contains("ls.location_id = s.location_id AND ls.user_id = $2"));
+        assert!(sql.contains("WHEN s.owner_id = $2 THEN 'owner'"));
+    }
+
+    #[test]
+    #[should_panic(expected = "table-qualified")]
+    fn spool_access_refuses_a_bare_location_column() {
+        spool_access("s.owner_id", "location_id", "$2");
+    }
+
+    #[test]
+    #[should_panic(expected = "table-qualified")]
+    fn spool_access_refuses_the_share_tables_own_alias() {
+        spool_access("s.owner_id", "ls.location_id", "$2");
+    }
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool } from '#lib/api/types.ts';
+	import { canEdit } from '#lib/state/session.svelte.ts';
 
 	let {
 		spool,
@@ -31,13 +32,13 @@
 <button
 	type="button"
 	onclick={toggle}
-	disabled={busy || spool.access === 'view'}
+	disabled={busy || !canEdit(spool)}
 	aria-pressed={spool.favorite}
 	aria-label={label}
 	title={error ?? label}
 	class="relative z-10 rounded-full p-1 text-lg leading-none transition hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800 {spool.favorite
-		? 'text-amber-500'
-		: 'text-slate-400 dark:text-slate-500'} {cls}"
+		? 'text-amber-600 dark:text-amber-400'
+		: 'text-slate-500 dark:text-slate-400'} {cls}"
 >
 	<svg viewBox="0 0 24 24" class="size-5" aria-hidden="true">
 		<path

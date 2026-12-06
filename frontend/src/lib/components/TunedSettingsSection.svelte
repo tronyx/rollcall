@@ -1,9 +1,13 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
+	import { onLiveChange, touches } from '#lib/state/live.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Printer, TunedSettings, TunedValues } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
+	import { hasTuned, nozzleLabel } from '#lib/util/care.ts';
 	import {
 		addableTargets,
 		emptyValues,
@@ -36,6 +40,13 @@
 	// The form edits one row at a time: an existing one, or a new one for `target`.
 	let editingId = $state<string | 'new' | null>(null);
 	let target = $state<string>('');
+	// The nozzle size new settings are for: "" for any, "other" to type one.
+	const NOZZLES = ['0.2', '0.4', '0.6', '0.8'];
+	let nozzle = $state<string>('');
+	let nozzleOther = $state<number | null>(null);
+	const newNozzle = $derived(
+		nozzle === '' ? null : nozzle === 'other' ? Number(nozzleOther) || null : Number(nozzle)
+	);
 	let form = $state<TunedValues & { notes: string; verified: boolean }>({
 		...emptyValues(),
 		notes: '',
@@ -56,22 +67,47 @@
 		}
 	}
 
+	// The filament's id, not the filament: reading it again after a change
+	// somewhere else doesn't read the settings and the printers again.
+	const filamentId = $derived(filament.id);
 	$effect(() => {
-		load(filament.id);
+		load(filamentId);
 	});
 
+	// Settings saved in another tab, or a printer added or renamed. Not under
+	// an open form: it shows again once that closes and something changes.
+	onMount(() =>
+		onLiveChange(['filaments', 'tuned', 'printers'], async (changed) => {
+			if (editingId !== null || exportingId !== null || confirmDelete !== null || !loaded) return;
+			const id = filamentId;
+			try {
+				const [r, p] = await Promise.all([
+					touches(changed, 'filaments', 'tuned') ? api.tuned(id) : null,
+					touches(changed, 'printers') ? api.printers() : null
+				]);
+				if (id !== filamentId || editingId !== null) return;
+				if (r) rows = r;
+				if (p) printers = p;
+			} catch {
+				// What's shown stays.
+			}
+		})
+	);
+
+	// Every printer can get more settings, for another nozzle size. The form
+	// starts on one that has none yet. "" stands for "any printer" in the select.
 	const addable = $derived(addableTargets(printers, rows));
-	const canAdd = $derived(addable.anyPrinter || addable.printers.length > 0);
-	// "" stands for "any printer" in the select.
 	const firstTarget = $derived(
 		addable.printers.find((p) => p.is_default)?.id ??
 			addable.printers[0]?.id ??
-			(addable.anyPrinter ? '' : null)
+			(addable.anyPrinter ? '' : (printers.find((p) => p.is_default)?.id ?? printers[0]?.id ?? ''))
 	);
+	const taken = $derived(editingId === 'new' && hasTuned(rows, target || null, newNozzle));
 
 	function startNew() {
-		if (firstTarget === null) return;
 		target = firstTarget;
+		nozzle = '';
+		nozzleOther = null;
 		form = { ...emptyValues(), notes: '', verified: false };
 		formError = null;
 		editingId = 'new';
@@ -92,6 +128,14 @@
 		e.preventDefault();
 		const row = rows.find((r) => r.id === editingId);
 		const printerId = editingId === 'new' ? target || null : (row?.printer_id ?? null);
+		if (editingId === 'new' && nozzle === 'other' && newNozzle === null) {
+			formError = 'Fill in the nozzle size, or pick one from the list.';
+			return;
+		}
+		if (taken) {
+			formError = 'There are already settings for this printer and nozzle size. Edit those.';
+			return;
+		}
 		const values = Object.fromEntries(
 			TUNED_FIELDS.map((f) => {
 				const v = form[f.key];
@@ -104,6 +148,7 @@
 			const saved = await api.saveTuned(filament.id, {
 				...values,
 				printer_id: printerId,
+				nozzle_diameter_mm: editingId === 'new' ? newNozzle : (row?.nozzle_diameter_mm ?? null),
 				notes: form.notes.trim() || null,
 				verified: form.verified
 			});
@@ -116,11 +161,16 @@
 		}
 	}
 
-	// The same order as the API: any printer first, then the default, then by name.
+	// The same order as the API: any printer first, then the default, then by
+	// name; for one printer, any nozzle first, then by size.
 	function order(a: TunedSettings, b: TunedSettings) {
 		const rank = (t: TunedSettings) =>
 			t.printer_id === null ? 0 : printers.find((p) => p.id === t.printer_id)?.is_default ? 1 : 2;
-		return rank(a) - rank(b) || (a.printer_name ?? '').localeCompare(b.printer_name ?? '');
+		return (
+			rank(a) - rank(b) ||
+			(a.printer_name ?? '').localeCompare(b.printer_name ?? '') ||
+			(a.nozzle_diameter_mm ?? 0) - (b.nozzle_diameter_mm ?? 0)
+		);
 	}
 
 	// Export as a slicer preset: one row at a time.
@@ -143,7 +193,7 @@
 		exportingId = row.id;
 		confirmDelete = null;
 		pickSlicer(slicer, row);
-		presetName = profileName(filament, printerOf(row));
+		presetName = profileName(filament, printerOf(row), row.nozzle_diameter_mm);
 	}
 
 	function pickSlicer(s: Slicer, row: TunedSettings) {
@@ -157,11 +207,13 @@
 	}
 
 	function exportRow(row: TunedSettings) {
-		const name = presetName.trim() || profileName(filament, printerOf(row));
+		const name = presetName.trim() || profileName(filament, printerOf(row), row.nozzle_diameter_mm);
 		const notes = [
 			`Exported from Rollcall: ${filament.brand_name} ${filament.product_name ?? filament.material_code} ${filament.color_name}.`,
+			row.nozzle_diameter_mm != null ? `Dialed in with a ${row.nozzle_diameter_mm} mm nozzle.` : '',
 			row.notes ?? ''
 		]
+			.filter(Boolean)
 			.join('\n')
 			.trim();
 		downloadProfile(
@@ -181,36 +233,71 @@
 			loadError = err instanceof ApiError ? err.message : 'Could not delete these settings.';
 		}
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
-{#snippet editor(title: string)}
+{#snippet printerName(name: string | null, nozzleMm: number | null = null)}
+	{#if name}<MenuIcon name="printer" class="mr-1 inline size-4 align-[-3px]" />{name}{:else}Any
+		printer{/if}{#if nozzleMm != null}<span
+			class="ml-1 font-normal text-slate-600 dark:text-slate-300"
+		>
+			· {nozzleLabel(nozzleMm)}
+		</span>{/if}
+{/snippet}
+
+{#snippet editor(title: string | null, printer = false, nozzleMm: number | null = null)}
 	<form
 		onsubmit={save}
 		class="mt-2 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50"
 	>
-		<p class="col-span-2 text-sm font-semibold">{title}</p>
+		<p class="col-span-2 text-sm font-semibold">
+			{#if printer}{@render printerName(title, nozzleMm)}{:else}{title}{/if}
+		</p>
 		{#if editingId === 'new'}
 			<label class="col-span-2">
-				<span class={label}>Printer</span>
-				<select bind:value={target} class={input}>
-					{#each addable.printers as p (p.id)}
+				<span class="field-label">Printer</span>
+				<select bind:value={target} class="field mt-1 w-full">
+					{#each printers as p (p.id)}
 						<option value={p.id}>{p.name}{p.is_default ? ' (default)' : ''}</option>
 					{/each}
-					{#if addable.anyPrinter}<option value="">Any printer</option>{/if}
+					<option value="">Any printer</option>
 				</select>
 			</label>
+			<label class={nozzle === 'other' ? '' : 'col-span-2'}>
+				<span class="field-label">Nozzle size</span>
+				<select bind:value={nozzle} class="field mt-1 w-full">
+					<option value="">Any nozzle</option>
+					{#each NOZZLES as n (n)}<option value={n}>{n} mm</option>{/each}
+					<option value="other">Another size…</option>
+				</select>
+			</label>
+			{#if nozzle === 'other'}
+				<label>
+					<span class="field-label">Size (mm)</span>
+					<input
+						type="number"
+						inputmode="decimal"
+						min="0.05"
+						max="10"
+						step="0.05"
+						required
+						bind:value={nozzleOther}
+						class="field mt-1 w-full"
+					/>
+				</label>
+			{/if}
+			{#if taken}
+				<p class="col-span-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+					There are already settings for this printer and nozzle size. Edit those, or pick another
+					size.
+				</p>
+			{/if}
 		{/if}
 		<p class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
 			Fill in only what you changed. Empty fields use the filament's values, shown in grey.
 		</p>
 		{#each TUNED_FIELDS as f (f.key)}
 			<label>
-				<span class={label}>{f.label}{f.unit ? ` (${f.unit})` : ''}</span>
+				<span class="field-label">{f.label}{f.unit ? ` (${f.unit})` : ''}</span>
 				<input
 					type="number"
 					inputmode="decimal"
@@ -219,16 +306,16 @@
 					max={f.max}
 					bind:value={form[f.key]}
 					placeholder={f.fallback?.(filament) ?? ''}
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 		{/each}
 		<label class="col-span-2">
-			<span class={label}>Notes</span>
+			<span class="field-label">Notes</span>
 			<textarea
 				bind:value={form.notes}
 				rows="2"
-				class={input}
+				class="field mt-1 w-full"
 				placeholder="Plate, slicer profile, what you changed and why"></textarea>
 		</label>
 		<label class="col-span-2 flex items-center gap-2 text-sm">
@@ -246,11 +333,7 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={saving}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={saving} class="btn-primary">
 				{saving ? 'Saving…' : 'Save'}
 			</button>
 		</div>
@@ -277,17 +360,17 @@
 			{/each}
 		</div>
 		<label class="block">
-			<span class={label}>Preset name</span>
-			<input type="text" bind:value={presetName} class={input} />
+			<span class="field-label">Preset name</span>
+			<input type="text" bind:value={presetName} class="field mt-1 w-full" />
 		</label>
 		<label class="block">
-			<span class={label}>Based on</span>
+			<span class="field-label">Based on</span>
 			<input
 				type="text"
 				list="base-presets-{row.id}"
 				bind:value={base}
 				placeholder="None: a standalone preset"
-				class={input}
+				class="field mt-1 w-full"
 			/>
 			<datalist id="base-presets-{row.id}">
 				{#each baseOptions(slicer, filament.material_code) as b (b)}<option value={b}
@@ -324,11 +407,7 @@
 			>
 				Close
 			</button>
-			<button
-				type="button"
-				onclick={() => exportRow(row)}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white"
-			>
+			<button type="button" onclick={() => exportRow(row)} class="btn-primary">
 				Download .json
 			</button>
 		</div>
@@ -338,8 +417,8 @@
 <section class={card}>
 	<div class="mb-2 flex items-center justify-between gap-2">
 		<h2 class="font-semibold">Tuned settings</h2>
-		{#if loaded && canAdd && editingId === null && !readonly}
-			<button type="button" class={link} onclick={startNew}>+ Add</button>
+		{#if loaded && editingId === null && !readonly}
+			<button type="button" class="link-action" onclick={startNew}>+ Add</button>
 		{/if}
 	</div>
 
@@ -350,8 +429,12 @@
 	{:else}
 		{#if rows.length === 0 && editingId === null}
 			<p class="text-sm text-slate-600 dark:text-slate-400">
-				Save the settings you've dialed in for this filament, for each printer or for any printer.
-				They're shared by every spool of it.
+				{#if readonly}
+					No tuned settings saved for this filament.
+				{:else}
+					Save the settings you've dialed in for this filament, for each printer or for any printer,
+					and for one nozzle size if they differ. They're shared by every spool of it.
+				{/if}
 			</p>
 		{/if}
 		{#if printers.length === 0 && !readonly}
@@ -369,12 +452,12 @@
 			{#each rows as row (row.id)}
 				<li class="rounded-xl ring-1 ring-slate-200 dark:ring-slate-800">
 					{#if editingId === row.id}
-						{@render editor(row.printer_name ? `🖨️ ${row.printer_name}` : 'Any printer')}
+						{@render editor(row.printer_name, true, row.nozzle_diameter_mm)}
 					{:else}
 						<div class="p-3">
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<p class="font-medium">
-									{row.printer_name ? `🖨️ ${row.printer_name}` : 'Any printer'}
+									{@render printerName(row.printer_name, row.nozzle_diameter_mm)}
 								</p>
 								<div class="flex items-center gap-3">
 									{#if row.verified_at}
@@ -385,10 +468,14 @@
 											✓ Tested {dayOf(row.verified_at)}
 										</span>
 									{/if}
-									<button type="button" class={link} onclick={() => startExport(row)}>
+									<button type="button" class="link-action" onclick={() => startExport(row)}>
 										Export
 									</button>
-									{#if !readonly}<button type="button" class={link} onclick={() => startEdit(row)}>
+									{#if !readonly}<button
+											type="button"
+											class="link-action"
+											onclick={() => startEdit(row)}
+										>
 											Edit
 										</button>{/if}
 								</div>

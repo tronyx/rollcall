@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { BASE_PATH } from '#lib/api/client.ts';
 	import { locationIdFromRecords, ndefReader, nfcError, nfcSupported } from '#lib/util/nfc.ts';
 	import NfcToast from './NfcToast.svelte';
@@ -60,7 +61,7 @@
 
 {#if supported}
 	<button type="button" class={className} onclick={scan}>
-		<span aria-hidden="true">📶</span> Move with a tag
+		<MenuIcon name="nfc" class="mr-1 inline size-4 align-[-3px]" />Move with a tag
 	</button>
 {/if}
-{#if status}<NfcToast text={status} onclose={close} />{/if}
+{#if supported}<NfcToast text={status} onclose={close} />{/if}

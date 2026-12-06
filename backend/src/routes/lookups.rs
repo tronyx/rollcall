@@ -1,53 +1,115 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::{Admin, CurrentUser},
     error::AppResult,
     models::{
         Brand, KnownSpool, Location, LocationShare, Material, MaterialDefaults, NewLocation,
-        NewLocations, NewReusableSpool, ReusableSpool, ShareLocation,
+        NewLocations, NewMaterial, NewReusableSpool, ReusableSpool, ShareLocation,
     },
     repo::lookups,
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    routing::{delete, get, post, put},
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/brands", get(brands))
-        .route("/materials", get(materials))
-        .route("/materials/{id}", put(update_material))
-        .route(
-            "/reusable-spools",
-            get(reusable_spools).post(create_reusable_spool),
-        )
-        .route("/spool-weights", get(spool_weights))
-        .route(
-            "/reusable-spools/{id}",
-            put(update_reusable_spool).delete(delete_reusable_spool),
-        )
-        .route("/locations", get(locations).post(create_location))
-        .route("/locations/batch", post(create_locations))
-        .route(
-            "/locations/{id}",
-            put(update_location).delete(delete_location),
-        )
-        .route("/locations/{id}/shares", get(shares).put(share))
-        .route("/locations/{id}/shares/{user_id}", delete(unshare))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::default()
+        .merge(area(
+            "Brands and materials",
+            OpenApiRouter::default()
+                .routes(routes!(brands))
+                .routes(routes!(materials, create_material))
+                .routes(routes!(update_material, delete_material)),
+        ))
+        .merge(area(
+            "Reusable spools",
+            OpenApiRouter::default()
+                .routes(routes!(reusable_spools, create_reusable_spool))
+                .routes(routes!(spool_weights))
+                .routes(routes!(update_reusable_spool, delete_reusable_spool)),
+        ))
+        .merge(area(
+            "Locations",
+            OpenApiRouter::default()
+                .routes(routes!(locations, create_location))
+                .routes(routes!(create_locations))
+                .routes(routes!(update_location, delete_location))
+                .routes(routes!(shares, share))
+                .routes(routes!(unshare))
+                .routes(routes!(share_all))
+                .routes(routes!(unshare_all)),
+        ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/brands",
+    summary = "Every brand",
+    responses((status = 200, body = [Brand])),
+)]
 async fn brands(State(s): State<AppState>) -> AppResult<Json<Vec<Brand>>> {
     Ok(Json(lookups::list_brands(&s.pool).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/materials",
+    summary = "Every material, with its defaults",
+    responses((status = 200, body = [Material])),
+)]
 async fn materials(State(s): State<AppState>) -> AppResult<Json<Vec<Material>>> {
     Ok(Json(lookups::list_materials(&s.pool).await?))
 }
 
+/// `POST /api/materials` (admins): a material by its code. Anyone also
+/// adds one by saving a filament of a material the list doesn't have.
+#[utoipa::path(
+    post,
+    path = "/materials",
+    summary = "Add a material",
+    responses((status = 201, body = Material)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
+async fn create_material(
+    State(s): State<AppState>,
+    _: Admin,
+    Json(body): Json<NewMaterial>,
+) -> AppResult<(StatusCode, Json<Material>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(lookups::create_material(&s.pool, &body).await?),
+    ))
+}
+
+/// `DELETE /api/materials/{id}` (admins): only one no filament is of.
+#[utoipa::path(
+    delete,
+    path = "/materials/{id}",
+    summary = "Delete a material no filament uses",
+    responses((status = 204)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
+async fn delete_material(
+    State(s): State<AppState>,
+    _: Admin,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    lookups::delete_material(&s.pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put,
+    path = "/materials/{id}",
+    summary = "Change a material's defaults",
+    responses((status = 200, body = Material)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn update_material(
     State(s): State<AppState>,
     _: Admin,
@@ -57,18 +119,37 @@ async fn update_material(
     Ok(Json(lookups::update_material(&s.pool, id, &body).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/reusable-spools",
+    summary = "Reusable spools, for refills",
+    responses((status = 200, body = [ReusableSpool])),
+)]
 async fn reusable_spools(
     State(s): State<AppState>,
-    CurrentUser(_): CurrentUser,
+    _: CurrentUser,
 ) -> AppResult<Json<Vec<ReusableSpool>>> {
     Ok(Json(lookups::list_reusable_spools(&s.pool).await?))
 }
 
 /// Empty weights of regular spools by brand, to suggest a spool weight.
-async fn spool_weights(CurrentUser(_): CurrentUser) -> Json<&'static [KnownSpool]> {
+#[utoipa::path(
+    get,
+    path = "/spool-weights",
+    summary = "Empty weights of regular spools by brand",
+    responses((status = 200, body = [KnownSpool])),
+)]
+async fn spool_weights(_: CurrentUser) -> Json<&'static [KnownSpool]> {
     Json(lookups::known_spools())
 }
 
+#[utoipa::path(
+    post,
+    path = "/reusable-spools",
+    summary = "Add a reusable spool",
+    responses((status = 201, body = ReusableSpool)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn create_reusable_spool(
     State(s): State<AppState>,
     _: Admin,
@@ -80,6 +161,13 @@ async fn create_reusable_spool(
     ))
 }
 
+#[utoipa::path(
+    put,
+    path = "/reusable-spools/{id}",
+    summary = "Change a reusable spool",
+    responses((status = 200, body = ReusableSpool)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn update_reusable_spool(
     State(s): State<AppState>,
     _: Admin,
@@ -91,6 +179,13 @@ async fn update_reusable_spool(
     ))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/reusable-spools/{id}",
+    summary = "Delete a reusable spool",
+    responses((status = 204)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn delete_reusable_spool(
     State(s): State<AppState>,
     _: Admin,
@@ -100,6 +195,12 @@ async fn delete_reusable_spool(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    get,
+    path = "/locations",
+    summary = "Your locations, and the ones shared with you",
+    responses((status = 200, body = [Location])),
+)]
 async fn locations(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -107,6 +208,12 @@ async fn locations(
     Ok(Json(lookups::list_locations(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/locations",
+    summary = "Add a location",
+    responses((status = 201, body = Location)),
+)]
 async fn create_location(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -118,6 +225,12 @@ async fn create_location(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/locations/batch",
+    summary = "Add several locations at once",
+    responses((status = 201, body = [Location])),
+)]
 async fn create_locations(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -129,6 +242,12 @@ async fn create_locations(
     ))
 }
 
+#[utoipa::path(
+    put,
+    path = "/locations/{id}",
+    summary = "Change a location",
+    responses((status = 200, body = Location)),
+)]
 async fn update_location(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -140,6 +259,12 @@ async fn update_location(
     ))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/locations/{id}",
+    summary = "Delete a location",
+    responses((status = 204)),
+)]
 async fn delete_location(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -149,6 +274,12 @@ async fn delete_location(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    get,
+    path = "/locations/{id}/shares",
+    summary = "Who a location is shared with",
+    responses((status = 200, body = [LocationShare])),
+)]
 async fn shares(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -157,6 +288,12 @@ async fn shares(
     Ok(Json(lookups::list_shares(&s.pool, me.id, id).await?))
 }
 
+#[utoipa::path(
+    put,
+    path = "/locations/{id}/shares",
+    summary = "Share a location with an account",
+    responses((status = 200, body = [LocationShare])),
+)]
 async fn share(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -166,11 +303,50 @@ async fn share(
     Ok(Json(lookups::share(&s.pool, me.id, id, body).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/locations/{id}/shares/{user_id}",
+    summary = "Stop sharing a location with an account",
+    responses((status = 204)),
+)]
 async fn unshare(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     Path((id, user_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<StatusCode> {
     lookups::unshare(&s.pool, me.id, id, user_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `PUT /api/locations/shares`: share every location you own with an
+/// account in one go.
+#[utoipa::path(
+    put,
+    path = "/locations/shares",
+    summary = "Share every location you own with an account",
+    responses((status = 200, body = crate::models::SharedAll)),
+)]
+async fn share_all(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<crate::models::ShareAllLocations>,
+) -> AppResult<Json<crate::models::SharedAll>> {
+    Ok(Json(lookups::share_all(&s.pool, me.id, body).await?))
+}
+
+/// `DELETE /api/locations/shares/{user}`: stop sharing all of them with an
+/// account, named by its id or its username.
+#[utoipa::path(
+    delete,
+    path = "/locations/shares/{user}",
+    summary = "Stop sharing all your locations with an account",
+    responses((status = 204)),
+)]
+async fn unshare_all(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(user): Path<String>,
+) -> AppResult<StatusCode> {
+    lookups::unshare_all(&s.pool, me.id, &user).await?;
     Ok(StatusCode::NO_CONTENT)
 }

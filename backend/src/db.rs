@@ -13,8 +13,8 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, NaiveDate, SubsecRound, Utc};
 use rust_decimal::{Decimal, prelude::FromPrimitive};
 use sqlx::{
-    Arguments, Database, Decode, FromRow, MySql, MySqlPool, PgPool, Postgres, Sqlite, SqlitePool,
-    Type, TypeInfo, ValueRef,
+    Arguments, AssertSqlSafe, Database, Decode, FromRow, MySql, MySqlPool, PgPool, Postgres,
+    Sqlite, SqlitePool, Type, TypeInfo, ValueRef,
     error::BoxDynError,
     mysql::{MySqlArguments, MySqlConnectOptions, MySqlPoolOptions, MySqlRow},
     postgres::{PgArguments, PgPoolOptions, PgRow},
@@ -102,6 +102,10 @@ pub async fn connect(database_url: &str) -> Result<Db> {
             let opts = MySqlConnectOptions::from_str(&url)
                 .with_context(ctx)?
                 .charset("utf8mb4")
+                // Named, so text sent in a query compares the way it always
+                // has here. Left out, sqlx 0.9 lets the server pick, and
+                // MySQL 8 and MariaDB each pick another one.
+                .collation("utf8mb4_unicode_ci")
                 .timezone(Some("+00:00".into()));
             Db::MySql(
                 MySqlPoolOptions::new()
@@ -118,11 +122,53 @@ pub async fn connect(database_url: &str) -> Result<Db> {
 /// Applies the SQL files in `migrations/<backend>`, embedded at compile time.
 pub async fn migrate(db: &Db) -> Result<()> {
     let res = match db {
-        Db::Pg(p) => sqlx::migrate!("./migrations/postgres").run(p).await,
+        Db::Pg(p) => {
+            ensure_uuidv7(p).await?;
+            sqlx::migrate!("./migrations/postgres").run(p).await
+        }
         Db::Sqlite(p) => sqlx::migrate!("./migrations/sqlite").run(p).await,
         Db::MySql(p) => sqlx::migrate!("./migrations/mysql").run(p).await,
     };
     res.context("running database migrations")
+}
+
+/// The first PostgreSQL migrations give id columns a `uuidv7()` default,
+/// which only PostgreSQL 18 has. Rollcall makes every id itself
+/// ([`new_id`]) and never uses that default, so on an older server a
+/// function of the same name stands in for it and the migrations run as
+/// they are. Left alone where the server (or an earlier start) has one.
+async fn ensure_uuidv7(pool: &PgPool) -> Result<()> {
+    sqlx::query(
+        r#"
+        DO $do$
+        BEGIN
+            IF to_regprocedure('uuidv7()') IS NULL THEN
+                CREATE FUNCTION uuidv7() RETURNS uuid LANGUAGE sql VOLATILE AS $fn$
+                    SELECT encode(
+                        set_bit(
+                            set_bit(
+                                overlay(
+                                    uuid_send(gen_random_uuid())
+                                    PLACING substring(
+                                        int8send((extract(epoch FROM clock_timestamp()) * 1000)::bigint)
+                                        FROM 3)
+                                    FROM 1 FOR 6),
+                                52, 1),
+                            53, 1),
+                        'hex')::uuid
+                $fn$;
+            END IF;
+        EXCEPTION
+            -- Another Rollcall starting on the same database made it first.
+            WHEN duplicate_function OR unique_violation THEN NULL;
+        END
+        $do$
+        "#,
+    )
+    .execute(pool)
+    .await
+    .context("adding uuidv7() for PostgreSQL older than 18")?;
+    Ok(())
 }
 
 /// The current time, at the microsecond precision all three databases keep.
@@ -332,6 +378,13 @@ pub struct Query {
     args: Vec<Arg>,
 }
 
+/// A query's text as sqlx takes it. sqlx accepts a string built at run time
+/// only with this assertion that nothing a person typed is part of it. That
+/// is the rule for every query here: the text is put together from
+/// constants (column lists, placeholders, each database's spelling), and
+/// every value goes through [`Query::bind`].
+type Sql = AssertSqlSafe<Cow<'static, str>>;
+
 pub fn q(sql: impl Into<Cow<'static, str>>) -> Query {
     Query {
         sql: sql.into(),
@@ -346,10 +399,10 @@ impl Query {
         self
     }
 
-    fn pg(&self) -> Result<(&str, PgArguments), sqlx::Error> {
+    fn pg(self) -> Result<(Sql, PgArguments), sqlx::Error> {
         let mut out = PgArguments::default();
-        for a in &self.args {
-            let r = match a.clone() {
+        for a in self.args {
+            let r = match a {
                 Arg::Uuid(v) => out.add(v),
                 Arg::Text(v) => out.add(v),
                 Arg::Bool(v) => out.add(v),
@@ -364,13 +417,13 @@ impl Query {
             };
             r.map_err(sqlx::Error::Encode)?;
         }
-        Ok((&self.sql, out))
+        Ok((AssertSqlSafe(self.sql), out))
     }
 
-    fn sqlite(&self) -> Result<(&str, SqliteArguments<'static>), sqlx::Error> {
+    fn sqlite(self) -> Result<(Sql, SqliteArguments), sqlx::Error> {
         let mut out = SqliteArguments::default();
-        for a in &self.args {
-            let r = match a.clone() {
+        for a in self.args {
+            let r = match a {
                 Arg::Uuid(v) => out.add(v),
                 Arg::Text(v) => out.add(v),
                 Arg::Bool(v) => out.add(v),
@@ -378,7 +431,11 @@ impl Query {
                 Arg::I32(v) => out.add(v),
                 Arg::I64(v) => out.add(v),
                 // SQLite has no decimal type; NUMERIC columns keep REAL values.
-                Arg::Dec(v) => out.add(v.map(|d| f64::try_from(d).unwrap_or_default())),
+                // A number that can't be one is refused, never written as 0.
+                Arg::Dec(v) => match v.map(f64::try_from).transpose() {
+                    Ok(v) => out.add(v),
+                    Err(e) => Err(format!("a decimal SQLite can't keep: {e}").into()),
+                },
                 Arg::Time(v) => out.add(v),
                 Arg::Date(v) => out.add(v),
                 Arg::Json(v) => out.add(v.map(Json)),
@@ -386,28 +443,13 @@ impl Query {
             };
             r.map_err(sqlx::Error::Encode)?;
         }
-        Ok((&self.sql, out))
+        Ok((AssertSqlSafe(self.sql), out))
     }
 
     /// MySQL only knows `?`: each `$N` becomes `?` and its value is bound in
     /// that position, repeated as often as the placeholder is.
-    fn mysql(&self) -> Result<(String, MySqlArguments), sqlx::Error> {
-        let mut sql = String::with_capacity(self.sql.len());
-        let mut order = Vec::new();
-        let mut chars = self.sql.char_indices().peekable();
-        while let Some((_, c)) = chars.next() {
-            if c == '$' && chars.peek().is_some_and(|(_, d)| d.is_ascii_digit()) {
-                let mut n = 0usize;
-                while let Some((_, d)) = chars.peek().filter(|(_, d)| d.is_ascii_digit()) {
-                    n = n * 10 + d.to_digit(10).unwrap_or(0) as usize;
-                    chars.next();
-                }
-                order.push(n);
-                sql.push('?');
-            } else {
-                sql.push(c);
-            }
-        }
+    fn mysql(self) -> Result<(Sql, MySqlArguments), sqlx::Error> {
+        let (sql, order) = mysql_placeholders(&self.sql);
         let mut out = MySqlArguments::default();
         for n in order {
             let a = self
@@ -429,8 +471,70 @@ impl Query {
             };
             r.map_err(sqlx::Error::Encode)?;
         }
-        Ok((sql, out))
+        Ok((AssertSqlSafe(Cow::Owned(sql)), out))
     }
+}
+
+/// `sql` with each `$N` turned into `?`, and the `N`s in the order they
+/// came. A `$1` inside a quoted string, a quoted name or a comment is text,
+/// not a placeholder, and stays as it is. Strings follow MySQL's rules: a
+/// quote is written twice or after a backslash.
+fn mysql_placeholders(sql: &str) -> (String, Vec<usize>) {
+    let mut out = String::with_capacity(sql.len());
+    let mut order = Vec::new();
+    let mut chars = sql.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' | '"' | '`' => {
+                out.push(c);
+                while let Some(d) = chars.next() {
+                    out.push(d);
+                    if d == '\\' && c != '`' {
+                        out.extend(chars.next());
+                    } else if d == c {
+                        // Written twice, it's the quote itself.
+                        if chars.peek() == Some(&c) {
+                            out.extend(chars.next());
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            '-' if chars.peek() == Some(&'-') => {
+                out.push(c);
+                for d in chars.by_ref() {
+                    out.push(d);
+                    if d == '\n' {
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                out.push(c);
+                out.extend(chars.next());
+                let mut prev = ' ';
+                for d in chars.by_ref() {
+                    out.push(d);
+                    if prev == '*' && d == '/' {
+                        break;
+                    }
+                    prev = d;
+                }
+            }
+            '$' if chars.peek().is_some_and(char::is_ascii_digit) => {
+                let mut n = 0usize;
+                while let Some(d) = chars.peek().and_then(|d| d.to_digit(10)) {
+                    n = n.saturating_mul(10).saturating_add(d as usize);
+                    chars.next();
+                }
+                order.push(n);
+                out.push('?');
+            }
+            _ => out.push(c),
+        }
+    }
+    (out, order)
 }
 
 /// A row type every backend can decode.
@@ -489,8 +593,7 @@ macro_rules! dispatch {
                 $body
             }
             Target::MySql($ex) => {
-                let (sql, $args) = $query.mysql()?;
-                let $sql = sql.as_str();
+                let ($sql, $args) = $query.mysql()?;
                 $body
             }
         }
@@ -641,11 +744,46 @@ impl Db {
         }
     }
 
+    /// The pool's connections now: open, idle among those, and the most
+    /// it opens. For the metrics.
+    pub fn pool_stats(&self) -> (u32, usize, u32) {
+        match self {
+            Db::Pg(p) => (p.size(), p.num_idle(), p.options().get_max_connections()),
+            Db::Sqlite(p) => (p.size(), p.num_idle(), p.options().get_max_connections()),
+            Db::MySql(p) => (p.size(), p.num_idle(), p.options().get_max_connections()),
+        }
+    }
+
     pub async fn begin(&self) -> Result<Tx, sqlx::Error> {
         Ok(match self {
             Db::Pg(p) => Tx::Pg(p.begin().await?),
             Db::Sqlite(p) => Tx::Sqlite(p.begin().await?),
             Db::MySql(p) => Tx::MySql(p.begin().await?),
+        })
+    }
+
+    /// A read-only transaction that sees every table as it was at one
+    /// moment, whatever is written while it reads: for a backup, where rows
+    /// in one table point at rows in another.
+    pub async fn begin_snapshot(&self) -> Result<Tx, sqlx::Error> {
+        Ok(match self {
+            // The default level, READ COMMITTED, looks again for every
+            // statement, so each table would be read at a different moment.
+            Db::Pg(p) => Tx::Pg(
+                p.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    .await?,
+            ),
+            // A transaction here reads from its first read on as of that
+            // read, until it ends: that is already one moment.
+            Db::Sqlite(p) => Tx::Sqlite(p.begin().await?),
+            // InnoDB at its default level, REPEATABLE READ, which this asks
+            // to take its snapshot now rather than at the first read. (A
+            // server set to another level ignores that part and reads each
+            // statement on its own, as a plain transaction would.)
+            Db::MySql(p) => Tx::MySql(
+                p.begin_with("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
+                    .await?,
+            ),
         })
     }
 
@@ -931,4 +1069,50 @@ pub fn upsert(backend: Backend, insert: &str, keys: &str, cols: &[&str]) -> Stri
 /// A `LIKE` that ignores case, for a pattern from [`crate::repo::contains_pattern`].
 pub fn ilike(column: &str, param: &str) -> String {
     format!("lower({column}) LIKE {param} ESCAPE '!'")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mysql_gets_question_marks_in_order() {
+        let (sql, order) = mysql_placeholders("SELECT a FROM t WHERE b = $2 AND c = $1 AND d = $2");
+        assert_eq!(sql, "SELECT a FROM t WHERE b = ? AND c = ? AND d = ?");
+        assert_eq!(order, [2, 1, 2]);
+        let (sql, order) = mysql_placeholders("VALUES ($1, $10, $11)");
+        assert_eq!(sql, "VALUES (?, ?, ?)");
+        assert_eq!(order, [1, 10, 11]);
+    }
+
+    #[test]
+    fn mysql_leaves_strings_names_and_comments_alone() {
+        for same in [
+            "SELECT 'costs $1' FROM t",
+            "SELECT 'it''s $1' FROM t",
+            r"SELECT 'it\'s $1' FROM t",
+            "SELECT \"$1\" FROM t",
+            "SELECT `$1` FROM t",
+            "SELECT 1 -- not $1, don't\nFROM t",
+            "SELECT 1 /* not $1, don't */ FROM t",
+            "SELECT 1 /* a * b / $1 **/ FROM t",
+        ] {
+            let (sql, order) = mysql_placeholders(same);
+            assert_eq!(sql, same);
+            assert!(order.is_empty(), "{same}");
+        }
+        // What follows a string, a name or a comment still counts.
+        let (sql, order) = mysql_placeholders(
+            "SELECT '$9', `a$8` -- $7\n FROM t /* $6 */ WHERE a = $2 AND b LIKE '%' AND c = $1",
+        );
+        assert_eq!(
+            sql,
+            "SELECT '$9', `a$8` -- $7\n FROM t /* $6 */ WHERE a = ? AND b LIKE '%' AND c = ?"
+        );
+        assert_eq!(order, [2, 1]);
+        // A dollar that isn't a placeholder, and a minus that isn't a comment.
+        let (sql, order) = mysql_placeholders("SELECT a - b, '$' FROM t WHERE c = $1");
+        assert_eq!(sql, "SELECT a - b, '$' FROM t WHERE c = ?");
+        assert_eq!(order, [1]);
+    }
 }

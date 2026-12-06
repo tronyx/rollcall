@@ -16,7 +16,7 @@ const MAX_ITEMS: usize = 100;
 const CONTEXT_LINES: usize = 4;
 
 /// One filament in an order.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct OrderItem {
     /// The line it was read from, to check it against.
     pub line: String,
@@ -24,6 +24,8 @@ pub struct OrderItem {
     pub material_code: String,
     pub color_name: Option<String>,
     pub color_hex: Option<String>,
+    /// How it looks printed, when the line says ("Silk", "Matte").
+    pub finish: Option<crate::models::Finish>,
     /// One spool's filament weight.
     pub weight_g: Option<Decimal>,
     pub diameter_mm: Option<Decimal>,
@@ -142,12 +144,12 @@ pub fn parse(text: &str) -> Vec<OrderItem> {
         let pack = pack_in(line).unwrap_or(1);
         let price = context.iter().find_map(|l| price_in(l));
         let color_name = colors::find_in_title(line);
+        let material_code = heuristics::detect_material(line).unwrap_or("PLA");
         let item = OrderItem {
             line: line.to_string(),
             brand_name: brands::find_in_text(line).or(store).map(str::to_string),
-            material_code: heuristics::detect_material(line)
-                .unwrap_or("PLA")
-                .to_string(),
+            finish: crate::models::Finish::guess(material_code, &[Some(line)]),
+            material_code: material_code.to_string(),
             color_hex: color_name
                 .as_deref()
                 .and_then(colors::hex_for)
@@ -207,6 +209,7 @@ mod tests {
         assert_eq!(items.len(), 2, "{items:#?}");
         assert_eq!(items[0].brand_name.as_deref(), Some("Bambu Lab"));
         assert_eq!(items[0].material_code, "PLA-MATTE");
+        assert_eq!(items[0].finish, Some(crate::models::Finish::Matte));
         assert_eq!(items[0].quantity, 3);
         assert_eq!(items[0].unit_price, Some(Decimal::new(3499, 2)));
         assert_eq!(items[0].currency.as_deref(), Some("EUR"));

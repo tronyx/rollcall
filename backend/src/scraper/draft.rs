@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Where a field value came from, highest confidence first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, utoipa::ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldSource {
     /// Shopify product JSON (`/products/<handle>.js`).
@@ -30,7 +32,8 @@ pub enum FieldSource {
 
 /// The parse result's pre-fill data. Field names match `NewFilament` so the
 /// frontend can spread it straight into the "add spool" form.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[schema(as = ParseDraft)]
 pub struct Draft {
     pub title: Option<String>,
     pub brand_name: Option<String>,
@@ -51,6 +54,10 @@ pub struct Draft {
     pub print_speed_max_mm_s: Option<i16>,
     pub drying_temp_c: Option<i16>,
     pub drying_time_min: Option<i32>,
+    /// How it looks printed, guessed from the names once everything else
+    /// is read. No extractor fills it, so it is never "missing".
+    #[serde(default)]
+    pub finish: Option<crate::models::Finish>,
 }
 
 /// Lists every field once so merge/missing logic cannot drift from the struct.

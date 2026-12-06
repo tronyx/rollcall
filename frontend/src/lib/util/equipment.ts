@@ -55,3 +55,44 @@ export function kindLabel(kind: string | null | undefined): string | null {
 	const lower = code ? k.toLowerCase() : k;
 	return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
+
+/** What an item is, as far as its own fields go: its kind and name say so. */
+export function partKind(e: Pick<Equipment, 'kind' | 'name'>): 'nozzle' | 'plate' | null {
+	const text = `${e.kind ?? ''} ${e.name}`.toLowerCase().replace(/[_-]+/g, ' ');
+	if (/\b(nozzle|hot ?end)/.test(text)) return 'nozzle';
+	if (/\b(plate|bed|sheet)\b/.test(text)) return 'plate';
+	return null;
+}
+
+/** "0.6 mm" for a nozzle with a size, "Textured PEI" for a plate with a surface. */
+export function specLine(
+	e: Pick<Equipment, 'nozzle_diameter_mm' | 'plate_surface'>
+): string | null {
+	return (
+		[e.nozzle_diameter_mm != null ? `${e.nozzle_diameter_mm} mm` : null, e.plate_surface]
+			.filter(Boolean)
+			.join(' · ') || null
+	);
+}
+
+/** "On Bambu X1C now", "For Bambu X1C" (a spare, or something that fits it), or "Any printer". */
+export function printerLine(e: Pick<Equipment, 'printer_name' | 'installed'>): string {
+	if (!e.printer_name) return 'Any printer';
+	return e.installed ? `On ${e.printer_name} now` : `For ${e.printer_name}`;
+}
+
+/**
+ * What is on each printer right now, by printer id: "0.6 mm Hardened nozzle",
+ * "Textured PEI plate". Retired items are left out.
+ */
+export function fittedByPrinter(items: Equipment[]): Record<string, string[]> {
+	const out: Record<string, string[]> = {};
+	for (const e of items) {
+		if (!e.printer_id || !e.installed || e.retired) continue;
+		const spec = specLine(e);
+		// The name often says the size already ("Hardened steel nozzle 0.4 mm").
+		const said = spec !== null && e.name.toLowerCase().includes(spec.toLowerCase());
+		(out[e.printer_id] ??= []).push(spec && !said ? `${e.name} (${spec})` : e.name);
+	}
+	return out;
+}

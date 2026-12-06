@@ -1,38 +1,97 @@
 <script lang="ts">
+	import type { Finish, MultiColor } from '#lib/api/types.ts';
+	import { swatchFill, swatchLook, type SwatchSource } from '#lib/util/swatch.ts';
+
 	let {
-		hex,
-		secondary = null,
+		of = null,
+		hex = undefined,
+		secondary = undefined,
+		colors = undefined,
+		multi = undefined,
+		finish = undefined,
 		size = 'md',
-		label
+		label = '',
+		surface = 'page',
+		class: extra = '',
+		style = ''
 	}: {
-		hex: string | null;
+		/** The spool, filament or catalog entry to draw: its colors, finish and so on. */
+		of?: SwatchSource | null;
+		/** One color, where there is no filament to hand over. The props below likewise, and they win over `of`. */
+		hex?: string | null;
 		secondary?: string | null;
-		size?: 'sm' | 'md' | 'lg';
-		label: string;
+		colors?: readonly string[] | null;
+		multi?: MultiColor | null;
+		finish?: Finish | null;
+		/** `xs` sits in a line of text; `md` and `lg` show the spool's hub; `custom` takes its size from `class` or `style`. */
+		size?: 'xs' | 'sm' | 'md' | 'lg' | 'custom';
+		/** What a screen reader says. Leave it out where the color's name is right next to it. */
+		label?: string;
+		/** What it sits on: the page (light or dark with the mode), something always dark, or a printed label. */
+		surface?: 'page' | 'dark' | 'paper';
+		class?: string;
+		style?: string;
 	} = $props();
 
-	const sizes = { sm: 'size-6', md: 'size-12', lg: 'size-16' };
-	// Two-tone filaments get a diagonal split; unknown colors get a checker pattern.
+	const sizes = { xs: 'size-3.5', sm: 'size-6', md: 'size-12', lg: 'size-16', custom: '' };
+	const hub = $derived(size === 'md' || size === 'lg');
+	const paper = $derived(surface === 'paper');
+
+	const look = $derived(
+		swatchLook({
+			...of,
+			...(hex !== undefined && { color_hex: hex, color_hexes: null }),
+			...(secondary !== undefined && { color_hex_secondary: secondary }),
+			...(colors !== undefined && { color_hexes: colors }),
+			...(multi !== undefined && { multi_color: multi }),
+			...(finish !== undefined && { finish })
+		})
+	);
+	// Paper gets the colors and nothing else: no sheen, and a blend drawn as
+	// plain parts, which a label printer can manage.
+	const kind = $derived(paper && look.kind === 'gradient' ? 'split' : look.kind);
+	const clear = $derived(!paper && look.opacity !== null ? look.opacity : null);
+	const many = $derived(look.colors.length > 1);
 	const fill = $derived(
-		!hex
-			? 'repeating-conic-gradient(#cbd5e1 0 25%, #f1f5f9 0 50%) 50% / 10px 10px'
-			: secondary
-				? `linear-gradient(135deg, ${hex} 50%, ${secondary} 50%)`
-				: hex
+		many || clear !== null
+			? swatchFill(look.colors, kind, (c) =>
+					clear === null ? c : `color-mix(in srgb, ${c} ${clear}%, transparent)`
+				)
+			: null
+	);
+	const rim = $derived(
+		many && !paper
+			? swatchFill(
+					look.colors,
+					kind,
+					(c) => `color-mix(in oklab, ${c} var(--sw-keep), var(--sw-toward))`
+				)
+			: null
 	);
 </script>
 
-<!-- A spool seen from the side: colored ring around a hub. -->
+<!-- The one swatch for a filament's color, wherever it shows: a spool seen from
+     the side, with its hub at the larger sizes. app.css draws it (.swatch),
+     finish included. -->
 <span
-	class="relative inline-flex shrink-0 items-center justify-center rounded-full shadow-inner ring-1 ring-black/10 dark:ring-white/40 {sizes[
+	class="swatch relative inline-flex shrink-0 items-center justify-center rounded-full {sizes[
 		size
-	]}"
-	style:background={fill}
-	role="img"
-	aria-label={label}
-	title={label}
+	]} {extra}"
+	style:--sw={look.colors[0] ?? null}
+	style:--sw2={look.colors.at(-1) ?? null}
+	style:--sw-fill={fill}
+	style:--sw-rim-fill={rim}
+	{style}
+	data-empty={look.kind === 'none' ? '' : undefined}
+	data-finish={paper || look.kind === 'none' ? undefined : (look.finish ?? undefined)}
+	data-hub={hub && !paper ? '' : undefined}
+	data-surface={surface === 'page' ? undefined : surface}
+	role={label ? 'img' : undefined}
+	aria-label={label || undefined}
+	aria-hidden={label ? undefined : 'true'}
+	title={label || undefined}
 >
-	{#if size !== 'sm'}
-		<span class="size-1/3 rounded-full bg-slate-50 ring-1 ring-black/10 dark:bg-slate-900"></span>
+	{#if hub}
+		<span class="swatch-hub relative size-1/3 rounded-full bg-slate-50 dark:bg-slate-900"></span>
 	{/if}
 </span>

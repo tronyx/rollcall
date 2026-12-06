@@ -1,24 +1,44 @@
 //! Notifications: tells you, through ntfy, a webhook, email or Home
 //! Assistant, when a spool runs low, a print needs a spool picked, or an open
 //! spool is due for drying. Each is told once; when it clears it can be
-//! told again. Also runs the Home Assistant MQTT sensors (`homeassistant`).
+//! told again. It counts as told once a channel has taken it, so an outage
+//! holds it back instead of losing it. Also runs the Home Assistant MQTT
+//! sensors (`homeassistant`).
+//!
+//! Everything told is read from what is true now, so nothing is queued.
+//! Something that happens at a moment (a print finished, a spool was used
+//! up, a backup failed) is "true" for a day (`RECENT`) after it happened:
+//! told once like the rest, and still told after an outage shorter than
+//! that.
 
+mod current;
+mod event;
 pub mod homeassistant;
+pub mod ingest;
+mod send;
+
+use current::error_state;
+use event::item;
+pub use event::{Event, Item, Message, message};
+pub use send::{signature, webhook_payload};
 
 use crate::{
+    connect::Connections,
     db::Db,
     error::AppResult,
     events::Events,
-    models::{PrintFilter, SpoolFilter, SpoolView},
+    models::LinkState,
     repo::{
-        notifications::{self, Channel, ServerRow},
-        prints, reorder, spools,
+        connections,
+        notifications::{self, Channel},
     },
 };
-use serde_json::json;
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use std::{
-    collections::{BTreeMap, HashSet},
-    sync::{Arc, Mutex},
+    collections::{BTreeMap, HashMap, HashSet},
+    hash::{Hash, Hasher},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tokio::{sync::broadcast::error::RecvError, time::Instant};
@@ -28,6 +48,42 @@ use uuid::Uuid;
 const SWEEP: Duration = Duration::from_secs(15 * 60);
 /// How long after a change to check, so a burst of changes is one check.
 const SETTLE: Duration = Duration::from_secs(5);
+/// How long a channel that failed is left alone; doubles with each failure
+/// in a row, up to `SWEEP`. Also how often the ones left alone are looked at.
+const REST: Duration = Duration::from_secs(60);
+
+/// How long something that happened at a moment is still told: a print
+/// that finished, a spool used up, a backup. An outage shorter than this
+/// loses nothing.
+const RECENT: chrono::Duration = chrono::Duration::hours(24);
+/// How long a printer is out of reach before it's told as offline, so a
+/// restart or a short Wi-Fi drop isn't.
+pub const OFFLINE_GRACE: Duration = Duration::from_secs(10 * 60);
+/// A humidity that was told stays told until it's this far under the limit,
+/// so a reading wavering around the limit is one message.
+const HUMIDITY_SLACK: Decimal = Decimal::from_parts(3, 0, 0, false, 0);
+/// The marks for when a spool went to dry (`notifications::marks`).
+const DRYING_MARK: &str = "drying:";
+
+/// A channel that failed, and when to try it again.
+struct Rest {
+    owner: Uuid,
+    failures: u32,
+    until: Instant,
+    /// What it was set to when it failed: changed, it's tried straight away.
+    settings: u64,
+}
+
+fn rest_after(failures: u32) -> Duration {
+    REST.saturating_mul(1 << failures.saturating_sub(1).min(10))
+        .min(SWEEP)
+}
+
+fn settings(c: &Channel) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&c.kind, &c.url, &c.token, &c.target).hash(&mut h);
+    h.finish()
+}
 /// Changes under these API paths can start or clear an event.
 const TOPICS: &[&str] = &[
     "spools",
@@ -37,69 +93,34 @@ const TOPICS: &[&str] = &[
     "filaments",
     "locations",
     "notifications",
+    // A wear limit, an item going on or off a printer, the days to be
+    // warned ahead of a filament running out.
+    "equipment",
+    "reorder",
+    // Backups, made by hand (`/api/admin/backups`) or by the schedule.
+    "admin",
+    "backups",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Event {
-    LowStock,
-    Reorder,
-    PrintPending,
-    DryingDue,
-    Test,
+/// What's true now for an account.
+#[derive(Default)]
+struct Now {
+    /// By event key.
+    events: BTreeMap<String, (Event, Item)>,
+    /// Printers told as offline that are back, by that key.
+    back: Vec<(String, Item)>,
+    /// When something will become true by time alone (a spool is dry, a
+    /// printer has been away long enough), to look again then.
+    due: Option<DateTime<Utc>>,
 }
 
-impl Event {
-    fn key(self) -> &'static str {
-        match self {
-            Self::LowStock => "low_stock",
-            Self::Reorder => "reorder",
-            Self::PrintPending => "print_pending",
-            Self::DryingDue => "drying_due",
-            Self::Test => "test",
-        }
+impl Now {
+    fn put(&mut self, key: String, event: Event, item: Item) {
+        self.events.insert(key, (event, item));
     }
-    fn wanted(self, c: &Channel) -> bool {
-        match self {
-            // Running low covers both a spool and a filament to reorder.
-            Self::LowStock | Self::Reorder => c.on_low_stock,
-            Self::PrintPending => c.on_print_pending,
-            Self::DryingDue => c.on_drying_due,
-            Self::Test => true,
-        }
-    }
-}
 
-/// One thing to tell: a spool or a print.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Item {
-    pub id: Uuid,
-    pub name: String,
-    /// "120 g left".
-    pub detail: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct Message {
-    pub event: Event,
-    pub title: String,
-    pub items: Vec<Item>,
-    /// The page to open, under the app, like `/prints?pending`.
-    pub path: String,
-}
-
-impl Message {
-    fn body(&self) -> String {
-        if self.items.is_empty() {
-            return "Notifications from Rollcall reach you here.".into();
-        }
-        self.items
-            .iter()
-            .map(|i| match &i.detail {
-                Some(d) => format!("{}: {d}", i.name),
-                None => i.name.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+    fn look_at(&mut self, at: DateTime<Utc>) {
+        self.due = Some(self.due.map_or(at, |d| d.min(at)));
     }
 }
 
@@ -108,6 +129,9 @@ pub use crate::net::LOCAL_OFF;
 pub struct Notifier {
     pool: Db,
     http: reqwest::Client,
+    /// For channels of non-admins: never reaches the machine Rollcall runs
+    /// on or a link-local address, by name or by redirect.
+    network_http: reqwest::Client,
     /// For channels of non-admins while local network addresses are off for
     /// them: refuses names with a local address, and redirects to one.
     public_http: reqwest::Client,
@@ -115,19 +139,21 @@ pub struct Notifier {
     public_url: Option<String>,
     mqtt_status: Mutex<String>,
     mqtt_reload: tokio::sync::Notify,
-}
-
-fn spool_name(s: &SpoolView) -> String {
-    let product = s.product_name.as_deref().unwrap_or(&s.material_code);
-    let mut name = format!("{} {product} · {}", s.brand_name, s.color_name);
-    if let Some(code) = &s.label_code {
-        name.push_str(&format!(" ({code})"));
-    }
-    name
-}
-
-fn grams(g: rust_decimal::Decimal) -> String {
-    format!("{} g left", g.round_dp(0))
+    /// Channels that failed, by id, until they deliver again.
+    resting: Mutex<HashMap<Uuid, Rest>>,
+    /// One check at a time, so two can't tell the same thing.
+    scanning: tokio::sync::Mutex<()>,
+    /// The printer connections, for telling when one is offline.
+    printers: OnceLock<Arc<Connections>>,
+    /// Since when each printer has been out of reach.
+    away: Mutex<HashMap<Uuid, Instant>>,
+    /// How long a printer is out of reach before that's told.
+    offline_grace: Mutex<Duration>,
+    /// When to look at an account again by time alone (`Now::due`).
+    due: Mutex<HashMap<Uuid, DateTime<Utc>>>,
+    /// What the printers of each account looked like at the last look, to
+    /// check the account when it changes.
+    printer_looks: Mutex<HashMap<Uuid, u64>>,
 }
 
 impl Notifier {
@@ -139,9 +165,19 @@ impl Notifier {
                 .timeout(Duration::from_secs(30))
                 .build()
                 .expect("an HTTP client"),
+            network_http: crate::net::Reach::Network
+                .client(
+                    reqwest::Client::builder()
+                        .connect_timeout(Duration::from_secs(10))
+                        .timeout(Duration::from_secs(30)),
+                )
+                .build()
+                .expect("an HTTP client"),
             public_http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(30))
+                // A proxy from the environment would look names up itself.
+                .no_proxy()
                 .dns_resolver(Arc::new(crate::net::PublicOnly))
                 .redirect(reqwest::redirect::Policy::custom(|attempt| {
                     if attempt.previous().len() >= 10 {
@@ -157,20 +193,54 @@ impl Notifier {
             public_url: public_url.map(|u| u.trim_end_matches('/').to_string()),
             mqtt_status: Mutex::new("off".into()),
             mqtt_reload: tokio::sync::Notify::new(),
+            resting: Mutex::new(HashMap::new()),
+            scanning: tokio::sync::Mutex::new(()),
+            printers: OnceLock::new(),
+            away: Mutex::new(HashMap::new()),
+            offline_grace: Mutex::new(OFFLINE_GRACE),
+            due: Mutex::new(HashMap::new()),
+            printer_looks: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Gives it the printer connections, so a printer that goes offline or
+    /// reports an error can be told. Without them those events never fire.
+    pub fn watch_printers(&self, printers: Arc<Connections>) {
+        let _ = self.printers.set(printers);
     }
 
     /// Starts checking for events, and the Home Assistant sensors.
     pub fn start(self: &Arc<Self>, events: &Events) {
         let me = self.clone();
         let mut rx = events.subscribe();
+        let events_ = events.clone();
         tokio::spawn(async move {
+            // The server shutting down: a check that's running finishes, no
+            // other starts.
+            let closed = events_.closed();
+            tokio::pin!(closed);
             let mut dirty: HashSet<Uuid> = HashSet::new();
             let mut flush: Option<Instant> = None;
             let mut sweep = tokio::time::interval(SWEEP);
+            let mut retry = tokio::time::interval(REST);
+            // After a long check, one look, not one for each minute missed.
+            retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tokio::select! {
+                    _ = &mut closed => break,
                     _ = sweep.tick() => me.scan_all().await,
+                    // Something is held back for a channel that failed, has
+                    // come due by time, or a printer's state changed.
+                    _ = retry.tick() => {
+                        let mut users = me.rested();
+                        users.extend(me.come_due());
+                        users.extend(me.printers_changed().await);
+                        for user in users {
+                            if let Err(e) = me.scan(user).await {
+                                tracing::warn!("notifications: {e}");
+                            }
+                        }
+                    }
                     change = rx.recv() => match change {
                         Ok(c) if TOPICS.contains(&c.topic.as_str()) => {
                             dirty.extend(c.users.iter().copied());
@@ -191,7 +261,7 @@ impl Notifier {
                 }
             }
         });
-        homeassistant::spawn(self.clone(), events.subscribe());
+        homeassistant::spawn(self.clone(), events);
     }
 
     async fn scan_all(&self) {
@@ -203,317 +273,248 @@ impl Notifier {
             }
         };
         let owners: HashSet<Uuid> = owners.into_iter().collect();
+        let mut ok = true;
         for owner in owners {
             if let Err(e) = self.scan(owner).await {
                 tracing::warn!("notifications: {e}");
+                ok = false;
             }
+        }
+        crate::metrics::task("notifications", ok);
+    }
+
+    /// Tells a printer as offline after `grace` instead of `OFFLINE_GRACE`.
+    /// For tests, which can't wait ten minutes.
+    #[doc(hidden)]
+    pub fn set_offline_grace(&self, grace: Duration) {
+        if let Ok(mut g) = self.offline_grace.lock() {
+            *g = grace;
         }
     }
 
-    /// What's true now for an account, by event key.
-    async fn current(&self, owner: Uuid) -> AppResult<BTreeMap<String, (Event, Item)>> {
-        let mut now = BTreeMap::new();
-        let mine: Vec<SpoolView> = spools::list_spools(&self.pool, owner, &SpoolFilter::default())
-            .await?
-            .into_iter()
-            .filter(|s| s.owner_id == owner)
+    fn grace(&self) -> Duration {
+        self.offline_grace.lock().map_or(OFFLINE_GRACE, |g| *g)
+    }
+
+    /// How long a printer has been out of reach, noting when it began;
+    /// None when it's reachable or not followed at all.
+    fn away_for(&self, printer: Uuid, state: LinkState) -> Option<Duration> {
+        let mut away = self.away.lock().ok()?;
+        if matches!(state, LinkState::Offline | LinkState::Connecting) {
+            Some(away.entry(printer).or_insert_with(Instant::now).elapsed())
+        } else {
+            away.remove(&printer);
+            None
+        }
+    }
+
+    /// The accounts whose time has come (`Now::due`).
+    fn come_due(&self) -> HashSet<Uuid> {
+        let at = crate::db::now();
+        let Ok(mut due) = self.due.lock() else {
+            return HashSet::new();
+        };
+        let users: HashSet<Uuid> = due
+            .iter()
+            .filter(|(_, t)| **t <= at)
+            .map(|(u, _)| *u)
             .collect();
-        for s in &mine {
-            if s.is_low_stock {
-                now.insert(
-                    format!("low:{}", s.id),
-                    (
-                        Event::LowStock,
-                        Item {
-                            id: s.id,
-                            name: spool_name(s),
-                            detail: Some(grams(s.remaining_weight_g)),
-                        },
-                    ),
-                );
-            }
-            if s.needs_drying
-                && let Some(by) = s.dry_by
-            {
-                now.insert(
-                    format!("dry:{}:{}", s.id, by.format("%Y-%m-%d")),
-                    (
-                        Event::DryingDue,
-                        Item {
-                            id: s.id,
-                            name: spool_name(s),
-                            detail: None,
-                        },
-                    ),
-                );
-            }
-        }
-        for r in reorder::list(&self.pool, owner).await? {
-            now.insert(
-                format!("reorder:{}", r.filament_id),
-                (
-                    Event::Reorder,
-                    Item {
-                        id: r.filament_id,
-                        name: r.name,
-                        detail: Some(format!(
-                            "{} of {} spools left",
-                            r.spools_left, r.reorder_below
-                        )),
-                    },
-                ),
-            );
-        }
-        let waiting = prints::list(
-            &self.pool,
-            owner,
-            &PrintFilter {
-                pending: true,
-                project_id: None,
-                model_id: None,
-                limit: Some(100),
-            },
-        )
-        .await?;
-        for p in waiting {
-            now.insert(
-                format!("print:{}", p.id),
-                (
-                    Event::PrintPending,
-                    Item {
-                        id: p.id,
-                        name: p.name,
-                        detail: None,
-                    },
-                ),
-            );
-        }
-        Ok(now)
+        due.retain(|u, _| !users.contains(u));
+        users
     }
 
-    /// Tells an account's channels what's new since the last check.
+    /// The accounts with a printer that went out of reach, has been away
+    /// long enough to tell, came back, or reports an error, since the last
+    /// look.
+    async fn printers_changed(&self) -> HashSet<Uuid> {
+        let Some(printers) = self.printers.get() else {
+            return HashSet::new();
+        };
+        let mut rows = match connections::enabled(&self.pool).await {
+            Ok(rows) => rows,
+            Err(e) => {
+                tracing::warn!("notifications: {e}");
+                return HashSet::new();
+            }
+        };
+        rows.sort_by_key(|r| r.printer_id);
+        let mut looks: HashMap<Uuid, std::collections::hash_map::DefaultHasher> = HashMap::new();
+        for r in rows {
+            let live = printers.live(r.printer_id).await;
+            let away = self.away_for(r.printer_id, live.state);
+            (
+                r.printer_id,
+                away.is_some(),
+                away.is_some_and(|a| a >= self.grace()),
+                error_state(&live),
+                (live.state == LinkState::Online).then_some(&live.faults),
+            )
+                .hash(looks.entry(r.owner_id).or_default());
+        }
+        let looks: HashMap<Uuid, u64> = looks.into_iter().map(|(u, h)| (u, h.finish())).collect();
+        let Ok(mut before) = self.printer_looks.lock() else {
+            return HashSet::new();
+        };
+        let changed = looks
+            .iter()
+            .filter(|(u, look)| before.get(*u) != Some(*look))
+            .map(|(u, _)| *u)
+            // An account whose last printer went: what was told is cleared.
+            .chain(before.keys().filter(|u| !looks.contains_key(*u)).copied())
+            .collect();
+        *before = looks;
+        changed
+    }
+
+    /// Whether a channel failed a moment ago and is being left alone.
+    fn resting(&self, c: &Channel) -> bool {
+        self.resting.lock().is_ok_and(|r| {
+            r.get(&c.id)
+                .is_some_and(|r| r.settings == settings(c) && r.until > Instant::now())
+        })
+    }
+
+    /// Notes how a send went: a failure rests the channel, longer each time.
+    fn went(&self, c: &Channel, ok: bool) {
+        let Ok(mut resting) = self.resting.lock() else {
+            return;
+        };
+        if ok {
+            resting.remove(&c.id);
+            return;
+        }
+        let settings = settings(c);
+        let failures = match resting.get(&c.id) {
+            Some(r) if r.settings == settings => r.failures + 1,
+            _ => 1,
+        };
+        resting.insert(
+            c.id,
+            Rest {
+                owner: c.owner_id,
+                failures,
+                until: Instant::now() + rest_after(failures),
+                settings,
+            },
+        );
+    }
+
+    /// The accounts with a channel whose rest is over.
+    fn rested(&self) -> HashSet<Uuid> {
+        let now = Instant::now();
+        self.resting
+            .lock()
+            .map(|r| {
+                r.values()
+                    .filter(|r| r.until <= now)
+                    .map(|r| r.owner)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Forgets the failures of an account's channels, but for `held`, the
+    /// ones something is held back for: the rest get the next thing straight
+    /// away, and nothing is looked at again on their account.
+    fn wake(&self, owner: Uuid, held: &HashSet<Uuid>) {
+        if let Ok(mut resting) = self.resting.lock() {
+            resting.retain(|id, r| r.owner != owner || held.contains(id));
+        }
+    }
+
+    /// Tells an account's channels what's new since the last check. Something
+    /// is remembered as told once a channel took it (or none wants it), so
+    /// with every channel down it's told when one is back. A channel that
+    /// failed is left alone for a while (`REST`) instead of tried on every
+    /// change.
     pub async fn scan(&self, owner: Uuid) -> AppResult<()> {
+        let _one = self.scanning.lock().await;
         let channels = notifications::enabled(&self.pool, Some(owner)).await?;
         if channels.is_empty() {
+            self.wake(owner, &HashSet::new());
             return Ok(());
         }
-        let now = self.current(owner).await?;
+        // Things that happened at a moment count for a day, but not from
+        // before the account had anywhere to be told.
+        let first = channels.iter().map(|c| c.created_at).min();
+        let since = first
+            .unwrap_or_else(crate::db::now)
+            .max(crate::db::now() - RECENT);
         let told: HashSet<String> = notifications::told(&self.pool, owner)
             .await?
             .into_iter()
+            .filter(|k| !k.starts_with(DRYING_MARK))
             .collect();
+        let now = self.current(owner, since, &told).await?;
+        if let Ok(mut due) = self.due.lock() {
+            match now.due {
+                Some(at) => due.insert(owner, at),
+                None => due.remove(&owner),
+            };
+        }
         let gone: Vec<String> = told
             .iter()
-            .filter(|k| !now.contains_key(*k))
+            .filter(|k| !now.events.contains_key(*k) && !now.back.iter().any(|(b, _)| b == *k))
             .cloned()
             .collect();
         notifications::forget(&self.pool, owner, &gone).await?;
-        let new: Vec<(&String, &(Event, Item))> =
-            now.iter().filter(|(k, _)| !told.contains(*k)).collect();
-        if new.is_empty() {
-            return Ok(());
+        let mut by_event: BTreeMap<Event, (Vec<String>, Vec<Item>)> = BTreeMap::new();
+        for (key, (event, item)) in now.events.iter().filter(|(k, _)| !told.contains(*k)) {
+            let (keys, items) = by_event.entry(*event).or_default();
+            keys.push(key.clone());
+            items.push(item.clone());
         }
-        let keys: Vec<String> = new.iter().map(|(k, _)| (*k).clone()).collect();
-        notifications::remember(&self.pool, owner, &keys).await?;
+        // A printer that's back: its "offline" is forgotten once that's told.
+        for (key, item) in &now.back {
+            let (keys, items) = by_event.entry(Event::PrinterOnline).or_default();
+            keys.push(key.clone());
+            items.push(item.clone());
+        }
 
-        let mut by_event: BTreeMap<Event, Vec<Item>> = BTreeMap::new();
-        for (_, (event, item)) in new {
-            by_event.entry(*event).or_default().push(item.clone());
-        }
-        for (event, items) in by_event {
+        // Decided once, so a channel that fails one message still gets the others.
+        let awake: HashSet<Uuid> = channels
+            .iter()
+            .filter(|c| !self.resting(c))
+            .map(|c| c.id)
+            .collect();
+        let mut tried: HashSet<Uuid> = HashSet::new();
+        let mut failed: HashSet<Uuid> = HashSet::new();
+        let mut held: HashSet<Uuid> = HashSet::new();
+        for (event, (keys, items)) in by_event {
             let msg = message(event, items);
-            for c in channels.iter().filter(|c| event.wanted(c)) {
+            let wanted: Vec<&Channel> = channels.iter().filter(|c| event.wanted(c)).collect();
+            // Nobody wants it: it's not kept for a channel that might, later.
+            let mut delivered = wanted.is_empty();
+            for c in wanted.iter().filter(|c| awake.contains(&c.id)) {
                 let result = self.send(c, &msg).await;
-                notifications::sent(&self.pool, c.id, result.as_ref().err().map(String::as_str))
-                    .await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Sends a test message; the error is the reason, in plain words.
-    pub async fn test(&self, c: &Channel) -> Result<(), String> {
-        let msg = Message {
-            event: Event::Test,
-            title: "Rollcall test".into(),
-            items: Vec::new(),
-            path: "/settings#notifications".into(),
-        };
-        let result = self.send(c, &msg).await;
-        notifications::sent(&self.pool, c.id, result.as_ref().err().map(String::as_str))
-            .await
-            .map_err(|e| e.to_string())?;
-        result
-    }
-
-    fn link(&self, path: &str) -> Option<String> {
-        self.public_url.as_ref().map(|u| format!("{u}{path}"))
-    }
-
-    async fn send(&self, c: &Channel, msg: &Message) -> Result<(), String> {
-        let body = msg.body();
-        let link = self.link(&msg.path);
-        let local_ok = crate::repo::accounts::may_reach_local_network(&self.pool, c.owner_id)
-            .await
-            .map_err(|e| e.to_string())?;
-        if !local_ok
-            && let Some(url) = c.url.as_deref().filter(|u| !u.trim().is_empty())
-            && crate::net::reaches_local_network(url).await
-        {
-            return Err(LOCAL_OFF.into());
-        }
-        let http = if local_ok {
-            &self.http
-        } else {
-            &self.public_http
-        };
-        let req = match c.kind.as_str() {
-            "ntfy" => {
-                let mut r = http
-                    .post(c.url.as_deref().unwrap_or_default())
-                    .header("Title", msg.title.as_str())
-                    .header(
-                        "Tags",
-                        match msg.event {
-                            Event::LowStock => "warning",
-                            Event::Reorder => "shopping_cart",
-                            Event::PrintPending => "receipt",
-                            Event::DryingDue => "droplet",
-                            Event::Test => "wave",
-                        },
-                    )
-                    .body(body);
-                if let Some(l) = &link {
-                    r = r.header("Click", l.as_str());
+                crate::metrics::notification(&c.kind, result.is_ok());
+                tried.insert(c.id);
+                match &result {
+                    Ok(()) => delivered = true,
+                    Err(_) => {
+                        failed.insert(c.id);
+                    }
                 }
-                r
-            }
-            "webhook" => http
-                .post(c.url.as_deref().unwrap_or_default())
-                .json(&json!({
-                    "event": msg.event.key(),
-                    "title": msg.title,
-                    "message": body,
-                    "items": msg.items,
-                    "url": link,
-                })),
-            "home_assistant" => {
-                let base = c.url.as_deref().unwrap_or_default().trim_end_matches('/');
-                let service = c.target.as_deref().unwrap_or("notify");
-                let mut data = json!({ "title": msg.title, "message": body });
-                if let Some(l) = &link {
-                    // The Home Assistant app opens it when you tap the notification.
-                    data["data"] = json!({ "url": l, "clickAction": l });
+                if let Err(e) =
+                    notifications::sent(&self.pool, c.id, result.as_ref().err().map(String::as_str))
+                        .await
+                {
+                    tracing::warn!("notifications: {e}");
                 }
-                http.post(format!("{base}/api/services/notify/{service}"))
-                    .json(&data)
             }
-            "slack" => {
-                // Slack's format; Mattermost and Rocket.Chat take it too.
-                let mut text = format!("*{}*\n{body}", msg.title);
-                if let Some(l) = &link {
-                    text.push_str(&format!("\n<{l}|Open in Rollcall>"));
-                }
-                http.post(c.url.as_deref().unwrap_or_default())
-                    .json(&json!({ "text": text }))
-            }
-            "discord" => {
-                let mut embed = json!({
-                    "title": msg.title,
-                    "description": body,
-                    "color": 0xc2410c,
-                });
-                if let Some(l) = &link {
-                    embed["url"] = json!(l);
-                }
-                http.post(c.url.as_deref().unwrap_or_default())
-                    .json(&json!({ "username": "Rollcall", "embeds": [embed] }))
-            }
-            "telegram" => {
-                let mut text = format!("{}\n{body}", msg.title);
-                if let Some(l) = &link {
-                    text.push_str(&format!("\n{l}"));
-                }
-                http.post(format!(
-                    "https://api.telegram.org/bot{}/sendMessage",
-                    c.token.as_deref().unwrap_or_default()
-                ))
-                .json(
-                    &json!({ "chat_id": c.target, "text": text, "disable_web_page_preview": true }),
-                )
-            }
-            "pushover" => {
-                let mut form = vec![
-                    ("token", c.token.clone().unwrap_or_default()),
-                    ("user", c.target.clone().unwrap_or_default()),
-                    ("title", msg.title.clone()),
-                    ("message", body),
-                ];
-                if let Some(l) = &link {
-                    form.push(("url", l.clone()));
-                    form.push(("url_title", "Open in Rollcall".into()));
-                }
-                http.post("https://api.pushover.net/1/messages.json")
-                    .form(&form)
-            }
-            "gotify" => {
-                let base = c.url.as_deref().unwrap_or_default().trim_end_matches('/');
-                let mut m = json!({ "title": msg.title, "message": body, "priority": 5 });
-                if let Some(l) = &link {
-                    m["extras"] = json!({ "client::notification": { "click": { "url": l } } });
-                }
-                http.post(format!("{base}/message"))
-                    .header("X-Gotify-Key", c.token.as_deref().unwrap_or_default())
-                    .json(&m)
-            }
-            "email" => {
-                let server = notifications::server(&self.pool)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let mut text = body;
-                if let Some(l) = &link {
-                    text.push_str(&format!("\n\n{l}"));
-                }
-                return send_email(
-                    &server,
-                    c.target.as_deref().unwrap_or_default(),
-                    &msg.title,
-                    text,
-                )
-                .await;
-            }
-            other => return Err(format!("unknown kind {other}")),
-        };
-        // The others carry their token in the address or the body.
-        let bearer = matches!(c.kind.as_str(), "ntfy" | "webhook" | "home_assistant");
-        let req = match c.token.as_deref().filter(|t| bearer && !t.is_empty()) {
-            Some(t) => req.bearer_auth(t),
-            None => req,
-        };
-        let res = req.send().await.map_err(|e| {
-            if e.is_timeout() {
-                "it didn't answer in time".to_string()
-            } else if e.is_connect() {
-                "couldn't connect to it".to_string()
+            if delivered && event == Event::PrinterOnline {
+                notifications::forget(&self.pool, owner, &keys).await?;
+            } else if delivered {
+                notifications::remember(&self.pool, owner, &keys).await?;
             } else {
-                e.to_string()
+                held.extend(wanted.iter().map(|c| c.id));
             }
-        })?;
-        let status = res.status();
-        if status.is_success() {
-            Ok(())
-        } else if matches!(status.as_u16(), 401 | 403) {
-            Err(format!("it refused the token ({status})"))
-        } else {
-            let text: String = res
-                .text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(200)
-                .collect();
-            Err(format!("it answered {status} {text}").trim().to_string())
         }
+        for c in channels.iter().filter(|c| tried.contains(&c.id)) {
+            self.went(c, !failed.contains(&c.id));
+        }
+        self.wake(owner, &held);
+        Ok(())
     }
 
     pub fn mqtt_status(&self) -> String {
@@ -539,109 +540,16 @@ impl Notifier {
     }
 }
 
-fn message(event: Event, items: Vec<Item>) -> Message {
-    let n = items.len();
-    let (title, path) = match event {
-        Event::LowStock => (
-            if n == 1 {
-                "A spool is running low".to_string()
-            } else {
-                format!("{n} spools are running low")
-            },
-            "/?low_stock=1".to_string(),
-        ),
-        Event::Reorder => (
-            if n == 1 {
-                "Time to reorder a filament".to_string()
-            } else {
-                format!("Time to reorder {n} filaments")
-            },
-            "/".to_string(),
-        ),
-        Event::PrintPending => (
-            if n == 1 {
-                "A print needs a spool picked".to_string()
-            } else {
-                format!("{n} prints need a spool picked")
-            },
-            "/prints?pending".to_string(),
-        ),
-        Event::DryingDue => (
-            if n == 1 {
-                "A spool is due for drying".to_string()
-            } else {
-                format!("{n} spools are due for drying")
-            },
-            "/".to_string(),
-        ),
-        Event::Test => ("Rollcall test".to_string(), "/".to_string()),
-    };
-    // One spool or print: open it.
-    let path = match (event, items.as_slice()) {
-        (Event::LowStock | Event::DryingDue, [one]) => format!("/spools/{}", one.id),
-        _ => path,
-    };
-    Message {
-        event,
-        title,
-        items,
-        path,
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-async fn send_email(
-    server: &ServerRow,
-    to: &str,
-    subject: &str,
-    text: String,
-) -> Result<(), String> {
-    use lettre::{
-        AsyncSmtpTransport, AsyncTransport, Message as Mail, Tokio1Executor,
-        transport::smtp::authentication::Credentials,
-    };
-    let Some(host) = server.smtp_host.as_deref() else {
-        return Err(
-            "no mail server yet: an admin sets one under Settings › Email and Home Assistant"
-                .into(),
-        );
-    };
-    let from = server
-        .smtp_from
-        .as_deref()
-        .unwrap_or_default()
-        .parse()
-        .map_err(|_| "the sender address in Settings isn't valid".to_string())?;
-    let to = to
-        .parse()
-        .map_err(|_| "that email address isn't valid".to_string())?;
-    let mail = Mail::builder()
-        .from(from)
-        .to(to)
-        .subject(subject)
-        .body(text)
-        .map_err(|e| e.to_string())?;
-    let mut builder = match server.smtp_security.as_str() {
-        "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(host),
-        "none" => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
-            host,
-        )),
-        _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host),
+    #[test]
+    fn a_failing_channel_rests_longer_each_time() {
+        assert_eq!(rest_after(1), REST);
+        assert_eq!(rest_after(2), REST * 2);
+        assert_eq!(rest_after(4), REST * 8);
+        assert_eq!(rest_after(5), SWEEP, "never longer than a sweep");
+        assert_eq!(rest_after(u32::MAX), SWEEP);
     }
-    .map_err(|e| e.to_string())?
-    .timeout(Some(Duration::from_secs(30)));
-    if let Some(port) = server.smtp_port {
-        builder = builder.port(port as u16);
-    }
-    if let Some(user) = server.smtp_username.as_deref().filter(|u| !u.is_empty()) {
-        builder = builder.credentials(Credentials::new(
-            user.to_string(),
-            server.smtp_password.clone().unwrap_or_default(),
-        ));
-    }
-    builder
-        .build()
-        .send(mail)
-        .await
-        .map(|_| ())
-        .map_err(|e| format!("the mail server said: {e}"))
 }

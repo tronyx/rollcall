@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A piece of equipment or an accessory, with its brand and printer names.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Equipment {
     pub id: Uuid,
     pub category: EquipmentCategory,
@@ -27,6 +27,14 @@ pub struct Equipment {
     pub discounted: bool,
     pub discount_note: Option<String>,
     pub notes: Option<String>,
+    /// A nozzle's (or hotend's) diameter.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub nozzle_diameter_mm: Option<Decimal>,
+    /// A build plate's surface, like "Textured PEI".
+    pub plate_surface: Option<String>,
+    /// With a `printer_id`: on that printer now (true), or kept for it as a
+    /// spare or an alternative (false). Always false without a printer.
+    pub installed: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// The first photo, for the card: `/api/photos/{id}/file`.
@@ -39,7 +47,7 @@ pub struct Equipment {
 
 /// `POST /api/equipment` and `PUT /api/equipment/{id}`. The brand is given by
 /// name and created if it's new, like a filament's.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveEquipment {
     pub category: EquipmentCategory,
     pub kind: Option<String>,
@@ -62,6 +70,13 @@ pub struct SaveEquipment {
     pub discounted: bool,
     pub discount_note: Option<String>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub nozzle_diameter_mm: Option<Decimal>,
+    #[serde(default)]
+    pub plate_surface: Option<String>,
+    /// On the printer now, rather than a spare for it. Needs `printer_id`.
+    #[serde(default)]
+    pub installed: bool,
 }
 
 fn one() -> i32 {
@@ -69,8 +84,9 @@ fn one() -> i32 {
 }
 
 /// Query-string filters for `GET /api/equipment`.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct EquipmentFilter {
+    #[param(inline)]
     pub category: Option<EquipmentCategory>,
     pub brand_id: Option<Uuid>,
     /// A printer's id, or `none` for items not tied to a printer.

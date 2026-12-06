@@ -30,6 +30,12 @@ export function readProblem(err: unknown): Problem {
 					next: 'Use the shop’s or maker’s public page, or press Enter manually.'
 				};
 		}
+		// A failure inside the server: its message is already a whole sentence.
+		if (err.status >= 500 && err.code !== 'unavailable')
+			return {
+				message: "Rollcall couldn't read that page: something went wrong on the server.",
+				next: 'Try again in a moment, search the catalog above, or press Enter manually.'
+			};
 		return {
 			message: `Rollcall couldn't read that page: ${err.message}.`,
 			next: 'Search the catalog above, or press Enter manually.'

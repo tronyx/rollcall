@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 /// A model in your library: one or more printable files and what you know
 /// about them.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct LibraryModel {
     pub id: Uuid,
     pub name: String,
@@ -33,7 +33,7 @@ pub struct LibraryModel {
 }
 
 /// One model with its files, parent and parts.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct LibraryModelDetail {
     #[serde(flatten)]
     pub model: LibraryModel,
@@ -42,7 +42,7 @@ pub struct LibraryModelDetail {
     pub children: Vec<LibraryModel>,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct ModelFile {
     pub id: Uuid,
     pub model_id: Uuid,
@@ -68,12 +68,13 @@ fn yes() -> bool {
 
 /// One plate of a 3MF: what slicing it says it takes, or for one never
 /// sliced, the filaments it's set to print with.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SlicedPlate {
     pub plate: u32,
     /// False for a project saved without slicing: its filaments are the ones
     /// it's set to print with, with no grams.
     #[serde(default = "yes")]
+    #[schema(required)]
     pub sliced: bool,
     pub grams: rust_decimal::Decimal,
     /// The slicer's estimate.
@@ -81,7 +82,7 @@ pub struct SlicedPlate {
     pub filaments: Vec<SlicedFilament>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SlicedFilament {
     pub filament_type: Option<String>,
     pub color_hex: Option<String>,
@@ -90,7 +91,7 @@ pub struct SlicedFilament {
 
 /// `POST /api/model-files/{id}/open-link`: where a slicer can fetch the
 /// file without signing in, for a few minutes.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct OpenLink {
     /// `/api/open/{token}/{file name}`.
     pub url: String,
@@ -105,7 +106,7 @@ impl ModelFile {
 }
 
 /// `PUT /api/models/{id}`: everything you can change about a model.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveModel {
     pub name: String,
     #[serde(default)]
@@ -123,7 +124,7 @@ pub struct SaveModel {
 }
 
 /// `GET /api/models`.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct ModelFilter {
     pub q: Option<String>,
     pub tag: Option<String>,
@@ -137,28 +138,28 @@ pub struct ModelFilter {
 }
 
 /// The tags, designers and licenses in your library, for the filters.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct ModelFacets {
     pub tags: Vec<FacetCount>,
     pub designers: Vec<FacetCount>,
     pub licenses: Vec<FacetCount>,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct FacetCount {
     pub name: String,
     pub count: i64,
 }
 
 /// Files with the same contents, in one or more models.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct DuplicateFiles {
     pub sha256: String,
     pub size_bytes: i64,
     pub files: Vec<DuplicateFile>,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct DuplicateFile {
     pub id: Uuid,
     pub model_id: Uuid,
@@ -170,7 +171,7 @@ pub struct DuplicateFile {
 }
 
 /// A model of yours that an upload would repeat.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct UploadDuplicate {
     pub id: Uuid,
     pub name: String,
@@ -185,7 +186,7 @@ pub struct UploadDuplicate {
 }
 
 /// The body of a `409` from `POST /api/models` with `duplicates=ask`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct UploadConflict {
     pub name: String,
     /// A free name for keeping both, like `Benchy (2)`.
@@ -194,7 +195,7 @@ pub struct UploadConflict {
 }
 
 /// `POST /api/models/batch`: one change to many models.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct ModelBatch {
     pub ids: Vec<Uuid>,
     #[serde(default)]
@@ -211,7 +212,7 @@ pub struct ModelBatch {
 }
 
 /// What a scan of the library folder found.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct LibraryScan {
     pub models_added: usize,
     pub files_added: usize,

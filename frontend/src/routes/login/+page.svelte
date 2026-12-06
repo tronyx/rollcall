@@ -59,17 +59,13 @@
 			busy = false;
 		}
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 <svelte:head><title>{registering ? 'Create an account' : 'Sign in'} · Rollcall</title></svelte:head>
 
 <div class="mx-auto mt-8 max-w-sm sm:mt-16">
 	<div class="mb-6 flex flex-col items-center gap-3">
-		<img src={asset('logo-mark.svg')} alt="" class="h-16 w-auto" />
+		<img src={asset('logo-mark.svg')} alt="" width="64" height="64" class="h-16 w-auto" />
 		<h1 class="text-2xl font-bold tracking-tight">Rollcall</h1>
 	</div>
 
@@ -95,7 +91,7 @@
 				{/if}
 			</div>
 			<label class="block">
-				<span class={label}>Username</span>
+				<span class="field-label">Username</span>
 				<input
 					type="text"
 					bind:value={username}
@@ -104,18 +100,18 @@
 					spellcheck="false"
 					required
 					maxlength="40"
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 			<label class="block">
-				<span class={label}>Password</span>
+				<span class="field-label">Password</span>
 				<input
 					type="password"
 					bind:value={password}
 					autocomplete={registering ? 'new-password' : 'current-password'}
 					required
 					minlength={registering ? 8 : undefined}
-					class={input}
+					class="field mt-1 w-full"
 				/>
 				{#if registering}
 					<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
@@ -125,22 +121,18 @@
 			</label>
 			{#if registering}
 				<label class="block">
-					<span class={label}>Password again</span>
+					<span class="field-label">Password again</span>
 					<input
 						type="password"
 						bind:value={confirm}
 						autocomplete="new-password"
 						required
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 			{/if}
 			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
-			<button
-				type="submit"
-				disabled={busy}
-				class="w-full rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy} class="btn-primary w-full">
 				{busy ? 'One moment…' : registering ? 'Create account' : 'Sign in'}
 			</button>
 		</form>

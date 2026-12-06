@@ -1,129 +1,106 @@
 <script lang="ts">
-	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type {
-		Brand,
-		CustomField,
-		InventoryStats,
-		Location,
-		Material,
-		Reorder,
-		Spool,
-		BatchChange,
-		SpoolFilter,
-		SpoolStatus
-	} from '#lib/api/types.ts';
-	import { inTreeOrder, locationLabel } from '#lib/util/locations.ts';
+	import type { InventoryStats, Reorder, Spool, SpoolFilter, SpoolQuery } from '#lib/api/types.ts';
+	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
+	import RefillDialog from '#lib/components/RefillDialog.svelte';
+	import { canWrite } from '#lib/state/session.svelte.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import CameraScanButton from '#lib/components/CameraScanButton.svelte';
-	import SpoolCard from '#lib/components/SpoolCard.svelte';
-	import SpoolRow from '#lib/components/SpoolRow.svelte';
+	import ReorderList from '#lib/components/ReorderList.svelte';
+	import BatchBar from '#lib/components/home/BatchBar.svelte';
+	import EmptyInventory from '#lib/components/home/EmptyInventory.svelte';
+	import ListError from '#lib/components/home/ListError.svelte';
+	import SpoolGroups from '#lib/components/home/SpoolGroups.svelte';
+	import WhoseFilter from '#lib/components/home/WhoseFilter.svelte';
+	import { SpoolList } from '#lib/state/spoolList.svelte.ts';
 	import StatTiles from '#lib/components/StatTiles.svelte';
-	import { onLiveChange } from '#lib/state/live.ts';
+	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
+	import { onLiveChange, touches } from '#lib/state/live.ts';
+	import { lookups } from '#lib/state/lookups.svelte.ts';
 	import { typing } from '#lib/util/shortcuts.ts';
 	import { onMount, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import {
-		colorFamily,
 		filtering,
 		fromParams,
-		sortSpools,
+		saveCompact,
+		savedCompact,
 		toParams,
 		type ColorFamily,
 		type SpoolSort
 	} from '#lib/util/spoolList.ts';
 
-	let spools = $state<Spool[]>([]);
 	let stats = $state<InventoryStats | null>(null);
-	let brands = $state<Brand[]>([]);
-	let materials = $state<Material[]>([]);
-	let locations = $state<Location[]>([]);
-	let customFields = $state<CustomField[]>([]);
+	// The shared lists, which keep themselves up to date.
+	const materials = $derived(lookups.materials.items);
+	const locations = $derived(lookups.locations.items);
 	// Filters and sort live in the address, so coming Back from a spool keeps them.
 	const initial = fromParams(page.url.searchParams);
 	let filter = $state<SpoolFilter>(initial.filter);
 	let sort = $state<SpoolSort>(initial.sort);
 	let hue = $state<ColorFamily | ''>(initial.hue);
 	// Cards or rows: a per-browser preference, so it isn't in the address.
-	const VIEW_KEY = 'rollcall.compact';
-	let compact = $state(readCompact());
-	function readCompact(): boolean {
-		try {
-			return localStorage.getItem(VIEW_KEY) === '1';
-		} catch {
-			return false;
-		}
-	}
-	$effect(() => {
-		try {
-			localStorage.setItem(VIEW_KEY, compact ? '1' : '0');
-		} catch {
-			// Private windows may refuse; the view still works for this visit.
-		}
-	});
-	const hues = $derived([
-		...new Set(spools.map((s) => colorFamily(s.color_hex)).filter((h) => h !== null))
-	]);
+	let compact = $state(savedCompact());
+	$effect(() => saveCompact(compact));
 	// Only the spools due for drying, from the banner.
 	let dryOnly = $state(false);
-	const dueForDrying = $derived(spools.filter((s) => s.needs_drying).length);
-	const shown = $derived(
-		sortSpools(
-			spools.filter(
-				(s) => (!hue || colorFamily(s.color_hex) === hue) && (!dryOnly || s.needs_drying)
-			),
-			sort
-		)
-	);
-	const narrowed = $derived(filtering(filter) || !!hue || dryOnly);
-	let loading = $state(true);
-	let error = $state<string | null>(null);
-	let addOpen = $state(false);
+	// Whose spools show: all you can see, only yours, or only the ones other
+	// people shared with you. Kept for the visit, like the drying filter.
+	let whose = $state<'' | 'mine' | 'shared'>('');
+
+	/** The filters and sort as the server takes them. */
+	function listQuery(): SpoolQuery {
+		return {
+			...($state.snapshot(filter) as SpoolFilter),
+			sort: sort === 'default' ? undefined : sort,
+			hue: hue || undefined,
+			needs_drying: dryOnly,
+			owner: whose || undefined
+		};
+	}
+
+	// The spools, loaded a page at a time as the filters say.
+	const list = new SpoolList(listQuery);
+
+	const hues = $derived((list.summary?.hues ?? []) as ColorFamily[]);
+	const dueForDrying = $derived(list.summary?.needs_drying ?? 0);
+	const mineCount = $derived(list.summary?.mine ?? 0);
+	const sharedCount = $derived(list.summary?.shared ?? 0);
+	$effect(() => {
+		// Nothing shared (any more): the filter has nothing to tell apart.
+		if (list.summary && sharedCount === 0 && whose !== '') whose = '';
+	});
+	const narrowed = $derived(filtering(filter) || !!hue || dryOnly || whose !== '');
+	// A link can ask for something to be open when the page shows, as the
+	// installed app's shortcuts do: `/?add` for the add-spool dialog, `/?scan`
+	// for the camera scanner. The address is tidied up once the list loads.
+	const wanted = page.url.searchParams;
+	let addOpen = $state(wanted.has('add') && canWrite());
+	const scanAtOnce = wanted.has('scan');
 	let orderOpen = $state(false);
 	let pendingPrints = $state(0);
 	let reorders = $state<Reorder[]>([]);
 
-	const LIVE_TOPICS = [
-		'spools',
-		'filaments',
-		'locations',
-		'brands',
-		'materials',
-		'settings',
-		'custom-fields',
-		'prints',
-		'photos',
-		'users'
-	];
+	// What someone else's change can have changed here, by its topic.
+	// The spools and what is counted from them.
+	const STOCK = ['spools', 'filaments', 'prints', 'users'];
+	// Only how the spools show: a name, a picture.
+	const LOOKS = ['locations', 'brands', 'materials', 'photos'];
 
-	async function loadSpools(f: SpoolFilter) {
-		try {
-			spools = await api.spools(f);
-			error = null;
-		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Could not load spools.';
-		} finally {
-			loading = false;
-		}
+	async function retry() {
+		await list.reload();
+		if (!list.error) refreshStats();
 	}
 
 	async function refreshStats() {
 		stats = await api.stats().catch(() => stats);
-	}
-
-	async function loadLookups() {
-		[brands, materials, locations, customFields] = await Promise.all([
-			api.brands(),
-			api.materials(),
-			api.locations(),
-			api.customFields()
-		]);
 	}
 
 	function loadReorders() {
@@ -134,121 +111,130 @@
 	}
 
 	function loadPendingPrints() {
+		// One print is enough to ask for: the count of them all comes with it.
 		api
-			.prints({ pending: true })
-			.then((p) => (pendingPrints = p.length))
+			.printsPage({ pending: true, limit: 1 })
+			.then((p) => (pendingPrints = p.total ?? p.items.length))
 			.catch(() => {});
 	}
 
 	onMount(() => {
-		loadLookups().catch(() => {});
 		refreshStats();
 		loadPendingPrints();
 		loadReorders();
-		// Someone else changed something: show it.
-		return onLiveChange(LIVE_TOPICS, () => {
-			loadSpools($state.snapshot(filter) as SpoolFilter);
-			refreshStats();
-			loadLookups().catch(() => {});
-			loadPendingPrints();
-			loadReorders();
+		// Someone else changed something: read again what that can have changed.
+		return onLiveChange([...STOCK, ...LOOKS, 'settings', 'reorder'], (changed) => {
+			const stock = touches(changed, ...STOCK);
+			// The low-stock line is a setting, and both the list and the tiles count by it.
+			const settings = touches(changed, 'settings');
+			if (stock || settings || touches(changed, ...LOOKS)) list.reload();
+			if (stock || settings) refreshStats();
+			if (stock || touches(changed, 'reorder')) loadReorders();
+			if (touches(changed, 'prints', 'users')) loadPendingPrints();
 		});
 	});
 
-	// Reload when filters change, debounced so typing in search doesn't spam the API.
+	// Reload when filters change, debounced so typing in search doesn't spam
+	// the API. The first load has nothing to wait for.
+	let asked = false;
 	$effect(() => {
 		const snapshot = $state.snapshot(filter) as SpoolFilter;
 		const query = toParams(snapshot, sort, hue);
-		const t = setTimeout(() => {
-			loadSpools(snapshot);
-			untrack(() => {
-				if (query !== page.url.search) replaceState(resolve('/') + query, page.state);
-			});
-		}, 200);
+		// Sort, color, drying and whose are the server's work too.
+		const q = listQuery();
+		const t = setTimeout(
+			() => {
+				list.load(q);
+				untrack(() => {
+					if (query !== page.url.search) replaceState(resolve('/') + query, page.state);
+				});
+			},
+			asked ? 200 : 0
+		);
+		asked = true;
 		return () => clearTimeout(t);
 	});
 
 	// Picking spools for one change to all of them.
 	let selecting = $state(false);
-	let picked = $state<string[]>([]);
-	let batchBusy = $state(false);
-	let batchNote = $state<string | null>(null);
-	let confirmDelete = $state(false);
-	const pickedSpools = $derived(spools.filter((s) => picked.includes(s.id)));
-	const STATUSES: { value: SpoolStatus; label: string }[] = [
-		{ value: 'sealed', label: 'Sealed' },
-		{ value: 'active', label: 'Open' },
-		{ value: 'drying', label: 'Drying' },
-		{ value: 'empty', label: 'Empty' },
-		{ value: 'archived', label: 'Archived' }
-	];
+	// A set, so that picking one spool among thousands asks only that card
+	// whether it is picked.
+	const picked = new SvelteSet<string>();
 
 	function toggleSelecting() {
 		selecting = !selecting;
-		picked = [];
-		confirmDelete = false;
-		batchNote = null;
+		picked.clear();
 	}
 
 	function pick(id: string) {
-		picked = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
-		confirmDelete = false;
+		if (!picked.delete(id)) picked.add(id);
 	}
 
-	// Drop what's no longer shown, such as after a filter change.
-	$effect(() => {
-		const ids = new Set(shown.map((s) => s.id));
-		if (picked.some((p) => !ids.has(p))) picked = picked.filter((p) => ids.has(p));
-	});
+	// "Buy again" for a used-up spool, from its card or the reorder list.
+	let refillFor = $state<Spool | null>(null);
+	let refillOpen = $state(false);
+	let reorderBusy = $state<string | null>(null);
+	function buyAgain(s: Spool) {
+		refillFor = s;
+		refillOpen = true;
+	}
 
-	async function applyBatch(change: BatchChange, done: string) {
-		if (!picked.length) return;
-		batchBusy = true;
-		batchNote = null;
+	/** From the reorder list: the newest spool of the filament is what's bought again. */
+	async function buyAgainFilament(r: Reorder) {
+		reorderBusy = r.filament_id;
+		list.error = null;
 		try {
-			const n = picked.length;
-			const r = await api.batchSpools({ ...change, ids: picked });
-			const names = (id: string) => {
-				const s = spools.find((x) => x.id === id);
-				return s ? `${s.color_name} (${s.brand_name})` : 'A spool';
-			};
-			batchNote =
-				`${done} ${r.changed === 1 ? '1 spool' : `${r.changed} spools`}` +
-				(r.changed < n && !r.failed.length ? ' (the rest already were)' : '') +
-				'.' +
-				r.failed.map((f) => ` ${names(f.id)}: ${f.error}`).join('');
-			picked = r.failed.map((f) => f.id);
-			confirmDelete = false;
-			await loadSpools($state.snapshot(filter) as SpoolFilter);
-			refreshStats();
+			const all = await api.spools({ include_empty: true, filament_id: r.filament_id });
+			const of = all
+				.filter((s) => s.access === 'owner')
+				.sort((a, b) => b.created_at.localeCompare(a.created_at));
+			if (of.length) buyAgain(of[0]);
+			else list.error = `There's no spool of ${r.name} left to copy. Add it with "Add spool".`;
 		} catch (e) {
-			batchNote = e instanceof ApiError ? e.message : 'Could not change the spools.';
+			list.error = e instanceof ApiError ? e.message : 'Could not load that filament.';
 		} finally {
-			batchBusy = false;
+			reorderBusy = null;
 		}
 	}
 
-	function onChanged(updated: Spool) {
-		spools = spools.map((s) => (s.id === updated.id ? updated : s));
-		refreshStats();
-	}
+	// A print of several filaments, opened from a card.
+	let severalFor = $state<string | null>(null);
+	let severalOpen = $state(false);
 
-	function onMerged(merged: Spool) {
-		spools = spools.map((s) => (s.id === merged.id ? merged : s));
+	// Moving one picked spool into a taken slot, in the bar for select mode.
+	let swapOpen = $state(false);
+
+	function onChanged(updated: Spool) {
+		list.replace(updated);
 		refreshStats();
 	}
 
 	function onCreated(created: Spool) {
-		spools = [created, ...spools];
+		list.add(created);
 		refreshStats();
-		loadLookups().catch(() => {});
+		loadReorders();
 	}
+
+	/** Something changed several spools at once: show them as they are now. */
+	function reloadAll() {
+		list.reload();
+		refreshStats();
+		loadReorders();
+	}
+
+	// A viewer who owns nothing isn't told the spools are theirs.
+	const heading = $derived(
+		list.loaded && sharedCount > 0 && mineCount === 0 && !filtering(filter)
+			? 'Spools shared with you'
+			: 'Your spools'
+	);
 </script>
 
 <svelte:window
 	onkeydown={(e) => {
-		if (typing(e) || addOpen || orderOpen) return;
+		if (typing(e) || addOpen || orderOpen || refillOpen || severalOpen || swapOpen) return;
 		if (e.key === 'n') {
+			if (!canWrite()) return;
 			e.preventDefault();
 			addOpen = true;
 		} else if (e.key === 'v') compact = !compact;
@@ -262,9 +248,10 @@
 </svelte:head>
 
 <div class="mb-4 flex items-center justify-between gap-2">
-	<h1 class="text-xl font-bold tracking-tight">Your spools</h1>
+	<h1 class="text-xl font-bold tracking-tight">{heading}</h1>
 	<div class="flex items-center gap-2">
 		<CameraScanButton
+			autostart={scanAtOnce}
 			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		/>
 		<NfcScanButton
@@ -273,6 +260,7 @@
 		/>
 		<button
 			type="button"
+			data-write
 			onclick={() => (addOpen = true)}
 			class="hidden rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-orange-800 sm:block"
 		>
@@ -288,37 +276,7 @@
 			→
 		</Notice>
 	{/if}
-	{#if reorders.length}
-		<details class="rounded-lg px-3 py-2 text-sm {NOTICE_TINT}">
-			<summary class="cursor-pointer font-medium">
-				<NoticeIcon kind="warning" class="mr-1 inline-block align-[-4px]" />
-				{reorders.length === 1
-					? 'Time to reorder 1 filament'
-					: `Time to reorder ${reorders.length} filaments`}: fewer spools left than you keep
-			</summary>
-			<ul class="mt-2 space-y-1">
-				{#each reorders as r (r.filament_id)}
-					<li class="flex items-center gap-2">
-						<span
-							class="size-3 shrink-0 rounded-full ring-1 ring-orange-300 dark:ring-orange-800"
-							style:background-color={r.color_hex ?? 'transparent'}
-							aria-hidden="true"
-						></span>
-						{#if r.spool_id}
-							<a href={resolve('/spools/[id]', { id: r.spool_id })} class="hover:underline">
-								{r.name}
-							</a>
-						{:else}
-							<span>{r.name}</span>
-						{/if}
-						<span class="text-orange-800/80 dark:text-orange-200/80">
-							{r.spools_left} of {r.reorder_below} left
-						</span>
-					</li>
-				{/each}
-			</ul>
-		</details>
-	{/if}
+	<ReorderList {reorders} busy={reorderBusy} onbuy={buyAgainFilament} onchanged={loadReorders} />
 	{#if dueForDrying || dryOnly}
 		<Notice kind="info" pressed={dryOnly} onclick={() => (dryOnly = !dryOnly)}>
 			{dryOnly
@@ -331,27 +289,33 @@
 		lowStockActive={!!filter.low_stock}
 		onLowStock={() => (filter.low_stock = !filter.low_stock)}
 	/>
-	{#if loading || spools.length || narrowed || filter.include_empty || (stats?.spools_in_stock ?? 0) + (stats?.spools_empty ?? 0) > 0}
+	{#if list.loading || list.spools.length || narrowed || filter.include_empty || (stats?.spools_in_stock ?? 0) + (stats?.spools_empty ?? 0) > 0}
 		<FilterBar
 			bind:filter
 			bind:sort
 			bind:hue
 			bind:compact
 			{hues}
-			count={loading ? null : shown.length}
-			{brands}
+			count={list.loading || (list.error && !list.spools.length)
+				? null
+				: (list.total ?? list.spools.length)}
+			brands={lookups.brands.items}
 			{materials}
 			{locations}
-			fields={customFields}
+			fields={lookups.customFields.items}
 		>
 			{#snippet actions()}
-				{#if spools.length}
+				{#if sharedCount > 0}
+					<WhoseFilter bind:whose mine={mineCount} shared={sharedCount} />
+				{/if}
+				{#if list.spools.length}
 					<button
 						type="button"
+						data-write
 						onclick={toggleSelecting}
 						aria-pressed={selecting}
 						class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-slate-300 dark:ring-slate-700 {selecting
-							? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+							? 'toggle-on'
 							: 'text-slate-700 dark:text-slate-200'}"
 					>
 						{selecting ? 'Done selecting' : 'Select'}
@@ -361,193 +325,54 @@
 		</FilterBar>
 	{/if}
 
-	{#if error}
-		<Notice kind="error">
-			{error}
-		</Notice>
+	{#if list.error}
+		<ListError message={list.error} stale={list.loaded && list.spools.length > 0} onretry={retry} />
 	{/if}
 
-	{#if loading}
-		<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading spools…</p>
-	{:else if shown.length === 0}
-		<div
-			class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-12 text-center dark:border-slate-700"
-		>
-			{#if narrowed}
-				<p class="font-medium">No spools match.</p>
-				<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-					Try fewer filters, or Clear filters above.
-				</p>
-			{:else}
-				<p class="font-medium">No spools yet</p>
-				<p class="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
-					Add your first one: search the community catalog by brand and color, paste a product link,
-					or type it in.
-				</p>
-				<button
-					type="button"
-					onclick={() => (addOpen = true)}
-					class="mt-4 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800"
-				>
-					+ Add spool
-				</button>
-			{/if}
-		</div>
+	{#if list.loading}
+		<ListSkeleton label="Loading spools…" />
+	{:else if list.error && !list.spools.length}
+		<!-- Nothing to show, and no telling yet whether there are spools. -->
+	{:else if list.spools.length === 0}
+		<EmptyInventory {narrowed} onadd={() => (addOpen = true)} />
 	{:else}
-		{#if compact}
-			<ul
-				class="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 dark:divide-slate-800 dark:bg-slate-900 dark:ring-slate-800"
-			>
-				{#each shown as spool (spool.id)}
-					<SpoolRow {spool} {selecting} selected={picked.includes(spool.id)} onSelect={pick} />
-				{/each}
-			</ul>
-		{:else}
-			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-				{#each shown as spool (spool.id)}
-					<SpoolCard
-						{spool}
-						{onChanged}
-						{selecting}
-						selected={picked.includes(spool.id)}
-						onSelect={pick}
-					/>
-				{/each}
-			</div>
-		{/if}
+		<SpoolGroups
+			{list}
+			{compact}
+			{selecting}
+			{picked}
+			onpick={pick}
+			onchanged={onChanged}
+			onbuyagain={buyAgain}
+			onlogseveral={(s) => {
+				severalFor = s.id;
+				severalOpen = true;
+			}}
+		/>
 	{/if}
 </div>
 
 {#if selecting}
-	<!-- What to do with the spools picked, kept in reach at the bottom. -->
-	<div
-		class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
-		role="region"
-		aria-label="Change the selected spools"
-	>
-		<div class="mx-auto flex max-w-6xl flex-col gap-2">
-			<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-				<span class="font-semibold" role="status">
-					{picked.length === 1 ? '1 selected' : `${picked.length} selected`}
-				</span>
-				<button
-					type="button"
-					class="font-medium text-orange-700 hover:underline dark:text-orange-400"
-					onclick={() => (picked = shown.map((s) => s.id))}
-				>
-					Select all {shown.length}
-				</button>
-				{#if picked.length}
-					<button
-						type="button"
-						class="font-medium text-orange-700 hover:underline dark:text-orange-400"
-						onclick={() => (picked = [])}
-					>
-						Select none
-					</button>
-				{/if}
-				<button
-					type="button"
-					class="ml-auto font-medium text-slate-600 hover:underline dark:text-slate-300"
-					onclick={toggleSelecting}
-				>
-					Done
-				</button>
-			</div>
-			{#if batchNote}
-				<p class="text-sm text-slate-700 dark:text-slate-200" role="alert">{batchNote}</p>
-			{/if}
-			<div class="flex flex-wrap items-center gap-2">
-				<select
-					aria-label="Move the selected spools to"
-					disabled={!picked.length || batchBusy}
-					class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
-					onchange={(e) => {
-						const v = e.currentTarget.value;
-						e.currentTarget.value = '';
-						if (!v) return;
-						const to = v === 'none' ? null : v;
-						const name = to ? locations.find((l) => l.id === to)?.name : null;
-						applyBatch(
-							{ action: 'move', location_id: to },
-							name ? `Moved to ${name}:` : 'Took out of their location:'
-						);
-					}}
-				>
-					<option value="">Move to…</option>
-					{#each inTreeOrder(locations.filter((l) => l.access !== 'view')) as { location: l } (l.id)}
-						<option value={l.id}>{locationLabel(l, locations)}</option>
-					{/each}
-					<option value="none">No location</option>
-				</select>
-				<select
-					aria-label="Set the status of the selected spools"
-					disabled={!picked.length || batchBusy}
-					class="rounded-lg border-0 bg-white px-2 py-1.5 text-sm ring-1 ring-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:ring-slate-700"
-					onchange={(e) => {
-						const v = e.currentTarget.value as SpoolStatus | '';
-						e.currentTarget.value = '';
-						if (!v) return;
-						const label = STATUSES.find((x) => x.value === v)?.label ?? v;
-						applyBatch({ action: 'status', status: v }, `Set to ${label.toLowerCase()}:`);
-					}}
-				>
-					<option value="">Status…</option>
-					{#each STATUSES as st (st.value)}<option value={st.value}>{st.label}</option>{/each}
-				</select>
-				<button
-					type="button"
-					disabled={!picked.length || batchBusy}
-					onclick={() =>
-						applyBatch(
-							{ action: 'favorite', favorite: !pickedSpools.every((s) => s.favorite) },
-							pickedSpools.every((s) => s.favorite) ? 'Took the star off' : 'Starred'
-						)}
-					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
-				>
-					{picked.length && pickedSpools.every((s) => s.favorite) ? 'Unstar' : 'Star'}
-				</button>
-				{#if confirmDelete}
-					<span class="text-sm">
-						Delete {picked.length === 1 ? 'this spool' : `these ${picked.length} spools`} for good?
-					</span>
-					<button
-						type="button"
-						disabled={batchBusy}
-						onclick={() => applyBatch({ action: 'delete' }, 'Deleted')}
-						class="rounded-lg bg-red-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
-					>
-						Delete
-					</button>
-					<button
-						type="button"
-						onclick={() => (confirmDelete = false)}
-						class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
-					>
-						Keep them
-					</button>
-				{:else}
-					<button
-						type="button"
-						disabled={!picked.length || batchBusy}
-						onclick={() => (confirmDelete = true)}
-						class="rounded-lg px-3 py-1.5 text-sm font-semibold text-red-700 ring-1 ring-red-300 disabled:opacity-50 dark:text-red-400 dark:ring-red-900"
-					>
-						Delete…
-					</button>
-				{/if}
-			</div>
-		</div>
-	</div>
+	<BatchBar
+		shown={list.spools}
+		more={!!list.next}
+		{picked}
+		{locations}
+		bind:swapOpen
+		ondone={toggleSelecting}
+		onchanged={(places) => (places ? reloadAll() : list.reload().then(refreshStats))}
+	/>
 	<!-- Room so the bar doesn't cover the last spools. -->
 	<div class="h-40" aria-hidden="true"></div>
 {/if}
 
-<!-- Thumb-reachable add button on phones; the layout leaves room below the last card. -->
+<!-- Thumb-reachable add button on phones, above the cards and their stars but
+     under menus, dialogs and toasts. The list leaves room below the last card. -->
 <button
 	type="button"
+	data-write
 	onclick={() => (addOpen = true)}
-	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] rounded-full bg-orange-700 px-5 py-3.5 font-semibold text-white shadow-lg sm:hidden"
+	class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 rounded-full bg-orange-700 px-5 py-3.5 font-semibold text-white shadow-lg hover:bg-orange-800 sm:hidden"
 	class:hidden={selecting}
 	aria-label="Add spool"
 >
@@ -559,7 +384,10 @@
 	{materials}
 	{locations}
 	{onCreated}
-	{onMerged}
+	onMerged={onChanged}
 	onImportOrder={() => (orderOpen = true)}
+	onBuyAgain={buyAgain}
 />
 <OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
+<RefillDialog bind:open={refillOpen} spool={refillFor} {onCreated} onMerged={reloadAll} />
+<LogPrintDialog bind:open={severalOpen} spoolId={severalFor} onLogged={reloadAll} />

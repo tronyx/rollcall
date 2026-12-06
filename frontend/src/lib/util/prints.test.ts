@@ -3,10 +3,13 @@ import type { Print, PrintSlot, Spool } from '../api/types';
 import {
 	colorDistance,
 	gcodeSummary,
+	printCost,
 	printTotal,
 	sortByName,
 	spoolChoices,
 	spoolLabel,
+	spoolsToLogFrom,
+	spoolWhere,
 	tempName
 } from './prints';
 
@@ -119,6 +122,26 @@ describe('labels', () => {
 				label_code: 'R-0001'
 			})
 		).toBe('Bambu Lab PLA Basic · Jade White · #R-0001');
+		// A product name that doesn't say the material gets it after.
+		const galaxy = {
+			brand_name: 'Polymaker',
+			material_code: 'PETG',
+			product_name: 'PolyLite',
+			color_name: 'Galaxy Blue',
+			label_code: null
+		};
+		expect(spoolLabel(galaxy)).toBe('Polymaker PolyLite (PETG) · Galaxy Blue');
+		expect(spoolLabel({ ...galaxy, product_name: null })).toBe('Polymaker PETG · Galaxy Blue');
+		expect(spoolLabel({ ...galaxy, product_name: 'petg-cf pro' })).toBe(
+			'Polymaker petg-cf pro · Galaxy Blue'
+		);
+		// "Replay" has "PLA" in it, but not as a word.
+		expect(spoolLabel({ ...galaxy, material_code: 'PLA', product_name: 'Replay' })).toBe(
+			'Polymaker Replay (PLA) · Galaxy Blue'
+		);
+		expect(spoolLabel({ ...galaxy, material_code: 'PA6-CF', product_name: 'Fiberon PA6-CF' })).toBe(
+			'Polymaker Fiberon PA6-CF · Galaxy Blue'
+		);
 		expect(colorDistance('#000000', '#000000')).toBe(0);
 		expect(colorDistance(null, '#000000')).toBe(500);
 	});
@@ -152,8 +175,9 @@ describe('printTotal', () => {
 			power_cost: power,
 			power_currency: power == null ? null : currency,
 			slots: [
-				{ status: 'logged', spool: { cost: 1.2, currency: 'USD' } },
-				{ status: 'logged', spool: { cost: 0.31, currency: 'USD' } }
+				{ status: 'logged', cost: 1.2, currency: 'USD' },
+				// Its spool was deleted: what it cost is kept on the slot.
+				{ status: 'logged', cost: 0.31, currency: 'USD', spool: null }
 			]
 		}) as unknown as Print;
 
@@ -167,6 +191,57 @@ describe('printTotal', () => {
 	});
 });
 
+describe('printCost', () => {
+	const print = (slots: object[]) => ({ slots }) as unknown as Print;
+
+	it('adds what each slot cost when it was taken, spool or no spool', () => {
+		expect(
+			printCost(
+				print([
+					{ status: 'logged', cost: 2, currency: 'USD', spool: { cost: 9, currency: 'USD' } },
+					{ status: 'logged', cost: 0.5, currency: 'USD', spool: null }
+				])
+			)
+		).toEqual({ amount: 2.5, currency: 'USD', partial: false });
+	});
+
+	it('says when some filament has no cost, and leaves skipped slots out', () => {
+		expect(
+			printCost(
+				print([
+					{ status: 'logged', cost: 1, currency: 'EUR' },
+					{ status: 'logged', cost: null, currency: null },
+					{ status: 'skipped', cost: null, currency: null }
+				])
+			)
+		).toEqual({ amount: 1, currency: 'EUR', partial: true });
+	});
+
+	it('is nothing without a cost, or across currencies', () => {
+		expect(printCost(print([{ status: 'pending', cost: null, currency: null }]))).toBeNull();
+		expect(
+			printCost(
+				print([
+					{ status: 'logged', cost: 1, currency: 'EUR' },
+					{ status: 'logged', cost: 1, currency: 'USD' }
+				])
+			)
+		).toBeNull();
+	});
+
+	it('rounds the sum, not the parts', () => {
+		expect(
+			printCost(
+				print([
+					{ status: 'logged', cost: 0.004, currency: 'USD' },
+					{ status: 'logged', cost: 0.004, currency: 'USD' },
+					{ status: 'logged', cost: 0.004, currency: 'USD' }
+				])
+			)
+		).toEqual({ amount: 0.01, currency: 'USD', partial: false });
+	});
+});
+
 describe('tempName', () => {
 	it("spots the slicer's temporary file names", () => {
 		expect(tempName('.46884.0')).toBe(true);
@@ -174,5 +249,48 @@ describe('tempName', () => {
 		// A model really called 90160 is a name.
 		expect(tempName('90160')).toBe(false);
 		expect(tempName('...')).toBe(false);
+	});
+});
+
+describe('telling spools apart', () => {
+	const s = (
+		color_name: string,
+		status: string,
+		access = 'owner',
+		location: string | null = null
+	) => ({
+		brand_name: 'Bambu Lab',
+		material_code: 'PLA',
+		product_name: null,
+		color_name,
+		label_code: null,
+		status,
+		access,
+		location_name: location
+	});
+
+	it('says the material, the place and whether it is open', () => {
+		expect(spoolWhere(s('Black', 'active', 'owner', 'AMS Slot 2'))).toBe('PLA · AMS Slot 2 · open');
+		expect(spoolWhere(s('Black', 'sealed'))).toBe('PLA · No location · sealed');
+		expect(spoolWhere({ ...s('Black', 'drying', 'edit', 'Shelf'), owner_username: 'alice' })).toBe(
+			"PLA · Shelf · drying · alice's"
+		);
+	});
+
+	it('offers open spools first, and none that are used up or view only', () => {
+		const list = [
+			s('White', 'sealed'),
+			s('Red', 'empty'),
+			s('Green', 'active', 'view'),
+			s('Blue', 'drying'),
+			s('Yellow', 'active'),
+			s('Black', 'active', 'edit')
+		];
+		expect(spoolsToLogFrom(list).map((x) => x.color_name)).toEqual([
+			'Black',
+			'Yellow',
+			'Blue',
+			'White'
+		]);
 	});
 });

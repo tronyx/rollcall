@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Printer, PrinterConnection, Spool, Tray } from '#lib/api/types.ts';
+	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
@@ -20,13 +21,31 @@
 	let updated = $state<Date | null>(null);
 	let fullscreen = $state(false);
 
+	// Up to this many loaded spools are asked for one by one; a wall of more
+	// printers than that reads the whole inventory in one go instead.
+	const ONE_BY_ONE = 16;
+
+	/** The spools in the printers' slots, which are all this page shows of the inventory. */
+	async function loaded(of: PrinterConnection[]): Promise<Spool[]> {
+		const ids = [
+			...new Set(
+				of
+					.filter((c) => c.enabled)
+					.flatMap((c) => c.slots.map((sl) => sl.spool_id))
+					.filter((id): id is string => !!id)
+			)
+		];
+		if (ids.length > ONE_BY_ONE) return api.spools({ include_empty: true });
+		// One that is gone (deleted, or no longer shared) just doesn't show.
+		const found = await Promise.all(ids.map((id) => api.spool(id).catch(() => null)));
+		return found.filter((s): s is Spool => s !== null);
+	}
+
 	async function load() {
 		try {
-			[printers, connections, spools] = await Promise.all([
-				api.printers(),
-				api.printerConnections(),
-				api.spools({ include_empty: true })
-			]);
+			const [p, c] = await Promise.all([api.printers(), api.printerConnections()]);
+			const sp = await loaded(c);
+			[printers, connections, spools] = [p, c, sp];
 			error = null;
 			updated = new Date();
 		} catch (e) {
@@ -106,7 +125,7 @@
 		<div class="flex items-center gap-3">
 			<a
 				href={resolve('/equipment')}
-				class="rounded-lg px-2 py-1 text-sm font-medium text-slate-400 hover:text-white"
+				class="inline-flex items-center justify-center rounded-lg px-2 py-1 text-sm font-medium text-slate-400 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
 				aria-label="Back to printers"
 			>
 				←
@@ -140,8 +159,9 @@
 			<p class="text-lg font-medium">No connected printers yet.</p>
 			<p class="mt-2 text-slate-400">
 				Connect a Bambu Lab, Klipper or Prusa printer on the
-				<a href={resolve('/equipment')} class="font-semibold text-orange-400">Printers page</a>, and
-				its slots show here.
+				<a href={resolve('/equipment')} class="tap-pad font-semibold text-orange-400">
+					Printers page
+				</a>, and its slots show here.
 			</p>
 		</div>
 	{:else}
@@ -190,14 +210,14 @@
 						>
 							{#each trays as t (t.slot)}
 								{@const s = spoolFor(c, t)}
-								{@const hex = s?.color_hex ?? t.color_hex}
 								<li class="flex min-w-0 flex-col rounded-xl bg-slate-800/70 p-3">
 									<div class="mb-2 flex items-center gap-2">
-										<span
-											class="size-8 shrink-0 rounded-full ring-2 ring-slate-600"
-											style="background: {hex ?? 'transparent'}"
-											aria-hidden="true"
-										></span>
+										<ColorSwatch
+											of={s ?? { color_hex: t.color_hex }}
+											size="custom"
+											class="size-8"
+											surface="dark"
+										/>
 										<span class="text-xs leading-tight text-slate-400">{t.label}</span>
 									</div>
 									{#if s}
@@ -241,7 +261,7 @@
 										<p class="text-sm text-slate-300">
 											{[t.name, t.filament_type].filter(Boolean).join(' · ') || 'Empty'}
 										</p>
-										<p class="mt-auto pt-2 text-xs text-slate-500">No Rollcall spool picked</p>
+										<p class="mt-auto pt-2 text-xs text-slate-400">No Rollcall spool picked</p>
 									{/if}
 								</li>
 							{/each}

@@ -4,15 +4,16 @@
 use crate::{
     AppState,
     error::{AppError, AppResult},
-    models::User,
-    repo::accounts,
+    models::{Role, TokenScope, User},
+    repo::accounts::{self, TokenUser},
+    site::Caller,
 };
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{HeaderMap, HeaderValue, header, request::Parts},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, header, request::Parts},
     middleware::Next,
-    response::Response,
+    response::{AppendHeaders, Response},
 };
 use chrono::{DateTime, Duration, Utc};
 use rand_core::{OsRng, RngCore};
@@ -23,6 +24,8 @@ use tokio::sync::Semaphore;
 pub const SESSION_COOKIE: &str = "rollcall_session";
 /// A session lasts this long after it was last used.
 pub const SESSION_DAYS: i64 = 30;
+/// However much it is used, a session ends this long after signing in.
+pub const SESSION_MAX_DAYS: i64 = 90;
 /// API tokens start with this, so they're easy to recognize.
 pub const TOKEN_PREFIX: &str = "rc_";
 
@@ -140,7 +143,9 @@ pub fn session_token(headers: &HeaderMap) -> Option<&str> {
         .map(|(_, v)| v)
 }
 
-fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+/// The API token a request carries. When there is one, the session cookie
+/// isn't looked at.
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?
         .to_str()
@@ -149,56 +154,193 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
         .map(str::trim)
 }
 
-/// Behind an HTTPS reverse proxy the cookie is marked Secure.
-fn is_https(headers: &HeaderMap) -> bool {
-    headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.eq_ignore_ascii_case("https"))
+/// The `Set-Cookie` headers that start a session (`Some(token)`) or end it.
+///
+/// The cookie is kept to Rollcall's own path (`BASE_PATH`), and marked
+/// `Secure` when the page is on HTTPS (see [`crate::site::Site::is_https`]).
+/// Under a base path, a cookie from before it was kept to that path is
+/// cleared as well, so it can't shadow the new one.
+pub fn session_cookies(
+    token: Option<&str>,
+    caller: &Caller,
+) -> AppendHeaders<Vec<(HeaderName, HeaderValue)>> {
+    let secure = if caller.https { "; Secure" } else { "" };
+    let cookie = |value: &str, path: &str, max_age: i64| {
+        let text = format!(
+            "{SESSION_COOKIE}={value}; Path={path}; HttpOnly; SameSite=Lax; \
+             Max-Age={max_age}{secure}"
+        );
+        (
+            header::SET_COOKIE,
+            HeaderValue::from_str(&text).expect("cookie is ASCII"),
+        )
+    };
+    let path = caller.cookie_path.as_str();
+    let mut cookies = vec![match token {
+        Some(token) => cookie(token, path, SESSION_DAYS * 24 * 60 * 60),
+        None => cookie("", path, 0),
+    }];
+    if path != "/" {
+        cookies.push(cookie("", "/", 0));
+    }
+    AppendHeaders(cookies)
 }
 
-pub fn session_cookie(token: &str, headers: &HeaderMap) -> HeaderValue {
-    let secure = if is_https(headers) { "; Secure" } else { "" };
-    let max_age = SESSION_DAYS * 24 * 60 * 60;
-    HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
-    ))
-    .expect("cookie is ASCII")
+/// Who a request comes from, and what it may do.
+#[derive(Debug, Clone)]
+pub struct SignedIn {
+    /// The account as it is, whatever the request may do.
+    pub user: User,
+    /// The API token's scope, for a request that carries a token.
+    pub scope: Option<TokenScope>,
 }
 
-pub fn clear_cookie(headers: &HeaderMap) -> HeaderValue {
-    let secure = if is_https(headers) { "; Secure" } else { "" };
-    HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure}"
-    ))
-    .expect("cookie is ASCII")
+/// What a request may do: the account's role, narrowed by the scope of the
+/// API token it came with, if any. A token never does more than its
+/// account, so a viewer's token only reads whatever its scope says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rights {
+    pub role: Role,
+    pub scope: Option<TokenScope>,
 }
 
-/// The signed-in account from a session cookie or an API token.
-pub async fn user_from_headers(state: &AppState, headers: &HeaderMap) -> AppResult<Option<User>> {
+impl Rights {
+    /// A view-only account: it looks and changes nothing.
+    pub fn view_only(self) -> bool {
+        self.role == Role::Viewer
+    }
+
+    /// Whether the request may change things.
+    pub fn can_write(self) -> bool {
+        !self.view_only() && self.scope != Some(TokenScope::Read)
+    }
+
+    /// Whether the request may use what only admins can: an admin's
+    /// session, or an admin's token with full access.
+    pub fn is_admin(self) -> bool {
+        self.role == Role::Admin && matches!(self.scope, None | Some(TokenScope::Full))
+    }
+
+    /// The role the request acts as: an admin's `read` or `write` token is
+    /// a member's, not an admin's.
+    fn acts_as(self) -> Role {
+        match self.role {
+            Role::Admin if !self.is_admin() => Role::Member,
+            role => role,
+        }
+    }
+
+    /// Why this request may not change anything, in the API's 403.
+    pub fn refusal(self) -> AppError {
+        if self.view_only() {
+            AppError::Denied {
+                code: "view_only",
+                message: VIEW_ONLY.into(),
+            }
+        } else {
+            AppError::Denied {
+                code: "token_scope",
+                message: READ_TOKEN.into(),
+            }
+        }
+    }
+
+    /// The changes a request that can't write may still make.
+    ///
+    /// Every MCP call is a POST, so those go through and the MCP server
+    /// refuses the tools that write. A view-only account that is signed in
+    /// (not one using a token) also looks after its own sign-in: its
+    /// password and its API tokens, which only read. Signing in and out
+    /// need no account at all, so they never get here.
+    fn may_still(self, method: &Method, path: &str) -> bool {
+        if method == Method::POST && path == "/mcp" {
+            return true;
+        }
+        if self.scope.is_some() {
+            return false;
+        }
+        (method == Method::PUT && path == "/account/password")
+            || (method == Method::POST && path == "/account/tokens")
+            || (method == Method::DELETE && path.starts_with("/account/tokens/"))
+    }
+
+    /// Refuses a request that changes something from a caller that may
+    /// only look. This is the one place a view-only account and a `read`
+    /// token are held to reading, for every route behind `require_user`.
+    pub fn check(self, method: &Method, path: &str) -> AppResult<()> {
+        let reads = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+        if reads || self.can_write() || self.may_still(method, path) {
+            return Ok(());
+        }
+        Err(self.refusal())
+    }
+}
+
+const VIEW_ONLY: &str = "This account is view only, so it can't change anything. Ask an admin \
+                         if you need to make changes.";
+const READ_TOKEN: &str = "This API token is read-only, so it can't change anything. Use a token \
+                          with write access.";
+const EXPIRED_TOKEN: &str = "This API token has expired. Make a new one under Settings › API \
+                             tokens.";
+const SIGN_IN: &str = "Sign in to use Rollcall.";
+
+/// Who a session cookie or an API token belongs to. With a token, the
+/// session cookie isn't looked at; an expired token is refused by name
+/// rather than as an unknown one.
+pub async fn signed_in(state: &AppState, headers: &HeaderMap) -> AppResult<Option<SignedIn>> {
     if let Some(token) = bearer_token(headers) {
-        return accounts::token_user(&state.pool, &hash_secret(token)).await;
+        return match accounts::token_user(&state.pool, &hash_secret(token)).await? {
+            TokenUser::Found(user, scope) => Ok(Some(SignedIn {
+                user,
+                scope: Some(scope),
+            })),
+            TokenUser::Expired => Err(AppError::Unauthorized(EXPIRED_TOKEN.into())),
+            TokenUser::Unknown => Ok(None),
+        };
     }
     if let Some(token) = session_token(headers) {
-        return accounts::session_user(&state.pool, &hash_secret(token), session_expiry()).await;
+        let user =
+            accounts::session_user(&state.pool, &hash_secret(token), session_expiry()).await?;
+        return Ok(user.map(|user| SignedIn { user, scope: None }));
     }
     Ok(None)
 }
 
-/// Middleware: lets the request through only for a signed-in account.
+/// The signed-in account from a session cookie or an API token, as it is.
+/// An expired token is nobody.
+pub async fn user_from_headers(state: &AppState, headers: &HeaderMap) -> AppResult<Option<User>> {
+    match signed_in(state, headers).await {
+        Ok(who) => Ok(who.map(|w| w.user)),
+        Err(AppError::Unauthorized(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Middleware: lets the request through only for a signed-in account, and
+/// only when that account (and its token) may make it.
 pub async fn require_user(
     State(state): State<AppState>,
     mut req: Request,
     next: Next,
 ) -> Result<Response, AppError> {
-    let user = user_from_headers(&state, req.headers())
+    let who = signed_in(&state, req.headers())
         .await?
-        .ok_or_else(|| AppError::Unauthorized("Sign in to use Rollcall.".into()))?;
-    req.extensions_mut().insert(CurrentUser(user));
+        .ok_or_else(|| AppError::Unauthorized(SIGN_IN.into()))?;
+    let rights = Rights {
+        role: who.user.role,
+        scope: who.scope,
+    };
+    rights.check(req.method(), req.uri().path())?;
+    req.extensions_mut().insert(rights);
+    // Handlers see the account as the role this request acts as, so
+    // nothing an admin's narrower token does counts as an admin doing it.
+    req.extensions_mut()
+        .insert(CurrentUser(who.user.acting_as(rights.acts_as())));
     Ok(next.run(req).await)
 }
 
-/// The signed-in account, for handlers behind `require_user`.
+/// The signed-in account, for handlers behind `require_user`. Its role is
+/// the one the request acts as (see [`Rights`]).
 #[derive(Debug, Clone)]
 pub struct CurrentUser(pub User);
 
@@ -210,11 +352,23 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
             .extensions
             .get::<CurrentUser>()
             .cloned()
-            .ok_or_else(|| AppError::Unauthorized("Sign in to use Rollcall.".into()))
+            .ok_or_else(|| AppError::Unauthorized(SIGN_IN.into()))
     }
 }
 
-/// The signed-in account, when it is an admin.
+impl<S: Send + Sync> FromRequestParts<S> for Rights {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<Rights>()
+            .copied()
+            .ok_or_else(|| AppError::Unauthorized(SIGN_IN.into()))
+    }
+}
+
+/// The signed-in account, when the request may do what only admins can.
 #[derive(Debug, Clone)]
 pub struct Admin(pub User);
 
@@ -223,9 +377,122 @@ impl<S: Send + Sync> FromRequestParts<S> for Admin {
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
-        if !user.is_admin {
-            return Err(AppError::Forbidden("Only an admin can do that.".into()));
+        let rights = Rights::from_request_parts(parts, state).await?;
+        if rights.is_admin() {
+            return Ok(Admin(user));
         }
-        Ok(Admin(user))
+        // An admin's own token that isn't allowed this far.
+        if rights.role == Role::Admin {
+            return Err(AppError::Denied {
+                code: "token_scope",
+                message: "This API token can't use admin features. Use a token with full \
+                          access."
+                    .into(),
+            });
+        }
+        Err(AppError::Forbidden("Only an admin can do that.".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rights(role: Role, scope: Option<TokenScope>) -> Rights {
+        Rights { role, scope }
+    }
+
+    #[test]
+    fn reading_is_for_everyone_and_writing_is_not() {
+        for role in [Role::Admin, Role::Member, Role::Viewer] {
+            for scope in [
+                None,
+                Some(TokenScope::Read),
+                Some(TokenScope::Write),
+                Some(TokenScope::Full),
+            ] {
+                let r = rights(role, scope);
+                for method in [Method::GET, Method::HEAD, Method::OPTIONS] {
+                    assert!(r.check(&method, "/spools").is_ok(), "{r:?} {method}");
+                }
+                let writes = role != Role::Viewer && scope != Some(TokenScope::Read);
+                assert_eq!(r.can_write(), writes, "{r:?}");
+                for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+                    assert_eq!(
+                        r.check(&method, "/spools/1").is_ok(),
+                        writes,
+                        "{r:?} {method}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_viewer_keeps_its_own_sign_in_and_a_token_keeps_nothing() {
+        let viewer = rights(Role::Viewer, None);
+        assert!(viewer.check(&Method::PUT, "/account/password").is_ok());
+        assert!(viewer.check(&Method::POST, "/account/tokens").is_ok());
+        assert!(viewer.check(&Method::DELETE, "/account/tokens/abc").is_ok());
+        assert!(viewer.check(&Method::POST, "/mcp").is_ok());
+        // Nothing that only looks like one of those.
+        for (method, path) in [
+            (Method::POST, "/account/password"),
+            (Method::PUT, "/account/tokens"),
+            (Method::DELETE, "/account/tokens"),
+            (Method::PUT, "/mcp/settings"),
+            (Method::DELETE, "/mcp"),
+            (Method::PUT, "/users/1/password"),
+            (Method::PUT, "/settings"),
+        ] {
+            let refused = viewer.check(&method, path).unwrap_err();
+            assert!(
+                matches!(
+                    refused,
+                    AppError::Denied {
+                        code: "view_only",
+                        ..
+                    }
+                ),
+                "{method} {path}"
+            );
+        }
+        // With a token, only MCP's reading is left, whoever it belongs to.
+        for r in [
+            rights(Role::Viewer, Some(TokenScope::Full)),
+            rights(Role::Admin, Some(TokenScope::Read)),
+        ] {
+            assert!(r.check(&Method::POST, "/mcp").is_ok());
+            assert!(r.check(&Method::PUT, "/account/password").is_err());
+            assert!(r.check(&Method::POST, "/account/tokens").is_err());
+        }
+        let read = rights(Role::Member, Some(TokenScope::Read));
+        assert!(matches!(
+            read.check(&Method::POST, "/spools").unwrap_err(),
+            AppError::Denied {
+                code: "token_scope",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn only_an_admins_session_or_full_token_is_an_admin() {
+        assert!(rights(Role::Admin, None).is_admin());
+        assert!(rights(Role::Admin, Some(TokenScope::Full)).is_admin());
+        assert!(!rights(Role::Admin, Some(TokenScope::Write)).is_admin());
+        assert!(!rights(Role::Admin, Some(TokenScope::Read)).is_admin());
+        assert!(!rights(Role::Member, Some(TokenScope::Full)).is_admin());
+        assert!(!rights(Role::Viewer, None).is_admin());
+        // A narrower token acts as a member, and a viewer stays a viewer.
+        assert_eq!(
+            rights(Role::Admin, Some(TokenScope::Write)).acts_as(),
+            Role::Member
+        );
+        assert_eq!(rights(Role::Admin, None).acts_as(), Role::Admin);
+        assert_eq!(
+            rights(Role::Viewer, Some(TokenScope::Full)).acts_as(),
+            Role::Viewer
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Your filaments as a CSV in HueForge's filament library layout, so
 //! HueForge can load them without retyping.
 
-use super::filaments;
+use super::{filaments, spool_csv::guard};
 use crate::{db::Db, db::q, error::AppResult};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -22,7 +22,9 @@ pub const COLUMNS: &[&str] = &[
 ];
 
 /// The file, and how many filaments were left out for having no color, no
-/// TD or two colors (HueForge models one).
+/// TD or more than one color. HueForge blends layers of one color with one
+/// TD, so a co-extruded or gradient filament has no place in its library,
+/// and writing only its first color would give blends that never print.
 pub async fn export(pool: &Db, me: Uuid) -> AppResult<(Vec<u8>, usize)> {
     let owned: HashSet<Uuid> = pool
         .column::<Uuid>(
@@ -41,15 +43,17 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<(Vec<u8>, usize)> {
             skipped += 1;
             continue;
         };
+        // A second color is there whenever there are several.
         if f.color_hex_secondary.is_some() {
             skipped += 1;
             continue;
         }
+        // Names can come from a product page: see `spool_csv::guard`.
         w.write_record([
-            f.brand_name.as_str(),
-            f.material_code.as_str(),
+            guard(&f.brand_name).as_str(),
+            guard(&f.material_code).as_str(),
             &hex.to_uppercase(),
-            f.color_name.as_str(),
+            guard(&f.color_name).as_str(),
             &td.normalize().to_string(),
             "",
             "",

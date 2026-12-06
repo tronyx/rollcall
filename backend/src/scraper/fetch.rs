@@ -19,7 +19,10 @@ pub fn build_client(cfg: &ScraperConfig) -> Result<Client> {
     if !allow_private {
         // Checked again for every name reqwest connects to, redirects
         // included, so a second DNS answer can't point somewhere local.
-        builder = builder.dns_resolver(Arc::new(PublicOnly));
+        // That only holds when Rollcall makes the connection itself: a
+        // proxy from the environment (HTTPS_PROXY) would look the name up
+        // on its side, so none is used here.
+        builder = builder.dns_resolver(Arc::new(PublicOnly)).no_proxy();
     }
     Ok(builder
         .user_agent(&cfg.user_agent)

@@ -4,6 +4,7 @@ use crate::{
     error::{AppError, AppResult},
     models::{Equipment, EquipmentFilter, SaveEquipment, trim_opt},
 };
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 async fn query(
@@ -32,6 +33,7 @@ async fn query(
                e.model, e.quantity, e.retired,
                e.acquisition, e.acquired_on, e.acquired_from,
                e.price, e.currency, e.discounted, e.discount_note, e.notes,
+               e.nozzle_diameter_mm, e.plate_surface, e.installed,
                e.created_at, e.updated_at,
                (SELECT ph.id FROM photos ph WHERE ph.equipment_id = e.id
                 ORDER BY ph.created_at, ph.id LIMIT 1) AS photo_id
@@ -104,6 +106,15 @@ pub async fn save(
         .currency
         .map(|c| c.trim().to_ascii_uppercase())
         .filter(|c| !c.is_empty());
+    let nozzle = input.nozzle_diameter_mm.map(|d| d.round_dp(2));
+    if nozzle.is_some_and(|d| d <= Decimal::ZERO || d > Decimal::TEN) {
+        return Err(AppError::BadRequest(
+            "A nozzle's diameter is more than 0 mm and at most 10 mm.".into(),
+        ));
+    }
+    let surface = trim_opt(input.plate_surface).map(|s| s.chars().take(80).collect::<String>());
+    // Only something tied to a printer can be on it.
+    let installed = input.installed && input.printer_id.is_some();
     let mut tx = pool.begin().await?;
     if let Some(id) = id {
         let n = tx
@@ -146,7 +157,8 @@ pub async fn save(
             quantity = $8, retired = $9, acquisition = $10, acquired_on = $11,
             acquired_from = $12, price = $13,
             currency = coalesce($14, (SELECT default_currency FROM user_settings WHERE user_id = $18)),
-            discounted = $15, discount_note = $16, notes = $17, updated_at = $19
+            discounted = $15, discount_note = $16, notes = $17, updated_at = $19,
+            nozzle_diameter_mm = $20, plate_surface = $21, installed = $22
         WHERE id = $1 AND owner_id = $18
         "#
     } else {
@@ -154,11 +166,11 @@ pub async fn save(
         INSERT INTO equipment (
             id, category, kind, name, brand_id, printer_id, model, quantity, retired,
             acquisition, acquired_on, acquired_from, price, currency, discounted, discount_note,
-            notes, owner_id, created_at, updated_at
+            notes, owner_id, created_at, updated_at, nozzle_diameter_mm, plate_surface, installed
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
             coalesce($14, (SELECT default_currency FROM user_settings WHERE user_id = $18)),
-            $15, $16, $17, $18, $19, $19
+            $15, $16, $17, $18, $19, $19, $20, $21, $22
         )
         "#
     };
@@ -183,9 +195,15 @@ pub async fn save(
             .bind(discount_note)
             .bind(trim_opt(input.notes))
             .bind(me)
-            .bind(now()),
+            .bind(now())
+            .bind(nozzle)
+            .bind(surface)
+            .bind(installed),
     )
     .await?;
+    // Wear counts while it's on a printer: note when it goes on and comes off.
+    let on = input.printer_id.filter(|_| installed && !input.retired);
+    super::wear::sync_install(&mut tx, saved, on, now()).await?;
     tx.commit().await?;
     get(pool, me, saved).await
 }

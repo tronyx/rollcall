@@ -99,14 +99,6 @@
 			fields = fields.filter((x) => x.id !== f.id);
 			removeId = null;
 		}, 'Could not delete the field.');
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const button =
-		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 {#snippet editor()}
@@ -115,36 +107,38 @@
 		class="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_12rem_6rem] dark:bg-slate-800/50"
 	>
 		<label>
-			<span class={label}>Name</span>
-			<input type="text" bind:value={form.name} required maxlength="60" class={input} />
+			<span class="field-label">Name</span>
+			<input type="text" bind:value={form.name} required maxlength="60" class="field mt-1 w-full" />
 		</label>
 		<label>
-			<span class={label}>Type</span>
-			<select bind:value={form.kind} disabled={!!editId} class={input}>
+			<span class="field-label">Type</span>
+			<select bind:value={form.kind} disabled={!!editId} class="field mt-1 w-full">
 				{#each KINDS as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
 			</select>
 		</label>
 		<label>
-			<span class={label}>Order</span>
+			<span class="field-label">Order</span>
 			<input
 				type="number"
 				inputmode="numeric"
 				step="1"
 				bind:value={form.sort_order}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 		</label>
 		{#if form.kind === 'choice'}
 			<label class="sm:col-span-3">
-				<span class={label}>Choices, one per line</span>
-				<textarea bind:value={form.choices} rows="4" required class={input}></textarea>
+				<span class="field-label">Choices, one per line</span>
+				<textarea bind:value={form.choices} rows="4" required class="field mt-1 w-full"></textarea>
 			</label>
 		{/if}
 		<span class="flex gap-2 sm:col-span-3">
-			<button type="submit" disabled={busy} class={primary}>{editId ? 'Save' : 'Add'}</button>
+			<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5">
+				{editId ? 'Save' : 'Add'}
+			</button>
 			<button
 				type="button"
-				class={button}
+				class="btn-outline"
 				onclick={() => {
 					adding = false;
 					editId = null;
@@ -159,7 +153,7 @@
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h2 class="font-semibold">Custom fields</h2>
 	{#if loaded && !adding}
-		<button type="button" class={button} onclick={startAdd}>+ Add field</button>
+		<button type="button" class="btn-add" onclick={startAdd}>+ Add field</button>
 	{/if}
 </div>
 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -196,14 +190,16 @@
 									>
 										Delete
 									</button>
-									<button type="button" class={button} onclick={() => (removeId = null)}>
+									<button type="button" class="btn-outline" onclick={() => (removeId = null)}>
 										Keep
 									</button>
 								</span>
 							{:else}
 								<span class="flex gap-2">
-									<button type="button" class={button} onclick={() => startEdit(f)}>Edit</button>
-									<button type="button" class={button} onclick={() => (removeId = f.id)}>
+									<button type="button" class="btn-outline" onclick={() => startEdit(f)}>
+										Edit
+									</button>
+									<button type="button" class="btn-outline" onclick={() => (removeId = f.id)}>
 										Delete
 									</button>
 								</span>

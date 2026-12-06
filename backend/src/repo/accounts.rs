@@ -3,12 +3,14 @@
 use crate::{
     db::{Db, Tx, new_id, now, q},
     error::{AppError, AppResult},
-    models::{ApiToken, User},
+    models::{ApiToken, Role, TokenScope, User},
 };
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-const USER_COLUMNS: &str = "id, username, is_admin, created_at";
+/// `is_admin` is kept beside `role` for the queries, older backups and API
+/// clients that read it; every write here sets both.
+const USER_COLUMNS: &str = "id, username, role, is_admin, created_at";
 
 /// Serializes the account changes that must keep at least one admin: every
 /// such transaction first writes the single app_settings row, which holds a
@@ -40,12 +42,24 @@ pub async fn set_registration_enabled(pool: &Db, enabled: bool) -> AppResult<boo
 }
 
 /// Creates an account. The first account is the admin and can always be
-/// created; later ones only while registration is on, unless `by_admin`.
+/// created; later ones are members, and only while registration is on,
+/// unless `by_admin`.
 pub async fn create_user(
     pool: &Db,
     username: &str,
     password_hash: &str,
     by_admin: bool,
+) -> AppResult<User> {
+    create_user_as(pool, username, password_hash, by_admin, Role::Member).await
+}
+
+/// `create_user`, with the role an account after the first one gets.
+pub async fn create_user_as(
+    pool: &Db,
+    username: &str,
+    password_hash: &str,
+    by_admin: bool,
+    role: Role,
 ) -> AppResult<User> {
     let mut tx = pool.begin().await?;
     lock_accounts(&mut tx).await?;
@@ -72,15 +86,17 @@ pub async fn create_user(
     }
     let id = new_id();
     let at = now();
+    let role = if first { Role::Admin } else { role };
     tx.run(
         q(r#"
-        INSERT INTO users (id, username, password_hash, is_admin, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $5)
+        INSERT INTO users (id, username, password_hash, role, is_admin, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $6)
         "#)
         .bind(id)
         .bind(username)
         .bind(password_hash)
-        .bind(first)
+        .bind(role)
+        .bind(role == Role::Admin)
         .bind(at),
     )
     .await?;
@@ -174,7 +190,7 @@ pub async fn list_users(pool: &Db) -> AppResult<Vec<User>> {
 /// Fails when the change would leave no admin.
 async fn keep_an_admin(tx: &mut Tx, without: Uuid) -> AppResult<()> {
     let others: i64 = tx
-        .scalar(q("SELECT count(*) FROM users WHERE is_admin AND id <> $1").bind(without))
+        .scalar(q("SELECT count(*) FROM users WHERE role = 'admin' AND id <> $1").bind(without))
         .await?;
     if others == 0 {
         return Err(AppError::Conflict(
@@ -184,23 +200,42 @@ async fn keep_an_admin(tx: &mut Tx, without: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn set_admin(pool: &Db, id: Uuid, is_admin: bool) -> AppResult<User> {
+/// The role an account gets. `is_admin` is what older clients send instead
+/// of a role: true makes an admin, false takes admin away and leaves a
+/// member a member and a viewer a viewer.
+pub enum RoleChange {
+    To(Role),
+    Admin(bool),
+}
+
+/// Changes an account's role. The last admin stays one.
+pub async fn set_role(pool: &Db, id: Uuid, change: RoleChange) -> AppResult<User> {
     let mut tx = pool.begin().await?;
     lock_accounts(&mut tx).await?;
-    if !is_admin {
+    let was: Role = tx
+        .scalar_opt(q("SELECT role FROM users WHERE id = $1").bind(id))
+        .await?
+        .ok_or(AppError::NotFound("user"))?;
+    let role = match change {
+        RoleChange::To(role) => role,
+        RoleChange::Admin(true) => Role::Admin,
+        RoleChange::Admin(false) if was == Role::Admin => Role::Member,
+        RoleChange::Admin(false) => was,
+    };
+    if role != Role::Admin {
         keep_an_admin(&mut tx, id).await?;
     }
     tx.run(
-        q("UPDATE users SET is_admin = $2, updated_at = $3 WHERE id = $1")
+        q("UPDATE users SET role = $2, is_admin = $3, updated_at = $4 WHERE id = $1")
             .bind(id)
-            .bind(is_admin)
+            .bind(role)
+            .bind(role == Role::Admin)
             .bind(now()),
     )
     .await?;
     let user = tx
-        .opt(q(format!("SELECT {USER_COLUMNS} FROM users WHERE id = $1")).bind(id))
-        .await?
-        .ok_or(AppError::NotFound("user"))?;
+        .one(q(format!("SELECT {USER_COLUMNS} FROM users WHERE id = $1")).bind(id))
+        .await?;
     tx.commit().await?;
     Ok(user)
 }
@@ -237,17 +272,20 @@ pub async fn set_local_network_for_all(pool: &Db, allowed: bool) -> AppResult<bo
     local_network_for_all(pool).await
 }
 
-/// Whether this account may reach local network addresses: admins always,
-/// everyone else while the admin setting allows it. An unknown account may not.
-pub async fn may_reach_local_network(pool: &Db, user_id: Uuid) -> AppResult<bool> {
+/// How far this account's channels and printer connections may reach:
+/// admins anywhere, everyone else the local network while the admin setting
+/// allows it (never this machine), and public addresses only otherwise or
+/// for an unknown account.
+pub async fn reach(pool: &Db, user_id: Uuid) -> AppResult<crate::net::Reach> {
+    use crate::net::Reach;
     let is_admin: Option<bool> = pool
         .scalar_opt(q("SELECT is_admin FROM users WHERE id = $1").bind(user_id))
         .await?;
-    match is_admin {
-        Some(true) => Ok(true),
-        Some(false) => local_network_for_all(pool).await,
-        None => Ok(false),
-    }
+    Ok(match is_admin {
+        Some(true) => Reach::Anywhere,
+        Some(false) if local_network_for_all(pool).await? => Reach::Network,
+        _ => Reach::Public,
+    })
 }
 
 /// Replaces the password, signs out every session except `keep`, and
@@ -311,30 +349,40 @@ const TOKEN_USE: chrono::Duration = chrono::Duration::minutes(5);
 struct SessionRow {
     #[sqlx(flatten)]
     user: User,
+    started_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
 }
 
 /// The account behind a session, sliding its expiry forward to
-/// `expires_at` (at most once an hour).
+/// `expires_at` (at most once an hour), but never past
+/// `SESSION_MAX_DAYS` after it was started.
 pub async fn session_user(
     pool: &Db,
     token_hash: &[u8],
     expires_at: DateTime<Utc>,
 ) -> AppResult<Option<User>> {
+    let at = now();
     let row: Option<SessionRow> = pool
         .opt(
             q(r#"
-            SELECT u.id, u.username, u.is_admin, u.created_at, s.expires_at
+            SELECT u.id, u.username, u.role, u.is_admin, u.created_at,
+                   s.created_at AS started_at, s.expires_at
             FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = $1 AND s.expires_at > $2
             "#)
             .bind(token_hash)
-            .bind(now()),
+            .bind(at),
         )
         .await?;
     let Some(row) = row else {
         return Ok(None);
     };
+    let last_day = row.started_at + chrono::Duration::days(crate::auth::SESSION_MAX_DAYS);
+    if at >= last_day {
+        delete_session(pool, token_hash).await?;
+        return Ok(None);
+    }
+    let expires_at = expires_at.min(last_day);
     if row.expires_at < expires_at - SESSION_SLIDE {
         pool.run(
             q("UPDATE sessions SET expires_at = $2 WHERE token_hash = $1")
@@ -352,40 +400,72 @@ pub async fn delete_session(pool: &Db, token_hash: &[u8]) -> AppResult<()> {
     Ok(())
 }
 
+const TOKEN_COLUMNS: &str = "id, name, scope, created_at, last_used_at, expires_at";
+
+/// Marks the tokens that are past their last day.
+fn with_expiry(mut tokens: Vec<ApiToken>) -> Vec<ApiToken> {
+    let at = now();
+    for t in &mut tokens {
+        t.expired = t.expires_at.is_some_and(|end| end <= at);
+    }
+    tokens
+}
+
+/// A token that can do whatever its account can and never expires, as
+/// every token was before tokens had a scope.
 pub async fn create_token(
     pool: &Db,
     user_id: Uuid,
     name: &str,
     token_hash: &[u8],
 ) -> AppResult<ApiToken> {
+    create_token_with(pool, user_id, name, token_hash, TokenScope::Full, None).await
+}
+
+pub async fn create_token_with(
+    pool: &Db,
+    user_id: Uuid,
+    name: &str,
+    token_hash: &[u8],
+    scope: TokenScope,
+    expires_at: Option<DateTime<Utc>>,
+) -> AppResult<ApiToken> {
     let id = new_id();
     pool.run(
         q(r#"
-        INSERT INTO api_tokens (id, user_id, name, token_hash, created_at)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO api_tokens (id, user_id, name, token_hash, scope, expires_at, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         "#)
         .bind(id)
         .bind(user_id)
         .bind(name)
         .bind(token_hash)
+        .bind(scope)
+        .bind(expires_at)
         .bind(now()),
     )
     .await?;
-    Ok(pool
-        .one(q("SELECT id, name, created_at, last_used_at FROM api_tokens WHERE id = $1").bind(id))
-        .await?)
+    let token = pool
+        .one(
+            q(format!(
+                "SELECT {TOKEN_COLUMNS} FROM api_tokens WHERE id = $1"
+            ))
+            .bind(id),
+        )
+        .await?;
+    Ok(with_expiry(vec![token]).remove(0))
 }
 
 pub async fn list_tokens(pool: &Db, user_id: Uuid) -> AppResult<Vec<ApiToken>> {
-    Ok(pool
-        .all(
-            q(r#"
-            SELECT id, name, created_at, last_used_at FROM api_tokens
-            WHERE user_id = $1 ORDER BY created_at, id
-            "#)
+    Ok(with_expiry(
+        pool.all(
+            q(format!(
+                "SELECT {TOKEN_COLUMNS} FROM api_tokens WHERE user_id = $1 ORDER BY created_at, id"
+            ))
             .bind(user_id),
         )
-        .await?)
+        .await?,
+    ))
 }
 
 pub async fn delete_token(pool: &Db, user_id: Uuid, id: Uuid) -> AppResult<()> {
@@ -406,16 +486,28 @@ pub async fn delete_token(pool: &Db, user_id: Uuid, id: Uuid) -> AppResult<()> {
 struct TokenRow {
     #[sqlx(flatten)]
     user: User,
+    scope: TokenScope,
     last_used_at: Option<DateTime<Utc>>,
+    expires_at: Option<DateTime<Utc>>,
+}
+
+/// What an API token turned out to be.
+pub enum TokenUser {
+    /// The account behind it, and what the token may do.
+    Found(User, TokenScope),
+    /// A real token that is past its last day.
+    Expired,
+    Unknown,
 }
 
 /// The account behind an API token, noting when it was used (to the
-/// nearest few minutes).
-pub async fn token_user(pool: &Db, token_hash: &[u8]) -> AppResult<Option<User>> {
+/// nearest few minutes). An expired token isn't noted as used.
+pub async fn token_user(pool: &Db, token_hash: &[u8]) -> AppResult<TokenUser> {
     let row: Option<TokenRow> = pool
         .opt(
             q(r#"
-            SELECT u.id, u.username, u.is_admin, u.created_at, t.last_used_at
+            SELECT u.id, u.username, u.role, u.is_admin, u.created_at,
+                   t.scope, t.last_used_at, t.expires_at
             FROM api_tokens t JOIN users u ON u.id = t.user_id
             WHERE t.token_hash = $1
             "#)
@@ -423,9 +515,12 @@ pub async fn token_user(pool: &Db, token_hash: &[u8]) -> AppResult<Option<User>>
         )
         .await?;
     let Some(row) = row else {
-        return Ok(None);
+        return Ok(TokenUser::Unknown);
     };
     let at = now();
+    if row.expires_at.is_some_and(|end| end <= at) {
+        return Ok(TokenUser::Expired);
+    }
     if row.last_used_at.is_none_or(|used| used < at - TOKEN_USE) {
         pool.run(
             q("UPDATE api_tokens SET last_used_at = $2 WHERE token_hash = $1")
@@ -434,5 +529,5 @@ pub async fn token_user(pool: &Db, token_hash: &[u8]) -> AppResult<Option<User>>
         )
         .await?;
     }
-    Ok(Some(row.user))
+    Ok(TokenUser::Found(row.user, row.scope))
 }

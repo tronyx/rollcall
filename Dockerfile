@@ -1,8 +1,13 @@
 # Builds one image with the API server and the compiled frontend.
 # Build from the repo root: docker build -t rollcall .
+#
+# Each base image is pinned to a digest next to its tag, since a tag can be
+# moved to other contents. The digest is what's used; the tag says which
+# image it is, and Dependabot raises the digest to that tag's newest image
+# every week (see .github/dependabot.yml).
 
 # ---- Frontend ----
-FROM node:26-trixie-slim AS frontend
+FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +17,7 @@ ENV ROLLCALL_BUILD_BASE=/__rollcall_base__
 RUN npm run build
 
 # ---- Backend ----
-FROM rust:1-trixie AS backend
+FROM rust:1-trixie@sha256:81a87d0b3d296888fc77f27fa8cd09a17b211a77f029254cbd6e67d148ec4539 AS backend
 # Set by BuildKit; keeps each platform's build folder apart.
 ARG TARGETPLATFORM
 WORKDIR /src/backend
@@ -29,9 +34,9 @@ RUN --mount=type=cache,id=rollcall-cargo-registry,target=/usr/local/cargo/regist
     cargo build --release --locked && cp target/release/rollcall /usr/local/bin/rollcall
 
 # ---- Runtime ----
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 # The upgrade picks up Debian security fixes released since the base image was
-# published, so each weekly rebuild ships them.
+# published, so each weekly rebuild ships them, whatever the pinned digest.
 RUN apt-get update \
  && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends ca-certificates \
@@ -42,8 +47,8 @@ RUN apt-get update \
  && mkdir -p /app/uploads /app/data /app/library \
  && chown 10001:10001 /app/uploads /app/data
 COPY --from=backend /usr/local/bin/rollcall /usr/local/lib/rollcall/rollcall
-# `rollcall` runs the server, and `docker exec ... rollcall reset-password`,
-# as PUID:PGID. See docker/rollcall.sh.
+# `rollcall` runs the server, `docker exec ... rollcall reset-password` and
+# the health check below as PUID:PGID. See docker/rollcall.sh.
 COPY --chmod=755 docker/rollcall.sh /usr/local/bin/rollcall
 COPY --from=frontend /src/frontend/build /app/static
 ENV BIND_ADDR=0.0.0.0:8080 \
@@ -58,10 +63,16 @@ ENV BIND_ADDR=0.0.0.0:8080 \
 # (sqlite:///app/data/rollcall.db). Mount volumes here so they outlive the container.
 VOLUME /app/uploads /app/data
 # Starts as root only to hand the folders above to PUID:PGID (10001 unless
-# you set them), then drops root before Rollcall starts.
+# you set them), then drops root before Rollcall starts. That is why there is
+# no USER here: with one, PUID and PGID couldn't work, and a folder mounted
+# from the host with another owner couldn't be fixed. To never start as root,
+# run it with a user of your own (docker run --user, or `user:` in Compose)
+# and volumes that user already owns; see docs/installation.md.
 EXPOSE 8080
-# Asks the server's /api/health (at BIND_ADDR and BASE_PATH). Runs the binary
-# itself, not docker/rollcall.sh, so it doesn't touch the folders' owners.
+# Asks the server's /api/health (at BIND_ADDR and BASE_PATH). Docker starts a
+# health check as the container's user, so as root unless you set one; going
+# through docker/rollcall.sh drops it to PUID:PGID like the server. For
+# `health` the script leaves the folders' owners alone.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD ["/usr/local/lib/rollcall/rollcall", "health"]
+    CMD ["/usr/local/bin/rollcall", "health"]
 CMD ["rollcall"]

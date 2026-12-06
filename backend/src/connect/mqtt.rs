@@ -23,6 +23,15 @@ pub enum Packet {
     Other(u8),
 }
 
+/// What the broker publishes for a client that goes away without saying
+/// so: its last will.
+#[derive(Debug, Clone, Copy)]
+pub struct Will<'a> {
+    pub topic: &'a str,
+    pub payload: &'a [u8],
+    pub retain: bool,
+}
+
 pub struct Client<S> {
     stream: S,
     buf: Vec<u8>,
@@ -131,6 +140,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         password: &str,
         keep_alive_secs: u16,
     ) -> io::Result<Self> {
+        Self::connect_with_will(stream, client_id, username, password, keep_alive_secs, None).await
+    }
+
+    /// `connect`, leaving a last will with the broker.
+    pub async fn connect_with_will(
+        stream: S,
+        client_id: &str,
+        username: &str,
+        password: &str,
+        keep_alive_secs: u16,
+        will: Option<Will<'_>>,
+    ) -> io::Result<Self> {
         let mut c = Self {
             stream,
             buf: Vec::with_capacity(16 * 1024),
@@ -147,9 +168,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
                 flags |= 0x40;
             }
         }
+        if let Some(w) = &will {
+            // A will at QoS 0, kept by the broker when it says so.
+            flags |= 0x04;
+            if w.retain {
+                flags |= 0x20;
+            }
+        }
         body.push(flags);
         body.extend_from_slice(&keep_alive_secs.to_be_bytes());
         put_str(&mut body, client_id.as_bytes());
+        if let Some(w) = &will {
+            put_str(&mut body, w.topic.as_bytes());
+            put_str(&mut body, w.payload);
+        }
         if !username.is_empty() {
             put_str(&mut body, username.as_bytes());
             if !password.is_empty() {
@@ -204,6 +236,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         self.send(&[0xc0, 0]).await
     }
 
+    /// Says goodbye, so the broker doesn't publish the will.
+    pub async fn disconnect(&mut self) -> io::Result<()> {
+        self.send(&[0xe0, 0]).await
+    }
+
     fn take_id(&mut self) -> u16 {
         let id = self.next_id;
         self.next_id = self.next_id.checked_add(1).unwrap_or(1);
@@ -249,6 +286,43 @@ mod tests {
         assert_eq!(&big[..3], &[0x30, 0xc1, 0x02]);
         assert_eq!(split(&big).unwrap().unwrap().2, big.len());
         assert!(split(&big[..100]).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn leaves_a_will() {
+        let (client, mut broker) = duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            let mut buf = [0u8; 1024];
+            let n = broker.read(&mut buf).await.unwrap();
+            let (kind, body, _) = split(&buf[..n]).unwrap().unwrap();
+            assert_eq!(kind, 0x10);
+            // Protocol name and level, then the flags: username, password,
+            // will retain, will, clean session.
+            assert_eq!(body[7], 0x80 | 0x40 | 0x20 | 0x04 | 0x02);
+            // Client id, then the will's topic and payload, then the sign-in.
+            let rest = &body[10..];
+            let mut fields = Vec::new();
+            let mut i = 0;
+            while i < rest.len() {
+                let n = u16::from_be_bytes([rest[i], rest[i + 1]]) as usize;
+                fields.push(String::from_utf8_lossy(&rest[i + 2..i + 2 + n]).into_owned());
+                i += 2 + n;
+            }
+            assert_eq!(fields, ["id", "rollcall/status", "offline", "user", "pass"]);
+            broker.write_all(&[0x20, 2, 0, 0]).await.unwrap();
+            let n = broker.read(&mut buf).await.unwrap();
+            assert_eq!(&buf[..n], &[0xe0, 0]);
+        });
+        let will = Will {
+            topic: "rollcall/status",
+            payload: b"offline",
+            retain: true,
+        };
+        let mut c = Client::connect_with_will(client, "id", "user", "pass", 30, Some(will))
+            .await
+            .unwrap();
+        c.disconnect().await.unwrap();
+        server.await.unwrap();
     }
 
     #[tokio::test]

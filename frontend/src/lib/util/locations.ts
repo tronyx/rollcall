@@ -94,3 +94,15 @@ export function placeable(
 	if (!spool.owner_username) return locations.filter((l) => l.access === 'owner');
 	return locations.filter((l) => l.access === 'edit' && l.owner_username === spool.owner_username);
 }
+
+/**
+ * What putting `adding` more spools in a location would do to its room:
+ * `room` (they fit, or it doesn't say how many fit), `slot_taken` (it holds
+ * one spool and has one: an AMS slot, a dryer), or `over` (more than it
+ * says fit).
+ */
+export function roomFor(l: Location, adding = 1): 'room' | 'slot_taken' | 'over' {
+	if (l.capacity == null || adding <= 0) return 'room';
+	if (l.spools_here + adding <= l.capacity) return 'room';
+	return l.capacity === 1 && l.spools_here >= 1 ? 'slot_taken' : 'over';
+}

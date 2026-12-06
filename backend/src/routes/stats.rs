@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -6,17 +7,26 @@ use crate::{
     repo::stats,
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Query, State},
-    routing::get,
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/stats", get(inventory))
-        .route("/stats/usage", get(usage))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Statistics",
+        OpenApiRouter::default()
+            .routes(routes!(inventory))
+            .routes(routes!(usage)),
+    )
 }
 
+#[utoipa::path(
+    get,
+    path = "/stats",
+    summary = "What you have: totals by material, brand and location",
+    responses((status = 200, body = InventoryStats)),
+)]
 async fn inventory(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -24,12 +34,20 @@ async fn inventory(
     Ok(Json(stats::inventory_stats(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/stats/usage",
+    summary = "What you used: filament and cost over time",
+    params(UsageQuery),
+    responses((status = 200, body = UsageStats)),
+)]
 async fn usage(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     Query(q): Query<UsageQuery>,
 ) -> AppResult<Json<UsageStats>> {
+    let tz = stats::clock(q.tz.unwrap_or(0))?;
     Ok(Json(
-        stats::usage(&s.pool, me.id, q.months.unwrap_or(12)).await?,
+        stats::usage(&s.pool, me.id, q.months.unwrap_or(12), tz).await?,
     ))
 }

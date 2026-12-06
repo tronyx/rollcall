@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SpoolStatus {
     Sealed,
@@ -10,7 +10,7 @@ pub enum SpoolStatus {
     Archived,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WeightEventKind {
     Initial,
@@ -20,7 +20,7 @@ pub enum WeightEventKind {
     Correction,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LocationKind {
     DryBox,
@@ -31,7 +31,7 @@ pub enum LocationKind {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SpecSource {
     #[default]
@@ -40,8 +40,53 @@ pub enum SpecSource {
     Llm,
 }
 
+/// How a filament looks once printed, which the swatch draws. A filament
+/// without one (`None`) is drawn plain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Finish {
+    Matte,
+    /// The usual shine of a basic filament.
+    Glossy,
+    Silk,
+    /// See-through, clear ones included.
+    Translucent,
+    /// Glitter, galaxy and the like.
+    Sparkle,
+    /// Glows in the dark.
+    Glow,
+    Marble,
+    Wood,
+    /// The look of carbon fibre.
+    Carbon,
+}
+
+impl Finish {
+    pub const ALL: [Finish; 9] = [
+        Finish::Matte,
+        Finish::Glossy,
+        Finish::Silk,
+        Finish::Translucent,
+        Finish::Sparkle,
+        Finish::Glow,
+        Finish::Marble,
+        Finish::Wood,
+        Finish::Carbon,
+    ];
+}
+
+/// How a filament of several colors carries them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MultiColor {
+    /// Side by side along the whole strand (dual and tri-color filament).
+    Coextruded,
+    /// One after another along the spool (gradient and rainbow filament).
+    Gradient,
+}
+
 /// How a spool (or a piece of equipment) was acquired.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AcquisitionKind {
     #[default]
@@ -50,14 +95,14 @@ pub enum AcquisitionKind {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EquipmentCategory {
     Equipment,
     Accessory,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PrintSlotStatus {
     Pending,
@@ -66,7 +111,7 @@ pub enum PrintSlotStatus {
 }
 
 /// How a print went. A failed print still used its filament.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PrintOutcome {
     Success,
@@ -74,7 +119,7 @@ pub enum PrintOutcome {
 }
 
 /// What another account may do in a shared location.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ShareAccess {
     View,
@@ -82,7 +127,7 @@ pub enum ShareAccess {
 }
 
 /// The type of a custom field's values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldKind {
     Text,
@@ -93,7 +138,9 @@ pub enum FieldKind {
 }
 
 /// What the signed-in account may do with a spool or location.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, utoipa::ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Access {
     View,
@@ -116,6 +163,8 @@ crate::text_enum!(SpoolStatus { Sealed => "sealed", Active => "active", Drying =
 crate::text_enum!(WeightEventKind { Initial => "initial", Print => "print", QuickAdjust => "quick_adjust", WeighIn => "weigh_in", Correction => "correction" });
 crate::text_enum!(LocationKind { DryBox => "dry_box", AmsSlot => "ams_slot", Printer => "printer", Dryer => "dryer", Shelf => "shelf", Other => "other" });
 crate::text_enum!(SpecSource { Manual => "manual", Scraped => "scraped", Llm => "llm" });
+crate::text_enum!(Finish { Matte => "matte", Glossy => "glossy", Silk => "silk", Translucent => "translucent", Sparkle => "sparkle", Glow => "glow", Marble => "marble", Wood => "wood", Carbon => "carbon" });
+crate::text_enum!(MultiColor { Coextruded => "coextruded", Gradient => "gradient" });
 crate::text_enum!(AcquisitionKind { Bought => "bought", Gift => "gift", Other => "other" });
 crate::text_enum!(EquipmentCategory { Equipment => "equipment", Accessory => "accessory" });
 crate::text_enum!(PrintSlotStatus { Pending => "pending", Logged => "logged", Skipped => "skipped" });

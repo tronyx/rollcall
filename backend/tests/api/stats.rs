@@ -1,0 +1,945 @@
+//! Costs, usage and statistics: power, projects, rounding, and history that stays as it was (cost and usage snapshots, other use).
+
+use super::*;
+
+/// SQLite keeps NUMERIC values as floating point; the numbers the API shows
+/// must still round like PostgreSQL's NUMERIC on every backend.
+#[tokio::test]
+async fn numbers_round_the_same_on_every_database() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    for (color, weight) in [("Black", 1000.0), ("White", 5.0)] {
+        let mut body = new_spool(color, "#000000", weight);
+        body["initial_weight_g"] = json!(1000);
+        let (status, _) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (_, stats) = call(&app, Method::GET, "/stats", None).await;
+    // 1005 g is 1.005 kg, which rounds up.
+    assert_eq!(stats["remaining_kg"], 1.01);
+
+    let mut body = new_spool("Grey", "#808080", 100.0);
+    body["initial_weight_g"] = json!(300);
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(spool["remaining_pct"], 33.3);
+    let id = spool["id"].as_str().unwrap();
+    // 0.1 + 0.2 is not 0.3 in floating point.
+    for delta in [-0.1, -0.2] {
+        call(
+            &app,
+            Method::POST,
+            &format!("/spools/{id}/weight"),
+            Some(json!({ "kind": "quick_adjust", "delta_g": delta })),
+        )
+        .await;
+    }
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"], 99.7);
+    assert_eq!(spool["remaining_pct"], 33.2);
+}
+
+#[tokio::test]
+async fn power_costs_and_planned_filaments() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+
+    // Electricity at 0.30 a kWh, and a default printer drawing 200 W.
+    let (_, settings) = call(&app, Method::GET, "/settings", None).await;
+    assert_eq!(settings["electricity_rate"], Value::Null);
+    let mut body = settings.clone();
+    body["electricity_rate"] = json!(-1);
+    let (status, _) = call(&app, Method::PUT, "/settings", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Five decimal places, as a bill gives them, are kept.
+    body["electricity_rate"] = json!(0.10263);
+    let (status, kept) = call(&app, Method::PUT, "/settings", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["electricity_rate"], 0.10263);
+    body["electricity_rate"] = json!(0.3);
+    let (status, settings) = call(&app, Method::PUT, "/settings", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    assert_eq!(settings["electricity_rate"], 0.3);
+    let (status, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C", "is_default": true, "power_w": 200 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{printer}");
+    assert_eq!(printer["power_w"], 200);
+
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_filament = red["filament_id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({ "name": "Red PETG (Rollcall)", "filament_id": red_filament })),
+    )
+    .await;
+
+    // The slicer's estimate is the print's time: 1.5 h at 200 W = 0.3 kWh = 0.09.
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "100")])
+        + "; estimated printing time (normal mode) = 1h 30m\n";
+    let (status, print) = post_gcode(&app, "Gear.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    assert_eq!(print["duration_s"], 5400);
+    assert_eq!(print["power_cost"], 0.09);
+    assert_eq!(print["power_currency"], "USD");
+    let id = print["id"].as_str().unwrap().to_string();
+
+    // A project; the print is in it and ran 3 h by hand.
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Clock" })),
+    )
+    .await;
+    let pid = project["id"].as_str().unwrap().to_string();
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success", "duration_s": 10800 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["power_cost"], 0.18);
+    // Left out, the time stays.
+    let (_, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success" })),
+    )
+    .await;
+    assert_eq!(p["duration_s"], 10800);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success", "duration_s": -5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, project) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(project["hours"], 3.0);
+    assert_eq!(project["power_cost"], 0.18);
+    assert_eq!(project["power_currency"], "USD");
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["hours"], 3.0);
+    assert_eq!(usage["totals"]["power_cost"], 0.18);
+
+    // Plan 1 kg of red for the project: 100 g used, 800 g left, 100 g short.
+    let plan = format!("/projects/{pid}/filaments");
+    let (status, planned) = call(&app, Method::GET, &plan, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(planned, json!([]));
+    let (status, planned) = call(
+        &app,
+        Method::PUT,
+        &plan,
+        Some(json!([{ "filament_id": red_filament, "grams": 1000 }])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{planned}");
+    assert_eq!(planned[0]["color_name"], "Red");
+    assert_eq!(planned[0]["grams"], 1000.0);
+    assert_eq!(planned[0]["used_g"], 100.0);
+    assert_eq!(planned[0]["in_stock_g"], 800.0);
+    assert_eq!(planned[0]["short_g"], 100.0);
+    // Listed twice, no grams, or someone else's project: refused.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &plan,
+        Some(json!([
+            { "filament_id": red_filament, "grams": 10 },
+            { "filament_id": red_filament, "grams": 20 }
+        ])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &plan,
+        Some(json!([{ "filament_id": red_filament, "grams": 0 }])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&bob, Method::GET, &plan, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&bob, Method::PUT, &plan, Some(json!([]))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Enough of it planned away: nothing short.
+    let (_, planned) = call(
+        &app,
+        Method::PUT,
+        &plan,
+        Some(json!([{ "filament_id": red_filament, "grams": 500 }])),
+    )
+    .await;
+    assert_eq!(planned[0]["short_g"], 0.0);
+    // An empty list clears it.
+    let (_, planned) = call(&app, Method::PUT, &plan, Some(json!([]))).await;
+    assert_eq!(planned, json!([]));
+
+    // Taking the rate away changes no print already priced: it keeps what
+    // it cost at the rate it was logged at. A print logged now has no cost.
+    let (_, mut body) = call(&app, Method::GET, "/settings", None).await;
+    body["electricity_rate"] = Value::Null;
+    call(&app, Method::PUT, "/settings", Some(body)).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["duration_s"], 10800);
+    assert_eq!(p["power_cost"], 0.18);
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "10")])
+        + "; estimated printing time (normal mode) = 1h 0m\n";
+    let (status, unpriced) = post_gcode(&app, "Washer.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{unpriced}");
+    assert_eq!(unpriced["duration_s"], 3600);
+    assert_eq!(unpriced["power_cost"], Value::Null);
+    assert_eq!(unpriced["power_wh"], 200.0);
+
+    // Two default printers can't break the prints list. PostgreSQL and
+    // SQLite refuse the second one outright; MySQL and MariaDB have no rule
+    // against it, so there it really happens here.
+    let (status, second) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "A1", "power_w": 100 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let _ = pool
+        .run(rollcall::db::q("UPDATE printers SET is_default = true"))
+        .await;
+    let (status, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+}
+
+#[tokio::test]
+async fn projects_failed_prints_and_usage() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let id = spool["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{id}/weight");
+    for (name, grams) in [("Bracket", -42.5), ("Hinge", -20.0)] {
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &weight,
+            Some(json!({ "kind": "print", "delta_g": grams, "print_name": name })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    let hinge = list[0]["id"].as_str().unwrap().to_string();
+    let bracket = list[1]["id"].as_str().unwrap().to_string();
+    assert_eq!(list[0]["outcome"], "success");
+    assert_eq!(list[0]["project_id"], Value::Null);
+
+    // A project; names are unique per account, ignoring case.
+    let (status, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Shelf", "notes": "  " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    assert_eq!(project["notes"], Value::Null);
+    assert_eq!(project["print_count"], 0);
+    let pid = project["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Shelf" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": " " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Put both prints in it; one failed.
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{bracket}"),
+        Some(json!({ "project_id": pid, "outcome": "success" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["project_name"], "Shelf");
+    let (_, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": pid, "outcome": "failed" })),
+    )
+    .await;
+    assert_eq!(p["outcome"], "failed");
+    // Setting the same again is fine (MySQL calls that no change).
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": pid, "outcome": "failed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Someone else's print, or a project that isn't yours, can't be used.
+    let (status, _) = call(
+        &bob,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": null, "outcome": "success" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, bobs) = call(&bob, Method::GET, "/projects", None).await;
+    let bobs = bobs[0]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": bobs, "outcome": "failed" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The project adds up its prints.
+    let (_, project) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(project["print_count"], 2);
+    assert_eq!(project["failed_count"], 1);
+    assert_eq!(project["grams"], 62.5);
+    // 62.5 g of a 1000 g spool at 19.99.
+    assert_eq!(project["costs"]["USD"], 1.25);
+    let (_, only) = call(
+        &app,
+        Method::GET,
+        &format!("/prints?project_id={pid}"),
+        None,
+    )
+    .await;
+    assert_eq!(only.as_array().unwrap().len(), 2);
+
+    // Usage: totals, this month, by material and brand, failed waste.
+    let (status, usage) = call(&app, Method::GET, "/stats/usage?months=3", None).await;
+    assert_eq!(status, StatusCode::OK, "{usage}");
+    assert_eq!(usage["totals"]["prints"], 2);
+    assert_eq!(usage["totals"]["failed_prints"], 1);
+    assert_eq!(usage["totals"]["grams"], 62.5);
+    assert_eq!(usage["totals"]["failed_grams"], 20.0);
+    assert_eq!(usage["totals"]["failed_costs"]["USD"], 0.4);
+    let months = usage["months"].as_array().unwrap();
+    assert_eq!(months.len(), 3);
+    assert_eq!(months[2]["grams"], 62.5);
+    assert_eq!(months[0]["grams"], 0.0);
+    assert_eq!(usage["by_material"][0]["name"], "PETG");
+    assert_eq!(usage["by_brand"][0]["prints"], 2);
+    assert_eq!(usage["top_projects"][0]["name"], "Shelf");
+    let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
+    assert_eq!(theirs["totals"]["prints"], 0);
+    assert_eq!(theirs["months"].as_array().unwrap().len(), 12);
+
+    // A month is a month on the reader's clock, which the page sends as
+    // minutes ahead of UTC. Half past midnight UTC on the first is this
+    // month in UTC and still last month an hour to the west.
+    use chrono::Datelike;
+    let now = chrono::Utc::now();
+    let first = now
+        .date_naive()
+        .with_day(1)
+        .unwrap()
+        .and_hms_opt(0, 30, 0)
+        .unwrap()
+        .and_utc();
+    pool.run(rollcall::db::q("UPDATE prints SET finished_at = $1").bind(first))
+        .await
+        .unwrap();
+    let (_, utc) = call(&app, Method::GET, "/stats/usage?months=3", None).await;
+    assert_eq!(utc["months"][2]["grams"], 62.5, "{utc}");
+    let (_, same) = call(&app, Method::GET, "/stats/usage?months=3&tz=0", None).await;
+    assert_eq!(same["months"], utc["months"]);
+    let (status, west) = call(&app, Method::GET, "/stats/usage?months=3&tz=-60", None).await;
+    assert_eq!(status, StatusCode::OK, "{west}");
+    // In the first hour of a UTC month, "this month" out west is last month too.
+    let wests_month = (now - chrono::Duration::hours(1)).month();
+    let at = if wests_month == now.month() { 1 } else { 2 };
+    assert_eq!(west["months"][at]["grams"], 62.5, "{west}");
+    assert_eq!(west["totals"]["grams"], 62.5, "{west}");
+    let (_, east) = call(&app, Method::GET, "/stats/usage?months=3&tz=600", None).await;
+    assert_eq!(east["months"][2]["grams"], 62.5, "{east}");
+    for bad in ["841", "-900", "east"] {
+        let uri = format!("/stats/usage?tz={bad}");
+        let (status, body) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+
+    // Renaming and archiving; deleting keeps the prints.
+    let (status, renamed) = call(
+        &app,
+        Method::PUT,
+        &format!("/projects/{pid}"),
+        Some(json!({ "name": "Wall shelf", "archived": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["archived"], true);
+    let (status, _) = call(&bob, Method::DELETE, &format!("/projects/{pid}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&app, Method::DELETE, &format!("/projects/{pid}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert_eq!(list[0]["project_id"], Value::Null);
+    assert_eq!(list[0]["outcome"], "failed");
+}
+
+/// An account with electricity at 0.30 a kWh and a default printer drawing
+/// 200 W. Returns the printer's id.
+async fn with_power(app: &Router) -> String {
+    let (_, mut settings) = call(app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(0.3);
+    let (status, _) = call(app, Method::PUT, "/settings", Some(settings)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, printer) = call(
+        app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C", "is_default": true, "power_w": 200 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{printer}");
+    printer["id"].as_str().unwrap().to_string()
+}
+
+/// A full 1 kg spool at `price`, with a slicer preset `preset` known to be
+/// its filament. Returns the spool.
+async fn priced_spool(app: &Router, color: &str, hex: &str, price: Value, preset: &str) -> Value {
+    let mut body = new_spool(color, hex, 1000.0);
+    body["purchase_price"] = price;
+    let (status, spool) = call(app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    call(
+        app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({ "name": preset, "filament_id": spool["filament_id"] })),
+    )
+    .await;
+    spool
+}
+
+/// What `PUT /api/spools/{id}` takes, from a spool as it is, at `price`.
+fn at_price(spool: &Value, price: Value) -> Value {
+    json!({
+        "filament_id": spool["filament_id"], "status": spool["status"],
+        "initial_weight_g": spool["initial_weight_g"], "tare_weight_g": spool["tare_weight_g"],
+        "currency": "USD", "spool_count": 1, "purchase_price": price
+    })
+}
+
+#[tokio::test]
+async fn past_prints_keep_what_they_cost() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let printer = with_power(&app).await;
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Clock" })),
+    )
+    .await;
+    let pid = project["id"].as_str().unwrap().to_string();
+
+    // 100 g of a 20.00 kilo is 2.00; an hour at 200 W and 0.30 is 0.06.
+    let hour = "; estimated printing time (normal mode) = 1h 0m\n";
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "100")]) + hour;
+    let (status, print) = post_gcode(&app, "Gear.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let id = print["id"].as_str().unwrap().to_string();
+    let slot = &print["slots"][0];
+    assert_eq!(slot["status"], "logged");
+    assert_eq!(slot["cost"], 2.0);
+    assert_eq!(slot["currency"], "USD");
+    assert_eq!(slot["spool"]["cost"], 2.0, "the older field says the same");
+    assert_eq!(slot["filament_id"], red["filament_id"]);
+    assert_eq!(slot["used"]["brand_name"], red["brand_name"]);
+    assert_eq!(slot["used"]["material_code"], "PETG");
+    assert_eq!(slot["used"]["color_name"], "Red");
+    assert_eq!(slot["used"]["color_hex"], red["color_hex"]);
+    assert_eq!(print["power_cost"], 0.06);
+    assert_eq!(print["power_wh"], 200.0);
+    call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success" })),
+    )
+    .await;
+
+    // The price doubles, the rate doubles and the printer draws twice as
+    // much: the print logged before costs what it did.
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{red_id}"),
+        Some(at_price(&red, json!(40))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    assert_eq!(e["purchase_price"], 40.0);
+    let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(0.6);
+    call(&app, Method::PUT, "/settings", Some(settings)).await;
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer}"),
+        Some(json!({ "name": "X1C", "is_default": true, "power_w": 400 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let kept = |p: &Value| {
+        assert_eq!(p["slots"][0]["cost"], 2.0, "{p}");
+        assert_eq!(p["power_cost"], 0.06, "{p}");
+        assert_eq!(p["power_wh"], 200.0, "{p}");
+    };
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    kept(&p);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["costs"]["USD"], 2.0);
+    assert_eq!(usage["totals"]["power_cost"], 0.06);
+    let (_, clock) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(clock["grams"], 100.0);
+    assert_eq!(clock["costs"]["USD"], 2.0);
+    assert_eq!(clock["power_cost"], 0.06);
+    assert_eq!(clock["hours"], 1.0);
+
+    // A print logged now is at today's price, rate and watts.
+    let (_, second) = post_gcode(&app, "Gear-2.gcode", &gcode).await;
+    assert_eq!(second["slots"][0]["cost"], 4.0);
+    assert_eq!(second["power_cost"], 0.24);
+    let second_id = second["id"].as_str().unwrap().to_string();
+
+    // Undo empties what the slot kept; logged again it is at today's price.
+    let (status, undone) = call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{undone}");
+    let slot = &undone["slots"][0];
+    assert_eq!(slot["status"], "pending");
+    for field in ["cost", "currency", "filament_id", "used"] {
+        assert_eq!(slot[field], Value::Null, "{field}");
+    }
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(
+        usage["totals"]["costs"]["USD"], 4.0,
+        "only the second print's"
+    );
+    // Its electricity stays: the print still ran.
+    assert_eq!(undone["power_cost"], 0.06);
+    let (status, again) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/1"),
+        Some(json!({ "spool_id": red_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["slots"][0]["cost"], 4.0);
+
+    // A longer time takes more energy, at the watts and rate the print was
+    // priced at (200 W and 0.30), not today's.
+    let (_, longer) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success", "duration_s": 7200 })),
+    )
+    .await;
+    assert_eq!(longer["power_wh"], 400.0);
+    assert_eq!(longer["power_cost"], 0.12);
+
+    // The spool is deleted, then its filament: the prints still say what
+    // they used and what it cost, and the stats still count it as PETG.
+    let (status, _) = call(&app, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{second_id}"), None).await;
+    let slot = &p["slots"][0];
+    assert_eq!(slot["status"], "logged");
+    assert_eq!(slot["spool"], Value::Null);
+    assert_eq!(slot["spool_id"], Value::Null);
+    assert_eq!(slot["cost"], 4.0);
+    assert_eq!(slot["used"]["color_name"], "Red");
+    assert_eq!(slot["filament_id"], red["filament_id"]);
+    let _ = pool
+        .run(rollcall::db::q("DELETE FROM slicer_profiles"))
+        .await;
+    pool.run(
+        rollcall::db::q("DELETE FROM filaments WHERE id = $1")
+            .bind(uuid::Uuid::parse_str(red["filament_id"].as_str().unwrap()).unwrap()),
+    )
+    .await
+    .unwrap();
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{second_id}"), None).await;
+    assert_eq!(p["slots"][0]["used"]["brand_name"], red["brand_name"]);
+    assert_eq!(p["slots"][0]["cost"], 4.0);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["grams"], 200.0);
+    assert_eq!(usage["totals"]["costs"]["USD"], 8.0);
+    assert_eq!(usage["by_material"][0]["name"], "PETG");
+    assert_eq!(usage["by_material"][0]["costs"]["USD"], 8.0);
+    assert_eq!(usage["by_brand"][0]["name"], red["brand_name"]);
+    assert_eq!(usage["totals"]["power_cost"], 0.36, "0.12 and 0.24");
+    let (_, clock) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(clock["costs"]["USD"], 4.0);
+    let (_, all) = call(&app, Method::GET, "/projects", None).await;
+    assert_eq!(all[0]["costs"]["USD"], 4.0);
+    assert_eq!(all[0]["power_cost"], 0.12);
+}
+
+#[tokio::test]
+async fn a_price_or_rate_entered_later_fills_what_had_none() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // No rate, no watts and no price yet.
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Mini", "is_default": true })),
+    )
+    .await;
+    let spool = priced_spool(&app, "Scarlet", "#ff0000", Value::Null, "Scarlet PETG").await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let gcode =
+        orca_gcode(&[("Scarlet PETG", "50")]) + "; estimated printing time (normal mode) = 2h 0m\n";
+    let (_, print) = post_gcode(&app, "Hook.gcode", &gcode).await;
+    let id = print["id"].as_str().unwrap().to_string();
+    assert_eq!(print["slots"][0]["cost"], Value::Null);
+    assert_eq!(print["slots"][0]["used"]["color_name"], "Scarlet");
+    assert_eq!(print["power_cost"], Value::Null);
+    assert_eq!(print["power_wh"], Value::Null);
+
+    // The price is entered: the print gets its cost. Changed afterwards,
+    // the cost stays.
+    let edit = |price: Value| {
+        at_price(
+            &json!({ "filament_id": spool["filament_id"], "status": "active",
+                     "initial_weight_g": 1000, "tare_weight_g": 250 }),
+            price,
+        )
+    };
+    let uri = format!("/spools/{spool_id}");
+    let (status, e) = call(&app, Method::PUT, &uri, Some(edit(json!(30)))).await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], 1.5);
+    assert_eq!(p["slots"][0]["currency"], "USD");
+    call(&app, Method::PUT, &uri, Some(edit(json!(60)))).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], 1.5);
+
+    // The printer's watts, then the rate: priced once both are known, and
+    // not again when they change.
+    let pid = printer["id"].as_str().unwrap();
+    let watts = |w: i64| json!({ "name": "Mini", "is_default": true, "power_w": w });
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}"),
+        Some(watts(100)),
+    )
+    .await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_wh"], 200.0);
+    assert_eq!(p["power_cost"], Value::Null);
+    let rate = |r: f64| {
+        let app = app.clone();
+        async move {
+            let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+            settings["electricity_rate"] = json!(r);
+            call(&app, Method::PUT, "/settings", Some(settings)).await;
+        }
+    };
+    rate(0.5).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_cost"], 0.1);
+    rate(5.0).await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}"),
+        Some(watts(1000)),
+    )
+    .await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_cost"], 0.1);
+    assert_eq!(p["power_wh"], 200.0);
+}
+
+#[tokio::test]
+async fn older_history_gets_its_costs_once() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    with_power(&app).await;
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{red_id}/weight");
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "100")])
+        + "; estimated printing time (normal mode) = 1h 0m\n";
+    let (_, print) = post_gcode(&app, "Gear.gcode", &gcode).await;
+    let id = print["id"].as_str().unwrap().to_string();
+    // A print that was undone and logged again leaves an "Undo print"
+    // correction in the weight history: that isn't other use.
+    call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/1"),
+        Some(json!({ "spool_id": red_id })),
+    )
+    .await;
+    // And a quick deduct, which is.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "quick_adjust", "delta_g": -30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // As a database from before these were kept: nothing written down.
+    let forget = async || {
+        for sql in [
+            "UPDATE print_slots SET filament_id = NULL, brand_name = NULL, material_code = NULL, \
+             color_name = NULL, spool_color_hex = NULL, cost = NULL, currency = NULL",
+            "UPDATE prints SET power_w = NULL, power_rate = NULL, power_wh = NULL, \
+             power_cost = NULL, power_currency = NULL",
+            "DELETE FROM other_use",
+        ] {
+            pool.run(rollcall::db::q(sql)).await.unwrap();
+        }
+    };
+    forget().await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], Value::Null);
+    assert_eq!(p["power_cost"], Value::Null);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["other_grams"], 0.0);
+    assert_eq!(usage["by_material"][0]["name"], "Unknown");
+
+    // Starting up fills them from what is there today.
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    let filled = async || {
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+        assert_eq!(p["slots"][0]["cost"], 2.0, "{p}");
+        assert_eq!(p["slots"][0]["used"]["color_name"], "Red");
+        assert_eq!(p["slots"][0]["filament_id"], red["filament_id"]);
+        assert_eq!(p["power_cost"], 0.06);
+        assert_eq!(p["power_wh"], 200.0);
+        let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+        assert_eq!(usage["totals"]["grams"], 100.0);
+        assert_eq!(usage["totals"]["costs"]["USD"], 2.0);
+        assert_eq!(
+            usage["totals"]["other_grams"], 30.0,
+            "the quick deduct, once"
+        );
+        assert_eq!(usage["totals"]["other_costs"]["USD"], 0.6);
+        assert_eq!(usage["by_material"][0]["name"], "PETG");
+        let rows: i64 = pool
+            .scalar(rollcall::db::q("SELECT count(*) FROM other_use"))
+            .await
+            .unwrap();
+        assert_eq!(rows, 1);
+    };
+    filled().await;
+
+    // Starting up again, after prices changed, changes nothing.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{red_id}"),
+        Some(at_price(
+            &json!({ "filament_id": red["filament_id"], "status": "active",
+                     "initial_weight_g": 1000, "tare_weight_g": 250 }),
+            json!(99),
+        )),
+    )
+    .await;
+    let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(9);
+    call(&app, Method::PUT, "/settings", Some(settings)).await;
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    filled().await;
+}
+
+#[tokio::test]
+async fn weigh_ins_and_deducts_count_as_other_use() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // 1 kg at 20.00 on a 250 g spool.
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{red_id}/weight");
+    let other = async || {
+        let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+        usage
+    };
+    let adjust = async |body: Value| {
+        let (status, change) = call(&app, Method::POST, &weight, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{change}");
+        change
+    };
+
+    // A logged print takes 100 g. Weighed right after, the scale says 10 g
+    // less than Rollcall thought: other use is those 10 g, not 110.
+    let (_, print) = post_gcode(
+        &app,
+        "Gear.gcode",
+        &orca_gcode(&[("Red PETG (Rollcall)", "100")]),
+    )
+    .await;
+    assert_eq!(print["slots"][0]["status"], "logged");
+    adjust(json!({ "kind": "weigh_in", "gross_reading_g": 1140 })).await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["grams"], 100.0);
+    assert_eq!(usage["totals"]["other_grams"], 10.0);
+    assert_eq!(usage["totals"]["other_costs"]["USD"], 0.2);
+    assert_eq!(usage["totals"]["prints"], 1);
+
+    // A quick deduct and "set remaining" count too.
+    let deduct = adjust(json!({ "kind": "quick_adjust", "delta_g": -50 })).await;
+    adjust(json!({ "kind": "correction", "delta_g": -40, "note": "Set on the spool page" })).await;
+    assert_eq!(other().await["totals"]["other_grams"], 100.0);
+    // Undoing the quick deduct takes it back out.
+    adjust(json!({
+        "kind": "correction", "delta_g": 50, "note": "Undo event",
+        "undoes": deduct["event"]["id"]
+    }))
+    .await;
+    assert_eq!(other().await["totals"]["other_grams"], 50.0);
+    // A scale's reading, through its own address: 20 g less again.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": red_id, "weight_g": 1080 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["spool"]["remaining_weight_g"], 830.0);
+    let usage = other().await;
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+    assert_eq!(usage["totals"]["other_costs"]["USD"], 1.4);
+    // Its own share, by month, material and brand, next to the print's.
+    let month = usage["months"].as_array().unwrap().last().unwrap();
+    assert_eq!(month["grams"], 100.0);
+    assert_eq!(month["other_grams"], 70.0);
+    let petg = &usage["by_material"][0];
+    assert_eq!(petg["name"], "PETG");
+    assert_eq!(petg["grams"], 100.0);
+    assert_eq!(petg["other_grams"], 70.0);
+    assert_eq!(petg["prints"], 1);
+    assert_eq!(usage["by_brand"][0]["other_grams"], 70.0);
+    assert_eq!(usage["by_printer"][0]["other_grams"], 0.0);
+
+    // Undoing the print gives its 100 g back: that is the print's, and
+    // other use is as it was.
+    let id = print["id"].as_str().unwrap();
+    call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["grams"], 0.0);
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+
+    // A second spool weighed in heavier than Rollcall thought: no use, and
+    // it takes nothing away from the first spool's.
+    let blue = priced_spool(&app, "Blue", "#0000ff", json!(20), "Blue PETG").await;
+    let blue_id = blue["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue_id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue_id}/weight"),
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 1270 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(other().await["totals"]["other_grams"], 70.0);
+
+    // Deleting the spool keeps what it used in the stats.
+    call(&app, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+    assert_eq!(usage["by_material"][0]["other_grams"], 70.0);
+
+    // Someone else sees none of it.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
+    assert_eq!(theirs["totals"]["other_grams"], 0.0);
+}

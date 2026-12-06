@@ -2,11 +2,15 @@
 //! an AI assistant can look at your inventory: spools, prints, usage and
 //! printers. Changing anything (logging a print, setting what's left,
 //! picking a print's spool) needs **Allow changes** in Settings, which is
-//! off until you turn it on. It signs in like the API, with a token.
+//! off until you turn it on. It signs in like the API, with a token, and
+//! does no more than the token may: a `read` token's assistant, or a
+//! view-only account's, is never offered the tools that change things and
+//! is refused if it calls one, whatever the setting says.
 
+use crate::openapi::area;
 use crate::{
     AppState,
-    auth::CurrentUser,
+    auth::{CurrentUser, Rights},
     error::{AppError, AppResult},
     events::{Change, audience},
     models::{
@@ -16,23 +20,31 @@ use crate::{
     repo::{lookups, prints, scale, settings, spools, stats},
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 use uuid::Uuid;
 
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/mcp", post(handle).get(no_stream).delete(no_stream))
-        .route("/mcp/settings", get(show_settings).put(save_settings))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "MCP",
+        OpenApiRouter::default()
+            // No server-sent stream, so GET and DELETE only say so (405).
+            // They do nothing worth describing; `handle` is the server.
+            .routes(routes!(handle).map(|r| r.get(no_stream).delete(no_stream)))
+            .routes(routes!(show_settings, save_settings)),
+    )
 }
 
 /// No server-sent stream: every answer comes back on its POST.
@@ -40,12 +52,18 @@ async fn no_stream() -> StatusCode {
     StatusCode::METHOD_NOT_ALLOWED
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, utoipa::ToSchema)]
 pub struct McpSettings {
     /// Assistants may change things, not just look.
     pub write: bool,
 }
 
+#[utoipa::path(
+    get,
+    path = "/mcp/settings",
+    summary = "Your MCP server settings",
+    responses((status = 200, body = McpSettings)),
+)]
 async fn show_settings(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -55,6 +73,12 @@ async fn show_settings(
     }))
 }
 
+#[utoipa::path(
+    put,
+    path = "/mcp/settings",
+    summary = "Change your MCP server settings",
+    responses((status = 200, body = McpSettings)),
+)]
 async fn save_settings(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -82,9 +106,22 @@ fn fail(id: Value, code: i32, message: &str) -> Response {
         .into_response()
 }
 
+#[utoipa::path(
+    post,
+    path = "/mcp",
+    summary = "The MCP server, for AI assistants",
+    description = "Every MCP call is a POST, so a `read` token and a view-only account get through here too; the tools that change something refuse them.",
+    request_body(content = Object, description = "A JSON-RPC 2.0 request or notification, as the Model Context Protocol defines it."),
+    responses(
+        (status = 200, description = "The JSON-RPC answer.", body = Object),
+        (status = 202, description = "A notification was taken; there is nothing to answer."),
+    ),
+    security(("session" = ["read"]), ("token" = ["read"])),
+)]
 async fn handle(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
+    rights: Rights,
     _headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
@@ -118,13 +155,17 @@ async fn handle(
         }
         "ping" => reply(id, json!({})),
         "tools/list" => {
-            let write = settings::mcp_write(&s.pool, me.id).await.unwrap_or(false);
+            // The tools that change things are listed only when this
+            // request could use them: a view-only account or a read-only
+            // token never can, whatever the setting says.
+            let write =
+                rights.can_write() && settings::mcp_write(&s.pool, me.id).await.unwrap_or(false);
             reply(id, json!({ "tools": tools(write) }))
         }
         "tools/call" => {
             let name = req.params["name"].as_str().unwrap_or("").to_string();
             let args = req.params.get("arguments").cloned().unwrap_or(json!({}));
-            let result = call(&s, me.id, &name, &args).await;
+            let result = call(&s, me.id, rights, &name, &args).await;
             match result {
                 Ok(v) => reply(
                     id,
@@ -182,9 +223,10 @@ fn tools(write: bool) -> Vec<Value> {
             "Search spools",
             "Find spools in the inventory. With no arguments, lists every spool that isn't empty.",
             json!({
-                "query": { "type": "string", "description": "Words to match in brand, product, color, label code or notes" },
-                "material": { "type": "string", "description": "Material family, like PLA or PETG" },
+                "query": { "type": "string", "description": "Words to match, all of them, in brand, material, color, product, label code, lot number, notes or location" },
+                "material": { "type": "string", "description": "Material family, like PLA or PETG (PETG also finds PCTG and PET-CF). Installs add their own materials, so any code in use works" },
                 "color": { "type": "string", "description": "Part of a color name" },
+                "finish": { "type": "string", "enum": ["matte", "glossy", "silk", "translucent", "sparkle", "glow", "marble", "wood", "carbon"], "description": "How the filament looks printed" },
                 "status": { "type": "string", "enum": ["sealed", "active", "drying", "empty", "archived"] },
                 "low_stock": { "type": "boolean", "description": "Only spools under the low-stock weight" },
                 "needs_drying": { "type": "boolean", "description": "Only open spools due for drying" },
@@ -196,7 +238,7 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "get_spool",
             "Get a spool",
-            "One spool in full: filament, temperatures, weights, location, purchase, and its latest weight changes.",
+            "One spool in full: filament (material, finish, every color of a multi-color one), temperatures, weights, location, purchase, and its latest weight changes.",
             json!({ "spool": spool }),
             &["spool"],
             true,
@@ -212,8 +254,11 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "usage_stats",
             "Filament usage",
-            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste.",
-            json!({ "months": { "type": "integer", "minimum": 1, "maximum": 120, "default": 12 } }),
+            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste. Costs are what each print cost when it was logged. other_grams and other_costs are filament that left spools without a logged print (weigh-ins, quick deducts, new remaining weights), counted apart from grams and costs. Months are UTC months unless utc_offset_minutes says where the person's clock is.",
+            json!({
+                "months": { "type": "integer", "minimum": 1, "maximum": 120, "default": 12 },
+                "utc_offset_minutes": { "type": "integer", "minimum": -840, "maximum": 840, "default": 0, "description": "Minutes the person's clock is ahead of UTC (behind is negative), so months start at their midnight" }
+            }),
             &[],
             true,
         ),
@@ -231,7 +276,7 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "list_printers",
             "List printers",
-            "Printers, whether each is connected and printing, and the spool in each of its filament slots.",
+            "Printers, whether each is connected and printing, what a printer reports as wrong with it (faults), the nozzles of a printer with more than one tool (extra_nozzles), and the spool in each of its filament slots, with the slot's name (like \"AMS 2 · slot 3\") and the percent the AMS says is left where the printer reports them.",
             json!({}),
             &[],
             true,
@@ -239,7 +284,15 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "list_locations",
             "List locations",
-            "Where spools are kept: dry boxes, shelves, AMS units and so on.",
+            "Where spools are kept: dry boxes, shelves, AMS units and so on, with the newest humidity reading of the ones that have a hygrometer.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "reorder_list",
+            "What to reorder",
+            "The shopping list: filaments with fewer spools left than the person keeps, and filaments that run out soon at the pace they are used (grams a day from the last 30 and 90 days), each with the reason. Also how many days every filament and material in use will last.",
             json!({}),
             &[],
             true,
@@ -249,7 +302,7 @@ fn tools(write: bool) -> Vec<Value> {
         out.push(tool(
             "log_print",
             "Log a print",
-            "Takes the grams a print used from a spool, and lists it with the prints.",
+            "Takes the grams a print used from a spool, and lists it with the prints. More than the spool has left uses it up (it shows as empty); more than the spool ever held is refused as a slip.",
             json!({
                 "spool": spool,
                 "grams": { "type": "number", "exclusiveMinimum": 0 },
@@ -296,6 +349,8 @@ fn brief(s: &SpoolView) -> Value {
         "material": s.material_code,
         "color": s.color_name,
         "color_hex": s.color_hex,
+        "color_hexes": s.color_hexes,
+        "finish": s.finish.map(|f| f.as_str()),
         "status": s.status.as_str(),
         "remaining_g": s.remaining_weight_g,
         "remaining_pct": s.remaining_pct,
@@ -340,8 +395,19 @@ async fn announce(s: &AppState, me: Uuid, topic: &str) {
     }
 }
 
-async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value, Problem> {
+async fn call(
+    s: &AppState,
+    me: Uuid,
+    rights: Rights,
+    name: &str,
+    args: &Value,
+) -> Result<Value, Problem> {
     let writes = ["log_print", "set_remaining", "pick_print_spool"];
+    // Every MCP call is a POST, so the check on reading and writing that
+    // other requests get by their method is made here, by the tool.
+    if writes.contains(&name) && !rights.can_write() {
+        return Err(rights.refusal().into());
+    }
     if writes.contains(&name) && !settings::mcp_write(&s.pool, me).await? {
         return Err(Problem::Tool(
             "Changes are off for AI assistants. The account can allow them under Settings › AI assistants.".into(),
@@ -358,6 +424,16 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                 q: text_arg(args, "query").map(Into::into),
                 material_family: text_arg(args, "material").map(str::to_uppercase),
                 color: text_arg(args, "color").map(Into::into),
+                finish: text_arg(args, "finish")
+                    .map(|v| v.parse::<crate::models::Finish>())
+                    .transpose()
+                    .map_err(|_| {
+                        Problem::Tool(
+                            "finish is one of: matte, glossy, silk, translucent, sparkle, glow, \
+                             marble, wood, carbon"
+                                .into(),
+                        )
+                    })?,
                 low_stock: args["low_stock"].as_bool().unwrap_or(false),
                 include_empty: args["include_empty"].as_bool().unwrap_or(false)
                     || matches!(status, Some(SpoolStatus::Empty | SpoolStatus::Archived)),
@@ -402,7 +478,14 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
         }
         "usage_stats" => {
             let months = args["months"].as_u64().unwrap_or(12).clamp(1, 120) as u32;
-            serde_json::to_value(stats::usage(pool, me, months).await?).unwrap_or_default()
+            let tz = args["utc_offset_minutes"]
+                .as_i64()
+                .map_or(Some(0), |m| i32::try_from(m).ok())
+                .and_then(|m| stats::clock(m).ok())
+                .ok_or_else(|| {
+                    Problem::Tool("utc_offset_minutes must be from -840 to 840".into())
+                })?;
+            serde_json::to_value(stats::usage(pool, me, months, tz).await?).unwrap_or_default()
         }
         "list_prints" => {
             let list = prints::list(
@@ -420,27 +503,53 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
         }
         "list_printers" => {
             let printers = settings::list_printers(pool, me).await?;
+            // One read each for the connections, the slots and the spools
+            // in them, however many printers there are.
+            let connected: std::collections::HashSet<Uuid> =
+                crate::repo::connections::list(pool, me)
+                    .await?
+                    .into_iter()
+                    .map(|c| c.printer_id)
+                    .collect();
+            let mut slots = crate::repo::connections::all_slots(pool, me).await?;
+            let ids: Vec<Uuid> = slots.values().flatten().map(|sl| sl.spool_id).collect();
+            let held: std::collections::HashMap<Uuid, _> = spools::get_spools(pool, me, &ids)
+                .await?
+                .into_iter()
+                .map(|sp| (sp.id, sp))
+                .collect();
             let mut out = Vec::new();
             for p in printers {
-                let conn = crate::repo::connections::get(pool, p.id).await?;
-                let (live, slots) = match &conn {
-                    Some(_) => (
+                let (live, slots) = if connected.contains(&p.id) {
+                    (
                         Some(s.printers.live(p.id).await),
-                        crate::repo::connections::slots(pool, p.id).await?,
-                    ),
-                    None => (None, Vec::new()),
+                        slots.remove(&p.id).unwrap_or_default(),
+                    )
+                } else {
+                    (None, Vec::new())
                 };
-                let mut loaded = Vec::new();
-                for sl in slots {
-                    let spool = spools::get_spool(pool, me, sl.spool_id).await.ok();
-                    loaded.push(json!({ "slot": sl.slot, "spool": spool.as_ref().map(brief) }));
-                }
+                let loaded: Vec<Value> = slots
+                    .iter()
+                    .map(|sl| {
+                        let tray = live
+                            .as_ref()
+                            .and_then(|l| l.trays.iter().find(|t| t.slot == sl.slot));
+                        json!({
+                            "slot": sl.slot,
+                            "label": tray.map(|t| t.label.clone()),
+                            "remain_pct": tray.and_then(|t| t.remain_pct),
+                            "spool": held.get(&sl.spool_id).map(brief),
+                        })
+                    })
+                    .collect();
                 out.push(json!({
                     "id": p.id,
                     "name": p.name,
                     "model": p.model,
                     "nozzle_diameter_mm": p.nozzle_diameter_mm,
                     "hardened_nozzle": p.hardened_nozzle,
+                    "extra_nozzles": p.extra_nozzles,
+                    "faults": live.as_ref().map(|l| l.faults.clone()).unwrap_or_default(),
                     "connected": live.as_ref().map(|l| l.state),
                     "print_state": live.as_ref().and_then(|l| l.print_state.clone()),
                     "job": live.as_ref().and_then(|l| l.job.clone()),
@@ -451,7 +560,19 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
             json!({ "printers": out })
         }
         "list_locations" => {
-            json!({ "locations": lookups::list_locations(pool, me).await? })
+            json!({
+                "locations": lookups::list_locations(pool, me).await?,
+                "humidity": crate::repo::humidity::by_location(pool, me).await?,
+            })
+        }
+        "reorder_list" => {
+            let outlook = crate::repo::reorder::outlook(pool, me).await?;
+            json!({
+                "to_reorder": crate::repo::reorder::list(pool, me).await?,
+                "warn_days_ahead": outlook.days_ahead,
+                "filaments_in_use": outlook.filaments,
+                "materials_in_use": outlook.materials,
+            })
         }
         "log_print" => {
             let id = spool_arg(s, me, args).await?;
@@ -470,6 +591,8 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     print_name: text_arg(args, "name").map(Into::into),
                     note: Some("From an AI assistant".into()),
                     undoes: None,
+                    allow_empty: None,
+                    measured: Default::default(),
                 },
             )
             .await?;
@@ -501,6 +624,8 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                             .collect(),
                     ),
                     undoes: None,
+                    allow_empty: None,
+                    measured: Default::default(),
                 },
             )
             .await?;
@@ -526,6 +651,7 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     skip: false,
                     remember: Some(true),
                     grams: None,
+                    allow_empty: None,
                 },
             )
             .await?;

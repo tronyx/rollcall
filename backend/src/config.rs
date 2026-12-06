@@ -16,6 +16,9 @@ pub struct Config {
     pub library_dir: PathBuf,
     /// Extra allowed CORS origin, e.g. the Vite dev server.
     pub cors_origin: Option<String>,
+    /// The reverse proxies whose `X-Forwarded-*` headers are believed
+    /// (`TRUSTED_PROXIES`). None unless set.
+    pub trusted_proxies: crate::site::TrustedProxies,
     /// The path Rollcall is served under behind a reverse proxy, like
     /// `/rollcall`. Empty when it's served at the root.
     pub base_path: String,
@@ -126,8 +129,7 @@ impl Config {
         let defaults = ScraperConfig::default();
         let scraper = ScraperConfig {
             user_agent: var("SCRAPER_USER_AGENT")?.unwrap_or(defaults.user_agent),
-            timeout: var("SCRAPER_TIMEOUT_SECS")?
-                .and_then(|v| v.parse().ok())
+            timeout: number("SCRAPER_TIMEOUT_SECS", var("SCRAPER_TIMEOUT_SECS")?)
                 .map(Duration::from_secs)
                 .unwrap_or(defaults.timeout),
             max_body_bytes: defaults.max_body_bytes,
@@ -157,6 +159,9 @@ impl Config {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("library")),
             cors_origin: var("CORS_ORIGIN")?,
+            trusted_proxies: crate::site::TrustedProxies::parse(
+                var("TRUSTED_PROXIES")?.as_deref(),
+            )?,
             base_path: base_path(var("BASE_PATH")?.as_deref().unwrap_or(""))?,
             public_url: var("PUBLIC_URL")?
                 .map(|u| u.trim().trim_end_matches('/').to_string())
@@ -186,6 +191,21 @@ impl Config {
             },
         })
     }
+}
+
+/// A setting that is a number. One that isn't is left at its default, and
+/// the log says so: a typo shouldn't pass for the value that was meant.
+fn number<T: std::str::FromStr>(name: &str, value: Option<String>) -> Option<T> {
+    let value = value?;
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let parsed = value.parse().ok();
+    if parsed.is_none() {
+        tracing::warn!("{name}={value:?} isn't a number Rollcall can use; using the default");
+    }
+    parsed
 }
 
 /// An environment variable, or the contents of the file that `NAME_FILE`
@@ -250,6 +270,18 @@ fn env_flag(name: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_that_are_not_numbers_fall_back() {
+        assert_eq!(number::<u64>("X", Some("30".into())), Some(30));
+        assert_eq!(number::<u64>("X", Some(" 30\n".into())), Some(30));
+        // Left out or left empty is the default, quietly; a typo is too,
+        // with a warning in the log.
+        assert_eq!(number::<u64>("X", None), None);
+        assert_eq!(number::<u64>("X", Some("  ".into())), None);
+        assert_eq!(number::<u64>("X", Some("30s".into())), None);
+        assert_eq!(number::<u64>("X", Some("-1".into())), None);
+    }
 
     #[test]
     fn catalog_urls_are_read() {

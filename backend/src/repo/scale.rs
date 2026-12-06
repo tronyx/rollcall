@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// What the scale sends.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct ScaleReading {
     /// The scale's reading, spool and all, in grams.
     pub weight_g: Decimal,
@@ -24,7 +24,7 @@ pub struct ScaleReading {
     pub tag_uid: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct ScaleResult {
     pub spool: SpoolView,
     /// False when the reading was within a gram of what Rollcall had, so
@@ -161,6 +161,8 @@ pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResul
             print_name: None,
             note: Some("From the scale".into()),
             undoes: None,
+            allow_empty: None,
+            measured: Default::default(),
         },
     )
     .await?;

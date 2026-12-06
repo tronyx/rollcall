@@ -4,14 +4,18 @@ use super::{lookups, spools};
 use crate::{
     db::Db,
     error::{AppError, AppResult},
+    materials,
     models::{
-        Access, AcquisitionKind, CreateSpool, LocationKind, MAX_SPOOL_COUNT, NewFilament,
-        NewLocation, SpoolFilter, SpoolStatus, normalize_hex,
+        Access, AcquisitionKind, CreateSpool, Finish, MAX_COLORS, MAX_SPOOL_COUNT, MultiColor,
+        NewFilament, SpoolFilter, SpoolStatus, normalize_hex,
     },
 };
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
-use std::{collections::HashMap, str::FromStr};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    str::FromStr,
+};
 use uuid::Uuid;
 
 /// The columns, in order. An import needs `brand`, `material`, `color` and
@@ -40,12 +44,45 @@ pub const COLUMNS: &[&str] = &[
     "discount_note",
     "lot_number",
     "notes",
+    "finish",
+    "color_hexes",
+    "multi_color",
 ];
 
 const REQUIRED: &[&str] = &["brand", "material", "color", "initial_weight_g"];
 
 /// The most rows one import takes.
 pub const MAX_ROWS: usize = 5000;
+
+/// Whether a spreadsheet would run a cell as a formula: text that starts
+/// with `=`, `+`, `-` or `@`, or with a tab or carriage return before one.
+/// Apostrophes in front don't count, so text that is already guarded is
+/// guarded once more and comes back as it was.
+fn reads_as_formula(cell: &str) -> bool {
+    cell.trim_start_matches('\'')
+        .starts_with(['=', '+', '-', '@', '\t', '\r'])
+}
+
+/// A text cell for a CSV export. Brand names, notes and the like can come
+/// from a product page or another account, and a spreadsheet runs a cell
+/// starting with `=`, `+`, `-` or `@` as a formula. Those get a `'` in
+/// front, which spreadsheets show as plain text. Numbers Rollcall writes
+/// itself don't go through here.
+pub(crate) fn guard(cell: &str) -> String {
+    if reads_as_formula(cell) {
+        format!("'{cell}")
+    } else {
+        cell.to_string()
+    }
+}
+
+/// A text cell from an import, without the `'` that [`guard`] put there.
+fn unguard(cell: &str) -> &str {
+    match cell.strip_prefix('\'') {
+        Some(rest) if reads_as_formula(rest) => rest,
+        _ => cell,
+    }
+}
 
 /// Your own spools (not ones shared with you), all statuses, as CSV.
 pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
@@ -57,15 +94,17 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
     let mut w = csv::Writer::from_writer(Vec::new());
     let csv_err = |e: csv::Error| AppError::Internal(e.into());
     w.write_record(COLUMNS).map_err(csv_err)?;
-    let opt = |v: &Option<String>| v.clone().unwrap_or_default();
+    // Text goes through `guard`; numbers, dates and Rollcall's own words
+    // (statuses, true/false) are written as they are.
+    let opt = |v: &Option<String>| v.as_deref().map(guard).unwrap_or_default();
     let dec = |v: Option<Decimal>| v.map(|d| d.normalize().to_string()).unwrap_or_default();
     for s in list.iter().filter(|s| s.access == Access::Owner.as_str()) {
         w.write_record([
             opt(&s.label_code),
-            s.brand_name.clone(),
-            s.material_code.clone(),
+            guard(&s.brand_name),
+            guard(&s.material_code),
             opt(&s.product_name),
-            s.color_name.clone(),
+            guard(&s.color_name),
             opt(&s.color_hex),
             s.diameter_mm.normalize().to_string(),
             s.status.as_str().to_string(),
@@ -76,7 +115,7 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
             dec(s.tare_weight_g),
             s.is_refill.to_string(),
             dec(s.purchase_price),
-            s.currency.clone(),
+            guard(&s.currency),
             s.purchase_date.map(|d| d.to_string()).unwrap_or_default(),
             opt(&s.vendor),
             s.acquisition.as_str().to_string(),
@@ -84,6 +123,16 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<String> {
             opt(&s.discount_note),
             opt(&s.lot_number),
             opt(&s.notes),
+            s.finish.map(|f| f.as_str().to_string()).unwrap_or_default(),
+            // Every color of a filament with several; one color is in color_hex.
+            if s.color_hexes.len() > 1 {
+                s.color_hexes.join(" ")
+            } else {
+                String::new()
+            },
+            s.multi_color
+                .map(|m| m.as_str().to_string())
+                .unwrap_or_default(),
         ])
         .map_err(csv_err)?;
     }
@@ -99,9 +148,11 @@ struct Row {
     location: Option<String>,
 }
 
-/// Adds a spool for each row. Every row is checked first, and if any has a
-/// problem, nothing is added and the error lists the problems by line.
-/// Locations named in the file that you don't have are created.
+/// Adds a spool for each row, all of them or none. Every row is checked
+/// first, and if any has a problem, nothing is added and the error lists
+/// the problems by line. Then the spools, and the locations named in the
+/// file that you don't have, are added in one transaction: if the database
+/// refuses a row after all, the rows before it are undone with it.
 pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut reader = csv::ReaderBuilder::new()
@@ -138,11 +189,7 @@ pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
         )));
     }
 
-    let materials: Vec<String> = lookups::list_materials(pool)
-        .await?
-        .into_iter()
-        .map(|m| m.code)
-        .collect();
+    let known_materials = lookups::material_codes(pool).await?;
 
     let mut rows = Vec::new();
     let mut problems = Vec::new();
@@ -170,21 +217,25 @@ pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
         if cells.is_empty() {
             continue;
         }
-        match read_row(&cells, &materials) {
-            Ok(row) => rows.push(row),
+        match read_row(&cells, &known_materials) {
+            Ok(row) => rows.push((line, row)),
             Err(e) => problems.push(format!("Line {line}: {e}")),
         }
     }
-    if !problems.is_empty() {
-        let more = problems.len().saturating_sub(10);
-        let mut msg = format!(
-            "nothing was added. {}",
-            problems[..problems.len().min(10)].join("; ")
-        );
-        if more > 0 {
-            msg.push_str(&format!("; and {more} more"));
+    // A label code is on one spool: not on two rows of the file.
+    let mut labels: HashMap<String, usize> = HashMap::new();
+    for (line, row) in &rows {
+        if let Some(code) = &row.spool.label_code
+            && let Some(first) = labels.insert(code.to_lowercase(), *line)
+        {
+            problems.push(format!(
+                "Line {line}: label_code {code} is also on line {first}"
+            ));
+            labels.insert(code.to_lowercase(), first);
         }
-        return Err(AppError::BadRequest(msg));
+    }
+    if !problems.is_empty() {
+        return Err(nothing_added(&problems));
     }
     if rows.is_empty() {
         return Err(AppError::BadRequest("the file has no spools".into()));
@@ -197,48 +248,114 @@ pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
     for l in known.into_iter().filter(|l| l.access != Access::View) {
         locations.entry(l.name.to_lowercase()).or_insert(l.id);
     }
-    for row in &rows {
-        if let Some(name) = &row.location
-            && !locations.contains_key(&name.to_lowercase())
-        {
-            let created = lookups::create_location(
-                pool,
-                me,
-                NewLocation {
-                    name: name.clone(),
-                    kind: LocationKind::Other,
-                    description: None,
-                    sort_order: 0,
-                    parent_id: None,
-                    capacity: None,
-                },
-            )
-            .await?;
-            locations.insert(name.to_lowercase(), created.id);
-        }
-    }
-
-    let mut added = 0;
-    for (n, mut row) in rows.into_iter().enumerate() {
-        row.spool.location_id = row
+    // Whose inventory each of those is: a spool added to a location shared
+    // with you belongs to the location's owner.
+    let mut owners: HashMap<Uuid, Uuid> = HashMap::new();
+    for (_, row) in &rows {
+        if let Some(id) = row
             .location
             .as_ref()
-            .and_then(|name| locations.get(&name.to_lowercase()).copied());
-        spools::create_spool(pool, me, row.spool)
-            .await
-            .map_err(|e| {
-                AppError::BadRequest(format!(
-                    "added {added} spools, then row {} failed: {e}",
-                    n + 1
-                ))
-            })?;
-        added += 1;
+            .and_then(|name| locations.get(&name.to_lowercase()))
+            && !owners.contains_key(id)
+        {
+            let owner = lookups::editable_location_owner(pool, me, *id).await?;
+            owners.insert(*id, owner);
+        }
     }
-    Ok(added)
+    // Label codes already on a spool, which the database would refuse.
+    let mut used: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (line, row) in &rows {
+        let Some(code) = &row.spool.label_code else {
+            continue;
+        };
+        let owner = row
+            .location
+            .as_ref()
+            .and_then(|name| locations.get(&name.to_lowercase()))
+            .and_then(|id| owners.get(id))
+            .copied()
+            .unwrap_or(me);
+        if let Entry::Vacant(codes) = used.entry(owner) {
+            codes.insert(spools::label_codes(pool, owner).await?);
+        }
+        if used[&owner].contains(&code.to_lowercase()) {
+            problems.push(format!(
+                "Line {line}: label_code {code} is already on another spool"
+            ));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(nothing_added(&problems));
+    }
+
+    let mut tx = pool.begin().await?;
+    let count = rows.len();
+    for (line, mut row) in rows {
+        let added: AppResult<Uuid> = async {
+            let mut owner = me;
+            if let Some(name) = &row.location {
+                let id = match locations.get(&name.to_lowercase()) {
+                    Some(id) => *id,
+                    None => {
+                        let id = lookups::create_location_in(&mut tx, me, name).await?;
+                        locations.insert(name.to_lowercase(), id);
+                        id
+                    }
+                };
+                owner = owners.get(&id).copied().unwrap_or(me);
+                row.spool.location_id = Some(id);
+            }
+            spools::create_spool_in(&mut tx, owner, row.spool).await
+        }
+        .await;
+        // The transaction is dropped with the error, which undoes the rows
+        // before this one.
+        added.map_err(|e| row_refused(line, e))?;
+    }
+    tx.commit().await?;
+    Ok(count)
 }
 
-fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, String> {
-    let text = |k: &str| cells.get(k).map(|v| v.to_string());
+/// The error for a file with problems: the first ten, and how many more.
+fn nothing_added(problems: &[String]) -> AppError {
+    let more = problems.len().saturating_sub(10);
+    let mut msg = format!(
+        "nothing was added. {}",
+        problems[..problems.len().min(10)].join("; ")
+    );
+    if more > 0 {
+        msg.push_str(&format!("; and {more} more"));
+    }
+    AppError::BadRequest(msg)
+}
+
+/// The error for a row the database refused although it read well: it
+/// names the line, like the problems found by reading. A fault that isn't
+/// about the row's values (the database is unreachable) stays what it is.
+fn row_refused(line: usize, e: AppError) -> AppError {
+    use sqlx::error::ErrorKind;
+    let why = match &e {
+        AppError::Database(sqlx::Error::Database(db)) => match db.kind() {
+            ErrorKind::UniqueViolation => {
+                "it has something another spool already has, such as its label_code".to_string()
+            }
+            ErrorKind::ForeignKeyViolation
+            | ErrorKind::CheckViolation
+            | ErrorKind::NotNullViolation => format!(
+                "one of its values isn't allowed ({})",
+                db.constraint().unwrap_or(db.message())
+            ),
+            _ => return e,
+        },
+        AppError::Database(_) | AppError::Internal(_) => return e,
+        other => other.to_string(),
+    };
+    AppError::BadRequest(format!("nothing was added. Line {line}: {why}"))
+}
+
+fn read_row(cells: &HashMap<&str, &str>, known_materials: &[String]) -> Result<Row, String> {
+    // Text cells lose the `'` an export put in front of formula-like text.
+    let text = |k: &str| cells.get(k).map(|v| unguard(v).to_string());
     let required = |k: &str| text(k).ok_or_else(|| format!("{k} is empty"));
     let number = |k: &str| -> Result<Option<Decimal>, String> {
         cells
@@ -250,19 +367,61 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
             .transpose()
     };
 
-    let material = required("material")?.to_ascii_uppercase();
-    if !materials.contains(&material) {
-        return Err(format!(
-            "material {material} isn't one Rollcall knows. Use one of: {}",
-            materials.join(", ")
-        ));
-    }
+    // A material by its code. One the list doesn't have is added with the
+    // spool, so only a cell that can't be a code is refused.
+    let material = required("material")?;
+    let material = materials::normalize_code(&material)
+        .filter(|code| known_materials.contains(code))
+        .or_else(|| materials::from_code(&material))
+        .ok_or_else(|| {
+            format!(
+                "material isn't a material code like PETG-CF: use letters, digits, + and - \
+                 ({material})"
+            )
+        })?;
     let color_hex = match cells.get("color_hex") {
         Some(h) => Some(
             normalize_hex(h)
                 .ok_or_else(|| format!("color_hex isn't a color like #1A2B3C ({h})"))?,
         ),
         None => None,
+    };
+    // Every color of a filament with several, with spaces, commas or
+    // semicolons between.
+    let color_hexes = match cells.get("color_hexes") {
+        Some(list) => {
+            let colors = list
+                .split([' ', ',', ';', '|'])
+                .filter(|h| !h.is_empty())
+                .map(|h| {
+                    normalize_hex(h).ok_or_else(|| {
+                        format!("color_hexes has something that isn't a color like #1A2B3C ({h})")
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            if colors.len() > MAX_COLORS {
+                return Err(format!("color_hexes takes up to {MAX_COLORS} colors"));
+            }
+            Some(colors)
+        }
+        None => None,
+    };
+    // Empty: guessed from the names, as when adding a spool by hand.
+    let finish = match cells.get("finish").map(|v| v.to_ascii_lowercase()) {
+        None => None,
+        Some(v) if v == "none" || v == "unknown" => Some(None),
+        Some(v) => Some(Some(Finish::from_str(&v).map_err(|_| {
+            format!(
+                "finish must be one of {}, or none ({v})",
+                Finish::ALL.map(Finish::as_str).join(", ")
+            )
+        })?)),
+    };
+    let multi_color = match cells.get("multi_color").map(|v| v.to_ascii_lowercase()) {
+        None => None,
+        Some(v) => Some(Some(MultiColor::from_str(&v).map_err(|_| {
+            format!("multi_color must be coextruded or gradient ({v})")
+        })?)),
     };
     let diameter = number("diameter_mm")?.unwrap_or(Decimal::new(175, 2));
     if ![
@@ -348,6 +507,9 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
         color_name: required("color")?,
         color_hex,
         color_hex_secondary: None,
+        color_hexes,
+        multi_color,
+        finish,
         diameter_mm: diameter,
         nominal_weight_g: None,
         typical_tare_g: None,
@@ -386,4 +548,41 @@ fn read_row(cells: &HashMap<&str, &str>, materials: &[String]) -> Result<Row, St
         },
         location: text("location"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formula_like_text_is_guarded_and_comes_back() {
+        for (cell, written) in [
+            (
+                "=HYPERLINK(\"http://evil.test\")",
+                "'=HYPERLINK(\"http://evil.test\")",
+            ),
+            ("+1 spare", "'+1 spare"),
+            ("-20% promo", "'-20% promo"),
+            ("@SUM(A1)", "'@SUM(A1)"),
+            ("\t=1+1", "'\t=1+1"),
+            ("\r=1+1", "'\r=1+1"),
+            // Already looks guarded: guarded again, so it reads back as it was.
+            ("'=1+1", "''=1+1"),
+            ("''-x", "'''-x"),
+            // Nothing a spreadsheet would run.
+            ("Polymaker", "Polymaker"),
+            ("PLA+", "PLA+"),
+            ("a=b", "a=b"),
+            ("'quoted'", "'quoted'"),
+            ("'", "'"),
+            (" =spaced", " =spaced"),
+            ("#00AE42", "#00AE42"),
+            ("", ""),
+        ] {
+            assert_eq!(guard(cell), written, "{cell:?}");
+            assert_eq!(unguard(&guard(cell)), cell, "{cell:?}");
+        }
+        // Text nobody guarded keeps its apostrophe.
+        assert_eq!(unguard("'t Hart"), "'t Hart");
+    }
 }

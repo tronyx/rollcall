@@ -4,7 +4,7 @@
 
 use super::{
     draft::Draft,
-    llm::{SYSTEM_PROMPT, schema},
+    llm::{schema, system_prompt},
 };
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::Client;
@@ -35,20 +35,23 @@ impl LocalExtractor {
         Ok(Self { client, cfg })
     }
 
-    pub async fn extract(&self, url: &str, page_text: &str) -> Result<Draft> {
-        self.ask(json!(format!(
-            "Product page URL: {url}\n\nPage text:\n{page_text}"
-        )))
+    pub async fn extract(&self, url: &str, page_text: &str, materials: &[String]) -> Result<Draft> {
+        self.ask(
+            json!(format!(
+                "Product page URL: {url}\n\nPage text:\n{page_text}"
+            )),
+            materials,
+        )
         .await
     }
 
-    async fn ask(&self, content: Value) -> Result<Draft> {
+    async fn ask(&self, content: Value, materials: &[String]) -> Result<Draft> {
         let body = json!({
             "model": self.cfg.model,
             "temperature": 0,
             "stream": false,
             "messages": [
-                { "role": "system", "content": SYSTEM_PROMPT },
+                { "role": "system", "content": system_prompt(materials) },
                 { "role": "user", "content": content }
             ],
             "response_format": {

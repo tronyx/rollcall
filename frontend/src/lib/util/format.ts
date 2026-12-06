@@ -51,17 +51,35 @@ export function contrastText(hex: string | null): 'black' | 'white' {
 	return lum > 0.55 ? 'black' : 'white';
 }
 
-/** Bar color for remaining filament. */
+/**
+ * Bar color for remaining filament. The colors are set in app.css, a step
+ * darker on light pages so the fill stands out from the bar's track.
+ */
 export function levelColor(pct: number, lowStock: boolean): string {
-	if (lowStock || pct < 20) return 'bg-red-500';
-	if (pct < 50) return 'bg-amber-500';
-	return 'bg-emerald-500';
+	if (lowStock || pct < 20) return 'bg-(--level-low)';
+	if (pct < 50) return 'bg-(--level-mid)';
+	return 'bg-(--level-ok)';
 }
 
 /** "2026-11-27T17:55:00Z" → "Nov 27, 2026, 12:55 PM" in the viewer's time zone. */
 export function dateTime(iso: string | null): string {
 	if (!iso) return '';
 	return new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/**
+ * When a print happened: when it finished, or for one still waiting to be
+ * printed (or logged before finish times were kept), when it was added.
+ */
+export function printedAt(p: { created_at: string; finished_at?: string | null }): string {
+	return p.finished_at ?? p.created_at;
+}
+
+/** A size in bytes as megabytes or gigabytes: "12.4 MB", "1.5 GB". */
+export function storageSize(bytes: number): string {
+	const mb = bytes / 1024 / 1024;
+	if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+	return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;
 }
 
 /** A timestamp's local date: "Nov 27, 2026". */

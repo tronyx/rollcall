@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -6,21 +7,30 @@ use crate::{
     repo::projects,
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    routing::get,
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/projects", get(list).post(create))
-        .route("/projects/{id}", get(show).put(update).delete(remove))
-        .route("/projects/{id}/filaments", get(planned).put(set_planned))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Projects",
+        OpenApiRouter::default()
+            .routes(routes!(list, create))
+            .routes(routes!(show, update, remove))
+            .routes(routes!(planned, set_planned)),
+    )
 }
 
 /// What the project plans to use, against what's in stock.
+#[utoipa::path(
+    get,
+    path = "/projects/{id}/filaments",
+    summary = "What a project plans to use, against what is in stock",
+    responses((status = 200, body = [PlannedFilament])),
+)]
 async fn planned(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -30,6 +40,12 @@ async fn planned(
 }
 
 /// Replaces the project's planned filaments.
+#[utoipa::path(
+    put,
+    path = "/projects/{id}/filaments",
+    summary = "Replace a project's planned filaments",
+    responses((status = 200, body = [PlannedFilament])),
+)]
 async fn set_planned(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -41,6 +57,12 @@ async fn set_planned(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/projects",
+    summary = "Your projects",
+    responses((status = 200, body = [Project])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -48,6 +70,12 @@ async fn list(
     Ok(Json(projects::list(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/projects/{id}",
+    summary = "One project",
+    responses((status = 200, body = Project)),
+)]
 async fn show(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -56,6 +84,12 @@ async fn show(
     Ok(Json(projects::get(&s.pool, me.id, id).await?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/projects",
+    summary = "Add a project",
+    responses((status = 201, body = Project)),
+)]
 async fn create(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -67,6 +101,12 @@ async fn create(
     ))
 }
 
+#[utoipa::path(
+    put,
+    path = "/projects/{id}",
+    summary = "Change a project",
+    responses((status = 200, body = Project)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -76,6 +116,12 @@ async fn update(
     Ok(Json(projects::update(&s.pool, me.id, id, &body).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/projects/{id}",
+    summary = "Delete a project",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

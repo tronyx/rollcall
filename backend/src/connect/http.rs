@@ -2,8 +2,9 @@
 //! in plain terms, and reading a print's grams from a downloaded file.
 
 use crate::{
-    gcode::{self, SlicedPrint, keep_line},
+    gcode::{self, Comments, SlicedPrint},
     models::Tray,
+    net::Reach,
 };
 use flate2::read::ZlibDecoder;
 use std::{io::Read, time::Duration};
@@ -32,15 +33,25 @@ pub fn base_url(host: &str, default_port: Option<u16>) -> String {
 /// owner may not reach local addresses), it refuses names with a local
 /// address and doesn't follow redirects.
 pub fn client(public_only: bool) -> reqwest::Client {
+    client_within(if public_only {
+        Reach::Public
+    } else {
+        Reach::Anywhere
+    })
+}
+
+/// A client for a printer whose owner may connect within `reach`. A
+/// non-admin's never gets to the machine Rollcall runs on, whatever the
+/// printer's name resolves to or redirects to.
+pub fn client_within(reach: Reach) -> reqwest::Client {
     let builder = reqwest::Client::builder()
         // Printers are on the local network, never behind a proxy.
         .no_proxy()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(120));
-    let builder = if public_only {
-        crate::net::public_only_client(builder)
-    } else {
-        builder
+    let builder = match reach {
+        Reach::Public => crate::net::public_only_client(builder),
+        reach => reach.client(builder),
     };
     builder.build().expect("a plain HTTP client")
 }
@@ -106,74 +117,139 @@ pub fn tool_trays(tools: usize, sliced: Option<&SlicedPrint>) -> Vec<Tray> {
                 color_hex: s.and_then(|s| s.color_hex.clone()),
                 tag: None,
                 name: s.and_then(|s| s.profile.clone()),
+                ..Default::default()
             }
         })
         .collect()
 }
 
-/// Reads a print's grams from a G-code or binary G-code download, keeping
-/// only what's needed: the comment lines of G-code, and the metadata at
-/// the start of binary G-code, which stops the download there.
-pub async fn read_print(mut res: reqwest::Response) -> Result<Option<SlicedPrint>, Error> {
-    let mut buf = Vec::<u8>::new();
-    let mut text = Lines::default();
-    let mut binary = None;
-    while let Some(chunk) = res.chunk().await? {
-        buf.extend_from_slice(&chunk);
-        if binary.is_none() && buf.len() >= 4 {
-            binary = Some(buf.starts_with(b"GCDE"));
-        }
-        match binary {
-            Some(true) => {
-                if let Some(meta) = bgcode_metadata(&buf)? {
-                    return Ok(parsed(&meta));
-                }
-            }
-            Some(false) => {
-                while let Some(i) = buf.iter().position(|b| *b == b'\n') {
-                    let line: Vec<u8> = buf.drain(..=i).collect();
-                    text.push(&line[..line.len() - 1]);
-                }
-            }
-            None => {}
-        }
-    }
-    if binary == Some(true) {
-        // It ended before its first G-code block: read what's there.
-        return Ok(bgcode_metadata(&buf)?.and_then(|m| parsed(&m)));
-    }
-    text.push(&buf);
-    Ok(parsed(&text.text))
+/// The most of a printer's JSON answer that's read. A status is a few
+/// hundred bytes; a print history with every file's metadata, some
+/// hundreds of kilobytes.
+pub const MAX_JSON_BYTES: usize = 8 * 1024 * 1024;
+/// The longest print file read through. Only the lines Rollcall reads are
+/// kept, so this bounds the time spent on a file, not memory.
+const MAX_GCODE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// The most of a binary G-code file held to reach its metadata: it comes
+/// before the G-code, after the thumbnails.
+const MAX_BGCODE_HEAD_BYTES: usize = 32 * 1024 * 1024;
+/// The most metadata a binary G-code file unpacks to.
+const MAX_BGCODE_META_BYTES: usize = 4 * 1024 * 1024;
+
+fn too_large(what: &str) -> Error {
+    Error::Other(format!("{what} is too large to read"))
 }
 
-fn parsed(text: &str) -> Option<SlicedPrint> {
-    let p = gcode::parse(text);
+/// A printer's JSON answer, read up to [`MAX_JSON_BYTES`]: a host that
+/// isn't a printer can't fill the memory with one.
+pub async fn json(res: reqwest::Response) -> Result<serde_json::Value, Error> {
+    json_within(res, MAX_JSON_BYTES).await
+}
+
+async fn json_within(mut res: reqwest::Response, max: usize) -> Result<serde_json::Value, Error> {
+    let answer = || too_large("the printer's answer");
+    if res.content_length().is_some_and(|n| n > max as u64) {
+        return Err(answer());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await? {
+        if body.len() + chunk.len() > max {
+            return Err(answer());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body)
+        .map_err(|e| Error::Other(format!("the printer's answer isn't JSON: {e}")))
+}
+
+/// Reads a print's grams from a G-code or binary G-code download, keeping
+/// only what's needed: the comment lines of G-code that say what it uses,
+/// and the metadata at the start of binary G-code, which stops the download
+/// there. A file of any size, or one made to be endless, takes little memory.
+pub async fn read_print(mut res: reqwest::Response) -> Result<Option<SlicedPrint>, Error> {
+    let mut file = Download::default();
+    while let Some(chunk) = res.chunk().await? {
+        if let Some(meta) = file.push(&chunk)? {
+            return Ok(parsed(meta).await);
+        }
+    }
+    Ok(parsed(file.finish()?).await)
+}
+
+/// The print in the lines kept from a file. They're short by now, but
+/// reading them is still kept off the threads that serve requests.
+async fn parsed(text: String) -> Option<SlicedPrint> {
+    let p = tokio::task::spawn_blocking(move || gcode::parse(&text))
+        .await
+        .ok()?;
     (!p.slots.is_empty()).then_some(p)
 }
 
-/// The comment lines Rollcall reads, as the slicer script keeps them.
+/// A print file as it downloads.
 #[derive(Default)]
-struct Lines {
-    text: String,
-    in_block: bool,
+struct Download {
+    /// The file so far, until it's known to be text; all of a binary file's
+    /// start.
+    head: Vec<u8>,
+    text: Comments,
+    binary: Option<bool>,
+    total: u64,
+    /// How long a binary file's start has to be before it's looked at again.
+    look_at: usize,
 }
 
-impl Lines {
-    fn push(&mut self, line: &[u8]) {
-        let line = String::from_utf8_lossy(line);
-        let line = line.trim_end_matches('\r');
-        // PrusaSlicer writes its settings between
-        // `; prusaslicer_config = begin` and `= end`.
-        if line.ends_with("_BLOCK_START") || line == "; prusaslicer_config = begin" {
-            self.in_block = true;
+impl Download {
+    /// Takes the next piece of the file. Returns a binary file's metadata,
+    /// as G-code comments, once all of it has come.
+    fn push(&mut self, chunk: &[u8]) -> Result<Option<String>, Error> {
+        self.total += chunk.len() as u64;
+        if self.total > MAX_GCODE_BYTES {
+            return Err(too_large("the print file"));
         }
-        if keep_line(line, self.in_block) {
-            self.text.push_str(line);
-            self.text.push('\n');
+        if self.binary == Some(false) {
+            return self.keep(chunk);
         }
-        if line.ends_with("_BLOCK_END") || line == "; prusaslicer_config = end" {
-            self.in_block = false;
+        self.head.extend_from_slice(chunk);
+        if self.binary.is_none() && self.head.len() >= 4 {
+            self.binary = Some(self.head.starts_with(b"GCDE"));
         }
+        match self.binary {
+            Some(true) => {
+                if self.head.len() > MAX_BGCODE_HEAD_BYTES {
+                    return Err(too_large("the print file's start"));
+                }
+                // Looked at again only once a good deal more has come, so a
+                // file in many small pieces isn't read over and over.
+                if self.head.len() < self.look_at {
+                    return Ok(None);
+                }
+                self.look_at = self.head.len() + (self.head.len() / 4).max(64 * 1024);
+                bgcode_metadata(&self.head)
+            }
+            Some(false) => {
+                let head = std::mem::take(&mut self.head);
+                self.keep(&head)
+            }
+            None => Ok(None),
+        }
+    }
+
+    fn keep(&mut self, chunk: &[u8]) -> Result<Option<String>, Error> {
+        self.text
+            .push(chunk)
+            .map_err(|e| Error::Other(e.to_string()))?;
+        Ok(None)
+    }
+
+    /// What there is to read once the file has ended.
+    fn finish(mut self) -> Result<String, Error> {
+        if self.binary == Some(true) {
+            // It ended before its first G-code block: read what's there.
+            return Ok(bgcode_metadata(&self.head)?.unwrap_or_default());
+        }
+        let head = std::mem::take(&mut self.head);
+        self.keep(&head)?;
+        self.text.finish().map_err(|e| Error::Other(e.to_string()))
     }
 }
 
@@ -224,12 +300,18 @@ pub fn bgcode_metadata(b: &[u8]) -> Result<Option<String>, Error> {
         if b.len() < end + checksum {
             return Ok(None);
         }
+        if out.len() > MAX_BGCODE_META_BYTES {
+            return Err(too_large("the print file's metadata"));
+        }
         if matches!(kind, 0 | 2 | 3 | 4) {
             let data = match compression {
                 0 => b[start..end].to_vec(),
                 1 => {
-                    let mut d = Vec::with_capacity(size as usize);
+                    // The size the file gives is only a hint: what it
+                    // unpacks to is counted, and stops at the limit.
+                    let mut d = Vec::with_capacity((size as usize).min(64 * 1024));
                     ZlibDecoder::new(&b[start..end])
+                        .take(MAX_BGCODE_META_BYTES as u64 + 1)
                         .read_to_end(&mut d)
                         .map_err(|e| bad(&e.to_string()))?;
                     d
@@ -237,6 +319,9 @@ pub fn bgcode_metadata(b: &[u8]) -> Result<Option<String>, Error> {
                 // Heatshrink: PrusaSlicer only uses it for G-code blocks.
                 _ => Vec::new(),
             };
+            if out.len() + data.len() > MAX_BGCODE_META_BYTES {
+                return Err(too_large("the print file's metadata"));
+            }
             for line in String::from_utf8_lossy(&data).lines() {
                 let Some((k, v)) = line.split_once('=') else {
                     continue;
@@ -344,6 +429,80 @@ pub(crate) mod tests {
         assert_eq!(p.slots[0].profile.as_deref(), Some("Prusament PETG"));
         assert_eq!(p.slots[1].color_hex.as_deref(), Some("#000000"));
         assert!(bgcode_metadata(b"; G-code text").is_err());
+    }
+
+    #[test]
+    fn a_huge_print_file_takes_little_memory() {
+        // 64 MB of moves, then what the print used.
+        let mut file = Download::default();
+        let moves = b"G1 X10.000 Y10.000 E0.01234\n;TYPE:Outer wall\n".repeat(16 * 1024);
+        for _ in 0..(64 * 1024 * 1024 / moves.len()) {
+            assert!(file.push(&moves).unwrap().is_none());
+            assert!(file.head.capacity() <= moves.len());
+        }
+        file.push(b"; filament used [g] = 12.5\n").unwrap();
+        let text = file.finish().unwrap();
+        assert_eq!(text, "; filament used [g] = 12.5\n");
+        assert_eq!(gcode::parse(&text).slots[0].grams.to_string(), "12.5");
+    }
+
+    #[test]
+    fn a_hostile_print_file_is_refused() {
+        // One line that never ends: nothing is kept of it.
+        let mut file = Download::default();
+        for _ in 0..64 {
+            file.push(&vec![b'x'; 1024 * 1024]).unwrap();
+        }
+        assert_eq!(file.finish().unwrap(), "");
+
+        // Binary G-code that never reaches its G-code: stopped at the limit.
+        let mut file = Download::default();
+        let mut start = b"GCDE".to_vec();
+        start.extend(1u32.to_le_bytes());
+        start.extend(0u16.to_le_bytes());
+        // A thumbnail block that says it is 4 GB long.
+        start.extend(5u16.to_le_bytes());
+        start.extend(0u16.to_le_bytes());
+        start.extend(u32::MAX.to_le_bytes());
+        assert!(file.push(&start).unwrap().is_none());
+        let refused = (0..40).find_map(|_| file.push(&vec![0u8; 1024 * 1024]).err());
+        assert!(
+            refused.is_some_and(|e| e.to_string().contains("too large")),
+            "an endless binary file is refused"
+        );
+        assert!(file.head.len() <= MAX_BGCODE_HEAD_BYTES + 2 * 1024 * 1024);
+
+        // Metadata that unpacks to far more than it says: 64 MB from 64 KB.
+        let mut bomb = b"GCDE".to_vec();
+        bomb.extend(1u32.to_le_bytes());
+        bomb.extend(0u16.to_le_bytes());
+        let mut z = ZlibEncoder::new(Vec::new(), Compression::best());
+        z.write_all(&vec![b'a'; 64 * 1024 * 1024]).unwrap();
+        let z = z.finish().unwrap();
+        bomb.extend(4u16.to_le_bytes());
+        bomb.extend(1u16.to_le_bytes());
+        bomb.extend(16u32.to_le_bytes());
+        bomb.extend((z.len() as u32).to_le_bytes());
+        bomb.extend([0, 0]);
+        bomb.extend(&z);
+        let e = bgcode_metadata(&bomb).unwrap_err();
+        assert!(e.to_string().contains("too large"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_printers_answer_is_read_up_to_a_limit() {
+        let answer = |body: Vec<u8>| reqwest::Response::from(axum::http::Response::new(body));
+        let v = json_within(answer(br#"{"result": {"ok": true}}"#.to_vec()), 64)
+            .await
+            .unwrap();
+        assert_eq!(v["result"]["ok"], true);
+        let long = format!("[{}0]", "0,".repeat(1000)).into_bytes();
+        let e = json_within(answer(long), 64).await.unwrap_err();
+        assert!(e.to_string().contains("too large"), "{e}");
+        let e = json(answer(b"<html>not a printer</html>".to_vec()))
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("isn't JSON"), "{e}");
     }
 
     #[test]
