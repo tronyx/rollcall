@@ -274,9 +274,14 @@ fn tray_tag(t: &Value) -> Option<String> {
 }
 
 impl Tracker {
+    /// The job's key: its task id with its name, else its name and start.
+    /// The name is part of it because a printer's partial reports don't
+    /// always repeat the task id, so the next print can carry the last
+    /// one's: two plates of one project would be one job, and the second
+    /// "already logged".
     fn key(&self) -> Option<String> {
         if let Some(id) = self.task_id.as_deref().filter(|id| *id != "0") {
-            return Some(format!("task:{id}"));
+            return Some(format!("task:{id}:{}", self.name.as_deref().unwrap_or("")));
         }
         let name = self.name.as_deref()?;
         Some(format!(
@@ -1178,8 +1183,25 @@ mod tests {
             &json!({"print": {"gcode_state": "FINISH", "subtask_name": "Cube", "task_id": "77"}}),
         );
         assert!(
-            matches!(&ev[..], [JobEvent::Ended { key, finished: true, percent: 100, .. }] if key == "task:77")
+            matches!(&ev[..], [JobEvent::Ended { key, finished: true, percent: 100, .. }] if key == "task:77:Cube")
         );
+    }
+
+    #[test]
+    fn the_next_plate_is_a_job_of_its_own_without_a_new_task_id() {
+        let mut t = Tracker::default();
+        t.report(&json!({"print": {"gcode_state": "RUNNING", "subtask_name": "Gift_Bottom", "task_id": "77"}}));
+        let ended = t.report(&json!({"print": {"gcode_state": "FINISH"}}));
+        assert!(matches!(&ended[..], [JobEvent::Ended { name, .. }] if name == "Gift_Bottom"));
+        // The next plate's reports don't repeat the task id.
+        let started =
+            t.report(&json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Gift_Top"}}));
+        assert!(
+            matches!(&started[..], [JobEvent::Started { key, name, .. }] if name == "Gift_Top" && key == "task:77:Gift_Top"),
+            "{started:?}"
+        );
+        let ended = t.report(&json!({"print": {"gcode_state": "FINISH"}}));
+        assert!(matches!(&ended[..], [JobEvent::Ended { name, .. }] if name == "Gift_Top"));
     }
 
     #[test]

@@ -22,6 +22,8 @@ A small release: an About page, adding spools by barcode, and dependency updates
 
 - Two Bambu Studio windows sending to two printers at once crossed their prints. Each slice has a temporary name, so the second slice replaced the first, and the first printer to report took the newest slice: one printer's job name with the other printer's filament. Now a temporary-named slice only replaces one for the same printer preset, and a printer takes the slice whose preset names it (by the printer's name or model), never one that names another of your printers.
 
+- A Bambu Lab printer could skip the next plate of a project as "already logged": its reports don't always repeat the task id, so the new print carried the last one's and looked like the same job. A job is now told apart by its task id and its name.
+
 ### Changed
 
 - The README's opening says what Rollcall does now: printers, prints, models and more, not just spools.
