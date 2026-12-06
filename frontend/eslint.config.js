@@ -22,7 +22,9 @@ export default ts.config(
 	...svelte.configs.recommended,
 	...svelte.configs.prettier,
 	{
-		languageOptions: { globals: { ...globals.browser, ...globals.node } },
+		languageOptions: {
+			globals: { ...globals.browser, ...globals.node, __FRONTEND_SOFTWARE__: 'readonly' }
+		},
 		rules: {
 			// A name that starts with `_` is left out on purpose, as is a
 			// field taken out of an object to keep the rest.

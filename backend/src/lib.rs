@@ -1,5 +1,6 @@
 //! Rollcall backend: filament inventory API and product-page metadata parser.
 
+pub mod about;
 pub mod auth;
 pub mod backup;
 pub mod catalog;

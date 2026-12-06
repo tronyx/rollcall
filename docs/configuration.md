@@ -23,7 +23,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `SECRET_KEY` | unset | Encrypts the passwords and tokens Rollcall saves for other services, in the database and in backups. At least 16 characters. See [saved passwords and tokens](#-saved-passwords-and-tokens) |
 | `SECRET_KEY_OLD` | unset | The `SECRET_KEY` you had before, while changing it or turning encryption off |
 | `METRICS_TOKEN` | unset | Turns on the Prometheus endpoint at `/metrics`, for requests that send this token. See [metrics](metrics-and-webhooks.md#-metrics) |
-| `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
+| `UPDATE_CHECK` | `true` | Once a day, ask GitHub whether a newer build of the image or download is out, and tell admins at the top of each page. **Settings › About Rollcall** shows the result and checks again on request. It sends no data about your install, only the build's commit. `false` turns it off. Builds you make yourself never check |
 | `PUID`, `PGID` | `10001` | The user and group IDs the image runs Rollcall as. See [Docker](docker.md#-the-container) |
 | `RUST_LOG` | `rollcall=info,tower_http=info` in the image | Log levels |
 | `SCRAPER_TIMEOUT_SECS` | `12` | How long the link parser waits for a page. A value that isn't a whole number is ignored, with a warning in the log, and the default is used |

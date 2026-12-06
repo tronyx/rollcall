@@ -8,6 +8,7 @@
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
+	import { addingFor } from '#lib/state/scan.svelte.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
@@ -213,6 +214,31 @@
 		list.add(created);
 		refreshStats();
 		loadReorders();
+		linkScanned(created);
+	}
+
+	// A scanned barcode Rollcall didn't know: "Add spool" opens for it, and
+	// the code is linked to the filament of the spool that gets saved.
+	let barcodeFor = $state<string | null>(null);
+	$effect(() => {
+		const code = addingFor.code;
+		if (code == null) return;
+		addingFor.code = null;
+		if (!canWrite()) return;
+		barcodeFor = code;
+		addOpen = true;
+	});
+	// Closed without saving: the code stays unknown.
+	$effect(() => {
+		if (!addOpen && !refillOpen && !orderOpen) barcodeFor = null;
+	});
+	function linkScanned(s: Spool) {
+		const code = barcodeFor;
+		if (!code) return;
+		barcodeFor = null;
+		api.linkBarcode(code, s.filament_id).catch((e) => {
+			list.error = e instanceof ApiError ? e.message : 'The barcode could not be linked.';
+		});
 	}
 
 	/** Something changed several spools at once: show them as they are now. */
@@ -384,10 +410,21 @@
 	{materials}
 	{locations}
 	{onCreated}
-	onMerged={onChanged}
+	onMerged={(s) => {
+		onChanged(s);
+		linkScanned(s);
+	}}
 	onImportOrder={() => (orderOpen = true)}
 	onBuyAgain={buyAgain}
 />
 <OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
-<RefillDialog bind:open={refillOpen} spool={refillFor} {onCreated} onMerged={reloadAll} />
+<RefillDialog
+	bind:open={refillOpen}
+	spool={refillFor}
+	{onCreated}
+	onMerged={(s) => {
+		reloadAll();
+		linkScanned(s);
+	}}
+/>
 <LogPrintDialog bind:open={severalOpen} spoolId={severalFor} onLogged={reloadAll} />

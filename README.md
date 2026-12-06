@@ -9,9 +9,11 @@
 [![Image size (arm64)](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&label=image%20size%20arm64)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE.md)
 
-Rollcall is a self-hosted inventory for 3D printer filament. It tracks every spool, how much is left, where it lives, and the print settings that work for you.
+Rollcall is a self-hosted home for your 3D printing: the filament you own, the prints you make with it, and the models you print. It keeps track of every spool, how much is left, where it lives, and the settings that print it well.
 
-Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material, color, and recommended temperatures. You check the form and save it.
+Add a spool by pasting a store link, searching the community catalogs, scanning its barcode or pasting an order email. Connect your Bambu Lab, Klipper, Prusa or OctoPrint printers, and each print is taken off the spool it used, with what it cost in filament and power. Rollcall tells you when a spool runs low, needs drying or should be reordered, prints QR labels and writes NFC tags, and shares locations with the other people in your workshop.
+
+It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or SQLite, with scheduled backups, notifications, Home Assistant sensors and an API.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
@@ -19,7 +21,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 </picture>
 
 > [!WARNING]
-> This is beta software. It is new, and the database layout may still change before the first release. Keep [backups](docs/docker.md#-backups) of anything you care about.
+> This is beta software. Until 1.0, things may still change between releases. Keep [backups](docs/docker.md#-backups) of anything you care about.
 
 ## ✨ Features
 
@@ -38,7 +40,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - **Paste a link**: Rollcall reads the product page (Shopify stores, schema.org data, Amazon pages, spec tables) and fills in the form. An optional AI step, a model on your own server or Claude, fills the gaps. See [Link parser](docs/link-parser.md).
 - **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), over 20,000 colors together.
 - **Order emails**: paste an order confirmation and add everything in it at once, with quantities and prices.
-- **Barcodes**: a USB or Bluetooth scanner, or a phone's camera, links a box's barcode to its filament once and finds it after that.
+- **Barcodes**: a USB or Bluetooth scanner, or a phone's camera. Scan a new box to add its spool, and the barcode is linked to that filament, so the next box of it is a scan and a save.
 - **Spreadsheets**: import and export your spools as CSV, and export a HueForge filament library.
 
 ### Labels and tags
@@ -75,6 +77,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - **One container, or none**: one image for `amd64` and `arm64`, or a service on Linux or FreeBSD [without Docker](docs/native-install.md). Serve it under a sub-path, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
 - **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](docs/configuration.md#%EF%B8%8F-the-database).
 - **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, and keyboard shortcuts (`?` lists them).
+- **Updates**: admins are told when a newer release or preview is out, and **Settings › About Rollcall** shows the version, build, Docker tags and the software it is built with.
 
 ## 🚀 Quick start
 

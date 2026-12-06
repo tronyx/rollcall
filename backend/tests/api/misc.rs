@@ -630,6 +630,36 @@ async fn update_status_for_admins() {
     assert!(update["newer"].is_null());
     let (status, _) = call(&other, Method::GET, "/update", None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // Checking now: admins only, and with checks off it only reports.
+    let (status, update) = call(&admin, Method::POST, "/update/check", None).await;
+    assert_eq!(status, StatusCode::OK, "{update}");
+    assert_eq!(update["checking"], false);
+    let (status, _) = call(&other, Method::POST, "/update/check", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn about_this_rollcall() {
+    let pool = test_db().await;
+    let (admin, _) = as_user(&pool, "alice").await;
+    let (other, _) = as_user(&pool, "bob").await;
+    // Every account sees the version and links; only admins see the server.
+    let (status, about) = call(&other, Method::GET, "/about", None).await;
+    assert_eq!(status, StatusCode::OK, "{about}");
+    assert_eq!(about["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        about["repository_url"],
+        "https://github.com/tronyx/rollcall"
+    );
+    assert!(about["details"].is_null(), "{about}");
+    let (status, about) = call(&admin, Method::GET, "/about", None).await;
+    assert_eq!(status, StatusCode::OK, "{about}");
+    let details = &about["details"];
+    assert!(details["database"].is_string(), "{about}");
+    assert!(details["database_version"].is_string(), "{about}");
+    let software = details["software"].as_array().unwrap();
+    assert_eq!(software[0]["name"], "Rust");
+    assert!(software.iter().any(|c| c["name"] == "axum"), "{about}");
 }
 
 #[tokio::test]
