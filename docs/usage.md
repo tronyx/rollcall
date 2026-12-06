@@ -110,8 +110,8 @@ The catalog combines two community lists: the [Open Filament Database](https://o
 
 You can also paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
 
-- Fields that Rollcall guessed are amber.
-- Fields that it did not find are red.
+- Fields that Rollcall guessed are amber and say **check**.
+- Fields it needs but did not find are red and say **not found**. Optional ones it didn't find just say **not found, optional**.
 - Nothing is saved until you select **Save spool**.
 
 You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location. When what you typed is a filament you already have, the form says how many spools of it you have and offers **Buy it again instead**, which skips the rest of the form.
@@ -129,6 +129,10 @@ Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. 
 For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Bambu Lab's reusable spool at 255 g (with its cardboard core), Marswork's at 203 g and Sunlu's at 180 g. These are typical weights; a maker can change its spools, so weigh one of yours and correct the entry if it differs.
 
 For a regular spool, Rollcall suggests the empty weights other people measured for that brand's spools, under **Empty spool weight (g)**. Tap one to fill it in. The weights come from [spoolz](https://github.com/jtrmal/spoolz), a public domain list built into Rollcall; weighing one of your own empty spools is still the surest.
+
+**Lot number** keeps the batch printed on the box or spool, so you can tell two batches of one color apart. Labels and search show it.
+
+Two more ways in: **Paste the order email** adds everything in an order confirmation at once (see [below](#-from-an-order-email)), and scanning a box's barcode that Rollcall doesn't know offers **Add a new spool**, which links the barcode to the filament when you save (see [barcode scanning](#-barcode-scanning)).
 
 If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
 
@@ -236,7 +240,7 @@ Select a spool's color name to open its page. It has:
 - How many metres are left, worked out from the filament's density and diameter.
 - **Tuned settings**: what you've dialed in for this filament on each printer. See below.
 - **Reorder**: the fewest spools of this filament you like to keep. When fewer are left (empty and archived spools don't count), the dashboard lists it under [**Time to reorder**](#-time-to-reorder), and a low stock notification says so. Under it is how long what you have lasts at the pace you use it.
-- **Delete spool**: removes the spool and its history. To keep the history, set the status to `archived` instead.
+- **Delete spool…** (**Delete entry…** for several spools): removes it and its history, after asking. To keep the history, set the status to `archived` instead.
 
 The page has its own address, `/spools/<id>`, so you can bookmark it.
 
@@ -256,7 +260,7 @@ Print a label for each spool, and scan it with your phone's camera to open that 
 
 ![A sheet of QR labels](images/labels.png)
 
-- **One spool**: select **🏷️ Print label** on its page.
+- **One spool**: select **Print label** on its page.
 - **Several spools**: select **Labels** in the bar at the top. Nothing is chosen to start with, since most visits are for a few new spools. Tick the ones you want, or use **Select all in stock** (every spool that isn't `empty` or `archived`), **Select shown** (what the filter box matches, added to what's chosen) and **Select none**.
 
 The **Standard** design has a QR code, the color, brand, material and product, the print temperatures, a swatch, and the label code (or the diameter, if the spool has no code). Choose:
@@ -270,14 +274,14 @@ The browser remembers these settings. In the print dialog, choose your label pri
 
 ### 🎨 Designing labels
 
-Select **✏️ Design your own** next to **Design** to make a label of your own, starting from the one shown. You choose:
+Select **Design your own** next to **Design** to make a label of your own, starting from the one shown. You choose:
 
 - **Size**: one of the sizes above, or any width from 15 to 150 mm and height from 10 to 100 mm.
 - **QR code**: on the left, on the right, or none.
 - **Lines**, top to bottom, up to 8: each shows one thing, such as the color, brand, location, remaining weight, lot number, purchase date, a [custom field](#-custom-fields), or your own text, in one of four sizes, bold or not. A line with nothing to show for a spool is left out.
 - **Bottom corner**: one more thing, such as the label code, next to an optional color dot.
 
-The preview updates as you go. Give the design a name and save it; it's saved with your account, so it's there on your phone too. **✏️ Edit** changes a saved design, and can save it as a new one or delete it.
+The preview updates as you go. Give the design a name and save it; it's saved with your account, so it's there on your phone too. **Edit** changes a saved design, and can save it as a new one or delete it.
 
 ## 🔎 Barcode scanning
 
@@ -293,6 +297,8 @@ What happens:
 - A barcode Rollcall doesn't know yet, such as the UPC or EAN on a box, offers two things. **Add a new spool** opens **Add spool**, and when you save, the barcode is linked to that spool's filament. Or pick which of your filaments it's on. Either way you do it once.
 - After that, scanning it lists your spools of that filament that aren't used up, fullest first, so you can open one. **Add another** opens [Buy again](#%EF%B8%8F-buying-a-filament-again) from your newest spool of that filament, used up or not, so a new box of the same filament takes a scan and a save. **Unlink** forgets the barcode.
 - A 12-digit UPC and the same code read as a 13-digit EAN are the same barcode.
+
+![A scan of a barcode Rollcall doesn't know yet, offering Add a new spool or a filament to link it to](images/scan-unknown.png)
 
 Codes are your own: each account links its own. Nothing is looked up online.
 
@@ -312,9 +318,9 @@ Choose OpenSpool if you have an OpenSpool reader, and a link if you just want a 
 
 NFC tags and [QR labels](#%EF%B8%8F-qr-labels) work side by side: put both on a spool, the QR label for any phone's camera and the NFC tag for the printer's reader.
 
-- **Write a tag** on a spool's page with **📶 Write NFC tag**, choose **For the printer (OpenSpool)** or **Tap to open (link)**, then hold the tag to the back of your phone.
-- **Scan a tag** from the dashboard with **📶 Scan tag** to open its spool.
-- **Tag a location**: **NFC tag** next to a location under **Settings › Locations** writes a link to it. Tapping it with any phone, or scanning it with **📶 Scan tag**, shows the spools there, and **📶 Move with a tag** on a spool's page puts the spool in the location whose tag you scan, such as a dry box.
+- **Write a tag** on a spool's page with **Write NFC tag**, choose **For the printer (OpenSpool)** or **Tap to open (link)**, then hold the tag to the back of your phone.
+- **Scan a tag** from the dashboard with **Scan tag** to open its spool.
+- **Tag a location**: **NFC tag** next to a location under **Settings › Locations** writes a link to it. Tapping it with any phone, or scanning it with **Scan tag**, shows the spools there, and **Move with a tag** on a spool's page puts the spool in the location whose tag you scan, such as a dry box.
 - **On the printer**, an [OpenSpool reader](https://openspool.io/) reads an OpenSpool tag when you load the spool and sets its type, color, brand and nozzle temperatures, for example in a Bambu AMS slot.
 
 An OpenSpool tag holds one `application/json` record, as OpenSpool describes:
@@ -358,7 +364,7 @@ Select **Export** on a set of tuned settings to download it as a filament preset
 
 If you keep a hygrometer in a dry box or dryer, log its readings on the spool page under **Humidity**: select **+ Add reading**, and enter the humidity, and optionally the temperature and a note. The time starts out as now.
 
-The latest reading shows a tag: **Dry** under 20%, **OK** up to 40%, and **Humid: dry it soon** above that. A line shows the trend of the last 30 readings.
+The newest 200 readings show at first; **Load older readings** brings in more. The latest reading shows a tag: **Dry** under 20%, **OK** up to 40%, and **Humid: dry it soon** above that. A line shows the trend of the last 30 readings.
 
 ![Humidity readings with a trend line](images/humidity.png)
 
@@ -409,7 +415,7 @@ A print with more than one filament waiting gets **Take all**, which takes each 
 
 Prints you log by hand with **Log print** on a spool's card or page show on the **Prints** page too. Undo on the card or in the spool's history removes the print again, and deleting it on the Prints page puts the filament back.
 
-Select **🧾** (**Prints** on wider screens) on the dashboard to see them.
+Select **Prints** in the bar at the top to see them.
 
 ![The prints page](images/prints.png)
 
@@ -421,7 +427,7 @@ Rollcall follows the printer the way Bambu Studio does on your network: over the
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
 3. Under **Spools in the printer**, pick the spool in each AMS slot and the external spool holder. Change it when you swap a spool.
 
-Bambu Lab spools have an RFID tag that the AMS reads, and Rollcall uses it so you pick each one only once. A slot with a tag shows **🏷️ RFID: pick once**. When you pick the spool for it, Rollcall links the tag to that spool (**🏷️ Matched by RFID**). From then on, loading that spool into any AMS slot, on any of your printers, puts it there by itself:
+Bambu Lab spools have an RFID tag that the AMS reads, and Rollcall uses it so you pick each one only once. A slot with a tag shows **RFID: pick once**. When you pick the spool for it, Rollcall links the tag to that spool (**Matched by RFID**). From then on, loading that spool into any AMS slot, on any of your printers, puts it there by itself:
 
 - Load an untagged or new spool where a linked one was, and the slot empties and waits for you to pick.
 - Pick a different spool for a slot while the same tagged spool stays loaded, and the tag moves to the one you picked. Use this to correct a wrong match.
@@ -588,6 +594,8 @@ A project shows **Planned filament** when you pick it. **+ Plan a filament** add
 
 The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. A month is the month on the clock of the device you look from, and a print counts in the month it finished, not the month it was sliced. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
 
+![The Stats page: prints, filament used and costs, and filament by month](images/stats.png)
+
 Costs are what each print cost when it was logged (see [what Rollcall does with a print](#what-rollcall-does-with-a-print) and [power costs](#-power-costs)), so a price or rate you change today doesn't rewrite last year's numbers, and a spool you delete stays in them.
 
 **Other use** is filament that left a spool without a logged print: a weigh-in that came out lighter, a quick deduct, a new remaining weight, or a reading from an NFC scale. It counts as used, in the month it happened and under the spool's material and brand, and shows as its own share next to what your prints took: in the **Filament used** and **Filament cost** tiles, as the grey part of each month's bar, and under each material and brand. Nothing is counted twice: for each spool and month, Rollcall takes what those changes removed, less what they put back, and never less than nothing. So a weigh-in that only confirms what your prints took adds nothing, and undoing a print doesn't count as use. Other use is priced like a print's filament, at the spool's price when it happened. Filament on spools shared with you counts for their owner.
@@ -679,7 +687,7 @@ The **Activity** page (on a phone, under **More**; `g a`) lists who added, chang
 
 ## 🧰 Printers and equipment
 
-Select **🧰** (**Equipment** on wider screens) on the dashboard for your printers and everything else besides filament.
+Select **Printers** in the bar at the top for your printers and everything else besides filament.
 
 **Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again, **All printers**, or **× Show all** to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](#-tuned-settings).
 
@@ -710,7 +718,7 @@ For an item that is **on the printer now**, Rollcall counts what it has been thr
 
 ### 🖥️ Wall view
 
-**🖥️ Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.
+**Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.
 
 ## 🧊 Model library
 
@@ -776,24 +784,27 @@ The token decides too. An assistant with a **Read only** token only looks, whate
 
 ## ⚙️ Settings
 
-Select **⚙️ Settings** at the top of the list. The settings page has these parts:
+Select **Settings** in the bar at the top (on a phone, under **More**). The menu down the side holds your own settings, then the server's (admins only), then **About Rollcall**. A view-only account sees Appearance, Locations, Your account, AI assistants and About Rollcall.
 
 ![The settings page](images/settings.png)
 
-- **Appearance**: the color [theme](#-themes), light or dark, [workshop mode](#-workshop-mode), and how to [install Rollcall as an app](#-install-as-an-app). These are kept in the browser, not in your account.
 - **General**: the weight under which a spool counts as low stock (200 g by default), the currency for new spools that don't name one, the humidity over which you're told about a spool or a location, the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own), and how many days ahead you're [warned that a filament runs out](#-time-to-reorder).
+- **Appearance**: the color [theme](#-themes), light or dark, [workshop mode](#-workshop-mode), and how to [install Rollcall as an app](#-install-as-an-app). These are kept in the browser, not in your account.
 - **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Each shows its newest [humidity reading](#-humidity). Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
 - **Your account**: change your password, sign out, and manage [API tokens](#-api-tokens). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
-- **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](#-ai-assistants).
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](#-sensors-over-mqtt). See [notifications](#-notifications).
+- **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](#-ai-assistants).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
 - **Accounts** (admins only): turn registration on or off, set the [storage for each account](#-accounts-and-signing-in), and manage accounts and their [roles](#-accounts-and-signing-in).
 - **Materials** (admins only): the materials every account picks from, and what new filaments of each start with. Add one, rename it, or remove one that no filament uses. See [the spool page](#-the-spool-page).
+- **Reusable spools** (admins only): the reusable spools that refills go on, with what each weighs empty. See [adding a spool](#-adding-a-spool).
+- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, check, restore or delete. Each backup is [checked](docker.md#-checking-that-a-backup-restores) after it is made, by restoring it into an empty database on the side, and the list says how that went. **Password protection** [encrypts](docker.md#-password-protected-backups) new backups with a password only you have, and **A copy somewhere else** [copies](docker.md#%EF%B8%8F-a-copy-somewhere-else) each one to S3-compatible storage. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When a backup fails, the page says why, and admins can be [told](#-notifications). See [Docker](docker.md#-backups).
 - **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
 - **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors). With **None** as the mail server's security, mail and its password cross the network unencrypted; pick it only for a relay on the same machine or your own network. The page also says whether saved passwords and tokens are [encrypted](configuration.md#-saved-passwords-and-tokens).
-- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, check, restore or delete. Each backup is [checked](docker.md#-checking-that-a-backup-restores) after it is made, by restoring it into an empty database on the side, and the list says how that went. **Password protection** [encrypts](docker.md#-password-protected-backups) new backups with a password only you have, and **A copy somewhere else** [copies](docker.md#%EF%B8%8F-a-copy-somewhere-else) each one to S3-compatible storage. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When a backup fails, the page says why, and admins can be [told](#-notifications). See [Docker](docker.md#-backups).
 - **About Rollcall**: the version and build you're running, its channel and Docker tags, and links to the repository, the changelog and the documentation. Admins also see the newest release and when updates were last checked, with a **Check for updates** button, and how this Rollcall runs: Docker or not, the platform, the database and its version, how long it has been up, and the versions of the software it's built with. One image carries several tags (`:latest` and `:0.2.1` are the same build), so the page lists the tags of its channel, not the one you pulled.
+
+  ![Settings › About Rollcall](images/about.png)
 
 ## 🧩 Custom fields
 
@@ -948,7 +959,7 @@ The main endpoints are:
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
 | `POST /api/filaments/parse-url` | Read a product page and return a draft |
-| `GET`, `PUT`, `DELETE /api/barcodes/{code}`; `GET /api/filaments/{id}/barcodes` | What a scanned code is (`spool_id` for a spool's label code; `filament` and its in-stock `spools` for a linked barcode); link it to one of your filaments with `{ "filament_id" }`, or unlink it; the codes linked to a filament |
+| `GET`, `PUT`, `DELETE /api/barcodes/{code}`; `GET /api/filaments/{id}/barcodes` | What a scanned code is (`spool_id` for a spool's label code; `filament`, its in-stock `spools` and `restock_from`, your newest spool of it to buy again, for a linked barcode); link it to one of your filaments with `{ "filament_id" }`, or unlink it; the codes linked to a filament |
 | `POST /api/orders/parse` | Read the filament in a pasted order email: `{ "text": … }` returns `items`, each with `line`, `brand_name`, `material_code`, `color_name`, `color_hex`, `finish`, `weight_g`, `diameter_mm`, `quantity`, `unit_price` and `currency`. Saves nothing |
 | `GET /api/auth/status` | Whether anyone is signed in, and whether registration is open |
 | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` | Sign in, create an account, sign out |
@@ -958,7 +969,8 @@ The main endpoints are:
 | `GET`, `POST /api/users`; `PUT`, `DELETE /api/users/{id}`; `PUT /api/users/{id}/password` | Accounts (admins only). An account has `role` (`admin`, `member` or `viewer`) and `is_admin`, which is true for an admin. `POST` takes an optional `role` (`member` when left out); `PUT` takes `{ "role" }`, or `{ "is_admin" }` as before 0.2.0, where `false` takes admin away and leaves a viewer a viewer |
 | `GET`, `PUT /api/admin/settings` | Whether registration is open, whether non-admins can use local network addresses, and the megabytes each account may upload (`registration_enabled`, `local_network_for_all`, `storage_quota_mb`, where `null` is no limit; admins only). A `PUT` changes only the ones it names |
 | `GET /api/storage` | The room your photos and uploaded model files take: `used_bytes`, and `quota_bytes` (`null` with no limit). An upload that doesn't fit answers `413` |
-| `GET /api/update` | Whether a newer build is out: `commit`, `channel`, `checking`, `checked_at`, and `newer` with its `commit`, `changes`, `published_at` and `url` (admins only) |
+| `GET /api/update`; `POST /api/update/check` | Whether a newer build is out: `version`, `commit`, `channel`, `checking`, `checked_at`, `error`, `newer` with its `commit`, `changes`, `published_at` and `url`, and `latest_release` (`version`, `published_at`, `url`) with `release_newer` when that release's version is higher than this one. `POST` looks now, at most once a minute (admins only) |
+| `GET /api/about` | This Rollcall: `version`, `commit` and `commit_url`, `channel` (`release` or `preview`), the Docker `image_tags` of that channel, `repository_url`, `changelog_url`, `docs_url` and `license`. For admins, `details` adds `install` (`docker` or `native`), `platform`, `started_at`, `database`, `database_version` and `software` (Rust and the main libraries, each `{ "name", "version" }`) |
 | `GET`, `POST /api/admin/backups` | List the backups, their schedule and the remote storage (`settings`, `folder`, `backups`, `remote`), or make a backup now (admins only). Each backup has `encrypted` and `check` (`checked_at`, `ok`, `detail`; null when it was never checked). `POST` waits and answers `201` with the new file; `POST /api/admin/backups?background=true` answers `202` with a [job](#-background-jobs) of kind `backup` |
 | `PUT /api/admin/backups/settings` | Change the schedule: `enabled`, `interval_hours`, `keep`, and `check_after` (check each backup after it is made; left out, it stays as it is) |
 | `PUT /api/admin/backups/password` | `{ "password" }` sets the password new backups are encrypted with (at least 8 characters); empty removes it. Never returned: `settings.password_set` says whether there is one |
@@ -969,8 +981,18 @@ The main endpoints are:
 | `POST /api/admin/restore` | The same, with the backup file (`.zip` or `.zip.enc`) as the request body |
 | `GET /api/jobs`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel` | [Background jobs](#-background-jobs): list yours, read one, or ask a running one to stop |
 | `POST /api/models/scan` | Scan the library folder (admins only): `202` with a [job](#-background-jobs) of kind `library_scan`, whose `result` is `models_added`, `files_added` and `files_removed`. It used to wait and answer `200` with those counts |
+| `GET`, `POST /api/models`; `GET`, `PUT`, `DELETE /api/models/{id}` | Your [model library](#-model-library). The list takes `q`, `tag`, `designer`, `license`, `format`, `parent_id`, `sort`, and `limit` and `cursor` for [pages](#-long-lists-come-in-pages). `POST` adds a model from files sent as `multipart/form-data`. One model comes with its files and the prints of it |
+| `POST /api/models/{id}/files`; `DELETE /api/model-files/{id}`; `GET /api/model-files/{id}/file` | Add files to a model, delete one, or read one (`?download=true` to save it) |
+| `GET /api/models/{id}/download` | All of a model's files in one ZIP |
+| `GET`, `PUT`, `DELETE /api/models/{id}/thumbnail` | A model's picture |
+| `POST /api/models/batch` | Tag, move or delete several models at once |
+| `GET /api/models/duplicates`; `GET /api/models/facets` | Files that are in your library more than once; the tags, file kinds and sources, for filters |
+| `POST /api/model-files/{id}/open-link`; `GET /api/open/{token}/{name}` | A short-lived link a slicer opens a model file with (**Open in Bambu Studio** or **OrcaSlicer**), and the file by that link, without a sign-in |
+| `PUT /api/prints/{id}/model` | Say which model a print was: `{ "model_id" }`, or null |
 | `GET /api/brands`, `GET /api/materials` | Lookup lists. Each material has `filament_count`, the filaments of every account that use it |
 | `POST /api/materials`; `PUT`, `DELETE /api/materials/{id}` | Add a material by its `code` (the rest is optional and otherwise worked out from the code), change one (its defaults, and its `code` and `family` when sent), or remove one that no filament uses (`409` otherwise). Admins only; anyone adds a material by using a new `material_code` on a filament |
+| `GET`, `POST /api/reusable-spools`; `PUT`, `DELETE /api/reusable-spools/{id}` | The reusable spools refills go on, with their empty weight (admins change them) |
+| `GET /api/spool-weights` | The empty weights of regular spools by brand, which new spools start with |
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
 | `POST /api/locations/batch` | Add `count` locations (at most 100) named "`name` 1", "`name` 2" and so on, from `start` (1 by default), otherwise like `POST /api/locations`; names you have are skipped |
 | `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |
