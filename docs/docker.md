@@ -35,7 +35,7 @@ docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-
 
 **Keep backups private.** A backup has every account's password hash and API token hashes, and the addresses of notification channels, which for Slack, Discord and webhooks include their secret. Without a `SECRET_KEY`, it leaves out printer access codes, channel tokens, and the AI, mail and MQTT passwords, so you enter those again after a restore. With a [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) set, they're in the backup, encrypted with it, and a restore needs the same key. Rollcall writes backup files readable by its own user only; keep the copies you download as safe.
 
-When a backup fails (a full disk, a check that finds it can't be restored, storage that can't be reached), **Settings › Backups** says why, and admins can be [told](usage.md#-notifications) through their notification channels. **Back up now** runs in the background: the page shows how far it is, and you can leave it and come back.
+When a backup fails (a full disk, a check that finds it can't be restored, storage that can't be reached), **Settings › Backups** says why, and admins can be [told](notifications.md#-notifications) through their notification channels. **Back up now** runs in the background: the page shows how far it is, and you can leave it and come back.
 
 A restore replaces everything with the backup and signs everyone out. It works on any database, whichever one the backup came from. Keep copies somewhere other than the server too: `docker compose cp rollcall:/app/data/backups ./rollcall-backups`.
 

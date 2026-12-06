@@ -1,6 +1,6 @@
 # 📡 Webhooks, MQTT and metrics
 
-What Rollcall sends to other programs, and what it reads from them: the body of each webhook, the MQTT topics, and the Prometheus metrics. How to turn each on is in [usage](usage.md#-notifications) and [configuration](configuration.md).
+What Rollcall sends to other programs, and what it reads from them: the body of each webhook, the MQTT topics, and the Prometheus metrics. How to turn each on is in [usage](notifications.md#-notifications) and [configuration](configuration.md).
 
 ## 🪝 Webhooks
 
@@ -37,7 +37,7 @@ Every event has the same shape:
 | `message` | The items as text, one per line |
 | `items` | What the event is about. Several things of one kind that came up together arrive as one event with several items |
 | `items[].kind` | What `id` is the id of: `spool`, `filament`, `print`, `printer`, `backup` or `update` |
-| `items[].id` | The id to use with the [API](usage.md#-api), or `null` for a backup or an update |
+| `items[].id` | The id to use with the [API](api.md#-api), or `null` for a backup or an update |
 | `items[].name`, `items[].detail` | Its name, and what there is to say about it (`null` when nothing) |
 | `url` | The page to open, or `null` while `PUBLIC_URL` isn't set |
 | `sent_at` | When Rollcall sent it (UTC) |
@@ -105,7 +105,7 @@ Over the API, a webhook channel with `"target": "hmac"` signs, and with `"target
 
 ## 📨 MQTT
 
-An admin sets the broker under **Settings › Email and Home Assistant**. See [Home Assistant sensors](usage.md#-home-assistant-sensors).
+An admin sets the broker under **Settings › Email and Home Assistant**. See [Home Assistant sensors](notifications.md#-home-assistant-sensors).
 
 ### What Rollcall publishes
 
@@ -123,7 +123,7 @@ Each account lists the topics of its own sensors under **Settings › Notificati
 | Kind | The message | What happens |
 | --- | --- | --- |
 | Humidity | A number in percent (`47.5`), or JSON with it under `humidity`, `humidity_pct`, `relative_humidity`, `rh` or `value`, and optionally the temperature in °C under `temperature`, `temperature_c` or `temp` | A humidity reading for the spool, or one for the location, which goes for every spool kept there. A reading is kept when it differs from the last one kept by a point or more, or after 30 minutes, so a sensor that reports every few seconds doesn't fill the history |
-| Scale | A number in grams (`812.4`), or JSON with it under `weight_g`, `weight`, `grams` or `value`. Without a spool picked for the topic, the JSON also names it: `spool` (its label code or id) or `tag_uid` (its NFC tag) | The spool is weighed, as with [a scale that reads NFC tags](usage.md#%EF%B8%8F-a-scale-that-reads-nfc-tags): the weight is with the spool on, and its empty weight is taken off |
+| Scale | A number in grams (`812.4`), or JSON with it under `weight_g`, `weight`, `grams` or `value`. Without a spool picked for the topic, the JSON also names it: `spool` (its label code or id) or `tag_uid` (its NFC tag) | The spool is weighed, as with [a scale that reads NFC tags](spools.md#%EF%B8%8F-a-scale-that-reads-nfc-tags): the weight is with the spool on, and its empty weight is taken off |
 
 Zigbee2MQTT, ESPHome and Tasmota sensors fit as they are. For example a Zigbee2MQTT hygrometer publishes `{"battery":97,"humidity":41.2,"temperature":22.6}` to `zigbee2mqtt/drybox`.
 

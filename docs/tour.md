@@ -1,5 +1,7 @@
 # 🧭 Tour of the app
 
+[← All documentation](README.md)
+
 A walk through Rollcall, page by page: what each one shows and what you do there. Each stop links to the part of [Usage](usage.md) that explains it in full, and the [feature list](features.md) has everything in one place.
 
 The bar at the top of every page leads to **Spools**, **Printers**, **Prints**, **Models**, **Stats**, **Activity**, **Labels** and **Settings**. On a phone it shows the first four, and **More** opens the rest. Press `?` on any page for the keyboard shortcuts.
@@ -10,7 +12,7 @@ The first account you create is the admin. The admin decides whether others can 
 
 ![The sign-in page](images/login.png)
 
-More: [accounts and signing in](usage.md#-accounts-and-signing-in), [your inventory and sharing](usage.md#-your-inventory-and-sharing).
+More: [accounts and signing in](accounts.md#-accounts-and-signing-in), [your inventory and sharing](accounts.md#-your-inventory-and-sharing).
 
 ## 🧵 Spools: the dashboard
 
@@ -28,7 +30,7 @@ On a phone, the same page:
 
 <img src="images/phone-dashboard.png" alt="The dashboard on a phone" width="300">
 
-More: [the dashboard](usage.md#-dashboard), [updating the weight](usage.md#%EF%B8%8F-updating-the-weight), [locations and status](usage.md#-locations-and-status), [time to reorder](usage.md#-time-to-reorder).
+More: [the dashboard](spools.md#-dashboard), [updating the weight](spools.md#%EF%B8%8F-updating-the-weight), [locations and status](spools.md#-locations-and-status), [time to reorder](spools.md#-time-to-reorder).
 
 ## ➕ Adding a spool
 
@@ -53,7 +55,7 @@ Scanning a barcode Rollcall doesn't know offers to add it. Once the barcode is l
 
 ![A scan of a barcode Rollcall doesn't know yet, offering Add a new spool or a filament to link it to](images/scan-unknown.png)
 
-More: [adding a spool](usage.md#-adding-a-spool), [reading a label](usage.md#-reading-a-label), [barcode scanning](usage.md#-barcode-scanning), [from an order email](usage.md#-from-an-order-email).
+More: [adding a spool](spools.md#-adding-a-spool), [reading a label](spools.md#-reading-a-label), [barcode scanning](labels-and-tags.md#-barcode-scanning), [from an order email](spools.md#-from-an-order-email).
 
 ## 🔎 A spool's page
 
@@ -69,7 +71,7 @@ Hygrometer readings, for a spool or a whole dry box, get a trend line:
 
 ![Humidity readings with a trend line](images/humidity.png)
 
-More: [the spool page](usage.md#-the-spool-page), [tuned settings](usage.md#-tuned-settings), [humidity](usage.md#-humidity), [drying](usage.md#%EF%B8%8F-drying), [NFC tags](usage.md#-nfc-tags).
+More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-care.md#-tuned-settings), [humidity](filament-care.md#-humidity), [drying](filament-care.md#%EF%B8%8F-drying), [NFC tags](labels-and-tags.md#-nfc-tags).
 
 ## 🧰 Printers and equipment
 
@@ -79,7 +81,7 @@ Your printers, and for each one its nozzles, AMS units, dryers, build plates, to
 
 The **wall view** shows your connected printers and the spool in each slot, full screen, for a tablet on the workshop wall.
 
-More: [printers and equipment](usage.md#-printers-and-equipment), [connecting a Bambu Lab printer](usage.md#-straight-from-a-bambu-lab-printer), [wear](usage.md#-wear-and-when-to-replace), [wall view](usage.md#%EF%B8%8F-wall-view).
+More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#%EF%B8%8F-wall-view).
 
 ## 🧾 Prints
 
@@ -89,7 +91,7 @@ On each print you can pick or change a spool, add a filament, mark it failed, **
 
 ![The Prints page with prints two connected Bambu Lab printers logged, each filament taken from a spool with its cost](images/prints.png)
 
-More: [prints from your slicer](usage.md#-prints-from-your-slicer), [how Rollcall picks the spool](usage.md#-how-rollcall-picks-the-spool), [projects and failed prints](usage.md#-projects-and-failed-prints), [power costs](usage.md#-power-costs).
+More: [prints from your slicer](prints.md#-prints-from-your-slicer), [how Rollcall picks the spool](prints.md#-how-rollcall-picks-the-spool), [projects and failed prints](prints.md#-projects-and-failed-prints), [power costs](prints.md#-power-costs).
 
 ## 🧊 Models
 
@@ -101,7 +103,7 @@ A model's page shows its files in 3D. It also has **What it takes**: each filame
 
 ![A model's page: its file in 3D, What it takes with the spool for each color, and what its last print cost in filament and electricity](images/model-page.png)
 
-More: [model library](usage.md#-model-library).
+More: [model library](models.md#-model-library).
 
 ## 📊 Stats
 
@@ -109,7 +111,7 @@ What you printed over the last 3, 6, 12 or 24 months: prints, filament used, fil
 
 ![The Stats page: prints, filament used and costs, filament by month, and grams by material, brand and printer](images/stats.png)
 
-More: [stats](usage.md#-stats), [share images](usage.md#-share-images).
+More: [stats](prints.md#-stats), [share images](spools.md#-share-images).
 
 ## 🕑 Activity
 
@@ -117,7 +119,7 @@ Who added, changed, moved, weighed or printed with what, newest first. It covers
 
 ![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)
 
-More: [activity](usage.md#-activity).
+More: [activity](spools.md#-activity).
 
 ## 🏷️ Labels
 
@@ -129,7 +131,7 @@ Pick spools and print QR labels for them, one per page on a label printer or a s
 
 ![The label designer, with the lines of a label and a preview](images/label-designer.png)
 
-More: [QR labels](usage.md#%EF%B8%8F-qr-labels), [designing labels](usage.md#-designing-labels).
+More: [QR labels](labels-and-tags.md#%EF%B8%8F-qr-labels), [designing labels](labels-and-tags.md#-designing-labels).
 
 ## ⚙️ Settings
 
@@ -153,4 +155,4 @@ Your own settings come first: general, appearance, locations, your account, noti
 
 ![Settings › About Rollcall](images/about.png)
 
-More: [settings](usage.md#%EF%B8%8F-settings), [themes](usage.md#-themes), [notifications](usage.md#-notifications), [backups](docker.md#-backups).
+More: [settings](settings.md#%EF%B8%8F-settings), [themes](settings.md#-themes), [notifications](notifications.md#-notifications), [backups](docker.md#-backups).

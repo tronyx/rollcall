@@ -96,3 +96,5 @@ Delete the database file before each run. CI doesn't run this test: it is for ch
 | Publish the native downloads | On `develop` and `main` only: puts the tested downloads on the `develop-build` or `latest` release (see [Installing without Docker](native-install.md)) |
 
 It also runs each Monday, so a new Rust release or runner image that breaks the build shows up without a push. The Dockerfile's base images are pinned by digest, and Dependabot raises them.
+
+`.github/workflows/docs.yml` builds the [docs site](https://tronyx.github.io/rollcall/) with `mkdocs build --strict` when a change touches the docs, so a link or anchor that leads nowhere fails the check. A release publishes the site on GitHub Pages.
