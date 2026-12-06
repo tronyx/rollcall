@@ -108,7 +108,6 @@ struct PrintModel {
     put,
     path = "/prints/{id}/model",
     summary = "Say which model a print was",
-    request_body = PrintModel,
     responses((status = 200, body = crate::models::Print)),
 )]
 async fn set_print_model(
@@ -177,7 +176,6 @@ async fn detail(s: &AppState, me: Uuid, id: Uuid) -> AppResult<LibraryModelDetai
     put,
     path = "/models/{id}",
     summary = "Change a model",
-    request_body = SaveModel,
     responses((status = 200, body = LibraryModel)),
 )]
 async fn update(
@@ -273,7 +271,6 @@ struct BatchDone {
     post,
     path = "/models/batch",
     summary = "Tag, move or delete several models",
-    request_body = ModelBatch,
     responses((status = 200, body = BatchDone)),
 )]
 async fn batch(

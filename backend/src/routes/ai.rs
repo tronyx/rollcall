@@ -36,7 +36,6 @@ async fn show(State(s): State<AppState>, _: Admin) -> AppResult<Json<AiSettings>
     put,
     path = "/admin/ai",
     summary = "Change the AI step",
-    request_body = SaveAiSettings,
     responses((status = 200, body = AiSettings)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]

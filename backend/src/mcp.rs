@@ -77,7 +77,6 @@ async fn show_settings(
     put,
     path = "/mcp/settings",
     summary = "Change your MCP server settings",
-    request_body = McpSettings,
     responses((status = 200, body = McpSettings)),
 )]
 async fn save_settings(

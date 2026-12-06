@@ -72,7 +72,6 @@ async fn materials(State(s): State<AppState>) -> AppResult<Json<Vec<Material>>> 
     post,
     path = "/materials",
     summary = "Add a material",
-    request_body = NewMaterial,
     responses((status = 201, body = Material)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -108,7 +107,6 @@ async fn delete_material(
     put,
     path = "/materials/{id}",
     summary = "Change a material's defaults",
-    request_body = MaterialDefaults,
     responses((status = 200, body = Material)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -149,7 +147,6 @@ async fn spool_weights(_: CurrentUser) -> Json<&'static [KnownSpool]> {
     post,
     path = "/reusable-spools",
     summary = "Add a reusable spool",
-    request_body = NewReusableSpool,
     responses((status = 201, body = ReusableSpool)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -168,7 +165,6 @@ async fn create_reusable_spool(
     put,
     path = "/reusable-spools/{id}",
     summary = "Change a reusable spool",
-    request_body = NewReusableSpool,
     responses((status = 200, body = ReusableSpool)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -216,7 +212,6 @@ async fn locations(
     post,
     path = "/locations",
     summary = "Add a location",
-    request_body = NewLocation,
     responses((status = 201, body = Location)),
 )]
 async fn create_location(
@@ -234,7 +229,6 @@ async fn create_location(
     post,
     path = "/locations/batch",
     summary = "Add several locations at once",
-    request_body = NewLocations,
     responses((status = 201, body = [Location])),
 )]
 async fn create_locations(
@@ -252,7 +246,6 @@ async fn create_locations(
     put,
     path = "/locations/{id}",
     summary = "Change a location",
-    request_body = NewLocation,
     responses((status = 200, body = Location)),
 )]
 async fn update_location(
@@ -299,7 +292,6 @@ async fn shares(
     put,
     path = "/locations/{id}/shares",
     summary = "Share a location with an account",
-    request_body = ShareLocation,
     responses((status = 200, body = [LocationShare])),
 )]
 async fn share(
@@ -332,7 +324,6 @@ async fn unshare(
     put,
     path = "/locations/shares",
     summary = "Share every location you own with an account",
-    request_body = crate::models::ShareAllLocations,
     responses((status = 200, body = crate::models::SharedAll)),
 )]
 async fn share_all(

@@ -62,7 +62,6 @@ async fn show(
     post,
     path = "/equipment",
     summary = "Add a piece of equipment",
-    request_body = SaveEquipment,
     responses((status = 201, body = Equipment)),
 )]
 async fn create(
@@ -80,7 +79,6 @@ async fn create(
     put,
     path = "/equipment/{id}",
     summary = "Change a piece of equipment",
-    request_body = SaveEquipment,
     responses((status = 200, body = Equipment)),
 )]
 async fn update(
@@ -134,7 +132,6 @@ async fn wear_list(
     put,
     path = "/equipment/{id}/wear",
     summary = "Set an item's \"replace after\" limits and when it was installed",
-    request_body = SaveWear,
     responses((status = 200, body = Wear)),
 )]
 async fn wear_save(

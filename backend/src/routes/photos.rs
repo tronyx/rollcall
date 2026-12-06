@@ -165,7 +165,6 @@ struct CaptionBody {
     patch,
     path = "/photos/{id}",
     summary = "Change a photo's caption",
-    request_body = CaptionBody,
     responses((status = 200, body = Photo)),
 )]
 async fn caption(

@@ -40,7 +40,6 @@ async fn list(
     post,
     path = "/label-templates",
     summary = "Add a label template",
-    request_body = SaveLabelTemplate,
     responses((status = 201, body = LabelTemplate)),
 )]
 async fn create(
@@ -58,7 +57,6 @@ async fn create(
     put,
     path = "/label-templates/{id}",
     summary = "Change a label template",
-    request_body = SaveLabelTemplate,
     responses((status = 200, body = LabelTemplate)),
 )]
 async fn update(

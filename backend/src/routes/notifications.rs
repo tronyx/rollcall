@@ -62,7 +62,6 @@ async fn inputs(
     post,
     path = "/mqtt-inputs",
     summary = "Listen to an MQTT topic for a humidity sensor or a scale",
-    request_body = SaveMqttInput,
     responses((status = 201, body = MqttInput)),
 )]
 async fn add_input(
@@ -108,7 +107,6 @@ async fn list(
     post,
     path = "/notifications/channels",
     summary = "Add a notification channel",
-    request_body = SaveChannel,
     responses((status = 201, body = Channel)),
 )]
 async fn create(
@@ -127,7 +125,6 @@ async fn create(
     put,
     path = "/notifications/channels/{id}",
     summary = "Change a notification channel",
-    request_body = SaveChannel,
     responses((status = 200, body = Channel)),
 )]
 async fn update(
@@ -197,7 +194,6 @@ async fn integrations(State(s): State<AppState>, _: Admin) -> AppResult<Json<Int
     put,
     path = "/admin/integrations",
     summary = "Change the MQTT broker and Home Assistant settings",
-    request_body = SaveIntegrations,
     responses((status = 200, body = Integrations)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]

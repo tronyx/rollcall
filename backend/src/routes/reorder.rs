@@ -53,7 +53,6 @@ struct Settings {
     put,
     path = "/reorder/settings",
     summary = "Say how many days before a filament runs out it goes on the reorder list",
-    request_body = Settings,
     responses((status = 200, body = Settings)),
 )]
 async fn save_settings(
@@ -77,7 +76,6 @@ struct Skip {
     put,
     path = "/reorder/skip/{id}",
     summary = "Stop (or start again) suggesting a filament that is about to run out",
-    request_body = Skip,
     responses((status = 204)),
 )]
 async fn skip(

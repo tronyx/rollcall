@@ -61,7 +61,6 @@ async fn storage_use(
     put,
     path = "/settings",
     summary = "Change your settings",
-    request_body = AppSettings,
     responses((status = 200, body = AppSettings)),
 )]
 async fn update(
@@ -89,7 +88,6 @@ async fn printers(
     post,
     path = "/printers",
     summary = "Add a printer",
-    request_body = NewPrinter,
     responses((status = 201, body = Printer)),
 )]
 async fn create_printer(
@@ -107,7 +105,6 @@ async fn create_printer(
     put,
     path = "/printers/{id}",
     summary = "Change a printer",
-    request_body = NewPrinter,
     responses((status = 200, body = Printer)),
 )]
 async fn update_printer(

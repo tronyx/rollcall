@@ -86,7 +86,6 @@ async fn overview(State(s): State<AppState>, _: Admin) -> AppResult<Json<Overvie
     put,
     path = "/admin/backups/settings",
     summary = "Change the backup schedule",
-    request_body = BackupSettings,
     responses((status = 200, body = BackupSettings)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -111,7 +110,6 @@ struct SetPassword {
     put,
     path = "/admin/backups/password",
     summary = "Set or remove the password new backups are protected with",
-    request_body = SetPassword,
     responses((status = 200, body = BackupSettings)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -129,7 +127,6 @@ async fn set_password(
     put,
     path = "/admin/backups/remote",
     summary = "Change the remote storage backups are copied to",
-    request_body = remote::SaveRemote,
     responses((status = 200, body = remote::RemoteSettings)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]

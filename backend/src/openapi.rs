@@ -664,6 +664,73 @@ mod tests {
         }
     }
 
+    /// The type inside the first `name<...>` of `text`.
+    fn inside<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+        let start = text.find(name)? + name.len();
+        let mut depth = 1;
+        for (at, c) in text[start..].char_indices() {
+            match c {
+                '<' => depth += 1,
+                '>' if text[..start + at].ends_with('-') => {}
+                '>' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                return Some(&text[start..start + at]);
+            }
+        }
+        None
+    }
+
+    /// What a description says by hand is held to the handler under it:
+    /// the type of the JSON it answers with, and the query type it takes.
+    /// (The address, the method, the `{...}` parts and a JSON body are read
+    /// from the handler by the macro, so they need no check.)
+    #[test]
+    fn a_description_says_what_its_handler_takes_and_answers() {
+        let mut files = Vec::new();
+        sources(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
+            &mut files,
+        );
+        let opening = ["#[utoipa", "::path("].concat();
+        let mut checked = 0;
+        for (path, text) in &files {
+            for chunk in text.split(&opening).skip(1) {
+                let Some((described, rest)) = chunk.split_once("\n)]\n") else {
+                    panic!("{path}: a description that doesn't end on a line of its own");
+                };
+                let signature = rest.split_once(" {\n").map_or(rest, |(s, _)| s);
+                let (takes, answers) = signature.split_once(") -> ").unwrap_or((signature, ""));
+                let handler = signature.lines().next().unwrap_or_default().trim();
+                let at = format!("{path}: {handler}");
+                let mut rest = takes;
+                while let Some(query) = inside(rest, "Query<") {
+                    let short = query.rsplit("::").next().unwrap_or(query);
+                    assert!(
+                        described.contains("params(") && described.contains(short),
+                        "{at} takes Query<{query}>, and its description has no params({short})"
+                    );
+                    rest = &rest[rest.find("Query<").unwrap_or(0) + 6..];
+                }
+                if let Some(json) = inside(answers, "Json<") {
+                    let body = match inside(json, "Vec<") {
+                        Some(item) if json.starts_with("Vec<") => format!("[{item}]"),
+                        // Any JSON at all.
+                        _ if json.ends_with("serde_json::Value") => "Object".to_string(),
+                        _ => json.trim_start_matches("&'static ").to_string(),
+                    };
+                    assert!(
+                        described.contains(&format!("body = {body}")),
+                        "{at} answers Json<{json}>, and its description doesn't say body = {body}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 120, "only {checked} answers were checked");
+    }
+
     /// Two types with one name would be one schema in the document, and
     /// one of them would be wrong. `#[schema(as = OtherName)]` renames one.
     #[test]

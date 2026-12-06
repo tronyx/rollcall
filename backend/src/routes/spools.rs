@@ -176,7 +176,6 @@ async fn show(
     post,
     path = "/spools",
     summary = "Add a spool",
-    request_body = CreateSpool,
     responses((status = 201, body = SpoolView)),
 )]
 async fn create(
@@ -194,7 +193,6 @@ async fn create(
     put,
     path = "/spools/{id}",
     summary = "Change a spool",
-    request_body = UpdateSpool,
     responses((status = 200, body = SpoolView)),
 )]
 async fn update(
@@ -245,7 +243,6 @@ struct FavoriteBody {
     put,
     path = "/spools/{id}/favorite",
     summary = "Star a spool, or take its star off",
-    request_body = FavoriteBody,
     responses((status = 200, body = SpoolView)),
 )]
 async fn favorite(
@@ -266,7 +263,6 @@ async fn favorite(
     post,
     path = "/spools/{id}/move",
     summary = "Put a spool in a location",
-    request_body = MoveSpool,
     responses((status = 200, body = MovedSpools)),
 )]
 async fn move_to(
@@ -295,7 +291,6 @@ const MAX_BATCH: usize = 500;
     post,
     path = "/spools/batch",
     summary = "Move, change the status of, star or delete several spools",
-    request_body = SpoolBatch,
     responses((status = 200, body = BatchResult)),
 )]
 async fn batch(
@@ -415,7 +410,6 @@ struct MergeBody {
     post,
     path = "/spools/{id}/merge",
     summary = "Fold other entries of the same filament into this one",
-    request_body = MergeBody,
     responses((status = 200, body = SpoolView)),
 )]
 async fn merge(
@@ -463,7 +457,6 @@ async fn split(
     post,
     path = "/spools/{id}/weight",
     summary = "Change a spool's weight: used some, weighed it, or a correction",
-    request_body = WeightAdjustment,
     responses((status = 200, body = WeightChange)),
 )]
 async fn adjust_weight(
@@ -502,7 +495,6 @@ async fn adjust_weight(
     post,
     path = "/spools/scale",
     summary = "A scale's reading for the spool whose tag it read",
-    request_body = crate::repo::scale::ScaleReading,
     responses((status = 200, body = crate::repo::scale::ScaleResult)),
 )]
 async fn scale_reading(

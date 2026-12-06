@@ -56,7 +56,6 @@ async fn list(
     post,
     path = "/spools/{id}/humidity",
     summary = "Add a humidity reading for a spool",
-    request_body = NewHumidityReading,
     responses((status = 201, body = HumidityReading)),
 )]
 async fn add(
@@ -122,7 +121,6 @@ async fn list_for_location(
     post,
     path = "/locations/{id}/humidity",
     summary = "Add a humidity reading for a location",
-    request_body = NewHumidityReading,
     responses((status = 201, body = HumidityReading)),
 )]
 async fn add_for_location(

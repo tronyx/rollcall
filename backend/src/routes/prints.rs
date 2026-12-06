@@ -181,7 +181,6 @@ async fn read_gcode(mut body: Body, max: u64) -> AppResult<String> {
     post,
     path = "/prints/by-hand",
     summary = "Log a print without a sliced file",
-    request_body = ByHandPrint,
     responses((status = 201, body = Print)),
 )]
 async fn by_hand(
@@ -233,7 +232,6 @@ async fn show(
     put,
     path = "/prints/{id}",
     summary = "Set a print's project, and whether it failed",
-    request_body = UpdatePrint,
     responses((status = 200, body = Print)),
 )]
 async fn update(
@@ -353,7 +351,6 @@ async fn remove_slot(
     put,
     path = "/prints/{id}/slots/{slot}",
     summary = "Choose the spool for one of a print's filaments, and log it",
-    request_body = AssignSlot,
     responses((status = 200, body = Print)),
 )]
 async fn assign(
@@ -425,7 +422,6 @@ async fn profiles(
     put,
     path = "/slicer-profiles",
     summary = "Link a slicer profile to a filament",
-    request_body = SlicerProfile,
     responses((status = 200, body = SlicerProfile)),
 )]
 async fn save_profile(

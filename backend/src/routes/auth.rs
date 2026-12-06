@@ -110,7 +110,6 @@ async fn sign_in(
     path = "/auth/register",
     summary = "Create an account and sign in",
     description = "The first account becomes the admin. After that it works only while registration is on. Limited per address.",
-    request_body = Credentials,
     responses((status = 201, description = "The new account, signed in: the answer sets the session cookie.", body = User)),
 )]
 async fn register(
@@ -137,7 +136,6 @@ async fn register(
     post,
     path = "/auth/login",
     summary = "Sign in",
-    request_body = Credentials,
     responses(
         (status = 200, description = "The account, signed in: the answer sets the session cookie.", body = User),
         (status = 429, description = "Too many tries. `Retry-After` says how long to wait.", body = crate::openapi::ApiError),
@@ -205,7 +203,6 @@ async fn logout(
     path = "/account/password",
     summary = "Change your own password",
     description = "A view-only account may do this too, when signed in with its password (not with a token).",
-    request_body = ChangePassword,
     responses((status = 204)),
 )]
 async fn change_password(
@@ -251,7 +248,6 @@ const MAX_TOKEN_DAYS: i64 = 3650;
     path = "/account/tokens",
     summary = "Make an API token",
     description = "A view-only account may do this too, when signed in with its password: its tokens only read.",
-    request_body = CreateApiToken,
     responses((status = 201, description = "The token. Its secret is shown this once.", body = NewApiToken)),
 )]
 async fn create_token(
@@ -340,7 +336,6 @@ async fn users(State(s): State<AppState>, _: Admin) -> AppResult<Json<Vec<User>>
     post,
     path = "/users",
     summary = "Add an account",
-    request_body = NewUser,
     responses((status = 201, body = User)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -361,7 +356,6 @@ async fn add_user(
     put,
     path = "/users/{id}",
     summary = "Change an account's role",
-    request_body = UpdateUser,
     responses((status = 200, body = User)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -410,7 +404,6 @@ async fn delete_user(
     put,
     path = "/users/{id}/password",
     summary = "Set an account's password",
-    request_body = SetPassword,
     responses((status = 204)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]
@@ -449,7 +442,6 @@ async fn admin_settings(State(s): State<AppState>, _: Admin) -> AppResult<Json<A
     put,
     path = "/admin/settings",
     summary = "Change server settings",
-    request_body = UpdateAdminSettings,
     responses((status = 200, body = AdminSettings)),
     security(("session" = ["admin"]), ("token" = ["admin"])),
 )]

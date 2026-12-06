@@ -49,7 +49,6 @@ struct LinkBody {
     put,
     path = "/barcodes/{code}",
     summary = "Link a code to one of your filaments",
-    request_body = LinkBody,
     responses((status = 200, body = ScanResult)),
 )]
 async fn link(

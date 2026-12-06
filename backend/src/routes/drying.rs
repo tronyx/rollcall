@@ -58,7 +58,6 @@ async fn running(
     post,
     path = "/spools/drying",
     summary = "Start drying one or more spools",
-    request_body = StartDrying,
     responses((status = 201, body = [DryingSession])),
 )]
 async fn start(

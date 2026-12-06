@@ -47,7 +47,6 @@ struct OrderItems {
     post,
     path = "/orders/parse",
     summary = "Find the filament in a pasted order email",
-    request_body = OrderText,
     responses((status = 200, body = OrderItems)),
 )]
 async fn parse_order(
@@ -96,7 +95,6 @@ async fn show(
     put,
     path = "/filaments/{id}",
     summary = "Change a filament",
-    request_body = NewFilament,
     responses((status = 200, body = Filament)),
 )]
 async fn update(
@@ -120,7 +118,6 @@ struct ParseUrlRequest {
     post,
     path = "/filaments/parse-url",
     summary = "Read a filament's details from a product page",
-    request_body = ParseUrlRequest,
     responses((status = 200, body = ParseResult)),
 )]
 async fn parse_url(
@@ -143,7 +140,6 @@ struct ReorderBody {
     put,
     path = "/filaments/{id}/reorder",
     summary = "Say how many spools of a filament to keep",
-    request_body = ReorderBody,
     responses((status = 200, body = Filament)),
 )]
 async fn set_reorder(

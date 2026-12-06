@@ -72,7 +72,6 @@ async fn list(
     put,
     path = "/printers/{id}/connection",
     summary = "Set up or change a printer's connection",
-    request_body = SaveConnection,
     responses((status = 200, body = PrinterConnection)),
 )]
 async fn save(
@@ -112,7 +111,6 @@ async fn remove(
     put,
     path = "/printers/{id}/slots/{slot}",
     summary = "Say which spool is in a printer slot",
-    request_body = SetSlot,
     responses((status = 200, body = [PrinterSlot])),
 )]
 async fn set_slot(

@@ -42,7 +42,6 @@ async fn list(
     post,
     path = "/custom-fields",
     summary = "Add a custom field",
-    request_body = SaveCustomField,
     responses((status = 201, body = CustomField)),
 )]
 async fn create(
@@ -60,7 +59,6 @@ async fn create(
     put,
     path = "/custom-fields/{id}",
     summary = "Change a custom field",
-    request_body = SaveCustomField,
     responses((status = 200, body = CustomField)),
 )]
 async fn update(

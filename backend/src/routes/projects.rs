@@ -44,7 +44,6 @@ async fn planned(
     put,
     path = "/projects/{id}/filaments",
     summary = "Replace a project's planned filaments",
-    request_body = [PlanFilament],
     responses((status = 200, body = [PlannedFilament])),
 )]
 async fn set_planned(
@@ -89,7 +88,6 @@ async fn show(
     post,
     path = "/projects",
     summary = "Add a project",
-    request_body = NewProject,
     responses((status = 201, body = Project)),
 )]
 async fn create(
@@ -107,7 +105,6 @@ async fn create(
     put,
     path = "/projects/{id}",
     summary = "Change a project",
-    request_body = NewProject,
     responses((status = 200, body = Project)),
 )]
 async fn update(

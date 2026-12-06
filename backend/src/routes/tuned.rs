@@ -40,7 +40,6 @@ async fn list(
     put,
     path = "/filaments/{id}/tuned",
     summary = "Save tested settings for a filament, for a printer and nozzle size",
-    request_body = SaveTunedSettings,
     responses((status = 200, body = TunedSettings)),
 )]
 async fn save(
