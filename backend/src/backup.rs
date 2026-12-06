@@ -8,10 +8,22 @@
 //! Backups are written to `BACKUP_DIR`, on a schedule the admin sets, and
 //! made or restored from Settings or with `rollcall backup` and
 //! `rollcall restore FILE`.
+//!
+//! The zip also holds `manifest.json`: how many rows each table has, the
+//! SHA-256 of the data, and each file with its size, which a check
+//! ([`check`]) compares the file with. With a backup password set, the
+//! whole zip is encrypted ([`crypt`]) and named `.zip.enc`. After a backup
+//! is written it is checked, if that is on, and copied to the remote
+//! storage, if one is set up ([`remote`]).
+
+pub mod check;
+pub mod crypt;
+pub mod remote;
 
 use crate::{
     db::{Arg, Backend, Db, Kind, Tx, now, q},
     error::{AppError, AppResult},
+    jobs::Progress,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -34,6 +46,10 @@ static BUSY: Mutex<()> = Mutex::const_new(());
 const FORMAT: &str = "rollcall-backup";
 const VERSION: u32 = 1;
 const DATA_FILE: &str = "rollcall.json";
+const MANIFEST_FILE: &str = "manifest.json";
+const MANIFEST_FORMAT: &str = "rollcall-backup-manifest";
+/// What a password-protected backup's name ends with, after `.zip`.
+const PROTECTED_SUFFIX: &str = ".enc";
 
 pub struct Table {
     pub name: &'static str,
@@ -57,6 +73,15 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("app_settings", "last_backup_at"),
     ("app_settings", "last_backup_error"),
     ("app_settings", "last_backup_error_at"),
+    // How copying to the remote storage last went, on this server.
+    ("app_settings", "backup_remote_last_at"),
+    ("app_settings", "backup_remote_last_name"),
+    ("app_settings", "backup_remote_last_error"),
+    ("app_settings", "backup_remote_last_error_at"),
+    // How the checks of this server's backup files went.
+    ("backup_checks", "*"),
+    // What the background jobs were doing.
+    ("jobs", "*"),
     // When an MQTT topic was last heard, and what it said.
     ("mqtt_inputs", "last_seen_at"),
     ("mqtt_inputs", "last_result"),
@@ -66,6 +91,8 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("app_settings", "ai_api_key"),
     ("app_settings", "smtp_password"),
     ("app_settings", "mqtt_password"),
+    ("app_settings", "backup_password"),
+    ("app_settings", "backup_remote_secret_key"),
     ("notification_channels", "token"),
     ("printer_connections", "secret"),
     // How a channel's last message went.
@@ -159,6 +186,15 @@ pub const TABLES: &[Table] = &[
             ("backup_enabled", Kind::Bool),
             ("backup_interval_hours", Kind::I32),
             ("backup_keep", Kind::I32),
+            ("backup_check_after", Kind::Bool),
+            // Where backups are copied to, but not the secret key.
+            ("backup_remote_enabled", Kind::Bool),
+            ("backup_remote_endpoint", Kind::Text),
+            ("backup_remote_region", Kind::Text),
+            ("backup_remote_bucket", Kind::Text),
+            ("backup_remote_prefix", Kind::Text),
+            ("backup_remote_access_key", Kind::Text),
+            ("backup_remote_path_style", Kind::Bool),
             // The AI step, but not its API key, which stays out of backups.
             ("ai_provider", Kind::Text),
             ("ai_url", Kind::Text),
@@ -719,6 +755,25 @@ struct SavedSecret {
     value: String,
 }
 
+/// A backup's own list of what it holds (`manifest.json`), written last.
+/// A check compares the file with it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Manifest {
+    format: String,
+    version: u32,
+    created_at: DateTime<Utc>,
+    /// The Rollcall that made it.
+    app_version: String,
+    database: String,
+    /// How many rows each table has.
+    tables: BTreeMap<String, usize>,
+    /// The SHA-256 of `rollcall.json` as it was written.
+    data_sha256: String,
+    /// Each photo and model file in the zip, by its name there, and its
+    /// size in bytes.
+    files: BTreeMap<String, u64>,
+}
+
 /// The encrypted secrets to put in a backup. Plain ones never go in.
 async fn read_secrets(db: &Db) -> Result<Vec<SavedSecret>> {
     let mut out = Vec::new();
@@ -814,6 +869,10 @@ pub struct BackupFile {
     pub name: String,
     pub size_bytes: u64,
     pub created_at: DateTime<Utc>,
+    /// Protected with the backup password: restoring it needs that.
+    pub encrypted: bool,
+    /// How its last check went; None when it was never checked.
+    pub check: Option<check::Check>,
 }
 
 /// What a restore put back.
@@ -994,61 +1053,158 @@ fn model_files(data: &Data) -> Vec<String> {
 
 /// Backup files are named for when they were made, in UTC.
 pub fn backup_name_ok(name: &str) -> bool {
-    name.strip_prefix("rollcall-backup-")
+    name.strip_suffix(PROTECTED_SUFFIX)
+        .unwrap_or(name)
+        .strip_prefix("rollcall-backup-")
         .and_then(|r| r.strip_suffix(".zip"))
         .is_some_and(|stamp| {
             stamp.len() >= 15 && stamp.chars().all(|c| c.is_ascii_digit() || c == '-')
         })
 }
 
-/// Writes a new backup into `dir` and returns it.
+/// Where a backup's name puts it in time: its stamp, then its number
+/// among the backups of that second (`...-2.zip` came after `....zip`).
+/// Plain text order gets that second part wrong.
+pub(crate) fn name_order(name: &str) -> (String, u32) {
+    let stem = name
+        .strip_suffix(PROTECTED_SUFFIX)
+        .unwrap_or(name)
+        .trim_end_matches(".zip")
+        .trim_start_matches("rollcall-backup-");
+    // `20261128-030000` or `20261128-030000-2`.
+    match stem.match_indices('-').nth(1) {
+        Some((at, _)) => (
+            stem[..at].to_string(),
+            stem[at + 1..].parse().unwrap_or(u32::MAX),
+        ),
+        None => (stem.to_string(), 1),
+    }
+}
+
+/// Writes a new backup into `dir` and returns it. With a backup password
+/// saved, it is encrypted with that.
 pub async fn create(db: &Db, uploads: &Path, dir: &Path) -> Result<BackupFile> {
+    create_with(db, uploads, dir, &Progress::none()).await
+}
+
+/// [`create`], telling a job how far it is.
+pub async fn create_with(
+    db: &Db,
+    uploads: &Path,
+    dir: &Path,
+    progress: &Progress,
+) -> Result<BackupFile> {
     let _busy = BUSY.lock().await;
+    progress.phase("Reading the database", 0);
     tokio::fs::create_dir_all(dir)
         .await
         .with_context(|| format!("creating BACKUP_DIR {}", dir.display()))?;
+    remove_leftovers(dir).await;
+    // Before anything is read: a password that can't be used stops the
+    // backup rather than letting it be written unprotected.
+    let password = saved_password(db).await?;
     let data = read_tables(db).await?;
     let mut photos: Vec<String> = data.tables["photos"]
         .iter()
         .filter_map(|r| r.get("file_name")?.as_str().map(str::to_string))
         .collect();
     photos.extend(model_files(&data));
-    let mut name = format!(
-        "rollcall-backup-{}.zip",
-        data.created_at.format("%Y%m%d-%H%M%S")
-    );
+    let ending = if password.is_some() {
+        format!(".zip{PROTECTED_SUFFIX}")
+    } else {
+        ".zip".to_string()
+    };
+    let stamp = data.created_at.format("%Y%m%d-%H%M%S").to_string();
+    let taken = |stem: &str| {
+        // A name is taken whichever way the file with it ends.
+        let plain = dir.join(format!("{stem}.zip"));
+        let protected = dir.join(format!("{stem}.zip{PROTECTED_SUFFIX}"));
+        async move {
+            tokio::fs::try_exists(plain).await.unwrap_or(false)
+                || tokio::fs::try_exists(protected).await.unwrap_or(false)
+        }
+    };
+    let mut stem = format!("rollcall-backup-{stamp}");
     let mut n = 1;
-    while tokio::fs::try_exists(dir.join(&name))
-        .await
-        .unwrap_or(false)
-    {
+    while taken(&stem).await {
         n += 1;
-        name = format!(
-            "rollcall-backup-{}-{n}.zip",
-            data.created_at.format("%Y%m%d-%H%M%S")
-        );
+        stem = format!("rollcall-backup-{stamp}-{n}");
     }
+    let name = format!("{stem}{ending}");
     let path = dir.join(&name);
     let partial = dir.join(format!(".{name}.partial"));
     let uploads = uploads.to_path_buf();
     let created_at = data.created_at;
     let written = partial.clone();
-    tokio::task::spawn_blocking(move || write_zip(&written, &data, &uploads, &photos))
-        .await?
-        .inspect_err(|_| {
-            let _ = std::fs::remove_file(&partial);
-        })?;
+    let told = progress.clone();
+    tokio::task::spawn_blocking(move || {
+        // Deriving the key is slow on purpose, so it's done here.
+        let key = password.as_deref().map(crypt::Key::new);
+        write_zip(&written, &data, &uploads, &photos, key, &told)
+    })
+    .await?
+    .inspect_err(|_| {
+        let _ = std::fs::remove_file(&partial);
+    })?;
     tokio::fs::rename(&partial, &path).await?;
     let size_bytes = tokio::fs::metadata(&path).await?.len();
     tracing::info!("backup written to {}", path.display());
     Ok(BackupFile {
+        encrypted: name.ends_with(PROTECTED_SUFFIX),
         name,
         size_bytes,
         created_at,
+        check: None,
     })
 }
 
-fn write_zip(path: &Path, data: &Data, uploads: &Path, photos: &[String]) -> Result<()> {
+/// Deletes what a backup that was cut off (Rollcall stopped, or the job
+/// was) left half written, once it is a day old.
+async fn remove_leftovers(dir: &Path) {
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let ours = name.starts_with(".rollcall-backup-") && name.ends_with(".partial");
+        let old = entry
+            .metadata()
+            .await
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(24 * 60 * 60));
+        if ours && old {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
+}
+
+/// Passes what is written through, keeping its SHA-256.
+struct Hashing<'a, W: Write> {
+    inner: &'a mut W,
+    hash: sha2::Sha256,
+}
+
+impl<W: Write> Write for Hashing<'_, W> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(data)?;
+        sha2::Digest::update(&mut self.hash, &data[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn write_zip(
+    path: &Path,
+    data: &Data,
+    uploads: &Path,
+    photos: &[String],
+    key: Option<crypt::Key>,
+    progress: &Progress,
+) -> Result<()> {
     // Backups hold password hashes and saved secrets: owner-only.
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -1057,17 +1213,54 @@ fn write_zip(path: &Path, data: &Data, uploads: &Path, photos: &[String]) -> Res
     let file = options
         .open(path)
         .with_context(|| format!("creating {}", path.display()))?;
-    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
+    let file = std::io::BufWriter::new(file);
+    match key {
+        None => {
+            let mut zip = zip::ZipWriter::new(file);
+            fill_zip(&mut zip, data, uploads, photos, progress)?;
+            zip.finish()?.flush()?;
+        }
+        // A protected backup is encrypted as it is written, so the plain
+        // zip never touches the disk. The zip is then written front to
+        // back, without going back to fill in sizes.
+        Some(key) => {
+            let mut zip = zip::ZipWriter::new_stream(crypt::Writer::new(file, key));
+            fill_zip(&mut zip, data, uploads, photos, progress)?;
+            zip.finish()?.into_inner().finish()?.flush()?;
+        }
+    }
+    Ok(())
+}
+
+fn fill_zip<W: Write + std::io::Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    data: &Data,
+    uploads: &Path,
+    photos: &[String],
+    progress: &Progress,
+) -> Result<()> {
     let deflate = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
+    progress.phase("Writing the data", 0);
     zip.start_file(DATA_FILE, deflate)?;
-    serde_json::to_writer(&mut zip, data)?;
+    let mut hashing = Hashing {
+        inner: &mut *zip,
+        hash: sha2::Digest::new(),
+    };
+    serde_json::to_writer(&mut hashing, data)?;
+    let data_sha256 = crate::secrets::hex(&sha2::Digest::finalize(hashing.hash));
     // Photos are compressed already.
     let stored = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
         .large_file(true);
+    let mut files = BTreeMap::new();
+    progress.phase("Adding photos and model files", photos.len() as u64);
     // Model files are `models/<file>`, in a folder of their own.
-    for name in photos {
+    for (i, name) in photos.iter().enumerate() {
+        // Nothing but the half-written file is left behind.
+        if progress.cancelled() {
+            bail!("cancelled");
+        }
         let zip_name = if name.starts_with("models/") {
             name.clone()
         } else {
@@ -1075,13 +1268,30 @@ fn write_zip(path: &Path, data: &Data, uploads: &Path, photos: &[String]) -> Res
         };
         match std::fs::File::open(uploads.join(name)) {
             Ok(mut f) => {
-                zip.start_file(zip_name, stored)?;
-                std::io::copy(&mut f, &mut zip)?;
+                zip.start_file(zip_name.as_str(), stored)?;
+                let size = std::io::copy(&mut f, zip)?;
+                files.insert(zip_name, size);
             }
             Err(e) => tracing::warn!("backup: skipping {name}: {e}"),
         }
+        progress.at(i as u64 + 1, photos.len() as u64);
     }
-    zip.finish()?.flush()?;
+    let manifest = Manifest {
+        format: MANIFEST_FORMAT.into(),
+        version: VERSION,
+        created_at: data.created_at,
+        app_version: env!("CARGO_PKG_VERSION").into(),
+        database: data.database.clone(),
+        tables: data
+            .tables
+            .iter()
+            .map(|(name, rows)| (name.clone(), rows.len()))
+            .collect(),
+        data_sha256,
+        files,
+    };
+    zip.start_file(MANIFEST_FILE, deflate)?;
+    serde_json::to_writer(&mut *zip, &manifest)?;
     Ok(())
 }
 
@@ -1098,12 +1308,14 @@ pub async fn list(dir: &Path) -> Result<Vec<BackupFile>> {
         let meta = entry.metadata().await?;
         if backup_name_ok(&name) && meta.is_file() {
             out.push(BackupFile {
+                encrypted: name.ends_with(PROTECTED_SUFFIX),
                 name,
                 size_bytes: meta.len(),
                 created_at: meta
                     .modified()
                     .map(DateTime::<Utc>::from)
                     .unwrap_or_else(|_| now()),
+                check: None,
             });
         }
     }
@@ -1113,9 +1325,17 @@ pub async fn list(dir: &Path) -> Result<Vec<BackupFile>> {
 
 /// Deletes all but the newest `keep` backups. Returns how many it deleted.
 pub async fn prune(dir: &Path, keep: usize) -> Result<usize> {
+    prune_but(dir, keep, None).await
+}
+
+/// [`prune`], leaving the backup named `spare` whatever its age.
+async fn prune_but(dir: &Path, keep: usize, spare: Option<&str>) -> Result<usize> {
     let all = list(dir).await?;
     let mut removed = 0;
     for b in all.iter().skip(keep) {
+        if spare == Some(b.name.as_str()) {
+            continue;
+        }
         tokio::fs::remove_file(dir.join(&b.name)).await?;
         removed += 1;
     }
@@ -1143,16 +1363,108 @@ pub async fn restore_with(
     path: &Path,
     without_secrets: bool,
 ) -> AppResult<Restored> {
+    restore_opts(
+        db,
+        uploads,
+        path,
+        &RestoreOptions {
+            without_secrets,
+            password: None,
+        },
+    )
+    .await
+}
+
+/// How to restore: see [`restore_with`]. `password` opens a protected
+/// backup; without one, the saved backup password is tried.
+#[derive(Default)]
+pub struct RestoreOptions {
+    pub without_secrets: bool,
+    pub password: Option<String>,
+}
+
+/// The way into a backup file: nothing for a plain one, the key for a
+/// protected one, with the password that gave it.
+pub(crate) struct Unlocked {
+    key: Option<crypt::Key>,
+    password: Option<String>,
+}
+
+/// The error a protected backup that didn't open is refused with: a 409
+/// the page answers by asking for the password (`wrong` when one was
+/// given and isn't it).
+fn locked(e: crypt::Locked) -> AppError {
+    match e {
+        crypt::Locked::Damaged(_) => AppError::BadRequest(e.to_string()),
+        _ => AppError::Ask {
+            code: "backup_password",
+            message: e.to_string(),
+            data: serde_json::json!({ "wrong": e == crypt::Locked::WrongPassword }),
+        },
+    }
+}
+
+/// Opens the way into the backup at `path`: with `password` if one is
+/// given, else with the saved backup password. A protected backup neither
+/// opens is refused, asking for its password.
+pub(crate) async fn unlock(db: &Db, path: &Path, password: Option<&str>) -> AppResult<Unlocked> {
+    let given = password.filter(|p| !p.is_empty()).map(str::to_string);
+    // A saved password this server can't read is as good as none here.
+    let saved = match &given {
+        Some(_) => None,
+        None => saved_password(db).await.ok().flatten(),
+    };
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        if !crypt::is_protected(&path).map_err(anyhow::Error::from)? {
+            return Ok(Unlocked {
+                key: None,
+                password: None,
+            });
+        }
+        let was_given = given.is_some();
+        let Some(password) = given.or(saved) else {
+            return Err(locked(crypt::Locked::NeedsPassword));
+        };
+        match crypt::unlock(&path, &password) {
+            Ok(key) => Ok(Unlocked {
+                key: Some(key),
+                password: Some(password),
+            }),
+            // The saved password not fitting isn't a wrong answer of
+            // the person's: they haven't been asked yet.
+            Err(crypt::Locked::WrongPassword) if !was_given => {
+                Err(locked(crypt::Locked::NeedsPassword))
+            }
+            Err(e) => Err(locked(e)),
+        }
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+}
+
+/// [`restore_with`], with a password for a protected backup.
+pub async fn restore_opts(
+    db: &Db,
+    uploads: &Path,
+    path: &Path,
+    options: &RestoreOptions,
+) -> AppResult<Restored> {
     let _busy = BUSY.lock().await;
+    let unlocked = unlock(db, path, options.password.as_deref()).await?;
+    // What this server protects its backups with now, to keep doing so.
+    let password_before = saved_password(db).await.ok().flatten();
     let path = path.to_path_buf();
     // A file that isn't a usable backup is the caller's mistake (400).
     let invalid = |e: anyhow::Error| AppError::BadRequest(format!("{e:#}"));
-    let (data, path) = tokio::task::spawn_blocking(move || read_data(&path).map(|d| (d, path)))
-        .await
-        .map_err(anyhow::Error::from)?
-        .map_err(invalid)?;
+    let (data, path, unlocked) = tokio::task::spawn_blocking(move || {
+        read_data(&path, &unlocked).map(|d| (d, path, unlocked))
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+    .map_err(invalid)?;
     let rows = check(&data).map_err(invalid)?;
-    let secrets = usable_secrets(&data, without_secrets)?;
+    let secrets = usable_secrets(&data, options.without_secrets)?;
 
     let mut tx = db.begin().await?;
     write_tables(&mut tx, &rows).await?;
@@ -1161,11 +1473,30 @@ pub async fn restore_with(
     // The photo files go in before the commit, so the rows never name a file
     // that isn't there. If the commit fails, the startup cleanup removes them.
     let uploads_dir = uploads.to_path_buf();
-    let photos = tokio::task::spawn_blocking(move || extract_photos(&path, &uploads_dir))
-        .await
-        .map_err(anyhow::Error::from)??;
+    let (photos, unlocked) = tokio::task::spawn_blocking(move || {
+        extract_photos(&path, &uploads_dir, &unlocked).map(|n| (n, unlocked))
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
     tx.commit().await?;
 
+    // The backup's own saved password came back with its secrets, if it
+    // had one this server can read. Without that, backups stay protected:
+    // with the password this backup was opened with (so a new server
+    // protects its backups the same way), or else with the one this
+    // server had, so restoring a backup from before there was a password
+    // doesn't quietly turn protection off.
+    if let Some(password) = unlocked.password.as_ref().or(password_before.as_ref()) {
+        let kept = db
+            .run(
+                q("UPDATE app_settings SET backup_password = $1 WHERE backup_password IS NULL")
+                    .bind(crate::secrets::seal(password)),
+            )
+            .await;
+        if let Err(e) = kept {
+            tracing::warn!("restore: could not keep the backup password: {e}");
+        }
+    }
     if let Err(e) = crate::repo::photos::remove_orphan_files(db, uploads).await {
         tracing::warn!("restore: could not clean up old photo files: {e}");
     }
@@ -1197,13 +1528,42 @@ pub async fn restore_with(
 /// whole, so a ZIP made to unpack to more can't fill the memory.
 const MAX_DATA_BYTES: u64 = 512 * 1024 * 1024;
 
-fn open_zip(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
-    let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    zip::ZipArchive::new(file).context("this isn't a Rollcall backup (not a zip file)")
+/// A backup file as the zip reader reads it: as it is, or decrypted a
+/// chunk at a time.
+enum Source {
+    Plain(std::fs::File),
+    Protected(Box<crypt::Reader<std::fs::File>>),
 }
 
-fn read_data(path: &Path) -> Result<Data> {
-    let mut zip = open_zip(path)?;
+impl Read for Source {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(f) => f.read(buf),
+            Self::Protected(r) => r.read(buf),
+        }
+    }
+}
+
+impl std::io::Seek for Source {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        match self {
+            Self::Plain(f) => f.seek(to),
+            Self::Protected(r) => r.seek(to),
+        }
+    }
+}
+
+fn open_zip(path: &Path, unlocked: &Unlocked) -> Result<zip::ZipArchive<Source>> {
+    let opening = || format!("opening {}", path.display());
+    let source = match &unlocked.key {
+        None => Source::Plain(std::fs::File::open(path).with_context(opening)?),
+        Some(key) => Source::Protected(Box::new(key.reader(path).with_context(opening)?)),
+    };
+    zip::ZipArchive::new(source).context("this isn't a Rollcall backup (not a zip file)")
+}
+
+fn read_data(path: &Path, unlocked: &Unlocked) -> Result<Data> {
+    let mut zip = open_zip(path, unlocked)?;
     let mut entry = zip
         .by_name(DATA_FILE)
         .map_err(|_| anyhow!("this isn't a Rollcall backup (no {DATA_FILE})"))?;
@@ -1412,9 +1772,9 @@ async fn settle_roles(tx: &mut Tx, rows: &Rows) -> Result<()> {
 }
 
 /// Writes the backup's photos into `uploads`. Returns how many.
-fn extract_photos(path: &Path, uploads: &Path) -> Result<usize> {
+fn extract_photos(path: &Path, uploads: &Path, unlocked: &Unlocked) -> Result<usize> {
     std::fs::create_dir_all(uploads)?;
-    let mut zip = open_zip(path)?;
+    let mut zip = open_zip(path, unlocked)?;
     let mut n = 0;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
@@ -1452,6 +1812,15 @@ pub struct BackupSettings {
     pub enabled: bool,
     pub interval_hours: i32,
     pub keep: i32,
+    /// Check each backup after it is made ([`check`]). Left out of a save,
+    /// it stays as it is.
+    #[serde(default)]
+    pub check_after: Option<bool>,
+    /// Whether a backup password is saved, so backups are encrypted. The
+    /// password itself is never given back; [`set_password`] changes it.
+    #[serde(default, skip_deserializing)]
+    #[sqlx(skip)]
+    pub password_set: bool,
     #[serde(default, skip_deserializing)]
     pub last_backup_at: Option<DateTime<Utc>>,
     /// Why the automatic backup has been failing, and since when; None
@@ -1463,13 +1832,65 @@ pub struct BackupSettings {
 }
 
 pub async fn settings(db: &Db) -> AppResult<BackupSettings> {
-    Ok(db
+    let mut s: BackupSettings = db
         .one(q(
             "SELECT backup_enabled AS enabled, backup_interval_hours AS interval_hours, \
-             backup_keep AS keep, last_backup_at, last_backup_error AS last_error, \
-             last_backup_error_at AS last_error_at FROM app_settings",
+             backup_keep AS keep, backup_check_after AS check_after, last_backup_at, \
+             last_backup_error AS last_error, last_backup_error_at AS last_error_at \
+             FROM app_settings",
         ))
-        .await?)
+        .await?;
+    s.password_set = stored_password(db).await?.is_some();
+    Ok(s)
+}
+
+async fn stored_password(db: &Db) -> AppResult<Option<String>> {
+    let stored: Option<String> = db
+        .scalar(q("SELECT backup_password FROM app_settings"))
+        .await?;
+    Ok(stored.filter(|p| !p.is_empty()))
+}
+
+/// The password backups are encrypted with; None when there is none. One
+/// that is saved but can't be read (it was encrypted with another
+/// `SECRET_KEY`) is an error, so a backup is never written unprotected
+/// by accident.
+async fn saved_password(db: &Db) -> Result<Option<String>> {
+    match stored_password(db).await.map_err(|e| anyhow!("{e}"))? {
+        None => Ok(None),
+        Some(stored) => crate::secrets::open(&stored).map(Some).context(
+            "the backup password can't be read with this server's SECRET_KEY; set the \
+             password again under Settings › Backups",
+        ),
+    }
+}
+
+/// Sets the password new backups are encrypted with; None or empty
+/// removes it, and new backups are plain zip files again. Backups already
+/// made keep the password they were made with.
+pub async fn set_password(db: &Db, password: Option<&str>) -> AppResult<BackupSettings> {
+    let password = password.filter(|p| !p.is_empty());
+    if let Some(p) = password {
+        let chars = p.chars().count();
+        if chars < crypt::MIN_PASSWORD_CHARS {
+            return Err(AppError::BadRequest(format!(
+                "a backup password is at least {} characters",
+                crypt::MIN_PASSWORD_CHARS
+            )));
+        }
+        if chars > 1000 {
+            return Err(AppError::BadRequest(
+                "a backup password is at most 1000 characters".into(),
+            ));
+        }
+    }
+    db.run(
+        q("UPDATE app_settings SET backup_password = $1, updated_at = $2")
+            .bind(password.map(crate::secrets::seal))
+            .bind(now()),
+    )
+    .await?;
+    settings(db).await
 }
 
 /// Notes that the automatic backup failed. The time is the first failure
@@ -1516,26 +1937,149 @@ pub async fn update_settings(db: &Db, s: &BackupSettings) -> AppResult<BackupSet
             .bind(now()),
     )
     .await?;
+    if let Some(check_after) = s.check_after {
+        db.run(q("UPDATE app_settings SET backup_check_after = $1").bind(check_after))
+            .await?;
+    }
     settings(db).await
 }
 
-/// Makes a backup now, notes the time, and deletes the oldest beyond `keep`.
+/// Makes a backup now, notes the time, and deletes the oldest beyond
+/// `keep`. See [`run_with`] for the rest.
 pub async fn run_now(db: &Db, uploads: &Path, dir: &Path) -> Result<BackupFile> {
-    let file = create(db, uploads, dir).await?;
-    db.run(
-        q(
-            "UPDATE app_settings SET last_backup_at = $1, last_backup_error = NULL, \
-           last_backup_error_at = NULL",
-        )
-        .bind(file.created_at),
-    )
-    .await?;
-    let keep = settings(db).await.map(|s| s.keep).unwrap_or(7);
-    let removed = prune(dir, usize::try_from(keep).unwrap_or(7)).await?;
+    run_with(db, uploads, dir, &Progress::none()).await
+}
+
+/// A whole backup: it is written, checked if that is on ([`check`]), the
+/// oldest beyond `keep` are deleted, and it is copied to the remote
+/// storage if one is set up ([`remote`]).
+///
+/// An error after the file was written says so: the file is there, but
+/// not all of this was done. It is also noted as the reason backups are
+/// failing, whoever started this one, until a whole backup works again:
+/// that is what the page and the `backup_failed` notification tell. A
+/// check that fails stops it there, so nothing older is deleted, here or
+/// on the remote, for a backup that can't be restored.
+pub async fn run_with(
+    db: &Db,
+    uploads: &Path,
+    dir: &Path,
+    progress: &Progress,
+) -> Result<BackupFile> {
+    let mut file = create_with(db, uploads, dir, progress).await?;
+    // The time is noted now, so the schedule doesn't make another in a
+    // minute.
+    db.run(q("UPDATE app_settings SET last_backup_at = $1").bind(file.created_at))
+        .await?;
+    match after_writing(db, dir, &mut file, progress).await {
+        Ok(()) => {
+            db.run(q(
+                "UPDATE app_settings SET last_backup_error = NULL, last_backup_error_at = NULL",
+            ))
+            .await?;
+            Ok(file)
+        }
+        Err(e) => {
+            // Stopping it on purpose is nothing to be told about.
+            if !progress.cancelled()
+                && let Err(e) = failed(db, &format!("{e:#}")).await
+            {
+                tracing::warn!("could not note that the backup failed: {e}");
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The steps of a backup after its file is there: see [`run_with`].
+async fn after_writing(
+    db: &Db,
+    dir: &Path,
+    file: &mut BackupFile,
+    progress: &Progress,
+) -> Result<()> {
+    let settings = settings(db).await.map_err(|e| anyhow!("{e}"))?;
+    let name = file.name.clone();
+    if progress.cancelled() {
+        bail!("cancelled");
+    }
+    // Before the first account there is nothing a restore would take:
+    // such a backup is refused there, and isn't worth failing here.
+    let accounts: i64 = db.scalar(q("SELECT count(*) FROM users")).await?;
+    let checked = if settings.check_after != Some(false) && accounts > 0 {
+        Some(check::run(db, dir, &name, None, progress).await)
+    } else {
+        None
+    };
+    if progress.cancelled() {
+        bail!("cancelled");
+    }
+    let bad = matches!(&checked, Some(Ok(c)) if !c.ok);
+
+    // The oldest go. After a backup that can't be restored, the newest
+    // one that can stays, however many came after it.
+    let keep = usize::try_from(settings.keep).unwrap_or(7);
+    let spare = if bad {
+        check::newest_good(db, dir).await
+    } else {
+        None
+    };
+    let removed = prune_but(dir, keep, spare.as_deref()).await?;
     if removed > 0 {
         tracing::info!("deleted {removed} old backups");
     }
-    Ok(file)
+    let left: Vec<String> = list(dir).await?.into_iter().map(|b| b.name).collect();
+    if let Err(e) = check::forget_all_but(db, &left).await {
+        tracing::warn!("could not forget the checks of deleted backups: {e}");
+    }
+    // A backup that failed its check stays here: it isn't copied
+    // anywhere, and pushes nothing out of the remote storage.
+    let unchecked = match checked {
+        Some(Ok(check)) if !check.ok => bail!(
+            "The backup was made ({name}), but it didn't pass its check: {}",
+            check.detail.as_deref().unwrap_or("no reason given")
+        ),
+        Some(Ok(check)) => {
+            file.check = Some(check);
+            None
+        }
+        // The check itself couldn't run (no room for its temporary
+        // database, say). That says nothing against the backup, so the
+        // rest goes ahead, and it is told at the end.
+        Some(Err(e)) => Some(e),
+        None => None,
+    };
+
+    match remote::target(db).await {
+        Ok(None) => {}
+        Ok(Some(target)) => {
+            let copied = remote::copy(&target, dir, &name, keep, progress).await;
+            if !progress.cancelled() {
+                remote::record(db, &name, copied.as_ref().map(|_| ())).await;
+            }
+            match copied {
+                Ok(0) => tracing::info!("backup copied to {}", target.describe()),
+                Ok(n) => tracing::info!(
+                    "backup copied to {}, and {n} old copies deleted there",
+                    target.describe()
+                ),
+                Err(e) => bail!(
+                    "The backup was made ({name}), but copying it to the remote storage \
+                     failed: {e:#}"
+                ),
+            }
+        }
+        Err(e) => {
+            remote::record(db, &name, Err(&e)).await;
+            bail!(
+                "The backup was made ({name}), but it wasn't copied to the remote storage: {e:#}"
+            );
+        }
+    }
+    if let Some(e) = unchecked {
+        bail!("The backup was made ({name}), but it couldn't be checked: {e}");
+    }
+    Ok(())
 }
 
 /// Checks every minute whether a backup is due, until the server shuts
@@ -1601,6 +2145,47 @@ mod tests {
             tables: tables.iter().map(|t| (t.to_string(), Vec::new())).collect(),
             secrets: Vec::new(),
         }
+    }
+
+    #[test]
+    fn backup_names() {
+        for ok in [
+            "rollcall-backup-20261128-030000.zip",
+            "rollcall-backup-20261128-030000-2.zip",
+            "rollcall-backup-20261128-030000.zip.enc",
+            "rollcall-backup-20261128-030000-12.zip.enc",
+        ] {
+            assert!(backup_name_ok(ok), "{ok}");
+        }
+        for bad in [
+            "rollcall-backup-.zip",
+            "rollcall-backup-20261128-030000.zip.partial",
+            "rollcall-backup-20261128-030000.enc",
+            "../rollcall-backup-20261128-030000.zip",
+            "rollcall-backup-2026/128-030000.zip",
+            ".upload-1.zip",
+        ] {
+            assert!(!backup_name_ok(bad), "{bad}");
+        }
+        // Newest last, whatever the text order of the names is.
+        let mut names = vec![
+            "rollcall-backup-20261128-030000-10.zip",
+            "rollcall-backup-20261128-030000.zip.enc",
+            "rollcall-backup-20261129-010000.zip",
+            "rollcall-backup-20261128-030000-2.zip.enc",
+            "rollcall-backup-20261127-235959.zip",
+        ];
+        names.sort_by_key(|n| name_order(n));
+        assert_eq!(
+            names,
+            [
+                "rollcall-backup-20261127-235959.zip",
+                "rollcall-backup-20261128-030000.zip.enc",
+                "rollcall-backup-20261128-030000-2.zip.enc",
+                "rollcall-backup-20261128-030000-10.zip",
+                "rollcall-backup-20261129-010000.zip",
+            ]
+        );
     }
 
     #[test]

@@ -663,7 +663,13 @@ impl Notifier {
                     },
                 );
             }
-            if let Some(t) = b.last_backup_at.filter(|t| *t >= since) {
+            // A backup that was written but then failed its check or
+            // wasn't copied to the remote storage is told as failed above,
+            // not as made.
+            let made = b
+                .last_backup_at
+                .filter(|_| b.last_backup_error_at.is_none());
+            if let Some(t) = made.filter(|t| *t >= since) {
                 now.put(
                     format!("backup_ok:{}", t.timestamp()),
                     Event::BackupOk,

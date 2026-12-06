@@ -126,11 +126,19 @@ async fn run() -> anyhow::Result<()> {
             println!("{}", config.backup_dir.join(file.name).display());
             return Ok(());
         }
-        ["restore", file] | ["restore", file, "--without-secrets"] => {
-            let without = args.len() == 3;
+        ["restore", file, flags @ ..] => {
+            let options = restore_options(flags)?;
             let r =
-                rollcall::backup::restore_with(&pool, &config.upload_dir, file.as_ref(), without)
-                    .await?;
+                rollcall::backup::restore_opts(&pool, &config.upload_dir, file.as_ref(), &options)
+                    .await
+                    .map_err(|e| match e {
+                        // The page asks for the password; here it's a file.
+                        rollcall::error::AppError::Ask { message, .. } => anyhow::anyhow!(
+                            "{message} Give it with --password-file FILE (- reads it from \
+                             standard input)."
+                        ),
+                        e => e.into(),
+                    })?;
             rollcall::secrets::migrate_and_log(&pool).await;
             println!(
                 "Restored the backup from {}: {} accounts, {} spools, {} photos. Everyone needs to sign in again.",
@@ -144,7 +152,7 @@ async fn run() -> anyhow::Result<()> {
         [] => {}
         _ => anyhow::bail!(
             "unknown command. Use no arguments to run the server, or one of:\n  \
-             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE [--without-secrets]\n  rollcall health\n  rollcall --version"
+             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE [--without-secrets] [--password-file FILE]\n  rollcall health\n  rollcall --version"
         ),
     }
 
@@ -164,6 +172,8 @@ async fn run() -> anyhow::Result<()> {
         Err(e) => tracing::warn!("could not clean up model files: {e}"),
     }
 
+    // Whatever was running in the background when Rollcall last stopped.
+    rollcall::jobs::recover(&pool).await;
     let events = rollcall::events::Events::default();
     let printers = rollcall::connect::Connections::new(pool.clone(), events.clone());
     let notify = rollcall::notify::Notifier::new(pool.clone(), config.public_url.clone());
@@ -234,6 +244,42 @@ async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What follows `rollcall restore FILE`: `--without-secrets`, and
+/// `--password-file FILE` for a protected backup, where `-` reads the
+/// password from standard input. The password is the file's first line.
+fn restore_options(flags: &[&str]) -> anyhow::Result<rollcall::backup::RestoreOptions> {
+    let mut options = rollcall::backup::RestoreOptions::default();
+    let mut flags = flags.iter();
+    while let Some(flag) = flags.next() {
+        match *flag {
+            "--without-secrets" => options.without_secrets = true,
+            "--password-file" => {
+                let file = flags
+                    .next()
+                    .context("--password-file needs a file (or - for standard input)")?;
+                let text = if *file == "-" {
+                    let mut line = String::new();
+                    std::io::stdin()
+                        .read_line(&mut line)
+                        .context("reading the backup password from standard input")?;
+                    line
+                } else {
+                    std::fs::read_to_string(file)
+                        .with_context(|| format!("reading the backup password from {file}"))?
+                };
+                let password = text.lines().next().unwrap_or("").trim_end_matches('\r');
+                anyhow::ensure!(!password.is_empty(), "the password file is empty");
+                options.password = Some(password.to_string());
+            }
+            other => anyhow::bail!(
+                "unknown option {other}. Use: rollcall restore FILE [--without-secrets] \
+                 [--password-file FILE]"
+            ),
+        }
+    }
+    Ok(options)
+}
+
 /// Gives the account a new random password, prints it, signs it out
 /// everywhere, and revokes its API tokens.
 async fn reset_password(pool: &db::Db, username: &str) -> anyhow::Result<()> {
@@ -297,4 +343,38 @@ async fn shutdown_signal() {
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restore_options;
+
+    #[test]
+    fn restore_takes_its_password_from_a_file() {
+        let none = restore_options(&[]).unwrap();
+        assert!(!none.without_secrets && none.password.is_none());
+
+        let file = std::env::temp_dir().join(format!("rollcall-pw-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, "caf\u{e9} au lait 100%\r\nnot this line\n").unwrap();
+        let path = file.to_str().unwrap();
+        let both = restore_options(&["--password-file", path, "--without-secrets"]).unwrap();
+        assert!(both.without_secrets);
+        assert_eq!(both.password.as_deref(), Some("caf\u{e9} au lait 100%"));
+
+        std::fs::write(&file, "\n").unwrap();
+        assert!(
+            restore_options(&["--password-file", path]).is_err(),
+            "empty"
+        );
+        std::fs::remove_file(&file).unwrap();
+        assert!(restore_options(&["--password-file", path]).is_err(), "gone");
+        assert!(
+            restore_options(&["--password-file"]).is_err(),
+            "no file named"
+        );
+        assert!(
+            restore_options(&["--password", "x"]).is_err(),
+            "unknown option"
+        );
+    }
 }
