@@ -290,7 +290,9 @@ What happens:
 
 - A Rollcall QR label or a location's NFC link opens that spool or shows that location's spools.
 - A spool's **label code** opens that spool.
-- A barcode Rollcall doesn't know yet, such as the UPC or EAN on a box, asks which of your filaments it's on, once. After that, scanning it lists your spools of that filament that aren't used up, fullest first, so you can open one. **Unlink** forgets it. A 12-digit UPC and the same code read as a 13-digit EAN are the same barcode.
+- A barcode Rollcall doesn't know yet, such as the UPC or EAN on a box, offers two things. **Add a new spool** opens **Add spool**, and when you save, the barcode is linked to that spool's filament. Or pick which of your filaments it's on. Either way you do it once.
+- After that, scanning it lists your spools of that filament that aren't used up, fullest first, so you can open one. **Add another** opens [Buy again](#%EF%B8%8F-buying-a-filament-again) from your newest spool of that filament, used up or not, so a new box of the same filament takes a scan and a save. **Unlink** forgets the barcode.
+- A 12-digit UPC and the same code read as a 13-digit EAN are the same barcode.
 
 Codes are your own: each account links its own. Nothing is looked up online.
 
@@ -396,6 +398,7 @@ Rollcall can take the filament each print uses off the right spool by itself, in
 You often slice a model several times while you change colors, supports or settings, so a slice from the script takes no filament yet. It waits on the Prints page as **sliced, not printed yet**:
 
 - **When a connected printer reports the print**, by the same name (a printer's "Dragon_plate_1" is the slice "Dragon"), the waiting slice is printed: its grams come off the spools, from the tray the printer fed from when it used one filament, otherwise by slicer preset. This also gives a Bambu Lab printer that doesn't share its file the grams it can't read.
+- **Sent straight to a printer from Bambu Studio**, a slice gets a temporary name such as `.46884.0` instead of the model's, so it can't be matched by name. The next print a connected printer reports is taken as it, and it gets the printer's name for the job. With more than one printer, Rollcall goes by the printer preset of the slice: a slice for "Bambu Lab P3C 0.4 nozzle" is left for the printer whose name or model says P3C. Two slicer windows sending to two printers at once then keep their prints apart.
 - **Printed it** on the Prints page does the same by hand, for a printer that isn't connected.
 - **Slicing the same model again** replaces the slice that's waiting, so only the version you print counts. A model's name is compared without case.
 - **Remove** drops a slice you won't print, and a slice that isn't printed within 7 days goes by itself.
@@ -790,6 +793,7 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 - **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
 - **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors). With **None** as the mail server's security, mail and its password cross the network unencrypted; pick it only for a relay on the same machine or your own network. The page also says whether saved passwords and tokens are [encrypted](configuration.md#-saved-passwords-and-tokens).
 - **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, check, restore or delete. Each backup is [checked](docker.md#-checking-that-a-backup-restores) after it is made, by restoring it into an empty database on the side, and the list says how that went. **Password protection** [encrypts](docker.md#-password-protected-backups) new backups with a password only you have, and **A copy somewhere else** [copies](docker.md#%EF%B8%8F-a-copy-somewhere-else) each one to S3-compatible storage. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When a backup fails, the page says why, and admins can be [told](#-notifications). See [Docker](docker.md#-backups).
+- **About Rollcall**: the version and build you're running, its channel and Docker tags, and links to the repository, the changelog and the documentation. Admins also see the newest release and when updates were last checked, with a **Check for updates** button, and how this Rollcall runs: Docker or not, the platform, the database and its version, how long it has been up, and the versions of the software it's built with. One image carries several tags (`:latest` and `:0.2.1` are the same build), so the page lists the tags of its channel, not the one you pulled.
 
 ## 🧩 Custom fields
 

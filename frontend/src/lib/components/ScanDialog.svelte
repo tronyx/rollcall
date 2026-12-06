@@ -3,10 +3,12 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, BASE_PATH } from '#lib/api/client.ts';
 	import { canWrite } from '#lib/state/session.svelte.ts';
-	import type { Filament, ScanResult } from '#lib/api/types.ts';
+	import type { Filament, ScanResult, Spool } from '#lib/api/types.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
-	import { scanned } from '#lib/state/scan.svelte.ts';
+	import RefillDialog from '#lib/components/RefillDialog.svelte';
+	import { page } from '$app/state';
+	import { addingFor, scanned } from '#lib/state/scan.svelte.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { classify } from '#lib/util/scan.ts';
 
@@ -48,7 +50,7 @@
 				filaments = (await api.filaments()).sort((a, b) => name(a).localeCompare(name(b)));
 			}
 		} catch (e) {
-			result = { code: s.code, spool_id: null, filament: null, spools: [] };
+			result = { code: s.code, spool_id: null, filament: null, spools: [], restock_from: null };
 			error = e instanceof ApiError ? e.message : "Couldn't look that code up.";
 		}
 	}
@@ -73,7 +75,7 @@
 		busy = true;
 		try {
 			await api.unlinkBarcode(result.code);
-			result = { ...result, filament: null, spools: [] };
+			result = { ...result, filament: null, spools: [], restock_from: null };
 			if (!filaments.length) filaments = await api.filaments();
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not unlink it.';
@@ -85,6 +87,37 @@
 	function close() {
 		result = null;
 		error = null;
+	}
+
+	// "Add another": Buy again, from your newest spool of the linked filament.
+	let restock = $state<Spool | null>(null);
+	let restockOpen = $state(false);
+	async function addAnother() {
+		if (!result?.restock_from) return;
+		busy = true;
+		error = null;
+		try {
+			restock = await api.spool(result.restock_from);
+			close();
+			restockOpen = true;
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not load that filament.';
+		} finally {
+			busy = false;
+		}
+	}
+	function added(s: Spool) {
+		restockOpen = false;
+		goto(resolve('/spools/[id]', { id: s.id }));
+	}
+
+	// "Add a new spool": the Spools page opens "Add spool", and the code is
+	// linked to the new spool's filament once it is saved.
+	function addNew() {
+		if (!result) return;
+		addingFor.code = result.code;
+		close();
+		if (page.route.id !== '/') goto(resolve('/'));
 	}
 </script>
 
@@ -135,12 +168,13 @@
 					</ul>
 				{:else}
 					<p class="text-sm text-slate-600 dark:text-slate-300">
-						{#if canWrite()}
-							You have none of it left. Add the new spool with <strong>+ Add spool</strong>.
-						{:else}
-							None of it is left.
-						{/if}
+						{canWrite() ? 'You have none of it left.' : 'None of it is left.'}
 					</p>
+				{/if}
+				{#if canWrite() && result.restock_from}
+					<button type="button" data-write class="btn-primary" disabled={busy} onclick={addAnother}>
+						Add another
+					</button>
 				{/if}
 			{:else if !canWrite()}
 				<!-- Linking a code to a filament is a change, so a view-only account isn't offered it. -->
@@ -150,8 +184,14 @@
 				</p>
 			{:else}
 				<p class="text-sm text-slate-600 dark:text-slate-300">
-					Rollcall doesn't know this code yet. Pick the filament it's on, and the next scan of it
-					shows your spools of that filament.
+					Rollcall doesn't know this code yet. Is it a filament you don't have yet? Add a spool of
+					it, and the code is linked to that filament when you save.
+				</p>
+				<button type="button" data-write class="btn-primary" onclick={addNew}>
+					Add a new spool
+				</button>
+				<p class="text-sm text-slate-600 dark:text-slate-300">
+					Or pick the filament it's on, and the next scan of it shows your spools of that filament.
 				</p>
 				<form class="flex gap-2" onsubmit={link}>
 					<select bind:value={pick} required class="field w-full" aria-label="Filament">
@@ -167,3 +207,5 @@
 		</div>
 	{/if}
 </Modal>
+
+<RefillDialog bind:open={restockOpen} spool={restock} onCreated={added} onMerged={added} />

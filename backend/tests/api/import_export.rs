@@ -103,6 +103,7 @@ async fn scans_barcodes() {
     assert_eq!(scan["code"], "0012345678905");
     assert_eq!(scan["spool_id"], Value::Null);
     assert_eq!(scan["filament"], Value::Null);
+    assert_eq!(scan["restock_from"], Value::Null);
     let (status, scan) = call(
         &app,
         Method::PUT,
@@ -113,6 +114,19 @@ async fn scans_barcodes() {
     assert_eq!(status, StatusCode::OK, "{scan}");
     assert_eq!(scan["filament"]["color_name"], "Red");
     assert_eq!(scan["spools"][0]["id"], red_id.as_str());
+    assert_eq!(scan["restock_from"], red_id.as_str());
+    // Used up, it isn't listed, but "Add another" still starts from it.
+    let (_, change) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{red_id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -900 })),
+    )
+    .await;
+    assert_eq!(change["spool"]["status"], "empty", "{change}");
+    let (_, scan) = call(&app, Method::GET, "/barcodes/012345678905", None).await;
+    assert_eq!(scan["spools"], json!([]));
+    assert_eq!(scan["restock_from"], red_id.as_str());
     // The same code read as an EAN-13 finds it too.
     let (_, scan) = call(&app, Method::GET, "/barcodes/0012345678905", None).await;
     assert_eq!(scan["filament"]["id"], fid.as_str());

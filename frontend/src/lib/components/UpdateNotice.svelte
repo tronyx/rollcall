@@ -23,8 +23,8 @@
 	});
 
 	function dismiss() {
-		if (!status?.newer) return;
-		dismissed = status.newer.commit;
+		if (!shown) return;
+		dismissed = shown.key;
 		try {
 			localStorage.setItem(KEY, dismissed);
 		} catch {
@@ -32,8 +32,31 @@
 		}
 	}
 
-	const newer = $derived(status?.newer && status.newer.commit !== dismissed ? status.newer : null);
-	const preview = $derived(status?.channel === 'develop');
+	// A newer build of this channel, or else a release with a higher version.
+	const shown = $derived.by(() => {
+		if (status?.newer) {
+			const n = status.newer;
+			return {
+				key: n.commit,
+				what: `A newer Rollcall ${status.channel === 'develop' ? 'preview' : 'release'} is out`,
+				detail: ` with ${n.changes} ${n.changes === 1 ? 'change' : 'changes'}`,
+				day: n.published_at,
+				url: n.url
+			};
+		}
+		if (status?.release_newer && status.latest_release) {
+			const r = status.latest_release;
+			return {
+				key: `v${r.version}`,
+				what: `Rollcall ${r.version} is out`,
+				detail: '',
+				day: r.published_at,
+				url: r.url
+			};
+		}
+		return null;
+	});
+	const newer = $derived(shown && shown.key !== dismissed ? shown : null);
 </script>
 
 {#if newer}
@@ -43,10 +66,8 @@
 	>
 		<NoticeIcon kind="info" />
 		<p class="min-w-0 flex-1">
-			<span class="font-semibold">A newer Rollcall {preview ? 'preview' : 'release'} is out</span>
-			with {newer.changes}
-			{newer.changes === 1 ? 'change' : 'changes'}{newer.published_at
-				? ` (${dayOf(newer.published_at)})`
+			<span class="font-semibold">{newer.what}</span>{newer.detail}{newer.day
+				? ` (${dayOf(newer.day)})`
 				: ''}. Pull the new image or download, then restart.
 		</p>
 		<a

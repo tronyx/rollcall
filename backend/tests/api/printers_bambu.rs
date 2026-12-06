@@ -319,6 +319,66 @@ async fn prints_from_a_bambu_printer() {
     // No second "needs grams" print for the same job.
     let list = prints().await;
     assert_eq!(list.as_array().unwrap().len(), 6, "{list}");
+
+    // Two slicer windows sending to two printers: both slices have temp
+    // names. The second doesn't replace the first, and this printer takes
+    // the slice made for it, not the newest one, which is for the P3C.
+    call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "P3C"})),
+    )
+    .await;
+    let (_, mine) = post_slice(&app, ".333.0", &orca_gcode(&[("Generic PETG", "6")])).await;
+    let p3c_gcode =
+        orca_gcode(&[("Generic PETG", "9")]).replace("\"X1C 0.4\"", "\"Bambu Lab P3C 0.4 nozzle\"");
+    let (status, theirs) = post_slice(&app, ".444.0", &p3c_gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{theirs}");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/prints/{}", mine["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the other printer's slice replaced this one"
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Santa Puzzle_Face", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764521600"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    let mut done = Value::Null;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (_, p) = call(
+            &app,
+            Method::GET,
+            &format!("/prints/{}", mine["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+        if p["awaiting_print"] == false && p["slots"][0]["status"] != "pending" {
+            done = p;
+            break;
+        }
+    }
+    assert_eq!(done["name"], "Santa Puzzle_Face", "{done}");
+    assert_eq!(done["slots"][0]["grams"].as_f64(), Some(6.0), "{done}");
+    let (_, waiting) = call(
+        &app,
+        Method::GET,
+        &format!("/prints/{}", theirs["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(waiting["awaiting_print"], true, "{waiting}");
+    assert_eq!(waiting["name"], ".444.0");
     task.abort();
 
     // The connection list shows it without its secret.

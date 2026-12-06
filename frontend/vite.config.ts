@@ -3,9 +3,23 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
+// The versions of the main pieces the web app is built with, for Settings ›
+// About: read from what is installed, so they follow the lock file.
+const installed = (pkg: string) =>
+	(JSON.parse(readFileSync(`node_modules/${pkg}/package.json`, 'utf8')) as { version: string })
+		.version;
+const FRONTEND_SOFTWARE = [
+	['Svelte', 'svelte'],
+	['SvelteKit', '@sveltejs/kit'],
+	['Tailwind CSS', 'tailwindcss'],
+	['Vite', 'vite']
+].map(([name, pkg]) => ({ name, version: installed(pkg) }));
+
 export default defineConfig({
+	define: { __FRONTEND_SOFTWARE__: JSON.stringify(FRONTEND_SOFTWARE) },
 	plugins: [
 		tailwindcss(),
 		sveltekit({
