@@ -13,6 +13,9 @@ axum = { version = "0.8", features = ["macros", "multipart"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "io-util", "time", "sync"] }
 tokio-util = { version = "0.7", features = ["io"] }
 http-body-util = "0.1"
+# Names the frames of a request body that is read from the disk as it is sent
+# (a backup copied to remote storage); already in the tree through axum.
+http-body = "1"
 tower-http = { version = "0.7", features = ["catch-panic", "cors", "trace", "compression-gzip"] }
 
 # Database
