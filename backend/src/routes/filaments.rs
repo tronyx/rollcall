@@ -5,16 +5,19 @@ use crate::{
     error::{AppError, AppResult},
     models::{Filament, NewFilament},
     repo::{filaments, hueforge, lookups, reorder},
-    scraper::{ParseResult, order},
+    scraper::{ParseResult, label, order},
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::header,
     response::IntoResponse,
 };
 use serde::Deserialize;
-use utoipa_axum::{router::OpenApiRouter, routes};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 use uuid::Uuid;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -25,6 +28,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(hueforge_csv))
             .routes(routes!(show, update))
             .routes(routes!(parse_url))
+            .routes(routes!(read_label).layer(DefaultBodyLimit::max(label::MAX_BODY_BYTES)))
             .routes(routes!(set_reorder))
             .routes(routes!(reorder_list))
             .routes(routes!(parse_order)),
@@ -126,6 +130,31 @@ async fn parse_url(
 ) -> AppResult<Json<ParseResult>> {
     let materials = lookups::material_codes(&s.pool).await?;
     Ok(Json(s.scraper.parse(&body.url, &materials).await?))
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = ReadLabel)]
+struct ReadLabelRequest {
+    /// Up to three photos: the spool's label, its box or bag. The page
+    /// shrinks them first; each can be up to 5 MB.
+    photos: Vec<label::Photo>,
+}
+
+/// Reads a filament's details from photos of its label or box with the AI
+/// step, for the Add spool form. Never saves anything, and the photos are
+/// not kept.
+#[utoipa::path(
+    post,
+    path = "/filaments/read-label",
+    summary = "Read a filament's details from photos of its label",
+    responses((status = 200, body = ParseResult)),
+)]
+async fn read_label(
+    State(s): State<AppState>,
+    Json(body): Json<ReadLabelRequest>,
+) -> AppResult<Json<ParseResult>> {
+    let materials = lookups::material_codes(&s.pool).await?;
+    Ok(Json(s.scraper.read_label(body.photos, &materials).await?))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

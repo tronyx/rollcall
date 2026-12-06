@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client.ts';
-import { readProblem, saveProblem } from './addSpoolErrors.ts';
+import { labelProblem, readProblem, saveProblem } from './addSpoolErrors.ts';
 
 describe('add spool problems', () => {
 	it('explains a bad link', () => {
@@ -16,6 +16,21 @@ describe('add spool problems', () => {
 		const p = readProblem(new ApiError(500, 'internal', 'Something went wrong on the server.'));
 		expect(p.message).toBe("Rollcall couldn't read that page: something went wrong on the server.");
 		expect(p.next).toMatch(/Try again/);
+	});
+	it('passes on why a label could not be read', () => {
+		const p = labelProblem(
+			new ApiError(
+				400,
+				'bad_request',
+				'Reading labels needs an AI model. An admin can choose one under Settings › AI.'
+			)
+		);
+		expect(p.message).toMatch(/^Reading labels needs an AI model/);
+		expect(labelProblem(new ApiError(503, 'unavailable', 'the model said no')).message).toBe(
+			'The model said no.'
+		);
+		expect(labelProblem(new Error('IMG_1.HEIC could not be opened')).next).toMatch(/sharper photo/);
+		expect(labelProblem(new ApiError(0, 'network', 'x')).message).toMatch(/didn't answer/);
 	});
 	it('keeps the form when the server is unreachable', () => {
 		expect(saveProblem(new ApiError(0, 'network', 'x')).next).toMatch(/still here/);

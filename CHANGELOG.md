@@ -6,7 +6,9 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- **Read a label** in **Add spool**: take or pick up to three photos of a spool's label, box or bag, and the AI step reads the brand, material, product line, color, temperatures, drying, weight, diameter and lot number into the form for you to check. It shows only when an admin has set up the AI step; a model on your own server has to take pictures (such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`). The page shrinks photos before sending them, and none are kept (`POST /api/filaments/read-label`, `GET /api/ai`).
 
 ## 0.2.1 (beta), 2026-12-06
 

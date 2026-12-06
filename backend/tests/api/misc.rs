@@ -796,7 +796,7 @@ async fn local_model() -> (String, Seen) {
             let draft = json!({
                 "title": "eSUN PLA+ Cold White", "brand_name": "eSUN", "material_code": "PLA+",
                 "color_name": "Cold White", "nozzle_temp_min_c": 205, "nozzle_temp_max_c": 225,
-                "bed_temp_min_c": 60, "bed_temp_max_c": 80
+                "bed_temp_min_c": 60, "bed_temp_max_c": 80, "lot_number": " B2405-17 "
             });
             Json(json!({
                 "choices": [{
@@ -810,6 +810,102 @@ async fn local_model() -> (String, Seen) {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (format!("http://{addr}"), seen)
+}
+
+#[tokio::test]
+async fn reading_a_label() {
+    let pool = test_db().await;
+    let (base, seen) = local_model().await;
+    let st = state(pool.clone());
+    let (admin, _) = as_user_in(st.clone(), "chris").await;
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    // The first bytes of a JPEG are enough to count as one.
+    let jpeg = "/9j/4AAQSkZJRgABAQ==";
+    let photos = json!({ "photos": [{ "media_type": "image/jpeg", "data": jpeg }] });
+
+    // No AI step: the form doesn't offer it, and asking says why.
+    let (status, r) = call(&bob, Method::GET, "/ai", None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["provider"], "none");
+    assert_eq!(r["reads_labels"], false);
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(photos.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{r}");
+    assert!(
+        r["error"]["message"].as_str().unwrap().contains("Settings"),
+        "{r}"
+    );
+
+    let (status, _) = call(
+        &admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "local", "url": base, "model": "qwen2.5vl:7b" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, r) = call(&bob, Method::GET, "/ai", None).await;
+    assert_eq!(r["provider"], "local");
+    assert_eq!(r["reads_labels"], true);
+
+    // Only pictures, and not too many.
+    for body in [
+        json!({ "photos": [] }),
+        json!({ "photos": [{ "media_type": "image/jpeg", "data": "PGh0bWw+" }] }),
+        json!({ "photos": vec![json!({ "media_type": "image/jpeg", "data": jpeg }); 4] }),
+    ] {
+        let (status, r) = call(&bob, Method::POST, "/filaments/read-label", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{r}");
+    }
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "nothing was sent to the model"
+    );
+
+    let (status, r) = call(&bob, Method::POST, "/filaments/read-label", Some(photos)).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["draft"]["brand_name"], "eSUN");
+    assert_eq!(r["draft"]["color_name"], "Cold White");
+    assert_eq!(r["draft"]["lot_number"], "B2405-17");
+    assert_eq!(r["sources"]["brand_name"], "llm");
+    assert_eq!(r["sources"]["lot_number"], "llm");
+    assert_eq!(r["url"], "");
+    assert_eq!(r["complete"], true);
+    let missing: Vec<&str> = r["missing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(
+        !missing.contains(&"price") && !missing.contains(&"image_url"),
+        "{missing:?}"
+    );
+    // The photo went to the model as a picture, with the label's questions.
+    let (_, body) = seen.lock().unwrap().pop().unwrap();
+    assert_eq!(body["model"], "qwen2.5vl:7b");
+    assert!(
+        body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("lot_number")
+    );
+    let parts = body["messages"][1]["content"].as_array().unwrap();
+    assert_eq!(parts[0]["type"], "text");
+    assert_eq!(
+        parts[1]["image_url"]["url"],
+        format!("data:image/jpeg;base64,{jpeg}")
+    );
+    assert!(
+        body["response_format"]["json_schema"]["schema"]["properties"]
+            .get("lot_number")
+            .is_some()
+    );
 }
 
 #[tokio::test]

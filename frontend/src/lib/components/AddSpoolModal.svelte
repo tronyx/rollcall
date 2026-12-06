@@ -3,7 +3,13 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 	import { api } from '#lib/api/client.ts';
-	import { readProblem, saveProblem, type Problem } from '#lib/util/addSpoolErrors.ts';
+	import {
+		labelProblem,
+		readProblem,
+		saveProblem,
+		type Problem
+	} from '#lib/util/addSpoolErrors.ts';
+	import { MAX_LABEL_PHOTOS, shrinkPhoto } from '#lib/util/labelPhoto.ts';
 	import type {
 		FieldSource,
 		Location,
@@ -134,6 +140,18 @@
 	let duplicates = $state<Spool[]>([]);
 	let url = $state('');
 	let parsing = $state(false);
+	// Read a label: offered when there is an AI step.
+	let readsLabels = $state(false);
+	let readingLabel = $state(false);
+	let labelError = $state<Problem | null>(null);
+	let labelInput = $state<HTMLInputElement>();
+	$effect(() => {
+		if (!open) return;
+		api
+			.aiStatus()
+			.then((r) => (readsLabels = r.reads_labels))
+			.catch(() => (readsLabels = false));
+	});
 	let saving = $state(false);
 	let error = $state<Problem | null>(null);
 	let parsed = $state<ParseResult | null>(null);
@@ -164,6 +182,7 @@
 		url = '';
 		parsed = null;
 		error = null;
+		labelError = null;
 		finishSet = false;
 		multiSet = false;
 		fromCatalog = null;
@@ -211,6 +230,27 @@
 		}
 	}
 
+	async function readLabel(files: FileList | null) {
+		const picked = Array.from(files ?? []).slice(0, MAX_LABEL_PHOTOS);
+		if (labelInput) labelInput.value = '';
+		if (!picked.length) return;
+		readingLabel = true;
+		labelError = null;
+		error = null;
+		try {
+			const photos = await Promise.all(picked.map(shrinkPhoto));
+			const res = await api.readLabel(photos);
+			parsed = res;
+			applyDraft(res.draft, null);
+			form.lot_number = res.draft.lot_number ?? '';
+			step = 'review';
+		} catch (err) {
+			labelError = labelProblem(err);
+		} finally {
+			readingLabel = false;
+		}
+	}
+
 	function applyDraft(d: ParseDraft & FilamentLook, finalUrl: string | null) {
 		const f = emptyForm();
 		form = {
@@ -253,7 +293,8 @@
 				diameter_mm: size?.diameter_mm ?? null,
 				nominal_weight_g: size?.weight_g ?? null,
 				price: null,
-				currency: null
+				currency: null,
+				lot_number: null
 			},
 			null
 		);
@@ -415,6 +456,51 @@
 				</div>
 			{/if}
 		</div>
+		{#if readsLabels}
+			<div class="space-y-2 px-4 pb-4">
+				<button
+					type="button"
+					disabled={readingLabel || parsing}
+					class="flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 disabled:opacity-60 dark:text-slate-200 dark:ring-slate-700"
+					onclick={() => labelInput?.click()}
+				>
+					<svg
+						viewBox="0 0 24 24"
+						class="h-5 w-5"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+						aria-hidden="true"
+					>
+						<path
+							d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"
+						/><circle cx="12" cy="13" r="3.5" />
+					</svg>
+					{readingLabel ? 'Reading the label…' : 'Read a label'}
+				</button>
+				<input
+					bind:this={labelInput}
+					type="file"
+					accept="image/*"
+					multiple
+					class="hidden"
+					data-testid="label-photos"
+					onchange={(e) => readLabel(e.currentTarget.files)}
+				/>
+				<p class="text-xs text-slate-500 dark:text-slate-400">
+					Take or pick a photo of the spool's label or its box, up to {MAX_LABEL_PHOTOS}. The AI
+					model reads the brand, material, color, temperatures and lot number, and you check them
+					before saving.
+				</p>
+				{#if labelError}{@render problem(labelError)}{/if}
+			</div>
+			<div
+				class="flex items-center gap-3 px-4 pb-4 text-xs text-slate-500 uppercase dark:text-slate-400"
+			>
+				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>or
+				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>
+			</div>
+		{/if}
 		<form onsubmit={parse} class="space-y-4 px-4 pb-4">
 			<label class="block">
 				<span class="field-label">Product link (Amazon or manufacturer page)</span>
