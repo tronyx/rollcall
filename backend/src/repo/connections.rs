@@ -225,6 +225,26 @@ pub async fn set_job(pool: &Db, printer_id: Uuid, key: &str, logged: bool) -> Ap
     Ok(())
 }
 
+/// A job the printer started: like `set_job` with `logged` false, except
+/// that the same job started again after it was logged (printed again from
+/// the printer) is a new run, with its own clock and trays.
+pub async fn start_job(pool: &Db, printer_id: Uuid, key: &str) -> AppResult<()> {
+    pool.run(
+        q(r#"
+        UPDATE printer_connections
+        SET job_started_at = CASE WHEN job_key = $2 AND NOT job_logged THEN job_started_at ELSE $3 END,
+            job_trays = CASE WHEN job_key = $2 AND NOT job_logged THEN job_trays ELSE NULL END,
+            job_key = $2, job_logged = false
+        WHERE printer_id = $1
+        "#)
+        .bind(printer_id)
+        .bind(key)
+        .bind(now()),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Keeps what the printer's trays held when its job started (JSON), the
 /// first time it's given for that job: a later look, as after a restart
 /// in the middle of the print, doesn't replace it.

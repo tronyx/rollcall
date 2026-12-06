@@ -379,6 +379,38 @@ async fn prints_from_a_bambu_printer() {
     .await;
     assert_eq!(waiting["awaiting_print"], true, "{waiting}");
     assert_eq!(waiting["name"], ".444.0");
+
+    // "Print again" on the printer: the same task and name, which ends
+    // again, is a print of its own, and takes what the last run took.
+    let (_, before) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    for _ in 0..2 {
+        send(
+            json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Santa Puzzle_Face", "task_id": "0"}}),
+        );
+        send(
+            json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}),
+        );
+        send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    }
+    let list = prints().await;
+    let again: Vec<&Value> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["name"] == "Santa Puzzle_Face")
+        .collect();
+    assert_eq!(again.len(), 3, "{list}");
+    for p in &again {
+        assert_eq!(p["slots"][0]["grams"].as_f64(), Some(6.0), "{p}");
+        assert_eq!(p["slots"][0]["status"], "logged", "{p}");
+    }
+    let (_, after) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(
+        before["remaining_weight_g"].as_f64().unwrap()
+            - after["remaining_weight_g"].as_f64().unwrap(),
+        12.0
+    );
     task.abort();
 
     // The connection list shows it without its secret.
