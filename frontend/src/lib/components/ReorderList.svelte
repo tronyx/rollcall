@@ -105,7 +105,7 @@
 		</ul>
 		{#if materials.length}
 			<p class="mt-3 {quiet}">
-				All colours together:
+				All colors together:
 				{#each materials as m, i (m.material_code)}
 					{i ? ', ' : ''}{m.material_code}
 					{m.grams_left <= 0 ? 'is used up' : `lasts ${daysWords(m.days_left)}`}

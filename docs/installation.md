@@ -321,13 +321,13 @@ With a reverse proxy in the same compose file, leave `ports:` out and send the p
 `latest` becomes each new release the next time you pull, and `develop` every change as it's made. To decide yourself when to update, name a release:
 
 ```yaml
-    image: ghcr.io/tronyx/rollcall:0.1.1
+    image: ghcr.io/tronyx/rollcall:0.2.0
 ```
 
 The newest release's tag is still rebuilt every week with Debian's security fixes. For the very same image every time, use its digest, which never changes (and so gets no fixes until you change it):
 
 ```bash
-docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/tronyx/rollcall:0.1.1
+docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/tronyx/rollcall:0.2.0
 ```
 
 Put what it prints, `ghcr.io/tronyx/rollcall@sha256:...`, in `image:`.

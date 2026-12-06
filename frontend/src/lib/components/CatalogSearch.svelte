@@ -98,7 +98,9 @@
 			<ul
 				class="max-h-72 divide-y divide-slate-200 overflow-y-auto rounded-xl bg-white ring-1 ring-slate-200 dark:divide-slate-700 dark:bg-slate-800 dark:ring-slate-700"
 			>
-				{#each results as e (e.id)}
+				<!-- By place, not by id: two sources' files can repeat an id, and a
+				     repeated key would stop the whole page. -->
+				{#each results as e, i (i)}
 					<li class="flex items-start gap-3 px-3 py-2">
 						<ColorSwatch of={e} size="sm" label="{e.color_name} swatch" />
 						<div class="min-w-0 flex-1">

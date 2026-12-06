@@ -163,7 +163,7 @@ When you save a sealed spool and you already have a sealed entry of the same fil
 
 To track one spool of an entry by itself, such as the one you put on a reusable spool and in the dryer, use **Take one out** under **This spool**. It gets an entry of its own for the same filament: the spool in use, with what's left of it, or else a sealed one. The rest stay in their entry, sealed, with the weights and price shared out and a line in each weight history. Its label code, tags, photos and printer slots stay with the entry, and custom field values are copied. Setting one spool of a sealed entry to **Active** or **Drying**, or picking an entry of several for a printer slot, takes one out by itself, and the page moves to the new entry. A spool's page lists your other entries of the same filament.
 
-![Rollcall offering to add a new spool to an existing entry](images/duplicates.png)
+![A spool's page listing another entry of the same filament, with Merge into this one](images/duplicates.png)
 
 [Link parser](link-parser.md) explains how a page is read.
 
