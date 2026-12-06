@@ -25,6 +25,15 @@ The user needs permission to create databases. The test databases are left behin
 - **Parser tests** run the link parser on saved product pages in `backend/tests/fixtures/`. They never use the network, so a store changing its page can't break the build.
 - **Unit tests** next to the code cover the color and brand tables, the title and text patterns, and the safety check for private addresses.
 
+### 📜 The API's description
+
+The OpenAPI document is made from the code (see [the architecture](architecture.md#-the-apis-description)), and these tests keep every copy and every hand-written part of it true:
+
+- **`docs/openapi.json` is current** (`openapi::tests::the_committed_document_is_current`, a unit test). After changing an endpoint or a type it sends or takes, run `cargo run -- openapi > ../docs/openapi.json` in `backend/`, then `npm run gen:api` in `frontend/`.
+- **Every operation is a real route, guarded as it says** (`backend/tests/api/openapi.rs`). Each documented operation is called on the real router: without signing in, the open ones answer and the others say 401; as a member, none is "not routed", and exactly the ones marked admin-only refuse.
+- **No route without a description**: a plain `route` call in `backend/src` fails a unit test (the two exceptions are named there), and so does a schema name used by two types, a reference that leads nowhere, or an operation without a summary, an area or an answer.
+- **The frontend's generated types are current**: `npm run lint` ends with `npm run check:api`, which fails when `src/lib/api/schema.d.ts` isn't what `docs/openapi.json` gives.
+
 Queries aren't checked when the code compiles, since one query runs on three databases. The API tests are what catch a broken query, so a change to a query or the schema should be tested on all of them; CI does that on every push. A schema change needs a migration for each database: a new file in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
 
 ## 🖥️ Frontend
@@ -34,7 +43,7 @@ cd frontend
 npm run lint && npm run check && npm test && npm run build
 ```
 
-- **`npm run lint`** runs Prettier for the formatting, then ESLint (`eslint.config.js`: the recommended rules of ESLint, typescript-eslint and `eslint-plugin-svelte`) for mistakes.
+- **`npm run lint`** runs Prettier for the formatting, then ESLint (`eslint.config.js`: the recommended rules of ESLint, typescript-eslint and `eslint-plugin-svelte`) for mistakes, then `npm run check:api`, which fails when the generated API types (`src/lib/api/schema.d.ts`) are not what `docs/openapi.json` gives. `npm run gen:api` writes them again.
 - **`npm run check`** is `svelte-check`, which is TypeScript for the components too.
 - **`npm test`** runs the Vitest tests, which sit next to what they test as `*.test.ts`:
   - **Unit tests** for the helpers in `src/lib/util/`: formatting, search, labels, the scan codes and so on.

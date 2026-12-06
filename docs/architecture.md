@@ -107,8 +107,9 @@ rollcall/
 │   │   │   └── ingest.rs        # humidity and scale readings that arrive on MQTT topics
 │   │   ├── secrets.rs           # encrypts saved passwords and tokens with SECRET_KEY (ChaCha20-Poly1305)
 │   │   ├── metrics.rs           # Prometheus text at GET /metrics, behind METRICS_TOKEN
+│   │   ├── openapi.rs           # the OpenAPI description of the API, made from the handlers; GET /api/openapi.json, `rollcall openapi`
 │   │   ├── routes/              # one module per resource
-│   │   │   ├── mod.rs           # Router assembly, /api prefix, frontend fallback, BASE_PATH
+│   │   │   ├── mod.rs           # Router assembly (every route with its description), /api prefix, frontend fallback, BASE_PATH
 │   │   │   ├── spools.rs        # CRUD, weight changes, duplicates and merging, CSV
 │   │   │   ├── filaments.rs     # list/get/edit, POST /filaments/parse-url
 │   │   │   ├── prints.rs        # slicer uploads, assigning spools, slicer presets
@@ -149,7 +150,7 @@ rollcall/
 │       ├── app.html             # applies the saved theme before the page paints
 │       ├── service-worker/      # keeps the app's own files; never the API or pages
 │       ├── lib/
-│       │   ├── api/             # typed fetch client + types mirroring backend DTOs
+│       │   ├── api/             # typed fetch client; schema.d.ts (generated from docs/openapi.json) and types.ts, which names its types
 │       │   ├── components/      # SpoolCard, AddSpoolModal, DuplicateMerge, LabelDesigner, the settings sections, ...
 │       │   │   └── spool/, home/, prints/, equipment/   # the parts of the larger pages
 │       │   ├── state/           # live updates, the shared lists (locations, materials, brands), what the spool page, dashboard and prints page show, installing as an app
@@ -164,10 +165,22 @@ rollcall/
 ├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command
 ├── scripts/seed-dev.sh          # sample data through the API
 ├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
-├── docs/                        # these pages (also published to the wiki)
+├── docs/                        # these pages (also published to the wiki), and openapi.json, the API's description
 ├── CHANGELOG.md
 └── README.md
 ```
+
+## 📜 The API's description
+
+The API is described by one OpenAPI 3.1 document that is made from the code, so it can't fall behind it. The pieces:
+
+- **Each handler carries its description.** A `#[utoipa::path(...)]` above the function gives the method, the address, a one-line summary, the request body and the answer. The parameters come from the handler's own `Path<...>` and `Query<...>` arguments, and the shapes from the Rust types (`#[derive(utoipa::ToSchema)]` on bodies and answers, `utoipa::IntoParams` on query types).
+- **A route is registered through its description.** A route file's `routes()` returns an `OpenApiRouter` and adds handlers with `.routes(routes!(list, create))` ([utoipa-axum](https://docs.rs/utoipa-axum)): `routes!` reads the method and address from the `#[utoipa::path]`, so there is no second place to write them and a handler without a description doesn't compile into a route. `routes::described()` puts all of them together, once for the router and once for the document.
+- **`backend/src/openapi.rs` fills in what follows from where a route sits**, so nobody writes it by hand: the area (`area("Spools", ...)`, which is the tag and the start of the operation's id), who may call it (open for the routes outside `require_user`; `read` for a `GET` and `write` for anything else, as `auth::Rights::check` decides; `admin` is the one thing a handler says itself, next to its `Admin` argument), the `X-Next-Cursor` and `X-Total-Count` headers on every list that takes a `cursor`, and the one error shape as each operation's `default` answer. It also marks the nullable fields of answers as always present, since an `Option` in an answer is sent as `null`, not left out.
+- **Three copies, one source.** `GET /api/openapi.json` serves it to signed-in accounts, `rollcall openapi` prints it without settings or a database, and `docs/openapi.json` is the committed copy for reading and for reviewing a change to the API as a diff.
+- **The frontend's types come from it.** `npm run gen:api` (openapi-typescript) turns `docs/openapi.json` into `frontend/src/lib/api/schema.d.ts`, and `types.ts` names those types for the rest of the app (`export type Spool = S['SpoolView']`). What the server only knows as text (a job's state, a channel's kind) is narrowed there by hand, under a comment that says so.
+
+What keeps it honest is in [How it is tested](testing.md#-the-apis-description). Not described: `GET /metrics` (plain text for Prometheus, outside `/api`) and `GET`/`DELETE /api/mcp`, which only answer 405.
 
 ## 🗃️ Data model
 
