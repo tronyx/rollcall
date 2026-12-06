@@ -54,10 +54,6 @@
 			return `${name} no longer sees any of your locations.`;
 		}, 'Could not stop sharing.');
 	}
-
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 {#if count > 0}
@@ -70,24 +66,20 @@
 		</p>
 		<form onsubmit={share} class="mt-2 flex flex-wrap items-end gap-2">
 			<label class="min-w-0 flex-1 basis-40">
-				<span class={label}>Username</span>
+				<span class="field-label">Username</span>
 				<input
 					type="text"
 					bind:value={username}
 					autocapitalize="none"
 					spellcheck="false"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 				/>
 			</label>
-			<select bind:value={access} aria-label="Access" class="{input} w-auto">
+			<select bind:value={access} aria-label="Access" class="field w-full w-auto">
 				<option value="view">Can view</option>
 				<option value="edit">Can edit and add</option>
 			</select>
-			<button
-				type="submit"
-				disabled={busy || !username.trim()}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy || !username.trim()} class="btn-primary">
 				Share all
 			</button>
 			<button

@@ -7548,6 +7548,8 @@ async fn backups_are_pruned() {
             enabled: true,
             interval_hours: 24,
             keep: 2,
+            check_after: None,
+            password_set: false,
             last_backup_at: None,
             last_error: None,
             last_error_at: None,
@@ -9084,7 +9086,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -9168,7 +9170,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -9405,7 +9407,7 @@ async fn bambu_rfid_tags_pick_the_spool() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -12112,6 +12114,15 @@ async fn the_mqtt_link_says_when_it_is_there_and_reads_sensors() {
     .await;
     assert_eq!(readings(&alone_id).await.as_array().unwrap().len(), 1);
     assert_eq!(readings(&boxed_id).await.as_array().unwrap().len(), 1);
+    // What each message came to is written down after it is acted on, so
+    // the weigh-in can show a moment before the scale's own line does.
+    until("what the last message came to", || async {
+        let (_, listed) = call(&app, Method::GET, "/mqtt-inputs", None).await;
+        listed["inputs"][0]["last_result"] == "38.4%"
+            && listed["inputs"][1]["last_result"] == "No number in that message."
+            && listed["inputs"][2]["last_result"] == "1012 g on the scale"
+    })
+    .await;
     let (_, listed) = call(&app, Method::GET, "/mqtt-inputs", None).await;
     assert_eq!(listed["broker"], true);
     let result = |i: usize| {
@@ -12653,7 +12664,7 @@ async fn finds_a_bambu_print_file_under_another_name() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        public_only: false,
+        reach: rollcall::net::Reach::Anywhere,
     };
     let config = rollcall::connect::tls::printer_config();
     let grams = |p: Option<rollcall::gcode::SlicedPrint>| {
@@ -12714,7 +12725,7 @@ async fn finds_a_bambu_print_file_in_internal_storage() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        public_only: false,
+        reach: rollcall::net::Reach::Anywhere,
     };
     let print = fetch_print(
         rollcall::connect::tls::printer_config(),
@@ -13287,8 +13298,7 @@ async fn model_library() {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, bytes).unwrap();
     }
-    let (status, r) = call(&app, Method::POST, "/models/scan", None).await;
-    assert_eq!(status, StatusCode::OK, "{r}");
+    let r = scan_library(&app).await;
     assert_eq!(r["models_added"], 3);
     assert_eq!(r["files_added"], 5);
     let (_, found) = call(&app, Method::GET, "/models?q=rocket", None).await;
@@ -13314,7 +13324,7 @@ async fn model_library() {
     // Scanning again adds only what's new and drops what's gone.
     std::fs::write(library.join("Designer/Rocket/STL/nose.stl"), b"solid nose").unwrap();
     std::fs::remove_file(library.join("Designer/Hook/hook.obj")).unwrap();
-    let (_, r) = call(&app, Method::POST, "/models/scan", None).await;
+    let r = scan_library(&app).await;
     assert_eq!(r["models_added"], 0);
     assert_eq!(r["files_added"], 1);
     assert_eq!(r["files_removed"], 1);
@@ -17251,7 +17261,7 @@ async fn bambu_ams_estimates_grams_and_notes_humidity() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -18434,4 +18444,1827 @@ async fn newest_print_has_settled(app: &Router, list: &Value) -> bool {
     let (_, log) = call(app, Method::GET, "/activity?limit=200", None).await;
     log.as_array()
         .is_some_and(|entries| entries.iter().any(|e| e["print_id"] == id))
+}
+
+// ---- B4: sqlx 0.9 and the backend leftovers ----
+
+/// A print keeps one filament however its others are taken off: removed
+/// from everywhere at once (two tabs, an assistant and the page), all but
+/// one go, and the request that would take the last one is refused. Runs
+/// on several threads so the requests really overlap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_print_keeps_one_filament_when_removals_race() {
+    const FILAMENTS: usize = 4;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let gcode = orca_gcode(&[("Generic PETG @System", "10")]);
+    let (status, print) = post_gcode(&app, "Vase.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let print = print["id"].as_str().unwrap().to_string();
+    let slots_of = |p: &Value| -> Vec<i64> {
+        p["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["slot"].as_i64().unwrap())
+            .collect()
+    };
+
+    // A few rounds, to give a race more than one chance to show.
+    for round in 1..=3 {
+        let mut p = Value::Null;
+        for _ in 1..FILAMENTS {
+            let (status, added) =
+                call(&app, Method::POST, &format!("/prints/{print}/slots"), None).await;
+            assert_eq!(status, StatusCode::CREATED, "{added}");
+            p = added;
+        }
+        let slots = slots_of(&p);
+        assert_eq!(slots.len(), FILAMENTS, "round {round}: {p}");
+        let removals = slots
+            .iter()
+            .map(|n| (Method::DELETE, format!("/prints/{print}/slots/{n}"), None))
+            .collect();
+        let statuses = at_once(&app, removals).await;
+        let removed = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+        assert_eq!(removed, FILAMENTS - 1, "round {round}: {statuses:?}");
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+        assert_eq!(slots_of(&p).len(), 1, "round {round}: {p}");
+    }
+
+    // One at a time it says why, and a filament that isn't there is not found.
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+    let last = slots_of(&p)[0];
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("/prints/{print}/slots/{last}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "a print needs at least one filament"
+    );
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("/prints/{print}/slots/31"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+/// A printer behind OctoPrint that reports an error is told once, whatever
+/// OctoPrint calls the state while it lasts, and again for the next error.
+#[tokio::test]
+async fn an_octoprint_error_is_told_once() {
+    use rollcall::models::{LinkState, Live};
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    st.notify.watch_printers(st.printers.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": url })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Ender" })),
+    )
+    .await;
+    let pid = printer["id"].as_str().unwrap().to_string();
+    let printer_id: uuid::Uuid = pid.parse().unwrap();
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}/connection"),
+        Some(
+            json!({ "kind": "octoprint", "host": "192.0.2.1", "secret": "octo-key",
+                     "enabled": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // OctoPrint itself answers all along; the state is its printer's.
+    let says = |print_state: &str| {
+        let printers = st.printers.clone();
+        let live = Live {
+            state: LinkState::Online,
+            print_state: Some(print_state.to_string()),
+            job: Some("Benchy".to_string()),
+            ..Default::default()
+        };
+        async move { printers.pretend(printer_id, live).await }
+    };
+    let errors = |got: &Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>| -> Vec<String> {
+        got.lock()
+            .unwrap()
+            .iter()
+            .filter(|g| g.1["event"] == "printer_error")
+            .map(|g| g.1["message"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+
+    says("Printing").await;
+    st.notify.scan(me).await.unwrap();
+    assert!(errors(&got).is_empty(), "{:?}", errors(&got));
+
+    // The printer reports an error, and OctoPrint then drops it: one error.
+    for state in [
+        "Error",
+        "Error: Too many consecutive timeouts",
+        "Offline after error",
+    ] {
+        says(state).await;
+        st.notify.scan(me).await.unwrap();
+        st.notify.scan(me).await.unwrap();
+        assert_eq!(
+            errors(&got),
+            ["Ender: It reports an error, on Benchy"],
+            "{state}"
+        );
+    }
+
+    // Plainly offline (someone disconnected it) isn't an error, and clears it.
+    says("Offline").await;
+    st.notify.scan(me).await.unwrap();
+    says("Operational").await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(errors(&got).len(), 1);
+
+    // The next error is told again, also when the first thing Rollcall
+    // sees of it is that OctoPrint dropped the printer.
+    says("Offline after error").await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(errors(&got).len(), 2);
+}
+
+/// HueForge models one color, so a filament with several is left out of
+/// its file whatever the number, never written as its first color.
+#[tokio::test]
+async fn hueforge_leaves_out_filaments_of_several_colors() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut red = new_spool("Red", "#c8102e", 800.0);
+    red["filament"]["td_value"] = json!(1.2);
+    call(&app, Method::POST, "/spools", Some(red)).await;
+    for (name, colors) in [
+        ("Duo", json!(["#ff0000", "#0000ff"])),
+        (
+            "Rainbow",
+            json!(["#ff0000", "#00ff00", "#0000ff", "#ffff00"]),
+        ),
+    ] {
+        let mut spool = new_spool(name, "#ff0000", 800.0);
+        spool["filament"]["td_value"] = json!(2);
+        spool["filament"]["color_hexes"] = colors;
+        let (status, made) = call(&app, Method::POST, "/spools", Some(spool)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+
+    let req = Request::builder()
+        .uri("/filaments/hueforge.csv")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-skipped"], "2");
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let csv = String::from_utf8(bytes.to_vec()).unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(lines.len(), 2, "{csv}");
+    assert!(lines[1].contains(",#C8102E,Red,1.2,"), "{csv}");
+}
+
+/// A Bambu Lab printer's connections keep to how far its owner may
+/// connect, like the other kinds' do: someone who isn't an admin never
+/// gets to the machine Rollcall runs on, for the printer's state (MQTT) or
+/// its print files (FTPS), while an admin does.
+#[tokio::test]
+async fn bambu_connections_keep_to_the_owners_reach() {
+    use rollcall::connect::bambu::{Session, Target, fetch_print};
+    use rollcall::net::{LOCAL_OFF, Reach, THIS_MACHINE_OFF};
+    let sim = sim_bambu::start("01S00F", "12345678", Default::default()).await;
+    let target = |host: &str, reach: Reach| Target {
+        host: host.into(),
+        serial: "01S00F".into(),
+        access_code: "12345678".into(),
+        mqtt_port: sim.mqtt_port,
+        ftps_port: sim.ftps_port,
+        reach,
+    };
+    let config = rollcall::connect::tls::printer_config();
+
+    for (reach, why) in [
+        (Reach::Network, THIS_MACHINE_OFF),
+        (Reach::Public, LOCAL_OFF),
+    ] {
+        for host in ["127.0.0.1", "localhost"] {
+            let t = target(host, reach);
+            let e = match Session::open(config.clone(), &t).await {
+                Ok(_) => panic!("{reach:?} reached {host} over MQTT"),
+                Err(e) => e,
+            };
+            assert!(e.to_string().contains(why), "{reach:?} {host}: {e}");
+            let e = fetch_print(config.clone(), &t, "Benchy", None)
+                .await
+                .unwrap_err();
+            assert!(e.to_string().contains(why), "{reach:?} {host}: {e}");
+        }
+    }
+    // An admin's printer may be anywhere, this machine included.
+    let admin = target("127.0.0.1", Reach::Anywhere);
+    assert!(Session::open(config.clone(), &admin).await.is_ok());
+    assert!(fetch_print(config, &admin, "Benchy", None).await.is_ok());
+}
+
+// -----------------------------------------------------------------------------
+// Task P4 (platform): background jobs, backup checks, remote backup storage,
+// password-protected backups.
+// -----------------------------------------------------------------------------
+
+/// Waits for a background job to end and returns it as it ended.
+async fn job_done(app: &Router, job: &Value) -> Value {
+    let id = job["id"].as_str().expect("a job");
+    for _ in 0..1200 {
+        let (status, j) = call(app, Method::GET, &format!("/jobs/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{j}");
+        if j["state"] != "running" {
+            return j;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the job never ended: {job}");
+}
+
+/// Scans the library folder and returns what the scan found.
+async fn scan_library(app: &Router) -> Value {
+    let (status, job) = call(app, Method::POST, "/models/scan", None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(job["kind"], "library_scan");
+    assert_eq!(job["state"], "running");
+    let job = job_done(app, &job).await;
+    assert_eq!(job["state"], "done", "{job}");
+    job["result"].clone()
+}
+
+/// A job is its account's: it reports how far it is, ends once, can be
+/// stopped, and one of a kind runs at a time.
+#[tokio::test]
+async fn background_jobs_report_and_end() {
+    use rollcall::jobs;
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (alice, alice_id) = as_user_in(st.clone(), "alice").await;
+    let (bob, bob_id) = as_user_in(st.clone(), "bob").await;
+    let alice_id: uuid::Uuid = alice_id.parse().unwrap();
+    let bob_id: uuid::Uuid = bob_id.parse().unwrap();
+    // Bob is a member: he sees his own jobs only.
+    call(
+        &alice,
+        Method::PUT,
+        &format!("/users/{bob_id}"),
+        Some(json!({ "role": "member" })),
+    )
+    .await;
+    let mut events = open_events(&alice).await;
+
+    // Work that waits to be told to go on, so the test sees it running.
+    let go = Arc::new(tokio::sync::Notify::new());
+    let wait = go.clone();
+    let job = jobs::start(
+        &pool,
+        &st.events,
+        alice_id,
+        "test_work",
+        &["models"],
+        move |progress| async move {
+            progress.phase("Counting", 4);
+            progress.at(1, 4);
+            wait.notified().await;
+            progress.at(4, 4);
+            progress.say("Counted");
+            Ok(json!({ "counted": 4 }))
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(job.state, "running");
+    let id = job.id;
+
+    // How far it is shows while it runs, and is announced.
+    let mut seen = Value::Null;
+    for _ in 0..200 {
+        let (_, j) = call(&alice, Method::GET, &format!("/jobs/{id}"), None).await;
+        if j["total"] == 4 {
+            seen = j;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(seen["state"], "running", "{seen}");
+    assert_eq!(
+        (&seen["done"], &seen["message"]),
+        (&json!(1), &json!("Counting"))
+    );
+    assert_eq!(seen["result"], Value::Null);
+    let change = next_change(&mut events).await.expect("told about the job");
+    assert_eq!(change["topic"], "jobs");
+
+    // One of a kind at a time for an account; another account's is its own.
+    let again = jobs::start(&pool, &st.events, alice_id, "test_work", &[], |_| async {
+        Ok(Value::Null)
+    })
+    .await;
+    assert!(
+        matches!(&again, Err(rollcall::error::AppError::Conflict(m)) if m.contains("already running")),
+        "{again:?}"
+    );
+    let theirs = jobs::start(&pool, &st.events, bob_id, "test_work", &[], |_| async {
+        Ok(json!("bob's"))
+    })
+    .await
+    .unwrap();
+    let theirs = job_done(&bob, &json!({ "id": theirs.id })).await;
+    assert_eq!(theirs["result"], "bob's");
+
+    // It ends once, with what it made, and says what it changed.
+    go.notify_one();
+    let done = job_done(&alice, &json!({ "id": id })).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["result"], json!({ "counted": 4 }));
+    assert_eq!((&done["done"], &done["total"]), (&json!(4), &json!(4)));
+    assert_eq!(done["message"], "Counted");
+    assert!(done["finished_at"].is_string());
+    let mut topics = Vec::new();
+    while let Some(c) = next_change(&mut events).await {
+        topics.push(c["topic"].as_str().unwrap().to_string());
+    }
+    assert!(topics.contains(&"models".to_string()), "{topics:?}");
+
+    // The list is the account's own; an admin can ask for everyone's.
+    let (_, mine) = call(&alice, Method::GET, "/jobs", None).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1, "{mine}");
+    assert_eq!(mine[0]["id"], id.to_string());
+    let (_, all) = call(&alice, Method::GET, "/jobs?all=true", None).await;
+    assert_eq!(all.as_array().unwrap().len(), 2);
+    let (_, bobs) = call(&bob, Method::GET, "/jobs?all=true", None).await;
+    assert_eq!(
+        bobs.as_array().unwrap().len(),
+        1,
+        "a member's own only: {bobs}"
+    );
+    assert_eq!(bobs[0]["owner_id"], bob_id.to_string());
+    let (_, none) = call(&alice, Method::GET, "/jobs?kind=backup", None).await;
+    assert_eq!(none, json!([]));
+    // Someone else's job isn't there for a member, and is for an admin.
+    let (status, _) = call(&bob, Method::GET, &format!("/jobs/{id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&bob, Method::POST, &format!("/jobs/{id}/cancel"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &alice,
+        Method::GET,
+        &format!("/jobs/{}", theirs["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Now that the first ended, another of its kind starts.
+    let next = jobs::start(&pool, &st.events, alice_id, "test_work", &[], |_| async {
+        Err(rollcall::error::AppError::BadRequest("no folder".into()))
+    })
+    .await
+    .unwrap();
+    let failed = job_done(&alice, &json!({ "id": next.id })).await;
+    assert_eq!(
+        (&failed["state"], &failed["error"]),
+        (&json!("failed"), &json!("no folder"))
+    );
+
+    // Cancelling stops the work at its next safe place.
+    let stoppable = jobs::start(
+        &pool,
+        &st.events,
+        alice_id,
+        "test_work",
+        &[],
+        |p| async move {
+            loop {
+                p.check()?;
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        },
+    )
+    .await
+    .unwrap();
+    let (status, asked) = call(
+        &alice,
+        Method::POST,
+        &format!("/jobs/{}/cancel", stoppable.id),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{asked}");
+    let stopped = job_done(&alice, &json!({ "id": stoppable.id })).await;
+    assert_eq!(stopped["state"], "cancelled", "{stopped}");
+    // Asking again, of a job that ended, changes nothing.
+    let (status, same) = call(
+        &alice,
+        Method::POST,
+        &format!("/jobs/{}/cancel", stoppable.id),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, &same["state"]),
+        (StatusCode::OK, &json!("cancelled"))
+    );
+
+    // Work that panics ends as failed rather than running for good.
+    let broken = jobs::start(&pool, &st.events, alice_id, "test_work", &[], |_| async {
+        if true {
+            panic!("a bug in the work");
+        }
+        Ok(Value::Null)
+    })
+    .await
+    .unwrap();
+    let broken = job_done(&alice, &json!({ "id": broken.id })).await;
+    assert_eq!(broken["state"], "failed");
+    assert!(
+        !broken["error"].as_str().unwrap().contains("a bug"),
+        "{broken}"
+    );
+
+    // A view-only account reads its jobs and starts or stops none.
+    call(
+        &alice,
+        Method::PUT,
+        &format!("/users/{bob_id}"),
+        Some(json!({ "role": "viewer" })),
+    )
+    .await;
+    let (status, _) = call(&bob, Method::GET, "/jobs", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/jobs/{}/cancel", theirs["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+/// The server stopping cuts a job off, and it says so afterwards: at once
+/// when the server shut down in order, at the next start when it didn't.
+#[tokio::test]
+async fn jobs_cut_off_by_a_stop_say_so() {
+    use rollcall::db::q;
+    use rollcall::jobs;
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+
+    let job = jobs::start(&pool, &st.events, me, "test_stop", &[], |_| async {
+        std::future::pending::<()>().await;
+        Ok(Value::Null)
+    })
+    .await
+    .unwrap();
+    st.events.close();
+    let cut = job_done(&app, &json!({ "id": job.id })).await;
+    assert_eq!(cut["state"], "interrupted", "{cut}");
+    assert!(cut["error"].as_str().unwrap().contains("stopped"), "{cut}");
+
+    // One the server never got to end (it was killed) is still `running`
+    // in the table when Rollcall starts again.
+    let lost = rollcall::db::new_id();
+    let at = rollcall::db::now();
+    pool.run(
+        q(
+            "INSERT INTO jobs (id, owner_id, kind, state, done, total, created_at, updated_at) \
+           VALUES ($1, $2, 'library_scan', 'running', 3, 9, $3, $4)",
+        )
+        .bind(lost)
+        .bind(me)
+        .bind(at)
+        .bind(at),
+    )
+    .await
+    .unwrap();
+    jobs::recover(&pool).await;
+    let (_, j) = call(&app, Method::GET, &format!("/jobs/{lost}"), None).await;
+    assert_eq!(j["state"], "interrupted", "{j}");
+    assert_eq!((&j["done"], &j["total"]), (&json!(3), &json!(9)));
+    assert!(j["finished_at"].is_string());
+    // And a scan can be started again afterwards: nothing holds its place.
+    let (status, e) = call(&app, Method::POST, "/models/scan", None).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "no library folder here: {e}"
+    );
+}
+
+/// Every entry of a backup file, by name.
+fn unzip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    (0..zip.len())
+        .map(|i| {
+            let mut entry = zip.by_index(i).unwrap();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            (entry.name().unwrap().to_string(), data)
+        })
+        .collect()
+}
+
+fn rezip(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let refs: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(n, d)| (n.as_str(), d.as_slice()))
+        .collect();
+    zip_of(&refs)
+}
+
+/// A backup is checked by reading it back and loading it into a throwaway
+/// database: the result is kept beside the file, a damaged or changed file
+/// fails with the reason, and the live database is never touched.
+#[tokio::test]
+async fn a_backup_is_checked_without_touching_what_is_live() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let dir = test_upload_dir();
+    st.backups = Arc::new(dir.clone());
+    let app = signed_in(st).await;
+
+    let (status, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Galaxy Black", "#101010", 1000.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    let id = spool["id"].as_str().unwrap().to_string();
+    let png: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR a photo for the check";
+    let (status, _) = upload(&app, &[("spool_id", &id)], Some(("a.png", png))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -20 })),
+    )
+    .await;
+
+    // A backup is checked as it is made, by default, and says so.
+    let (status, made) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["check"]["ok"], true, "{made}");
+    assert_eq!(made["encrypted"], false);
+    let name = made["name"].as_str().unwrap().to_string();
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["settings"]["check_after"], true);
+    let listed = &overview["backups"][0];
+    assert_eq!(listed["check"]["ok"], true, "{overview}");
+    assert!(listed["check"]["checked_at"].is_string());
+    let detail = listed["check"]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("loaded into an empty database") && detail.contains(", 1 file."),
+        "{detail}"
+    );
+    // It carries its own list of what it holds.
+    let bytes = std::fs::read(dir.join(&name)).unwrap();
+    let files = unzip(&bytes);
+    let manifest: Value = serde_json::from_slice(
+        &files
+            .iter()
+            .find(|(n, _)| n == "manifest.json")
+            .expect("a manifest")
+            .1,
+    )
+    .unwrap();
+    assert_eq!(manifest["tables"]["spools"], 1);
+    assert_eq!(manifest["tables"]["users"], 1);
+    assert_eq!(manifest["files"].as_object().unwrap().len(), 1);
+    assert_eq!(manifest["data_sha256"].as_str().unwrap().len(), 64);
+
+    // Checking by hand is a job; what is live stays exactly as it was.
+    let before = snapshot(&app).await;
+    let (status, job) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/check"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(job["kind"], "backup_check");
+    let job = job_done(&app, &job).await;
+    assert_eq!(job["state"], "done", "{job}");
+    assert_eq!(job["result"]["ok"], true);
+    assert_same(&before, &snapshot(&app).await);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/admin/backups/rollcall-backup-20200101-000000.zip/check",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&app, Method::POST, "/admin/backups/..%2Fx.zip/check", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Files that can't be restored fail, each with its reason.
+    let check = |file: &'static str, bytes: Vec<u8>| {
+        let (app, dir) = (app.clone(), dir.clone());
+        async move {
+            std::fs::write(dir.join(file), bytes).unwrap();
+            let (status, job) = call(
+                &app,
+                Method::POST,
+                &format!("/admin/backups/{file}/check"),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+            let job = job_done(&app, &job).await;
+            assert_eq!(job["state"], "done", "{job}");
+            job["result"].clone()
+        }
+    };
+    let data_of = |files: &[(String, Vec<u8>)]| -> Value {
+        serde_json::from_slice(&files.iter().find(|(n, _)| n == "rollcall.json").unwrap().1)
+            .unwrap()
+    };
+    let with_data = |files: &[(String, Vec<u8>)], data: &Value| -> Vec<(String, Vec<u8>)> {
+        files
+            .iter()
+            .map(|(n, d)| match n.as_str() {
+                "rollcall.json" => (n.clone(), data.to_string().into_bytes()),
+                _ => (n.clone(), d.clone()),
+            })
+            .collect()
+    };
+    // Cut short.
+    let r = check(
+        "rollcall-backup-20200101-000001.zip",
+        bytes[..bytes.len() / 2].to_vec(),
+    )
+    .await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["detail"].as_str().unwrap().contains("not a zip"), "{r}");
+    // A row taken out: the data no longer matches the backup's own list.
+    let mut data = data_of(&files);
+    data["tables"]["spool_weight_events"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    let r = check(
+        "rollcall-backup-20200101-000002.zip",
+        rezip(&with_data(&files, &data)),
+    )
+    .await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(
+        r["detail"]
+            .as_str()
+            .unwrap()
+            .contains("spool_weight_events has"),
+        "{r}"
+    );
+    // The same number of rows, one changed: the checksum tells.
+    let mut data = data_of(&files);
+    data["tables"]["spools"][0]["notes"] = json!("changed afterwards");
+    let r = check(
+        "rollcall-backup-20200101-000003.zip",
+        rezip(&with_data(&files, &data)),
+    )
+    .await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["detail"].as_str().unwrap().contains("checksum"), "{r}");
+    // A photo missing from the file.
+    let without_photo: Vec<_> = files
+        .iter()
+        .filter(|(n, _)| !n.starts_with("photos/"))
+        .cloned()
+        .collect();
+    let r = check("rollcall-backup-20200101-000004.zip", rezip(&without_photo)).await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(
+        r["detail"].as_str().unwrap().contains("not in the file"),
+        "{r}"
+    );
+    // From an older version, with no list: what can be checked still is.
+    // A spool that points at a filament that isn't there reads fine and
+    // counts right, and only loading it shows that it can't be restored.
+    let old_style: Vec<_> = files
+        .iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .cloned()
+        .collect();
+    let r = check("rollcall-backup-20200101-000005.zip", rezip(&old_style)).await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(
+        r["detail"].as_str().unwrap().contains("older version"),
+        "{r}"
+    );
+    let mut data = data_of(&old_style);
+    data["tables"]["spools"][0]["filament_id"] = json!(uuid::Uuid::new_v4().to_string());
+    let r = check(
+        "rollcall-backup-20200101-000006.zip",
+        rezip(&with_data(&old_style, &data)),
+    )
+    .await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(
+        r["detail"]
+            .as_str()
+            .unwrap()
+            .contains("doesn't load into a database"),
+        "{r}"
+    );
+    // A value that isn't what its column holds.
+    let mut data = data_of(&old_style);
+    data["tables"]["spools"][0]["initial_weight_g"] = json!("a lot");
+    let r = check(
+        "rollcall-backup-20200101-000007.zip",
+        rezip(&with_data(&old_style, &data)),
+    )
+    .await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(
+        r["detail"].as_str().unwrap().contains("initial_weight_g"),
+        "{r}"
+    );
+
+    // The list shows each file's last check, and none of this touched
+    // what is live.
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    let checks: std::collections::BTreeMap<&str, bool> = overview["backups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            (
+                b["name"].as_str().unwrap(),
+                b["check"]["ok"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(checks.len(), 8);
+    assert_eq!(checks.values().filter(|ok| **ok).count(), 2, "{checks:?}");
+    assert_same(&before, &snapshot(&app).await);
+    // Nothing is left in the temporary folder.
+    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("rollcall-check-"))
+        .collect();
+    // (Other tests check backups at the same time; theirs come and go.)
+    assert!(left.len() < 20, "{left:?}");
+
+    // Deleting a backup forgets its check; turning the check off makes
+    // backups without one.
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        "/admin/backups/rollcall-backup-20200101-000001.zip",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/settings",
+        Some(json!({ "enabled": true, "interval_hours": 24, "keep": 30, "check_after": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["check_after"], false);
+    // Left out, it stays as it is.
+    let (_, saved) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/settings",
+        Some(json!({ "enabled": true, "interval_hours": 24, "keep": 30 })),
+    )
+    .await;
+    assert_eq!(saved["check_after"], false);
+    let (status, made) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["check"], Value::Null);
+    let checked: i64 = pool
+        .scalar(rollcall::db::q("SELECT count(*) FROM backup_checks"))
+        .await
+        .unwrap();
+    assert_eq!(
+        checked, 7,
+        "the deleted file's check is gone, the new one has none"
+    );
+
+    // The files that are deleted to keep only the newest take their
+    // checks with them.
+    call(
+        &app,
+        Method::PUT,
+        "/admin/backups/settings",
+        Some(json!({ "enabled": true, "interval_hours": 24, "keep": 1, "check_after": true })),
+    )
+    .await;
+    let (status, made) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["backups"].as_array().unwrap().len(), 1, "keep 1");
+    assert_eq!(overview["backups"][0]["check"]["ok"], true);
+    assert_eq!(overview["settings"]["last_error"], Value::Null);
+    let checked: i64 = pool
+        .scalar(rollcall::db::q("SELECT count(*) FROM backup_checks"))
+        .await
+        .unwrap();
+    assert_eq!(checked, 1);
+    let good = overview["backups"][0]["name"].as_str().unwrap().to_string();
+
+    // A backup that can't be restored (here a photo's row names a file no
+    // restore would take) is made, fails its check, and is told as failed.
+    // The newest backup that can be restored stays, however many are kept.
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO photos (id, spool_id, file_name, content_type, size_bytes, \
+             original_name, created_at) VALUES ($1, $2, $3, 'image/png', 3, 'x.png', $4)",
+        )
+        .bind(rollcall::db::new_id())
+        .bind(id.parse::<uuid::Uuid>().unwrap())
+        .bind("../not a photo.png")
+        .bind(rollcall::db::now()),
+    )
+    .await
+    .unwrap();
+    for round in 1..=2 {
+        let (status, job) = call(&app, Method::POST, "/admin/backups?background=true", None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+        let job = job_done(&app, &job).await;
+        assert_eq!(job["state"], "failed", "{job}");
+        let why = job["error"].as_str().unwrap();
+        assert!(
+            why.contains("didn't pass its check") && why.contains("unexpected file name"),
+            "{why}"
+        );
+        let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+        let list = overview["backups"].as_array().unwrap();
+        assert_eq!(
+            list.len(),
+            2,
+            "round {round}: the good one and the newest: {overview}"
+        );
+        assert_eq!(list[0]["check"]["ok"], false);
+        assert_eq!(
+            (&list[1]["name"], &list[1]["check"]["ok"]),
+            (&json!(good), &json!(true))
+        );
+        assert!(
+            overview["settings"]["last_error"]
+                .as_str()
+                .unwrap()
+                .contains("didn't pass its check"),
+            "{overview}"
+        );
+    }
+
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A small S3-compatible server for tests. It checks each request's
+/// Signature Version 4 itself, from the request as it arrived, and keeps
+/// the objects in memory.
+mod fake_s3 {
+    use axum::{
+        Router,
+        body::Bytes,
+        extract::State,
+        http::{HeaderMap, Method, StatusCode, Uri},
+        response::{IntoResponse, Response},
+    };
+    use sha2::{Digest, Sha256};
+    use std::{
+        collections::BTreeMap,
+        sync::{Arc, Mutex},
+    };
+
+    #[derive(Default)]
+    pub struct Store {
+        pub objects: BTreeMap<String, Vec<u8>>,
+        /// Why requests were refused.
+        pub refused: Vec<String>,
+        pub puts: usize,
+        pub deletes: usize,
+        pub lists: usize,
+    }
+
+    #[derive(Clone)]
+    struct Server {
+        access: String,
+        secret: String,
+        region: String,
+        bucket: String,
+        host: String,
+        store: Arc<Mutex<Store>>,
+    }
+
+    /// Starts one that knows these keys, and returns its address.
+    pub async fn start(
+        access: &str,
+        secret: &str,
+        region: &str,
+        bucket: &str,
+    ) -> (String, Arc<Mutex<Store>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let store: Arc<Mutex<Store>> = Default::default();
+        let server = Server {
+            access: access.into(),
+            secret: secret.into(),
+            region: region.into(),
+            bucket: bucket.into(),
+            host: addr.to_string(),
+            store: store.clone(),
+        };
+        let app = Router::new()
+            .fallback(handle)
+            .layer(axum::extract::DefaultBodyLimit::disable())
+            .with_state(server);
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), store)
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn hmac(key: &[u8], data: &str) -> Vec<u8> {
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key);
+        ring::hmac::sign(&key, data.as_bytes()).as_ref().to_vec()
+    }
+
+    fn decode(s: &str) -> String {
+        let raw = s.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < raw.len() {
+            if raw[i] == b'%' {
+                out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap());
+                i += 3;
+            } else {
+                out.push(raw[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8(out).unwrap()
+    }
+
+    fn encode(s: &str) -> String {
+        s.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    }
+
+    fn error(status: StatusCode, code: &str, message: &str) -> Response {
+        (
+            status,
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>{code}</Code>\
+                 <Message>{message}</Message><RequestId>1</RequestId></Error>"
+            ),
+        )
+            .into_response()
+    }
+
+    /// The signature this request must carry, worked out from what arrived.
+    fn expected(
+        s: &Server,
+        method: &Method,
+        uri: &Uri,
+        headers: &HeaderMap,
+    ) -> Result<String, String> {
+        let auth = headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .ok_or("no Authorization")?;
+        let rest = auth
+            .strip_prefix("AWS4-HMAC-SHA256 ")
+            .ok_or("not AWS4-HMAC-SHA256")?;
+        let part = |name: &str| {
+            rest.split(", ")
+                .find_map(|p| p.strip_prefix(name))
+                .ok_or(format!("no {name}"))
+        };
+        let (credential, signed, given) = (
+            part("Credential=")?,
+            part("SignedHeaders=")?,
+            part("Signature=")?,
+        );
+        let stamp = headers
+            .get("x-amz-date")
+            .and_then(|v| v.to_str().ok())
+            .ok_or("no x-amz-date")?;
+        let scope = format!("{}/{}/s3/aws4_request", &stamp[..8], s.region);
+        if credential != format!("{}/{scope}", s.access) {
+            return Err(format!("credential {credential}"));
+        }
+        let at = chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%dT%H%M%SZ")
+            .map_err(|e| e.to_string())?
+            .and_utc();
+        if (chrono::Utc::now() - at).num_minutes().abs() > 15 {
+            return Err("the request's time is too far off".into());
+        }
+        for needed in ["host", "x-amz-content-sha256", "x-amz-date"] {
+            if !signed.split(';').any(|h| h == needed) {
+                return Err(format!("{needed} isn't signed"));
+            }
+        }
+        if headers.get("host").and_then(|v| v.to_str().ok()) != Some(s.host.as_str()) {
+            return Err("the Host header isn't this server's".into());
+        }
+        let mut query: Vec<(String, String)> = uri
+            .query()
+            .unwrap_or("")
+            .split('&')
+            .filter(|p| !p.is_empty())
+            .map(|p| {
+                let (k, v) = p.split_once('=').unwrap_or((p, ""));
+                (encode(&decode(k)), encode(&decode(v)))
+            })
+            .collect();
+        query.sort();
+        let query: Vec<String> = query.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let mut canonical_headers = String::new();
+        for name in signed.split(';') {
+            let value = headers
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .ok_or(format!("signed header {name} wasn't sent"))?;
+            canonical_headers.push_str(&format!("{name}:{}\n", value.trim()));
+        }
+        let payload = headers
+            .get("x-amz-content-sha256")
+            .and_then(|v| v.to_str().ok())
+            .ok_or("no x-amz-content-sha256")?;
+        let request = format!(
+            "{method}\n{}\n{}\n{canonical_headers}\n{signed}\n{payload}",
+            uri.path(),
+            query.join("&")
+        );
+        let to_sign = format!(
+            "AWS4-HMAC-SHA256\n{stamp}\n{scope}\n{}",
+            hex(&Sha256::digest(request.as_bytes()))
+        );
+        let mut key = hmac(format!("AWS4{}", s.secret).as_bytes(), &stamp[..8]);
+        for step in [s.region.as_str(), "s3", "aws4_request"] {
+            key = hmac(&key, step);
+        }
+        let want = hex(&hmac(&key, &to_sign));
+        if want != given {
+            return Err("SignatureDoesNotMatch".into());
+        }
+        Ok(payload.to_string())
+    }
+
+    async fn handle(
+        State(s): State<Server>,
+        method: Method,
+        uri: Uri,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Response {
+        let refuse = |why: String| {
+            s.store.lock().unwrap().refused.push(why.clone());
+            if why == "SignatureDoesNotMatch" {
+                error(
+                    StatusCode::FORBIDDEN,
+                    "SignatureDoesNotMatch",
+                    "The request signature we calculated does not match the signature you provided.",
+                )
+            } else {
+                error(StatusCode::FORBIDDEN, "AccessDenied", &why)
+            }
+        };
+        let payload = match expected(&s, &method, &uri, &headers) {
+            Ok(p) => p,
+            Err(why) => return refuse(why),
+        };
+        if payload != hex(&Sha256::digest(&body)) {
+            return refuse("what was sent isn't what was signed".into());
+        }
+        let path = decode(uri.path());
+        let (bucket, key) = match path.trim_start_matches('/').split_once('/') {
+            Some((b, k)) => (b.to_string(), k.to_string()),
+            None => (path.trim_start_matches('/').to_string(), String::new()),
+        };
+        if bucket != s.bucket {
+            return error(
+                StatusCode::NOT_FOUND,
+                "NoSuchBucket",
+                "The specified bucket does not exist",
+            );
+        }
+        let mut store = s.store.lock().unwrap();
+        match method {
+            Method::PUT if !key.is_empty() => {
+                // Sent with its length, not in pieces of unknown size.
+                let length = headers
+                    .get("content-length")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<usize>().ok());
+                if length != Some(body.len()) || headers.contains_key("transfer-encoding") {
+                    drop(store);
+                    return refuse("a PUT needs its Content-Length".into());
+                }
+                store.puts += 1;
+                store.objects.insert(key, body.to_vec());
+                StatusCode::OK.into_response()
+            }
+            Method::DELETE if !key.is_empty() => {
+                store.deletes += 1;
+                store.objects.remove(&key);
+                StatusCode::NO_CONTENT.into_response()
+            }
+            Method::GET if key.is_empty() => {
+                store.lists += 1;
+                let param = |name: &str| {
+                    uri.query().unwrap_or("").split('&').find_map(|p| {
+                        let (k, v) = p.split_once('=')?;
+                        (k == name).then(|| decode(v))
+                    })
+                };
+                if param("list-type").as_deref() != Some("2") {
+                    return error(StatusCode::BAD_REQUEST, "InvalidArgument", "list-type");
+                }
+                let prefix = param("prefix").unwrap_or_default();
+                // Two to a page, so a listing takes several requests. The
+                // token has the characters a real one has.
+                let after =
+                    param("continuation-token").map(|t| t.trim_start_matches("t+/=").to_string());
+                let keys: Vec<&String> = store
+                    .objects
+                    .keys()
+                    .filter(|k| k.starts_with(&prefix))
+                    .filter(|k| after.as_ref().is_none_or(|a| *k > a))
+                    .collect();
+                let page: Vec<&String> = keys.iter().take(2).copied().collect();
+                let more = keys.len() > page.len();
+                let mut xml = String::from(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ListBucketResult \
+                     xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
+                );
+                xml.push_str(&format!(
+                    "<Name>{}</Name><Prefix>{prefix}</Prefix><KeyCount>{}</KeyCount>\
+                     <MaxKeys>2</MaxKeys><IsTruncated>{more}</IsTruncated>",
+                    s.bucket,
+                    page.len()
+                ));
+                for k in &page {
+                    xml.push_str(&format!(
+                        "<Contents><Key>{}</Key><Size>{}</Size></Contents>",
+                        k.replace('&', "&amp;"),
+                        store.objects[*k].len()
+                    ));
+                }
+                if more {
+                    xml.push_str(&format!(
+                        "<NextContinuationToken>t+/={}</NextContinuationToken>",
+                        page.last().unwrap()
+                    ));
+                }
+                xml.push_str("</ListBucketResult>");
+                (StatusCode::OK, xml).into_response()
+            }
+            _ => error(StatusCode::METHOD_NOT_ALLOWED, "MethodNotAllowed", "no"),
+        }
+    }
+}
+
+/// After a backup is written it is copied to S3-compatible storage, each
+/// request signed, and only the newest are kept there too.
+#[tokio::test]
+async fn backups_are_copied_to_s3_compatible_storage() {
+    const ACCESS: &str = "AKIAROLLCALLTEST0001";
+    const SECRET: &str = "s3cr3t/Key+With=Signs/0123456789abcdefgh";
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let dir = test_upload_dir();
+    st.backups = Arc::new(dir.clone());
+    let app = signed_in(st).await;
+    let (endpoint, store) = fake_s3::start(ACCESS, SECRET, "eu-test-1", "attic").await;
+    // Other things in the bucket, which are none of Rollcall's business.
+    {
+        let mut s = store.lock().unwrap();
+        for key in [
+            "rollcall/notes & plans.txt",
+            "rollcall-backup-20200101-000000.zip",
+            "other/rollcall-backup-20200101-000000.zip",
+            "rollcall/older/rollcall-backup-20200101-000000.zip",
+        ] {
+            s.objects.insert(key.into(), b"not ours".to_vec());
+        }
+    }
+    let remote = |more: Value| {
+        let mut body = json!({
+            "enabled": true, "endpoint": endpoint, "region": "eu-test-1", "bucket": "attic",
+            "prefix": "/rollcall/", "access_key": ACCESS, "path_style": true,
+        });
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        body
+    };
+    let backups_there = || {
+        let s = store.lock().unwrap();
+        s.objects
+            .keys()
+            .filter(|k| k.starts_with("rollcall/rollcall-backup-"))
+            .map(|k| k.trim_start_matches("rollcall/").to_string())
+            .collect::<Vec<_>>()
+    };
+
+    // Nothing is set up at first, and half a setup isn't turned on.
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["remote"]["enabled"], false);
+    assert_eq!(overview["remote"]["secret_key_set"], false);
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/remote",
+        Some(remote(json!({}))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    assert!(
+        e["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("the secret key")
+    );
+    for bad in [
+        json!({ "endpoint": "s3.example.com", "secret_key": SECRET }),
+        json!({ "endpoint": "ftp://s3.example.com", "secret_key": SECRET }),
+        json!({ "endpoint": "https://user:pw@s3.example.com", "secret_key": SECRET }),
+        json!({ "bucket": "has space", "secret_key": SECRET }),
+        json!({ "prefix": "a/../b", "secret_key": SECRET }),
+        json!({ "region": "eu west", "secret_key": SECRET }),
+    ] {
+        let (status, e) = call(
+            &app,
+            Method::PUT,
+            "/admin/backups/remote",
+            Some(remote(bad.clone())),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {e}");
+    }
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/remote",
+        Some(remote(json!({ "secret_key": SECRET }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["secret_key_set"], true);
+    assert_eq!(saved["prefix"], "rollcall");
+    assert!(!saved.to_string().contains(SECRET), "never given back");
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert!(!overview.to_string().contains(SECRET));
+    assert_eq!(overview["remote"]["access_key"], ACCESS);
+
+    // Trying it out lists what is there.
+    let (status, tried) = call(&app, Method::POST, "/admin/backups/remote/test", None).await;
+    assert_eq!(status, StatusCode::OK, "{tried}");
+    assert_eq!(tried["backups"], 0);
+
+    // Each backup is copied as it is made; with "keep 2", the third
+    // pushes the first out, here and there.
+    call(
+        &app,
+        Method::PUT,
+        "/admin/backups/settings",
+        Some(json!({ "enabled": true, "interval_hours": 24, "keep": 2 })),
+    )
+    .await;
+    let mut names = Vec::new();
+    for _ in 0..3 {
+        let (status, made) = call(&app, Method::POST, "/admin/backups", None).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        names.push(made["name"].as_str().unwrap().to_string());
+    }
+    let mut there = backups_there();
+    there.sort_by_key(|n| names.iter().position(|x| x == n));
+    assert_eq!(there, names[1..], "the two newest");
+    {
+        let s = store.lock().unwrap();
+        assert_eq!(s.refused, Vec::<String>::new());
+        assert_eq!((s.puts, s.deletes), (3, 1));
+        for name in &names[1..] {
+            assert_eq!(
+                s.objects[&format!("rollcall/{name}")],
+                std::fs::read(dir.join(name)).unwrap(),
+                "byte for byte"
+            );
+        }
+        assert_eq!(
+            s.objects.len(),
+            4 + 2,
+            "the rest of the bucket is left alone"
+        );
+    }
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["remote"]["last_name"], names[2].as_str());
+    assert!(overview["remote"]["last_at"].is_string());
+    assert_eq!(overview["remote"]["last_error"], Value::Null);
+    assert_eq!(overview["backups"].as_array().unwrap().len(), 2);
+
+    // Saving without the secret key keeps it.
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/remote",
+        Some(remote(json!({}))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (_, tried) = call(&app, Method::POST, "/admin/backups/remote/test", None).await;
+    assert_eq!(tried["backups"], 2, "{tried}");
+
+    // A wrong key: the backup is made, the copy fails, and both the job
+    // and the page say why, in the storage's own words.
+    call(
+        &app,
+        Method::PUT,
+        "/admin/backups/remote",
+        Some(remote(json!({ "secret_key": "not the secret key" }))),
+    )
+    .await;
+    let (status, e) = call(&app, Method::POST, "/admin/backups/remote/test", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    assert!(
+        e["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("SignatureDoesNotMatch"),
+        "{e}"
+    );
+    let (status, job) = call(&app, Method::POST, "/admin/backups?background=true", None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(job["kind"], "backup");
+    let job = job_done(&app, &job).await;
+    assert_eq!(job["state"], "failed", "{job}");
+    let why = job["error"].as_str().unwrap();
+    assert!(
+        why.contains("copying it to the remote storage failed")
+            && why.contains("SignatureDoesNotMatch"),
+        "{why}"
+    );
+    assert!(!why.contains("not the secret key"));
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert!(
+        overview["remote"]["last_error"]
+            .as_str()
+            .unwrap()
+            .contains("SignatureDoesNotMatch"),
+        "{overview}"
+    );
+    assert!(overview["remote"]["last_error_at"].is_string());
+    assert_eq!(
+        overview["remote"]["last_name"],
+        names[2].as_str(),
+        "the last that worked"
+    );
+    assert!(
+        overview["settings"]["last_error"]
+            .as_str()
+            .unwrap()
+            .contains("remote storage"),
+        "what the backup_failed notification tells: {overview}"
+    );
+    assert_eq!(backups_there().len(), 2, "nothing new there");
+    assert_eq!(
+        overview["backups"].as_array().unwrap().len(),
+        2,
+        "but made here"
+    );
+
+    // With the right key again, a backup in the background copies, and
+    // the failure is cleared.
+    call(
+        &app,
+        Method::PUT,
+        "/admin/backups/remote",
+        Some(remote(json!({ "secret_key": SECRET }))),
+    )
+    .await;
+    let (status, job) = call(&app, Method::POST, "/admin/backups?background=true", None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let job = job_done(&app, &job).await;
+    assert_eq!(job["state"], "done", "{job}");
+    let newest = job["result"]["name"].as_str().unwrap().to_string();
+    assert_eq!(job["result"]["check"]["ok"], true);
+    assert!(backups_there().contains(&newest));
+    assert_eq!(backups_there().len(), 2);
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["remote"]["last_error"], Value::Null);
+    assert_eq!(overview["remote"]["last_name"], newest.as_str());
+    assert_eq!(overview["settings"]["last_error"], Value::Null);
+    let (_, jobs) = call(&app, Method::GET, "/jobs?kind=backup", None).await;
+    assert_eq!(jobs.as_array().unwrap().len(), 2);
+
+    // A bucket that isn't there is said plainly.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/remote",
+        Some(remote(json!({ "bucket": "cellar" }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, e) = call(&app, Method::POST, "/admin/backups/remote/test", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        e["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("NoSuchBucket"),
+        "{e}"
+    );
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(
+        overview["remote"]["last_name"],
+        Value::Null,
+        "another place starts clean"
+    );
+
+    // Turned off, backups stay here.
+    let puts = store.lock().unwrap().puts;
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/remote",
+        Some(remote(json!({ "enabled": false }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(store.lock().unwrap().puts, puts);
+
+    // The secret key is a saved secret: with SECRET_KEY set it is stored
+    // encrypted, and a key that can't read it stops the copy with a reason.
+    use rollcall::secrets::{self, Key};
+    secrets::scoped(Some(Key::raw(&[9; 32])), None, async {
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            "/admin/backups/remote",
+            Some(remote(json!({ "secret_key": SECRET }))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let stored: String = pool
+            .scalar(rollcall::db::q(
+                "SELECT backup_remote_secret_key FROM app_settings",
+            ))
+            .await
+            .unwrap();
+        assert!(stored.starts_with("enc:v1:"), "{stored}");
+        let (status, tried) = call(&app, Method::POST, "/admin/backups/remote/test", None).await;
+        assert_eq!(status, StatusCode::OK, "{tried}");
+    })
+    .await;
+    secrets::scoped(Some(Key::raw(&[1; 32])), None, async {
+        let (status, e) = call(&app, Method::POST, "/admin/backups/remote/test", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            e["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("SECRET_KEY"),
+            "{e}"
+        );
+    })
+    .await;
+
+    // Only an admin sets any of this.
+    let (member, member_id) = as_user(&pool, "member").await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/users/{member_id}"),
+        Some(json!({ "role": "member" })),
+    )
+    .await;
+    for (method, path) in [
+        (Method::PUT, "/admin/backups/remote"),
+        (Method::POST, "/admin/backups/remote/test"),
+        (Method::PUT, "/admin/backups/password"),
+        (Method::POST, "/admin/backups/x.zip/check"),
+    ] {
+        let (status, _) = call(&member, method.clone(), path, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+async fn restore_with_password(
+    app: &Router,
+    uri: &str,
+    password: Option<&str>,
+    body: Vec<u8>,
+) -> (StatusCode, Value) {
+    let mut req = Request::builder().method(Method::POST).uri(uri);
+    if let Some(p) = password {
+        req = req.header("x-backup-password", p);
+    }
+    let resp = app
+        .clone()
+        .oneshot(req.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// With a backup password, the whole file is encrypted: it restores with
+/// the password and not without, and a wrong one is told plainly.
+#[tokio::test]
+async fn backups_are_protected_with_a_password() {
+    use rollcall::db::q;
+    // With letters outside ASCII, a space and a percent sign.
+    const PASSWORD: &str = "café au lait 100%";
+    const ENCODED: &str = "caf%C3%A9%20au%20lait%20100%25";
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let dir = test_upload_dir();
+    st.backups = Arc::new(dir.clone());
+    let app = signed_in(st).await;
+
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Signal Red", "#c81e1e", 1000.0)),
+    )
+    .await;
+    let id = spool["id"].as_str().unwrap().to_string();
+    // Photos are stored in a backup as they are, so this shows in a plain one.
+    let marker: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR SEE-THIS-IN-THE-CLEAR";
+    let (status, _) = upload(&app, &[("spool_id", &id)], Some(("a.png", marker))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let holds = |bytes: &[u8], what: &[u8]| bytes.windows(what.len()).any(|w| w == what);
+
+    // Without a password a backup is a plain zip.
+    let (_, plain) = call(&app, Method::POST, "/admin/backups", None).await;
+    let plain_name = plain["name"].as_str().unwrap().to_string();
+    assert!(plain_name.ends_with(".zip"));
+    let plain_bytes = std::fs::read(dir.join(&plain_name)).unwrap();
+    assert!(plain_bytes.starts_with(b"PK"));
+    assert!(holds(&plain_bytes, b"SEE-THIS-IN-THE-CLEAR"));
+
+    // A password has a least length, and is never given back.
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/password",
+        Some(json!({ "password": "short" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/password",
+        Some(json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["password_set"], true);
+    assert!(!saved.to_string().contains("lait"));
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["settings"]["password_set"], true);
+    assert!(!overview.to_string().contains("lait"));
+
+    // Now a backup is encrypted, whole: no zip, nothing readable, and it
+    // still passes its check, which reads it with the saved password.
+    let (status, made) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let name = made["name"].as_str().unwrap().to_string();
+    assert!(name.ends_with(".zip.enc"), "{name}");
+    assert_eq!(made["encrypted"], true);
+    assert_eq!(made["check"]["ok"], true, "{made}");
+    let bytes = std::fs::read(dir.join(&name)).unwrap();
+    assert!(bytes.starts_with(b"RCBKENC1"));
+    assert!(!holds(&bytes, b"PK\x03\x04"));
+    assert!(!holds(&bytes, b"SEE-THIS-IN-THE-CLEAR"));
+    assert!(!holds(&bytes, b"rollcall.json"));
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    let listed = overview["backups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == name.as_str())
+        .unwrap();
+    assert_eq!(
+        (&listed["encrypted"], &listed["check"]["ok"]),
+        (&json!(true), &json!(true))
+    );
+    let (status, headers, served) = get_bytes(&app, &format!("/admin/backups/{name}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/octet-stream");
+    assert_eq!(served, bytes);
+
+    // Something changes, then the backup is restored: from the list the
+    // saved password opens it without asking.
+    let before = snapshot(&app).await;
+    call(&app, Method::DELETE, &format!("/spools/{id}"), None).await;
+    let (status, restored) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    assert_eq!(restored["spools"], 1);
+    assert_same(&before, &snapshot(&app).await);
+
+    // With the password removed, new backups are plain again and the
+    // protected one asks for its password.
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        "/admin/backups/password",
+        Some(json!({ "password": "" })),
+    )
+    .await;
+    assert_eq!(
+        (status, &saved["password_set"]),
+        (StatusCode::OK, &json!(false))
+    );
+    let uri = format!("/admin/backups/{name}/restore");
+    let (status, e) = restore_with_password(&app, &uri, None, Vec::new()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{e}");
+    assert_eq!(e["error"]["code"], "backup_password");
+    assert_eq!(e["wrong"], false);
+    let (status, e) =
+        restore_with_password(&app, &uri, Some("not%20it%20at%20all"), Vec::new()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{e}");
+    assert_eq!(
+        (&e["error"]["code"], &e["wrong"]),
+        (&json!("backup_password"), &json!(true))
+    );
+    assert!(
+        e["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("isn't this backup's password")
+    );
+    // The check asks the same way, before a job is started.
+    let (status, e) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/check"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{e}");
+    assert_eq!(e["error"]["code"], "backup_password");
+    let (status, job) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{name}/check"),
+        Some(json!({ "password": PASSWORD })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let job = job_done(&app, &job).await;
+    assert_eq!(job["result"]["ok"], true, "{job}");
+    // Nothing was changed by the refused restores.
+    assert_same(&before, &snapshot(&app).await);
+
+    // Uploaded from a computer, with its password: it restores, and the
+    // server protects its backups with that password from then on.
+    call(&app, Method::DELETE, &format!("/spools/{id}"), None).await;
+    let (status, e) = restore_with_password(&app, "/admin/restore", None, bytes.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{e}");
+    let (status, restored) =
+        restore_with_password(&app, "/admin/restore", Some(ENCODED), bytes.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    assert_same(&before, &snapshot(&app).await);
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["settings"]["password_set"], true);
+    let (_, again) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert!(
+        again["name"].as_str().unwrap().ends_with(".zip.enc"),
+        "{again}"
+    );
+
+    // Restoring the backup from before there was a password doesn't turn
+    // protection off: the server keeps the password it had.
+    let (status, restored) = call(
+        &app,
+        Method::POST,
+        &format!("/admin/backups/{plain_name}/restore"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    let (_, overview) = call(&app, Method::GET, "/admin/backups", None).await;
+    assert_eq!(overview["settings"]["password_set"], true);
+    let (_, again) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert!(
+        again["name"].as_str().unwrap().ends_with(".zip.enc"),
+        "{again}"
+    );
+
+    // A protected file that was cut short or changed is refused as damaged.
+    let (status, e) = restore_with_password(
+        &app,
+        "/admin/restore",
+        Some(ENCODED),
+        bytes[..bytes.len() - 100].to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let mut flipped = bytes.clone();
+    let middle = flipped.len() / 2;
+    flipped[middle] ^= 0x40;
+    let (status, e) = restore_with_password(&app, "/admin/restore", Some(ENCODED), flipped).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    assert!(
+        e["error"]["message"].as_str().unwrap().contains("damaged"),
+        "{e}"
+    );
+    assert_same(&before, &snapshot(&app).await);
+
+    // The password is a saved secret. With SECRET_KEY it is stored
+    // encrypted, and with a key that can't read it no backup is written
+    // at all, rather than one without protection.
+    use rollcall::secrets::{self, Key};
+    secrets::scoped(Some(Key::raw(&[5; 32])), None, async {
+        call(
+            &app,
+            Method::PUT,
+            "/admin/backups/password",
+            Some(json!({ "password": PASSWORD })),
+        )
+        .await;
+        let stored: String = pool
+            .scalar(q("SELECT backup_password FROM app_settings"))
+            .await
+            .unwrap();
+        assert!(stored.starts_with("enc:v1:"), "{stored}");
+    })
+    .await;
+    let count = || rollcall::backup::list(&dir);
+    let had = count().await.unwrap().len();
+    let other_key = secrets::scoped(Some(Key::raw(&[6; 32])), None, async {
+        rollcall::backup::run_now(&pool, &uploads, &dir).await
+    })
+    .await;
+    let why = format!("{:#}", other_key.unwrap_err());
+    assert!(why.contains("backup password can't be read"), "{why}");
+    assert_eq!(count().await.unwrap().len(), had);
+
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(dir).ok();
 }

@@ -69,8 +69,6 @@
 	const sizeLabel = (s: CatalogSize) =>
 		`${s.weight_g >= 1000 ? `${s.weight_g / 1000} kg` : `${s.weight_g} g`} · ${s.diameter_mm} mm`;
 
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const chip =
 		'rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-slate-300 hover:bg-orange-50 hover:ring-orange-400 dark:ring-slate-600 dark:hover:bg-slate-700';
 </script>
@@ -78,14 +76,12 @@
 {#if !off}
 	<div class="space-y-2">
 		<label class="block">
-			<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
-				Search the community catalog
-			</span>
+			<span class="field-label"> Search the community catalog </span>
 			<input
 				type="search"
 				bind:value={q}
 				placeholder="Brand, material and color, like “Polymaker PETG blue”"
-				class={input}
+				class="field mt-1 w-full"
 				autocomplete="off"
 			/>
 		</label>

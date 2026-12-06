@@ -101,10 +101,6 @@
 			tone: 'text-red-700 dark:text-red-400'
 		};
 	});
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 <h2 class="mb-1 font-semibold">Email and Home Assistant</h2>
@@ -133,13 +129,17 @@
 		<fieldset class="grid gap-3 sm:grid-cols-3">
 			<legend class="mb-2 text-sm font-semibold">Mail server (SMTP)</legend>
 			<label class="sm:col-span-2">
-				<span class={label}>Host</span>
-				<input class={input} bind:value={form.smtp_host} placeholder="smtp.example.com" />
+				<span class="field-label">Host</span>
+				<input
+					class="field mt-1 w-full"
+					bind:value={form.smtp_host}
+					placeholder="smtp.example.com"
+				/>
 			</label>
 			<label>
-				<span class={label}>Port</span>
+				<span class="field-label">Port</span>
 				<input
-					class={input}
+					class="field mt-1 w-full"
 					type="number"
 					min="1"
 					max="65535"
@@ -152,21 +152,21 @@
 				/>
 			</label>
 			<label>
-				<span class={label}>Security</span>
-				<select class={input} bind:value={form.smtp_security}>
+				<span class="field-label">Security</span>
+				<select class="field mt-1 w-full" bind:value={form.smtp_security}>
 					<option value="starttls">STARTTLS</option>
 					<option value="tls">TLS</option>
 					<option value="none">None (not encrypted)</option>
 				</select>
 			</label>
 			<label>
-				<span class={label}>Username</span>
-				<input class={input} bind:value={form.smtp_username} autocomplete="off" />
+				<span class="field-label">Username</span>
+				<input class="field mt-1 w-full" bind:value={form.smtp_username} autocomplete="off" />
 			</label>
 			<label>
-				<span class={label}>Password</span>
+				<span class="field-label">Password</span>
 				<input
-					class={input}
+					class="field mt-1 w-full"
 					type="password"
 					autocomplete="new-password"
 					bind:value={smtpPassword}
@@ -174,9 +174,9 @@
 				/>
 			</label>
 			<label class="sm:col-span-3">
-				<span class={label}>Send from</span>
+				<span class="field-label">Send from</span>
 				<input
-					class={input}
+					class="field mt-1 w-full"
 					bind:value={form.smtp_from}
 					placeholder="Rollcall <rollcall@example.com>"
 				/>
@@ -198,18 +198,18 @@
 			</label>
 			{#if form.mqtt_enabled}
 				<label class="sm:col-span-2">
-					<span class={label}>Broker host</span>
+					<span class="field-label">Broker host</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						required
 						bind:value={form.mqtt_host}
 						placeholder="homeassistant.local"
 					/>
 				</label>
 				<label>
-					<span class={label}>Port</span>
+					<span class="field-label">Port</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						type="number"
 						min="1"
 						max="65535"
@@ -218,8 +218,8 @@
 					/>
 				</label>
 				<label class="sm:col-span-3">
-					<span class={label}>Encryption (TLS)</span>
-					<select class={input} bind:value={form.mqtt_tls}>
+					<span class="field-label">Encryption (TLS)</span>
+					<select class="field mt-1 w-full" bind:value={form.mqtt_tls}>
 						<option value="off">Off</option>
 						<option value="on">On</option>
 						<option value="insecure">
@@ -240,9 +240,9 @@
 					</Notice>
 				{:else}
 					<label class="sm:col-span-3">
-						<span class={label}>Certificate authority (PEM, optional)</span>
+						<span class="field-label">Certificate authority (PEM, optional)</span>
 						<textarea
-							class="{input} font-mono text-xs"
+							class="field mt-1 w-full font-mono text-xs"
 							rows="4"
 							spellcheck="false"
 							bind:value={form.mqtt_ca}
@@ -254,13 +254,13 @@
 					</label>
 				{/if}
 				<label>
-					<span class={label}>Username</span>
-					<input class={input} bind:value={form.mqtt_username} autocomplete="off" />
+					<span class="field-label">Username</span>
+					<input class="field mt-1 w-full" bind:value={form.mqtt_username} autocomplete="off" />
 				</label>
 				<label>
-					<span class={label}>Password</span>
+					<span class="field-label">Password</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						type="password"
 						autocomplete="new-password"
 						bind:value={mqttPassword}
@@ -268,8 +268,12 @@
 					/>
 				</label>
 				<label>
-					<span class={label}>Discovery prefix</span>
-					<input class={input} bind:value={form.mqtt_prefix} placeholder="homeassistant" />
+					<span class="field-label">Discovery prefix</span>
+					<input
+						class="field mt-1 w-full"
+						bind:value={form.mqtt_prefix}
+						placeholder="homeassistant"
+					/>
 				</label>
 				<p class="text-xs text-slate-500 dark:text-slate-400 sm:col-span-3">
 					With the Mosquitto add-on, use your Home Assistant's address, port 1883, and a Home
@@ -281,13 +285,7 @@
 		</fieldset>
 
 		<div class="flex items-center gap-3">
-			<button
-				type="submit"
-				disabled={busy}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
-			>
-				Save
-			</button>
+			<button type="submit" disabled={busy} class="btn-primary"> Save </button>
 			{#if notice}
 				<span class="text-sm text-emerald-700 dark:text-emerald-400" role="status">{notice}</span>
 			{/if}

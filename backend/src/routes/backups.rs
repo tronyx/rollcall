@@ -1,22 +1,26 @@
 //! Backups, for admins: the schedule, the list, making one now, downloading,
-//! deleting, and restoring one from the list or from an upload.
+//! deleting, checking, and restoring one from the list or from an upload;
+//! the password they are protected with and the remote storage they are
+//! copied to.
 
 use crate::{
     AppState,
     auth::Admin,
-    backup::{self, BackupFile, BackupSettings, Restored},
+    backup::{self, BackupFile, BackupSettings, Restored, remote},
     error::{AppError, AppResult},
+    jobs,
+    repo::jobs::Job,
 };
 use axum::{
     Json, Router,
     body::{Body, HttpBody},
     extract::{Path, Query, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
 use http_body_util::BodyExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
 /// The largest backup that can be uploaded to restore. The handler counts
@@ -24,11 +28,20 @@ use tokio::io::AsyncWriteExt;
 /// axum's own body limit doesn't cover.
 const MAX_UPLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
+/// The header a restore carries a protected backup's password in,
+/// percent-encoded. A header rather than the address, which ends up in
+/// logs, and the body of an uploaded restore is the file itself.
+pub const PASSWORD_HEADER: &str = "x-backup-password";
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/backups", get(overview).post(create))
         .route("/admin/backups/settings", put(update_settings))
+        .route("/admin/backups/password", put(set_password))
+        .route("/admin/backups/remote", put(save_remote))
+        .route("/admin/backups/remote/test", post(test_remote))
         .route("/admin/backups/{name}", get(download).delete(remove))
+        .route("/admin/backups/{name}/check", post(check))
         .route("/admin/backups/{name}/restore", post(restore_saved))
         .route("/admin/restore", post(restore_upload))
 }
@@ -36,16 +49,24 @@ pub fn routes() -> Router<AppState> {
 #[derive(Serialize)]
 struct Overview {
     settings: BackupSettings,
+    /// Where backups are copied to, and how the last copy went.
+    remote: remote::RemoteSettings,
     /// `BACKUP_DIR`, so the admin knows where the files are.
     folder: String,
     backups: Vec<BackupFile>,
 }
 
 async fn overview(State(s): State<AppState>, _: Admin) -> AppResult<Json<Overview>> {
+    let mut backups = backup::list(&s.backups).await?;
+    let mut checks = backup::check::all(&s.pool).await?;
+    for b in &mut backups {
+        b.check = checks.remove(&b.name);
+    }
     Ok(Json(Overview {
         settings: backup::settings(&s.pool).await?,
+        remote: remote::settings(&s.pool).await?,
         folder: s.backups.display().to_string(),
-        backups: backup::list(&s.backups).await?,
+        backups,
     }))
 }
 
@@ -57,9 +78,84 @@ async fn update_settings(
     Ok(Json(backup::update_settings(&s.pool, &body).await?))
 }
 
-async fn create(State(s): State<AppState>, _: Admin) -> AppResult<(StatusCode, Json<BackupFile>)> {
-    let file = backup::run_now(&s.pool, &s.uploads, &s.backups).await?;
-    Ok((StatusCode::CREATED, Json(file)))
+/// `PUT /api/admin/backups/password`. Not `Debug`: it is never logged.
+#[derive(Deserialize)]
+struct SetPassword {
+    /// The new password; empty or left out removes it.
+    password: Option<String>,
+}
+
+/// Sets or removes the password new backups are encrypted with.
+async fn set_password(
+    State(s): State<AppState>,
+    _: Admin,
+    Json(body): Json<SetPassword>,
+) -> AppResult<Json<BackupSettings>> {
+    Ok(Json(
+        backup::set_password(&s.pool, body.password.as_deref()).await?,
+    ))
+}
+
+async fn save_remote(
+    State(s): State<AppState>,
+    _: Admin,
+    Json(body): Json<remote::SaveRemote>,
+) -> AppResult<Json<remote::RemoteSettings>> {
+    Ok(Json(remote::save(&s.pool, body).await?))
+}
+
+#[derive(Serialize)]
+struct RemoteTest {
+    /// How many backups are there now.
+    backups: usize,
+}
+
+/// Lists the saved remote storage, to show that the address and keys
+/// work. What is wrong, in the storage's own words, when they don't.
+async fn test_remote(State(s): State<AppState>, _: Admin) -> AppResult<Json<RemoteTest>> {
+    let unusable = |e: anyhow::Error| AppError::BadRequest(format!("{e:#}"));
+    // Tried whether copying is turned on or not.
+    let target = remote::target_saved(&s.pool).await.map_err(unusable)?;
+    let found = target.list(&remote::client()).await.map_err(unusable)?;
+    Ok(Json(RemoteTest {
+        backups: found.len(),
+    }))
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct CreateQuery {
+    /// Answer at once with a background job (`202`) instead of waiting
+    /// for the backup (`201`).
+    #[serde(default)]
+    background: bool,
+}
+
+/// Makes a backup now: written, checked and copied to the remote storage
+/// as the settings say. It waits and answers with the file, as it always
+/// has, unless `?background=true`, which answers with a job to follow.
+async fn create(
+    State(s): State<AppState>,
+    Admin(me): Admin,
+    Query(how): Query<CreateQuery>,
+) -> AppResult<Response> {
+    if !how.background {
+        let file = backup::run_now(&s.pool, &s.uploads, &s.backups).await?;
+        return Ok((StatusCode::CREATED, Json(file)).into_response());
+    }
+    let (pool, uploads, dir) = (s.pool.clone(), s.uploads.clone(), s.backups.clone());
+    let job: Job = jobs::start(
+        &s.pool,
+        &s.events,
+        me.id,
+        jobs::BACKUP,
+        &["backups"],
+        move |progress| async move {
+            let file = backup::run_with(&pool, &uploads, &dir, &progress).await?;
+            Ok(serde_json::to_value(file).map_err(anyhow::Error::from)?)
+        },
+    )
+    .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)).into_response())
 }
 
 fn checked(name: &str) -> AppResult<&str> {
@@ -85,9 +181,15 @@ async fn download(
     };
     let len = file.metadata().await.map_err(anyhow::Error::from)?.len();
     let body = Body::from_stream(tokio_util::io::ReaderStream::new(file));
+    // A protected backup isn't a zip until it is decrypted.
+    let kind = if name.ends_with(".zip") {
+        "application/zip"
+    } else {
+        "application/octet-stream"
+    };
     Ok((
         [
-            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_TYPE, kind.to_string()),
             (header::CONTENT_LENGTH, len.to_string()),
             (
                 header::CONTENT_DISPOSITION,
@@ -105,10 +207,91 @@ async fn remove(
     Path(name): Path<String>,
 ) -> AppResult<StatusCode> {
     match tokio::fs::remove_file(s.backups.join(checked(&name)?)).await {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Ok(()) => {
+            backup::check::forget(&s.pool, &name).await?;
+            Ok(StatusCode::NO_CONTENT)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(AppError::NotFound("backup")),
         Err(e) => Err(anyhow::Error::from(e).into()),
     }
+}
+
+/// A protected backup's password, from a request that brought one.
+fn password_from(headers: &HeaderMap) -> AppResult<Option<String>> {
+    let Some(value) = headers.get(PASSWORD_HEADER) else {
+        return Ok(None);
+    };
+    let bad = || AppError::BadRequest("the backup password in the request can't be read".into());
+    let bytes = percent_decode(value.as_bytes()).ok_or_else(bad)?;
+    let password = String::from_utf8(bytes).map_err(|_| bad())?;
+    Ok(Some(password).filter(|p| !p.is_empty()))
+}
+
+/// `%41` to `A`; None for a `%` that isn't followed by two hex digits.
+fn percent_decode(raw: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%' {
+            let hex = std::str::from_utf8(raw.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+        }
+    }
+    Some(out)
+}
+
+/// `POST /api/admin/backups/{name}/check`, with `{"password": ...}` for a
+/// protected backup made with another password than the saved one.
+#[derive(Default, Deserialize)]
+struct CheckBody {
+    password: Option<String>,
+}
+
+/// Checks that a backup from the list can be restored, as a background
+/// job (`202`): it is read back and loaded into a throwaway database, and
+/// nothing here changes. A protected backup that the saved password
+/// doesn't open is refused at once, asking for its password.
+async fn check(
+    State(s): State<AppState>,
+    Admin(me): Admin,
+    Path(name): Path<String>,
+    body: axum::body::Bytes,
+) -> AppResult<(StatusCode, Json<Job>)> {
+    let name = checked(&name)?.to_string();
+    let path = s.backups.join(&name);
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return Err(AppError::NotFound("backup"));
+    }
+    // The body is optional: most checks send none.
+    let password = if body.iter().all(u8::is_ascii_whitespace) {
+        None
+    } else {
+        serde_json::from_slice::<CheckBody>(&body)
+            .map_err(|_| AppError::BadRequest("The request body isn't valid JSON.".into()))?
+            .password
+    };
+    // Tried here, so a missing or wrong password is asked for now rather
+    // than found by the job.
+    let unlocked = backup::unlock(&s.pool, &path, password.as_deref()).await?;
+    let (pool, dir) = (s.pool.clone(), s.backups.clone());
+    let job = jobs::start(
+        &s.pool,
+        &s.events,
+        me.id,
+        jobs::BACKUP_CHECK,
+        &["backups"],
+        move |progress| async move {
+            let check =
+                backup::check::run_unlocked(&pool, &dir, &name, unlocked, &progress).await?;
+            Ok(serde_json::to_value(check).map_err(anyhow::Error::from)?)
+        },
+    )
+    .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
 /// Replaces everything with a backup from the list. Everyone, including
@@ -118,12 +301,14 @@ async fn restore_saved(
     _: Admin,
     Path(name): Path<String>,
     Query(how): Query<RestoreQuery>,
+    headers: HeaderMap,
 ) -> AppResult<Json<Restored>> {
     let path = s.backups.join(checked(&name)?);
     if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
         return Err(AppError::NotFound("backup"));
     }
-    let restored = backup::restore_with(&s.pool, &s.uploads, &path, how.without_secrets).await?;
+    let options = how.options(&headers)?;
+    let restored = backup::restore_opts(&s.pool, &s.uploads, &path, &options).await?;
     after_restore(&s).await?;
     Ok(Json(restored))
 }
@@ -134,6 +319,15 @@ async fn restore_saved(
 struct RestoreQuery {
     #[serde(default)]
     without_secrets: bool,
+}
+
+impl RestoreQuery {
+    fn options(&self, headers: &HeaderMap) -> AppResult<backup::RestoreOptions> {
+        Ok(backup::RestoreOptions {
+            without_secrets: self.without_secrets,
+            password: password_from(headers)?,
+        })
+    }
 }
 
 /// The backup may pick another AI step, and has its own printers and
@@ -151,9 +345,11 @@ async fn restore_upload(
     State(s): State<AppState>,
     _: Admin,
     Query(how): Query<RestoreQuery>,
+    headers: HeaderMap,
     body: Body,
 ) -> AppResult<Json<Restored>> {
-    let restored = restore_from(&s, body, MAX_UPLOAD_BYTES, how.without_secrets).await?;
+    let options = how.options(&headers)?;
+    let restored = restore_from(&s, body, MAX_UPLOAD_BYTES, &options).await?;
     after_restore(&s).await?;
     Ok(Json(restored))
 }
@@ -165,7 +361,7 @@ async fn restore_from(
     s: &AppState,
     body: Body,
     max: u64,
-    without_secrets: bool,
+    options: &backup::RestoreOptions,
 ) -> AppResult<Restored> {
     tokio::fs::create_dir_all(s.backups.as_ref())
         .await
@@ -174,7 +370,7 @@ async fn restore_from(
         .backups
         .join(format!(".upload-{}.zip", crate::db::new_id()));
     let result = match save_upload(body, &tmp, max).await {
-        Ok(()) => backup::restore_with(&s.pool, &s.uploads, &tmp, without_secrets).await,
+        Ok(()) => backup::restore_opts(&s.pool, &s.uploads, &tmp, options).await,
         Err(e) => Err(e),
     };
     let _ = tokio::fs::remove_file(&tmp).await;
@@ -229,6 +425,24 @@ mod tests {
         Body::from_stream(stream::iter(
             (0..n).map(|_| Ok::<_, std::io::Error>(vec![7u8; 1024])),
         ))
+    }
+
+    #[test]
+    fn a_password_travels_percent_encoded() {
+        let with = |v: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(PASSWORD_HEADER, v.parse().unwrap());
+            password_from(&h)
+        };
+        assert_eq!(password_from(&HeaderMap::new()).unwrap(), None);
+        assert_eq!(with("plain-pass").unwrap().as_deref(), Some("plain-pass"));
+        assert_eq!(
+            with("caf%C3%A9%20%26%20th%C3%A9%25").unwrap().as_deref(),
+            Some("café & thé%")
+        );
+        assert!(with("half%2").is_err());
+        assert!(with("not%zzhex").is_err());
+        assert!(with("%ff%fe").is_err(), "not text");
     }
 
     #[tokio::test]

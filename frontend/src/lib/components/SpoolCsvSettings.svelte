@@ -23,11 +23,6 @@
 			busy = false;
 		}
 	}
-
-	const button =
-		'inline-block rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 <h2 class="font-semibold">Spreadsheet</h2>
@@ -36,7 +31,7 @@
 	included.
 </p>
 <div class="mt-3">
-	<a href={api.spoolsCsvUrl()} download class={button}>Download spools (CSV)</a>
+	<a href={api.spoolsCsvUrl()} download class="btn-outline inline-block">Download spools (CSV)</a>
 </div>
 
 <h3 class="mt-4 text-sm font-semibold">For HueForge</h3>
@@ -46,14 +41,14 @@
 	owned.
 </p>
 <div class="mt-2">
-	<a href={api.hueforgeCsvUrl()} download class={button}>Download for HueForge (CSV)</a>
+	<a href={api.hueforgeCsvUrl()} download class="btn-outline inline-block">
+		Download for HueForge (CSV)
+	</a>
 </div>
 
 <div class="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
 	<label class="block">
-		<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
-			Add spools from a CSV file
-		</span>
+		<span class="field-label"> Add spools from a CSV file </span>
 		<input
 			bind:this={fileInput}
 			type="file"
@@ -72,7 +67,7 @@
 		empty. Locations you don't have yet are created. If any row has a problem, nothing is added.
 	</p>
 	{#if file}
-		<button type="button" class="{primary} mt-2" disabled={busy} onclick={importFile}>
+		<button type="button" class="btn-primary px-3 py-1.5 mt-2" disabled={busy} onclick={importFile}>
 			{busy ? 'Adding…' : `Add the spools in ${file.name}`}
 		</button>
 	{/if}

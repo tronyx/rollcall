@@ -174,17 +174,16 @@ jobs:
   # the npm packages in frontend/package-lock.json. Trivy, in the docker job,
   # only knows the image's Debian packages.
   #
-  # No other job needs this one, so it never holds back an image or a
-  # download: an advisory can come out before its fix, or be about code
-  # Rollcall doesn't use. On a push or a pull request a finding is listed in
-  # the job's log and the run still passes, since it's rarely about the
-  # change being tested. The Monday run fails on one, which emails whoever
-  # last changed the schedule above; that run's publish job goes ahead all
-  # the same.
+  # It fails on a finding, on a pull request as on the Monday run (which
+  # emails whoever last changed the schedule above), so a change that brings
+  # in a crate or a package with a known hole is seen before it's merged. No
+  # other job needs this one, so it never holds back an image or a download:
+  # an advisory can come out before its fix, or be about code Rollcall
+  # doesn't use. For one of those, add `--ignore RUSTSEC-...` for exactly
+  # that advisory below, with the reason, and take it out when the fix is.
   advisories:
     name: Dependency advisories
     runs-on: ubuntu-latest
-    continue-on-error: ${{ github.event_name != 'schedule' }}
     env:
       # Built from crates.io at this version and kept in a cache, rather than
       # handed to a third-party action. Update it by hand.
@@ -204,14 +203,11 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
-      # RUSTSEC-2023-0071, the "Marvin" timing attack on the rsa crate, is
-      # left out. Only sqlx's MySQL client uses rsa, and only to encrypt a
-      # password with the server's public key; the attack needs the private
-      # key's side, which Rollcall never has. The fix is in rsa 0.10, which
-      # sqlx 0.9 uses, and sqlx 0.8 can't. Take this out when sqlx is updated.
+      # Fails on a vulnerability. An unmaintained or yanked crate is listed
+      # as a warning and doesn't fail it.
       - name: Audit the crates
         working-directory: backend
-        run: cargo audit --ignore RUSTSEC-2023-0071
+        run: cargo audit
       # High and critical only, and even when the step above found something.
       - name: Audit the npm packages
         if: ${{ !cancelled() }}

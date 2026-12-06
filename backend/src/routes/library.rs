@@ -175,11 +175,30 @@ async fn duplicates(
     Ok(Json(library::duplicates(&s.pool, me.id).await?))
 }
 
-/// Reads the library folder into the admin's library.
-async fn scan(State(s): State<AppState>, Admin(me): Admin) -> AppResult<Json<LibraryScan>> {
-    Ok(Json(
-        library::scan(&s.pool, me.id, &s.uploads, &s.library).await?,
-    ))
+/// Reads the library folder into the admin's library, as a background
+/// job: the answer is the job (`202 Accepted`), whose `result` is the
+/// [`LibraryScan`] once it's done. A folder that isn't there is refused
+/// at once.
+async fn scan(
+    State(s): State<AppState>,
+    Admin(me): Admin,
+) -> AppResult<(StatusCode, Json<crate::repo::jobs::Job>)> {
+    library::library_folder(&s.library).await?;
+    let (pool, uploads, root) = (s.pool.clone(), s.uploads.clone(), s.library.clone());
+    let job = crate::jobs::start(
+        &s.pool,
+        &s.events,
+        me.id,
+        crate::jobs::LIBRARY_SCAN,
+        &["models"],
+        move |progress| async move {
+            let found: LibraryScan =
+                library::scan(&pool, me.id, &uploads, &root, &progress).await?;
+            Ok(serde_json::to_value(found).map_err(anyhow::Error::from)?)
+        },
+    )
+    .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
 #[derive(Serialize)]

@@ -105,12 +105,6 @@
 		}
 		send(asking);
 	}
-
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const plain =
-		'rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 hover:bg-slate-100 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
 </script>
 
 <Modal bind:open title="Log a print">
@@ -127,11 +121,11 @@
 	{:else}
 		<form onsubmit={submit} class="space-y-4">
 			<label class="block">
-				<span class={label}>Print name (optional)</span>
-				<input type="text" bind:value={name} maxlength="200" class="{input} mt-1" />
+				<span class="field-label">Print name (optional)</span>
+				<input type="text" bind:value={name} maxlength="200" class="field w-full mt-1" />
 			</label>
 			<fieldset class="space-y-3">
-				<legend class={label}>Filament it used</legend>
+				<legend class="field-label">Filament it used</legend>
 				{#each rows as r, i (r.key)}
 					{@const s = r.spool ? byId.get(r.spool) : undefined}
 					{@const state = check(r)}
@@ -161,7 +155,7 @@
 									placeholder="grams"
 									bind:value={r.grams}
 									oninput={() => (asking = false)}
-									class={input}
+									class="field w-full"
 								/>
 							</label>
 							{#if rows.length > 1}
@@ -228,7 +222,13 @@
 					{/if}
 				</p>
 				<div class="flex gap-2">
-					<button type="button" class={plain} onclick={() => (open = false)}>Cancel</button>
+					<button
+						type="button"
+						class="btn-outline px-4 py-2 font-semibold hover:bg-slate-100"
+						onclick={() => (open = false)}
+					>
+						Cancel
+					</button>
 					<button
 						type="submit"
 						disabled={busy || !filled.length || half || impossible}

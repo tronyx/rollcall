@@ -114,41 +114,44 @@
 	/** "0.4", or "0.4 + 0.6" on a printer with a nozzle for each tool. */
 	const nozzlesOf = (p: Printer) =>
 		[p.nozzle_diameter_mm, ...(p.extra_nozzles ?? []).map((n) => n.diameter_mm)].join(' + ');
-
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
 		<label>
-			<span class={label}>Name *</span>
-			<input type="text" bind:value={form.name} placeholder="X1C" class="{input} mt-1" required />
+			<span class="field-label">Name *</span>
+			<input
+				type="text"
+				bind:value={form.name}
+				placeholder="X1C"
+				class="field w-full mt-1"
+				required
+			/>
 		</label>
 		<label>
-			<span class={label}>Model</span>
+			<span class="field-label">Model</span>
 			<input
 				type="text"
 				bind:value={form.model}
 				placeholder="Bambu Lab X1 Carbon"
-				class="{input} mt-1"
+				class="field w-full mt-1"
 			/>
 		</label>
 		<label>
-			<span class={label}>{nozzles.length > 0 ? 'Nozzle of tool T0 (mm)' : 'Nozzle (mm)'}</span>
+			<span class="field-label">
+				{nozzles.length > 0 ? 'Nozzle of tool T0 (mm)' : 'Nozzle (mm)'}
+			</span>
 			<input
 				type="number"
 				inputmode="decimal"
 				step="0.05"
 				min="0.1"
 				bind:value={form.nozzle_diameter_mm}
-				class="{input} mt-1"
+				class="field w-full mt-1"
 			/>
 		</label>
 		<label>
-			<span class={label}>Power while printing (W)</span>
+			<span class="field-label">Power while printing (W)</span>
 			<input
 				type="number"
 				inputmode="numeric"
@@ -156,7 +159,7 @@
 				min="1"
 				bind:value={form.power_w}
 				placeholder="Bambu X1C: about 200"
-				class="{input} mt-1"
+				class="field w-full mt-1"
 			/>
 		</label>
 		<label class="mt-6 flex items-center gap-2 text-sm">
@@ -169,8 +172,8 @@
 			Hardened nozzle (fit for abrasive filament like CF or GF)
 		</label>
 		<label class="col-span-2">
-			<span class={label}>Notes</span>
-			<input type="text" bind:value={form.notes} class="{input} mt-1" />
+			<span class="field-label">Notes</span>
+			<input type="text" bind:value={form.notes} class="field w-full mt-1" />
 		</label>
 		<div class="col-span-2 flex justify-end gap-2">
 			<button
@@ -180,11 +183,7 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={busy}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy} class="btn-primary">
 				{editingId === 'new' ? 'Add' : 'Save'}
 			</button>
 		</div>
@@ -290,7 +289,7 @@
 						<button
 							type="button"
 							data-write
-							class="{link} rounded px-2 py-2"
+							class="link-action rounded px-2 py-2"
 							aria-label="Edit {p.name}"
 							onclick={() => startEdit(p)}
 						>

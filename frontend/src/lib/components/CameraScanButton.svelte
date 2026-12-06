@@ -1,8 +1,16 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { scanned } from '#lib/state/scan.svelte.ts';
 	import { frameReader } from '#lib/util/camera.ts';
 
-	let { class: className = '' }: { class?: string } = $props();
+	let {
+		class: className = '',
+		autostart = false
+	}: {
+		class?: string;
+		/** Open the scanner as soon as the page shows: the app's "Scan" shortcut. */
+		autostart?: boolean;
+	} = $props();
 
 	let dialog = $state<HTMLDialogElement>();
 	let video = $state<HTMLVideoElement>();
@@ -17,10 +25,19 @@
 		!!navigator.mediaDevices?.getUserMedia &&
 		(typeof window === 'undefined' || window.isSecureContext);
 
+	onMount(() => {
+		if (autostart) start();
+	});
+
 	async function start() {
 		open = true;
 		status = 'Starting the camera…';
 		dialog?.showModal();
+		if (!available) {
+			// Only a link that asks for the scanner gets here: there is no button.
+			status = "The camera can't be used here. It needs an HTTPS address and a camera.";
+			return;
+		}
 		try {
 			const read = frameReader();
 			stream = await navigator.mediaDevices.getUserMedia({
@@ -93,7 +110,6 @@
 	aria-label="Scan with the camera"
 >
 	<div class="relative">
-		<!-- svelte-ignore a11y_media_has_caption -->
 		<video bind:this={video} playsinline muted class="aspect-[4/3] w-full bg-black object-cover"
 		></video>
 		<div

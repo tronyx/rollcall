@@ -1,0 +1,338 @@
+<script lang="ts">
+	// One print: what it was and cost, its filaments, and what can be done
+	// with it. Its open forms (delete, new project, time) are its own.
+	import { resolve } from '$app/paths';
+	import { api } from '#lib/api/client.ts';
+	import type { Print } from '#lib/api/types.ts';
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import PrintSlotRow from '#lib/components/prints/PrintSlotRow.svelte';
+	import type { PrintsView } from '#lib/state/printsView.svelte.ts';
+	import { dateTime, duration, grams, money, printedAt } from '#lib/util/format.ts';
+	import { printCost, printTotal, tempName } from '#lib/util/prints.ts';
+
+	let { view, print: p }: { view: PrintsView; print: Print } = $props();
+
+	let confirmDelete = $state(false);
+	// Naming a new project for this print.
+	let naming = $state(false);
+	let newName = $state('');
+	// The model menu is being used, which then lists every model.
+	let choosingModel = $state(false);
+	// The time is being changed, and the hours and minutes typed.
+	let timing = $state(false);
+	let hours = $state<number | null>(null);
+	let minutes = $state<number | null>(null);
+
+	function startTiming() {
+		timing = true;
+		const m = Math.round((p.duration_s ?? 0) / 60);
+		hours = p.duration_s == null ? null : Math.floor(m / 60);
+		minutes = p.duration_s == null ? null : m % 60;
+	}
+
+	/** Saves how long the print ran; both fields empty clears it. */
+	async function saveTime(e: SubmitEvent) {
+		e.preventDefault();
+		const empty = (v: number | null) => v === null || String(v).trim() === '';
+		const s =
+			empty(hours) && empty(minutes)
+				? null
+				: Math.round((Number(hours) || 0) * 3600 + (Number(minutes) || 0) * 60);
+		if (await view.setPrint(p, { duration_s: s })) timing = false;
+	}
+
+	async function addProject() {
+		const name = newName.trim();
+		if (!name) return;
+		if (await view.addProject(p, name)) {
+			naming = false;
+			newName = '';
+		}
+	}
+</script>
+
+<li class="card">
+	<div class="flex flex-wrap items-start justify-between gap-2">
+		<div class="min-w-0">
+			<h2 class="font-semibold break-words">
+				{p.name}
+				{#if p.outcome === 'failed'}
+					<span
+						class="ml-1 rounded-full bg-slate-200 px-2 py-0.5 align-middle text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+					>
+						failed
+					</span>
+				{/if}
+				{#if p.awaiting_print}
+					<span
+						class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 align-middle text-xs font-medium text-orange-900 dark:bg-orange-950 dark:text-orange-100"
+					>
+						sliced, not printed yet
+					</span>
+				{/if}
+			</h2>
+			<p class="text-xs text-slate-500 dark:text-slate-400">
+				{dateTime(printedAt(p))}
+				{#if p.printer_name}· from {p.printer_name}{/if}
+				{#if p.slicer}· {p.slicer}{/if}
+				{#if p.printer_preset}· {p.printer_preset}{/if}
+				{#if p.duration_s != null}· {duration(p.duration_s)}{/if}
+
+				{#if printCost(p)}
+					{@const c = printCost(p)!}
+					·
+					<span title={c.partial ? 'Only the filament with a price' : undefined}>
+						{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)} filament
+					</span>
+				{/if}
+				{#if p.power_cost != null && p.power_currency}
+					·
+					<span title="Electricity, from the printer's watts and your rate per kWh">
+						{money(p.power_cost, p.power_currency)} power
+					</span>
+				{/if}
+				{#if printTotal(p)}
+					{@const c = printTotal(p)!}
+					·
+					<span class="font-medium text-slate-700 dark:text-slate-200">
+						{c.partial ? 'at least ' : ''}{money(c.amount, c.currency)} total
+					</span>
+				{/if}
+			</p>
+		</div>
+		{#if confirmDelete}
+			<ConfirmInline
+				message={p.awaiting_print
+					? 'Remove this slice? It took no filament.'
+					: 'Delete and put the filament back?'}
+				busy={view.busy === p.id}
+				onconfirm={() => view.remove(p)}
+				oncancel={() => (confirmDelete = false)}
+			/>
+		{:else if p.awaiting_print}
+			<div class="flex flex-wrap items-center gap-2">
+				<button
+					type="button"
+					class="btn-primary px-3 py-1.5"
+					disabled={view.busy !== null}
+					title="Take its filament off the spools now."
+					onclick={() => view.markPrinted(p)}
+				>
+					Printed it
+				</button>
+				<button
+					type="button"
+					class="-my-1 rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+					onclick={() => (confirmDelete = true)}
+				>
+					Remove
+				</button>
+			</div>
+		{:else}
+			<div class="flex flex-wrap items-center gap-2">
+				{#if view.ready(p).length > 1}
+					<button
+						type="button"
+						class="btn-primary px-3 py-1.5"
+						disabled={view.busy !== null}
+						onclick={() => view.takeAll(p)}
+					>
+						Take all {grams(view.ready(p).reduce((g, s) => g + (view.gramsOf(p, s) ?? 0), 0))}
+					</button>
+				{/if}
+				<button
+					type="button"
+					class="-my-1 rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+					onclick={() => (confirmDelete = true)}
+				>
+					Didn't print it…
+				</button>
+			</div>
+		{/if}
+	</div>
+
+	{#if p.awaiting_print}
+		<p class="mt-2 text-sm text-slate-600 dark:text-slate-400">
+			When a connected printer reports it, or you tap Printed it, its filament comes off your
+			spools. Slicing it again replaces it, and it goes after 7 days if it isn't printed.
+		</p>
+		{#if tempName(p.name)}
+			<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+				The slicer gave it a temporary file name, so it can't be matched by name: the next print a
+				connected printer reports within a day is taken as this one, under that print's name.
+			</p>
+		{/if}
+	{/if}
+	<ul class="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
+		{#each p.slots as s (s.slot)}
+			<PrintSlotRow {view} print={p} slot={s} />
+		{/each}
+	</ul>
+
+	<div
+		class="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-800"
+	>
+		{#if naming}
+			<form
+				class="flex min-w-0 flex-1 flex-wrap gap-2"
+				onsubmit={(e) => {
+					e.preventDefault();
+					addProject();
+				}}
+			>
+				<input
+					class="field min-w-0 flex-1"
+					aria-label="New project name"
+					placeholder="New project name"
+					bind:value={newName}
+					maxlength="200"
+					required
+				/>
+				<button type="submit" class="btn-primary px-3 py-1.5" disabled={view.busy === p.id}>
+					Add
+				</button>
+				<button
+					type="button"
+					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+					onclick={() => (naming = false)}
+				>
+					Cancel
+				</button>
+			</form>
+		{:else}
+			<select
+				class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:basis-0"
+				aria-label="Project for {p.name}"
+				value={p.project_id ?? ''}
+				disabled={view.busy === p.id}
+				onchange={(e) => {
+					const v = e.currentTarget.value;
+					if (v === '+') {
+						e.currentTarget.value = p.project_id ?? '';
+						newName = '';
+						naming = true;
+					} else view.setPrint(p, { project_id: v || null });
+				}}
+			>
+				<option value="">No project</option>
+				{#each view.projects.filter((x) => !x.archived || x.id === p.project_id) as pj (pj.id)}
+					<option value={pj.id}>{pj.name}</option>
+				{/each}
+				<option value="+">+ New project…</option>
+			</select>
+			{#if view.models.length || p.model_id}
+				<select
+					class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:basis-0"
+					aria-label="Model for {p.name}"
+					value={p.model_id ?? ''}
+					disabled={view.busy === p.id}
+					onpointerdown={() => (choosingModel = true)}
+					onfocus={() => (choosingModel = true)}
+					onchange={(e) => {
+						const v = e.currentTarget.value || null;
+						view.act(p.id, () => api.setPrintModel(p.id, v));
+					}}
+				>
+					<option value="">No model</option>
+					{#if p.model_id}
+						<option value={p.model_id}>{p.model_name}</option>
+					{/if}
+					<!-- The other models are listed once the menu is reached for:
+					     a long library on every print would slow the whole page. -->
+					{#if choosingModel}
+						{#each view.models as m (m.id)}
+							{#if m.id !== p.model_id}<option value={m.id}>{m.name}</option>{/if}
+						{/each}
+					{/if}
+				</select>
+				{#if p.model_id}
+					<a
+						href={resolve('/models/[id]', { id: p.model_id })}
+						class="self-center text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
+					>
+						View model
+					</a>
+				{/if}
+			{/if}
+			{#if !p.awaiting_print}
+				<button
+					type="button"
+					class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+					disabled={view.busy === p.id || p.slots.length >= 32}
+					title="Add a filament this print used that isn't listed, then enter its grams and spool."
+					onclick={() => view.act(p.id, () => api.addPrintSlot(p.id))}
+				>
+					+ Add filament
+				</button>
+				<button
+					type="button"
+					aria-pressed={p.outcome === 'failed'}
+					class="rounded-lg px-3 py-1.5 font-medium ring-1 disabled:opacity-50 {p.outcome ===
+					'failed'
+						? 'bg-slate-700 text-white ring-slate-700 dark:bg-slate-600 dark:text-white dark:ring-slate-600'
+						: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+					disabled={view.busy === p.id}
+					title="A failed print still used its filament; Stats shows how much went to waste."
+					onclick={() => view.setPrint(p, { failed: p.outcome !== 'failed' })}
+				>
+					{p.outcome === 'failed' ? '✕ Failed' : 'Mark failed'}
+				</button>
+				<button
+					type="button"
+					class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+					disabled={view.busy === p.id}
+					title="Log this print once more, taking the same filament from the same spools."
+					onclick={() => view.printAgain(p)}
+				>
+					Print again
+				</button>
+				<button
+					type="button"
+					class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+					disabled={view.busy === p.id}
+					title="How long it ran, for what it cost in power."
+					onclick={() => (timing ? (timing = false) : startTiming())}
+				>
+					{p.duration_s == null ? 'Add time' : 'Change time'}
+				</button>
+			{/if}
+		{/if}
+	</div>
+	{#if timing}
+		<form class="mt-2 flex flex-wrap items-end gap-2" onsubmit={saveTime}>
+			<label class="w-20">
+				<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Hours</span>
+				<input
+					type="number"
+					inputmode="numeric"
+					min="0"
+					step="1"
+					bind:value={hours}
+					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+				/>
+			</label>
+			<label class="w-20">
+				<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Minutes</span>
+				<input
+					type="number"
+					inputmode="numeric"
+					min="0"
+					max="59"
+					step="1"
+					bind:value={minutes}
+					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+				/>
+			</label>
+			<button type="submit" disabled={view.busy === p.id} class="btn-primary px-3 py-1.5">
+				Save
+			</button>
+			<button
+				type="button"
+				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				onclick={() => (timing = false)}
+			>
+				Cancel
+			</button>
+		</form>
+	{/if}
+</li>

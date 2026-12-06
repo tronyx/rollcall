@@ -61,7 +61,6 @@
 
 	const code =
 		'block min-w-0 flex-1 overflow-x-auto rounded-lg bg-slate-100 px-3 py-2 text-xs whitespace-pre select-all dark:bg-slate-800';
-	const small = 'shrink-0 self-start text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 <h2 class="mb-1 font-semibold">AI assistants</h2>
@@ -103,7 +102,11 @@
 		<p class="mb-1 text-xs font-medium text-slate-600 dark:text-slate-300">Address</p>
 		<div class="flex gap-2">
 			<code class={code}>{endpoint}</code>
-			<button type="button" class={small} onclick={() => copy('url', endpoint)}>
+			<button
+				type="button"
+				class="link-action shrink-0 self-start"
+				onclick={() => copy('url', endpoint)}
+			>
 				{copied === 'url' ? 'Copied' : copied === 'url-failed' ? 'Select it to copy' : 'Copy'}
 			</button>
 		</div>
@@ -112,7 +115,11 @@
 		<p class="mb-1 text-xs font-medium text-slate-600 dark:text-slate-300">Claude Code</p>
 		<div class="flex gap-2">
 			<code class={code}>{claudeCode}</code>
-			<button type="button" class={small} onclick={() => copy('cc', claudeCode)}>
+			<button
+				type="button"
+				class="link-action shrink-0 self-start"
+				onclick={() => copy('cc', claudeCode)}
+			>
 				{copied === 'cc' ? 'Copied' : copied === 'cc-failed' ? 'Select it to copy' : 'Copy'}
 			</button>
 		</div>
@@ -123,7 +130,11 @@
 		</summary>
 		<div class="mt-2 flex gap-2">
 			<code class={code}>{json}</code>
-			<button type="button" class={small} onclick={() => copy('json', json)}>
+			<button
+				type="button"
+				class="link-action shrink-0 self-start"
+				onclick={() => copy('json', json)}
+			>
 				{copied === 'json' ? 'Copied' : copied === 'json-failed' ? 'Select it to copy' : 'Copy'}
 			</button>
 		</div>

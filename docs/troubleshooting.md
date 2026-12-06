@@ -138,6 +138,20 @@ To change the key on purpose, set the new one as `SECRET_KEY` and the old one as
 
 The backup was made on a server with another `SECRET_KEY`. Set that key and restore again, or restore without the secrets and enter them again afterwards: **Restore without the saved secrets** under **Settings › Backups**, or `rollcall restore FILE --without-secrets`.
 
+## 🔒 "This backup is protected with a password"
+
+The backup was made while a backup password was set, and the password this server has saved isn't that one (or it has none: a new server, or the password was changed or removed since). Type the password the backup was made with when the page asks, or give it to `rollcall restore FILE --password-file FILE`. "That isn't this backup's password" means the one you gave doesn't open it; nothing was changed. There is no way around a lost password: see [password-protected backups](docker.md#-password-protected-backups).
+
+## ☁️ Backups aren't copied to the remote storage
+
+**Settings › Backups** shows what the storage answered, and **Save and try it** asks it again:
+
+- `SignatureDoesNotMatch` or `InvalidAccessKeyId` (403): the access key or secret key is wrong, or the server's clock is off by more than a few minutes. Signed requests carry the time.
+- `NoSuchBucket` (404), or a redirect: the bucket's name or region is wrong, or **Put the bucket in the path** is set the wrong way for this storage. MinIO and most self-hosted storage want it on; Amazon S3 wants it off.
+- `AccessDenied` (403) when everything else is right: the key may write but not list or delete. It needs all three on that bucket.
+- A certificate error: the storage's certificate isn't one the server trusts. Use an address whose certificate is, or plain `http://` on your own network.
+- "didn't pass its check": a backup that fails its [check](docker.md#-checking-that-a-backup-restores) is never copied. The message says what the check found.
+
 ## 📨 The MQTT broker won't connect with encryption on
 
 The status next to the switch under **Settings › Email and Home Assistant** gives the reason. A certificate error means the broker's certificate isn't from a public authority: paste the authority that signed it under **Certificate authority**, and use the host name the certificate was made for. Check the port too: brokers usually listen for TLS on 8883 and without it on 1883.

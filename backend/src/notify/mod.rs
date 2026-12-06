@@ -663,7 +663,13 @@ impl Notifier {
                     },
                 );
             }
-            if let Some(t) = b.last_backup_at.filter(|t| *t >= since) {
+            // A backup that was written but then failed its check or
+            // wasn't copied to the remote storage is told as failed above,
+            // not as made.
+            let made = b
+                .last_backup_at
+                .filter(|_| b.last_backup_error_at.is_none());
+            if let Some(t) = made.filter(|t| *t >= since) {
                 now.put(
                     format!("backup_ok:{}", t.timestamp()),
                     Event::BackupOk,
@@ -1295,12 +1301,18 @@ pub fn signature(secret: &str, body: &[u8]) -> String {
 }
 
 /// The printer's own state when it's one that needs someone: Klipper's
-/// `error`, PrusaLink's `ERROR` and `ATTENTION`.
+/// `error`, PrusaLink's `ERROR` and `ATTENTION`, and OctoPrint's `Error`,
+/// `Error: <what the printer said>` (older versions) and `Offline after
+/// error`, which is what it says once it has dropped a printer that
+/// reported one. OctoPrint's are all the one error, told once.
 fn error_state(live: &crate::models::Live) -> Option<&'static str> {
-    match live.print_state.as_deref()?.to_ascii_uppercase().as_str() {
-        "ERROR" => Some("ERROR"),
-        "ATTENTION" => Some("ATTENTION"),
-        _ => None,
+    let state = live.print_state.as_deref()?.trim().to_ascii_uppercase();
+    if state == "ATTENTION" {
+        Some("ATTENTION")
+    } else if state.starts_with("ERROR") || state.starts_with("OFFLINE AFTER ERROR") {
+        Some("ERROR")
+    } else {
+        None
     }
 }
 
@@ -1535,5 +1547,28 @@ mod tests {
         assert_eq!(rest_after(4), REST * 8);
         assert_eq!(rest_after(5), SWEEP, "never longer than a sweep");
         assert_eq!(rest_after(u32::MAX), SWEEP);
+    }
+
+    /// Each kind of printer's way of saying it needs someone.
+    #[test]
+    fn printers_say_they_need_someone() {
+        let state = |s: &str| {
+            error_state(&crate::models::Live {
+                print_state: Some(s.to_string()),
+                ..Default::default()
+            })
+        };
+        // Klipper, PrusaLink.
+        assert_eq!(state("error"), Some("ERROR"));
+        assert_eq!(state("ERROR"), Some("ERROR"));
+        assert_eq!(state("ATTENTION"), Some("ATTENTION"));
+        // OctoPrint: now, in older versions, and after it dropped the printer.
+        assert_eq!(state("Error"), Some("ERROR"));
+        assert_eq!(state("Error: Too many consecutive timeouts"), Some("ERROR"));
+        assert_eq!(state("Offline after error"), Some("ERROR"));
+        for fine in ["Operational", "Printing", "Offline", "Paused", "FINISH", ""] {
+            assert_eq!(state(fine), None, "{fine}");
+        }
+        assert_eq!(error_state(&crate::models::Live::default()), None);
     }
 }

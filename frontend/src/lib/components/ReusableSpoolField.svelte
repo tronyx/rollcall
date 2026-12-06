@@ -21,14 +21,10 @@
 	// For a refill: which reusable spool it goes on. Picking one fills in the
 	// spool weight from the list in Settings › Reusable spools.
 	let {
-		weight = $bindable(),
-		label,
-		input
+		weight = $bindable()
 	}: {
 		/** The refill's spool weight, in grams. */
 		weight: number | null;
-		label: string;
-		input: string;
 	} = $props();
 
 	let spools = $state<ReusableSpool[]>([]);
@@ -49,9 +45,9 @@
 </script>
 
 <label class="col-span-2">
-	<span class={label}>Reusable spool it goes on</span>
+	<span class="field-label">Reusable spool it goes on</span>
 	<select
-		class={input}
+		class="field mt-1 w-full"
 		value={picked}
 		onchange={(e) => pick(e.currentTarget.value)}
 		disabled={!spools.length}

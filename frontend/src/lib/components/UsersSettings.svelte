@@ -131,14 +131,6 @@
 			users = users.filter((x) => x.id !== u.id);
 			removeId = null;
 		}, 'Could not remove the account.');
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const button =
-		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -200,10 +192,10 @@
 				step="1"
 				placeholder="No limit"
 				bind:value={quota}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 		</label>
-		<button type="submit" disabled={busy || quotaValue === savedQuota} class={button}>
+		<button type="submit" disabled={busy || quotaValue === savedQuota} class="btn-outline">
 			Save
 		</button>
 		<span class="block w-full text-xs text-slate-500 dark:text-slate-400">
@@ -218,29 +210,29 @@
 			class="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end dark:bg-slate-800/50"
 		>
 			<label>
-				<span class={label}>Username</span>
-				<input type="text" bind:value={newName} required maxlength="40" class={input} />
+				<span class="field-label">Username</span>
+				<input type="text" bind:value={newName} required maxlength="40" class="field mt-1 w-full" />
 			</label>
 			<label>
-				<span class={label}>Password</span>
+				<span class="field-label">Password</span>
 				<input
 					type="text"
 					bind:value={newPassword}
 					required
 					minlength="8"
 					autocomplete="off"
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 			<label>
-				<span class={label}>Role</span>
-				<select bind:value={newRole} class={input}>
+				<span class="field-label">Role</span>
+				<select bind:value={newRole} class="field mt-1 w-full">
 					{#each ROLES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
 				</select>
 			</label>
 			<span class="flex gap-2">
-				<button type="submit" disabled={busy} class={primary}>Add</button>
-				<button type="button" class={button} onclick={() => (adding = false)}>Cancel</button>
+				<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5">Add</button>
+				<button type="button" class="btn-outline" onclick={() => (adding = false)}>Cancel</button>
 			</span>
 			<span class="text-xs text-slate-500 sm:col-span-4 dark:text-slate-400">
 				{ROLES.find((r) => r.value === newRole)?.hint}
@@ -280,7 +272,9 @@
 							>
 								Remove
 							</button>
-							<button type="button" class={button} onclick={() => (removeId = null)}>Keep</button>
+							<button type="button" class="btn-outline" onclick={() => (removeId = null)}>
+								Keep
+							</button>
 						</span>
 					{:else}
 						<span class="flex flex-wrap gap-2">
@@ -302,7 +296,7 @@
 							{#if !me}
 								<button
 									type="button"
-									class={button}
+									class="btn-outline"
 									onclick={() => {
 										resetId = resetId === u.id ? null : u.id;
 										resetPassword = '';
@@ -310,7 +304,7 @@
 								>
 									Reset password
 								</button>
-								<button type="button" class={button} onclick={() => (removeId = u.id)}>
+								<button type="button" class="btn-outline" onclick={() => (removeId = u.id)}>
 									Remove
 								</button>
 							{/if}
@@ -320,17 +314,17 @@
 				{#if resetId === u.id}
 					<form onsubmit={(e) => saveReset(e, u)} class="mt-2 flex items-end gap-2">
 						<label class="min-w-0 flex-1">
-							<span class={label}>New password for {u.username}</span>
+							<span class="field-label">New password for {u.username}</span>
 							<input
 								type="text"
 								bind:value={resetPassword}
 								required
 								minlength="8"
 								autocomplete="off"
-								class={input}
+								class="field mt-1 w-full"
 							/>
 						</label>
-						<button type="submit" disabled={busy} class={primary}>Set</button>
+						<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5">Set</button>
 					</form>
 				{/if}
 			</li>

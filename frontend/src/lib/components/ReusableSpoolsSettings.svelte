@@ -71,13 +71,6 @@
 			confirmId = null;
 		}, 'Could not delete it.');
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
-	const button =
-		'rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 <h2 class="mb-1 font-semibold">Reusable spools</h2>
@@ -97,11 +90,17 @@
 			{#if editing === s.id}
 				<form onsubmit={save} class="flex flex-wrap items-end gap-3">
 					<label class="min-w-48 flex-1">
-						<span class={label}>Name</span>
-						<input type="text" required maxlength="200" bind:value={form.name} class={input} />
+						<span class="field-label">Name</span>
+						<input
+							type="text"
+							required
+							maxlength="200"
+							bind:value={form.name}
+							class="field mt-1 w-full"
+						/>
 					</label>
 					<label class="w-32">
-						<span class={label}>Empty weight (g)</span>
+						<span class="field-label">Empty weight (g)</span>
 						<input
 							type="number"
 							inputmode="decimal"
@@ -110,11 +109,11 @@
 							max="10000"
 							step="0.1"
 							bind:value={form.weight_g}
-							class={input}
+							class="field mt-1 w-full"
 						/>
 					</label>
-					<button type="submit" disabled={busy} class={button}>Save</button>
-					<button type="button" class={link} onclick={() => (editing = null)}>Cancel</button>
+					<button type="submit" disabled={busy} class="btn-primary">Save</button>
+					<button type="button" class="link-action" onclick={() => (editing = null)}>Cancel</button>
 				</form>
 			{:else}
 				<div class="flex flex-wrap items-center gap-3">
@@ -132,7 +131,7 @@
 					{:else}
 						<button
 							type="button"
-							class={link}
+							class="link-action"
 							onclick={() => {
 								editing = s.id;
 								form = { name: s.name, weight_g: Number(s.weight_g) };
@@ -157,18 +156,18 @@
 
 <form onsubmit={add} class="mt-3 flex flex-wrap items-end gap-3">
 	<label class="min-w-48 flex-1">
-		<span class={label}>Spool</span>
+		<span class="field-label">Spool</span>
 		<input
 			type="text"
 			required
 			maxlength="200"
 			placeholder="Bambu Lab reusable spool"
 			bind:value={adding.name}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	<label class="w-32">
-		<span class={label}>Empty weight (g)</span>
+		<span class="field-label">Empty weight (g)</span>
 		<input
 			type="number"
 			inputmode="decimal"
@@ -177,9 +176,9 @@
 			max="10000"
 			step="0.1"
 			bind:value={adding.weight_g}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
-	<button type="submit" disabled={busy} class={button}>Add</button>
+	<button type="submit" disabled={busy} class="btn-primary">Add</button>
 </form>
 {#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}

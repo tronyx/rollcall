@@ -12,7 +12,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `BIND_ADDR` | `0.0.0.0:8080` | Listen address |
 | `STATIC_DIR` | unset (`/app/static` in the image) | Serve the built frontend from this folder |
 | `LOG_DIR` | unset (`/app/data/logs` in the image) | Where Rollcall also writes its log, one file a day (`rollcall.YYYY-MM-DD.log`), keeping the last 14. Unset, it logs only to the console |
-| `BACKUP_DIR` | `backups` (`/app/data/backups` in the image) | Where backups are saved. See [Docker](docker.md#-backups) |
+| `BACKUP_DIR` | `backups` (`/app/data/backups` in the image) | Where backups are saved. Copying them to S3-compatible storage, checking them and protecting them with a password are settings under **Settings › Backups**, not environment variables. See [Docker](docker.md#-backups) |
 | `UPLOAD_DIR` | `uploads` (`/app/uploads` in the image) | Where uploaded photos and model files are saved. Created if it's missing |
 | `LIBRARY_DIR` | `library` (`/app/library` in the image) | A folder of your model files that **Scan library folder** on the Models page reads. Rollcall never changes it, so it can be mounted read-only. See [the model library](usage.md#-model-library) |
 | `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site. Its pages may also change things with your sign-in (see [requests from other sites](#-requests-from-other-sites)) |
@@ -60,7 +60,7 @@ Rollcall's own pages always pass when the browser sends `Sec-Fetch-Site: same-or
 
 ## 🔑 Saved passwords and tokens
 
-To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel tokens, and the AI, mail server and MQTT passwords. (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
+To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel tokens, the AI, mail server and MQTT passwords, and, when you use them, the [backup password](docker.md#-password-protected-backups) and the secret key of the [storage backups are copied to](docker.md#%EF%B8%8F-a-copy-somewhere-else). (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
 
 Without `SECRET_KEY`, these are stored in the database as they were typed, and left out of backups. Anyone who can read the database can read them.
 
@@ -74,6 +74,7 @@ Set it as `SECRET_KEY`, or better as a file with `SECRET_KEY_FILE` (see [Docker 
 
 - **Keep the key.** Without it the saved secrets can't be read, and nobody can recover them. Rollcall still starts and everything else works; the settings page says how many can't be read, and you enter them again.
 - **Backups** then include the secrets, still encrypted, so a restore brings your printers and channels back working. Restoring needs the same key. A backup made with another key is refused with a message saying so; set that key (as `SECRET_KEY`, or as `SECRET_KEY_OLD` next to a new one) and restore again, or restore without the secrets: **Restore without the saved secrets** on the page, or `rollcall restore FILE --without-secrets`.
+- **The backup password** is one of these secrets. If it can't be read (the key changed and the old one is gone), Rollcall stops making backups and says so, instead of writing unprotected ones: set the password again under **Settings › Backups**.
 - **To change the key**, set the new one as `SECRET_KEY` and the one before as `SECRET_KEY_OLD`, and restart once. Everything is encrypted again with the new key, and `SECRET_KEY_OLD` can go.
 - **To turn encryption off**, remove `SECRET_KEY` and set the key as `SECRET_KEY_OLD` for one start. The secrets are stored plain again.
 
@@ -136,6 +137,15 @@ secrets:
 ```
 
 A newline at the end of the file is ignored.
+
+A secret's file holds a password or a key in plain text, so let only the accounts that need it read it. A Compose secret that comes from a file keeps that file's owner and permissions inside the container, and Rollcall reads it as the user it runs as: UID and GID 10001 in the image, or your [`PUID` and `PGID`](docker.md#-the-container). Give the file to that group and close it to everyone else:
+
+```bash
+sudo chgrp 10001 database_url.txt
+chmod 640 database_url.txt
+```
+
+The same goes for any other `NAME_FILE` setting, such as `SECRET_KEY_FILE`. A file that is `644` works too, but then every account on the host can read the password. One that Rollcall can't read stops it as it starts, with `reading DATABASE_URL_FILE` and `Permission denied` in the log; see [Troubleshooting](troubleshooting.md#-reading-database_url_file-and-permission-denied). Keep these files out of Git and out of backups that leave the machine unencrypted.
 
 ## 📚 The filament catalog
 

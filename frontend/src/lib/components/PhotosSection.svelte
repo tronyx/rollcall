@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { onMount, untrack } from 'svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import type { Photo, PhotoOwner } from '#lib/api/types.ts';
 	import { dayOf } from '#lib/util/format.ts';
 	import { fileSize, photoProblem } from '#lib/util/photos.ts';
@@ -40,21 +42,35 @@
 
 	const key = $derived(JSON.stringify(owner));
 
-	async function load(o: PhotoOwner) {
-		loaded = false;
-		error = null;
+	async function load(o: PhotoOwner, quiet = false) {
+		if (!quiet) {
+			loaded = false;
+			error = null;
+		}
 		try {
-			photos = await api.photos(o);
+			const found = await api.photos(o);
+			// Another spool's page by now: these aren't its photos.
+			if (JSON.stringify(o) !== key) return;
+			photos = found;
 			loaded = true;
 		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Could not load photos.';
+			if (!quiet) error = e instanceof ApiError ? e.message : 'Could not load photos.';
 		}
 	}
 
+	// Whose photos, not the object that says so: the page reading its spool
+	// again doesn't read the photos again.
 	$effect(() => {
 		void key;
-		load(owner);
+		untrack(() => load(owner));
 	});
+
+	// Someone else added or deleted a photo. The viewer keeps what it shows.
+	onMount(() =>
+		onLiveChange(['photos'], () => {
+			if (open === null && !progress) load(owner, true);
+		})
+	);
 
 	function changed() {
 		onchange?.(photos);
@@ -132,8 +148,6 @@
 			busy = false;
 		}
 	}
-
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 <section class={card}>
@@ -145,7 +159,7 @@
 		{#if loaded && !readonly}
 			<button
 				type="button"
-				class={link}
+				class="link-action"
 				disabled={progress !== null}
 				onclick={() => fileInput?.click()}
 			>
@@ -242,13 +256,13 @@
 							saveCaption();
 						}
 					}}
-					class="min-w-0 flex-1 rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+					class="field min-w-0 flex-1"
 				/>
 				<button
 					type="button"
 					onclick={saveCaption}
 					disabled={busy || caption.trim() === (current.caption ?? '')}
-					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+					class="btn-primary"
 				>
 					Save
 				</button>
@@ -268,7 +282,7 @@
 							oncancel={() => (confirmDelete = false)}
 						/>
 					{:else}
-						<a href={serverUrl(current.url)} target="_blank" rel="noopener" class={link}>
+						<a href={serverUrl(current.url)} target="_blank" rel="noopener" class="link-action">
 							Full size
 						</a>
 						{#if !readonly}
@@ -281,7 +295,7 @@
 							</button>
 						{/if}
 					{/if}
-					<button type="button" class={link} onclick={() => dialog?.close()}>Close</button>
+					<button type="button" class="link-action" onclick={() => dialog?.close()}>Close</button>
 				</div>
 			</div>
 		</div>

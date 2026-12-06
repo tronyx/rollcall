@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 	import { api } from '#lib/api/client.ts';
@@ -126,7 +127,6 @@
 		notes: ''
 	});
 
-	let dialog: HTMLDialogElement | undefined = $state();
 	let step = $state<'url' | 'review' | 'duplicate'>('url');
 	// A saved spool that matches others, while we ask whether to merge.
 	let created = $state<Spool | null>(null);
@@ -156,12 +156,6 @@
 		if (refill && form.tare_weight_g === catalogTare) form.tare_weight_g = null;
 		if (!refill && form.tare_weight_g == null) form.tare_weight_g = catalogTare;
 	}
-
-	$effect(() => {
-		if (!dialog) return;
-		if (open && !dialog.open) dialog.showModal();
-		if (!open && dialog.open) dialog.close();
-	});
 
 	function reset() {
 		step = 'url';
@@ -355,11 +349,8 @@
 		}
 	}
 
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const ringFor = (h: Hint) =>
 		h === 'missing' ? '!ring-red-500' : h === 'check' ? '!ring-amber-500' : '';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 {#snippet problem(p: Problem)}
@@ -384,12 +375,12 @@
 	maxKey: keyof Form & keyof ParseDraft
 )}
 	<fieldset>
-		<legend class={label}>{title} ({unit}) {@render hintBadge(hint(minKey))}</legend>
+		<legend class="field-label">{title} ({unit}) {@render hintBadge(hint(minKey))}</legend>
 		<div class="flex items-center gap-1">
 			<input
 				type="number"
 				inputmode="numeric"
-				class="{input} {ringFor(hint(minKey))}"
+				class="field mt-1 w-full {ringFor(hint(minKey))}"
 				placeholder="min"
 				aria-label="{title} minimum"
 				bind:value={form[minKey] as number | null}
@@ -398,7 +389,7 @@
 			<input
 				type="number"
 				inputmode="numeric"
-				class="{input} {ringFor(hint(maxKey))}"
+				class="field mt-1 w-full {ringFor(hint(maxKey))}"
 				placeholder="max"
 				aria-label="{title} maximum"
 				bind:value={form[maxKey] as number | null}
@@ -407,28 +398,13 @@
 	</fieldset>
 {/snippet}
 
-<dialog
-	bind:this={dialog}
+<Modal
+	bind:open
+	title={step === 'url' ? 'Add spool' : step === 'duplicate' ? 'Spool saved' : 'Review and save'}
+	width="2xl"
+	padded={false}
 	onclose={close}
-	class="m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-2xl bg-slate-50 p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 sm:m-auto sm:max-w-2xl sm:rounded-2xl dark:bg-slate-900 dark:text-slate-100"
-	aria-labelledby="add-spool-title"
 >
-	<div
-		class="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
-	>
-		<h2 id="add-spool-title" class="text-lg font-semibold">
-			{step === 'url' ? 'Add spool' : step === 'duplicate' ? 'Spool saved' : 'Review and save'}
-		</h2>
-		<button
-			type="button"
-			onclick={close}
-			class="-my-1 flex size-11 items-center justify-center rounded-lg text-2xl leading-none text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-			aria-label="Close"
-		>
-			×
-		</button>
-	</div>
-
 	{#if step === 'url'}
 		<div class="space-y-4 p-4">
 			<CatalogSearch onpick={applyCatalog} bind:off={catalogOff} />
@@ -441,14 +417,14 @@
 		</div>
 		<form onsubmit={parse} class="space-y-4 px-4 pb-4">
 			<label class="block">
-				<span class={label}>Product link (Amazon or manufacturer page)</span>
+				<span class="field-label">Product link (Amazon or manufacturer page)</span>
 				<input
 					type="url"
 					required
 					inputmode="url"
 					placeholder="https://us.polymaker.com/products/…"
 					bind:value={url}
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 			<p class="text-xs text-slate-500 dark:text-slate-400">
@@ -459,7 +435,7 @@
 				<button
 					type="submit"
 					disabled={parsing}
-					class="rounded-lg bg-orange-700 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+					class="btn-primary py-2.5 text-base disabled:opacity-60"
 				>
 					{parsing ? 'Reading page…' : 'Fetch details'}
 				</button>
@@ -561,42 +537,41 @@
 			<section class="grid grid-cols-2 gap-3">
 				<h3 class="col-span-2 text-sm font-semibold">Filament</h3>
 				<label class="col-span-2 sm:col-span-1">
-					<span class={label}>Brand * {@render hintBadge(hint('brand_name'))}</span>
+					<span class="field-label">Brand * {@render hintBadge(hint('brand_name'))}</span>
 					<input
 						required
 						bind:value={form.brand_name}
-						class="{input} {ringFor(hint('brand_name'))}"
+						class="field mt-1 w-full {ringFor(hint('brand_name'))}"
 					/>
 				</label>
 				<label class="col-span-2 sm:col-span-1">
-					<span class={label}>Material * {@render hintBadge(hint('material_code'))}</span>
+					<span class="field-label">Material * {@render hintBadge(hint('material_code'))}</span>
 					<MaterialPicker
 						bind:value={form.material_code}
 						{materials}
-						{input}
 						ring={ringFor(hint('material_code'))}
 						names
 					/>
 				</label>
 				<label class="col-span-2">
-					<span class={label}>Product line {@render hintBadge(hint('product_name'))}</span>
+					<span class="field-label">Product line {@render hintBadge(hint('product_name'))}</span>
 					<input
 						bind:value={form.product_name}
 						placeholder="e.g. PLA Basic, PolyTerra"
-						class="{input} {ringFor(hint('product_name'))}"
+						class="field mt-1 w-full {ringFor(hint('product_name'))}"
 					/>
 				</label>
 				<label class="col-span-2 sm:col-span-1">
-					<span class={label}>Color name * {@render hintBadge(hint('color_name'))}</span>
+					<span class="field-label">Color name * {@render hintBadge(hint('color_name'))}</span>
 					<input
 						required
 						bind:value={form.color_name}
-						class="{input} {ringFor(hint('color_name'))}"
+						class="field mt-1 w-full {ringFor(hint('color_name'))}"
 					/>
 				</label>
 				<label class="col-span-2 sm:col-span-1">
-					<span class={label}>Diameter</span>
-					<select bind:value={form.diameter_mm} class={input}>
+					<span class="field-label">Diameter</span>
+					<select bind:value={form.diameter_mm} class="field mt-1 w-full">
 						<option value={1.75}>1.75 mm</option>
 						<option value={2.85}>2.85 mm</option>
 						<option value={3}>3.00 mm</option>
@@ -623,8 +598,6 @@
 					finishNote={!finishSet && finish
 						? `${finishLabel(finish)}, going by the name. Change it if that's wrong.`
 						: ''}
-					{input}
-					{label}
 				>
 					{#snippet colorHint()}{@render hintBadge(hint('color_hex'))}{/snippet}
 				</FilamentLookFields>
@@ -645,7 +618,7 @@
 						'print_speed_max_mm_s'
 					)}
 					<fieldset>
-						<legend class={label}>Drying {@render hintBadge(hint('drying_temp_c'))}</legend>
+						<legend class="field-label">Drying {@render hintBadge(hint('drying_temp_c'))}</legend>
 						<div class="flex items-center gap-1">
 							<input
 								type="number"
@@ -653,7 +626,7 @@
 								placeholder="°C"
 								aria-label="Drying temperature"
 								bind:value={form.drying_temp_c}
-								class="{input} {ringFor(hint('drying_temp_c'))}"
+								class="field mt-1 w-full {ringFor(hint('drying_temp_c'))}"
 							/>
 							<input
 								type="number"
@@ -662,7 +635,7 @@
 								placeholder="hours"
 								aria-label="Drying hours"
 								bind:value={form.drying_time_h}
-								class="{input} {ringFor(hint('drying_time_min'))}"
+								class="field mt-1 w-full {ringFor(hint('drying_time_min'))}"
 							/>
 						</div>
 					</fieldset>
@@ -671,12 +644,12 @@
 
 			<section class="grid grid-cols-2 gap-3">
 				<h3 class="col-span-2 text-sm font-semibold">This spool</h3>
-				<SpoolKindField bind:refill={form.is_refill} onchange={kindChanged} {label} />
+				<SpoolKindField bind:refill={form.is_refill} onchange={kindChanged} />
 				{#if form.is_refill}
-					<ReusableSpoolField bind:weight={form.tare_weight_g} {label} {input} />
+					<ReusableSpoolField bind:weight={form.tare_weight_g} />
 				{/if}
 				<label>
-					<span class={label}>How many spools</span>
+					<span class="field-label">How many spools</span>
 					<input
 						type="number"
 						inputmode="numeric"
@@ -684,33 +657,35 @@
 						max="999"
 						step="1"
 						bind:value={form.spool_count}
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 				<label>
-					<span class={label}>{several ? 'Net weight per spool (g) *' : 'Net weight (g) *'}</span>
+					<span class="field-label">
+						{several ? 'Net weight per spool (g) *' : 'Net weight (g) *'}
+					</span>
 					<input
 						type="number"
 						inputmode="decimal"
 						required
 						min="1"
 						bind:value={form.initial_weight_g}
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 				<label>
-					<span class={label}>{several ? 'Remaining, all spools (g)' : 'Remaining (g)'}</span>
+					<span class="field-label">{several ? 'Remaining, all spools (g)' : 'Remaining (g)'}</span>
 					<input
 						type="number"
 						inputmode="decimal"
 						min="0"
 						placeholder={several ? 'all full' : 'same as net'}
 						bind:value={form.remaining_weight_g}
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 				<label>
-					<span class={label}>
+					<span class="field-label">
 						{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
 					</span>
 					<input
@@ -719,7 +694,7 @@
 						min="0"
 						placeholder={form.is_refill ? 'if you weigh it on one' : 'for weigh-ins'}
 						bind:value={form.tare_weight_g}
-						class={input}
+						class="field mt-1 w-full"
 					/>
 					{#if form.tare_weight_g == null}
 						<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
@@ -741,20 +716,18 @@
 					bind:price={form.purchase_price}
 					bind:discounted={form.discounted}
 					bind:discountNote={form.discount_note}
-					{input}
-					{label}
 				/>
 				<label>
-					<span class={label}>Status</span>
-					<select bind:value={form.status} class={input}>
+					<span class="field-label">Status</span>
+					<select bind:value={form.status} class="field mt-1 w-full">
 						<option value="sealed">Sealed</option>
 						<option value="active">Active</option>
 						<option value="drying">Drying</option>
 					</select>
 				</label>
 				<label>
-					<span class={label}>Location</span>
-					<select bind:value={form.location_id} class={input}>
+					<span class="field-label">Location</span>
+					<select bind:value={form.location_id} class="field mt-1 w-full">
 						<option value="">None</option>
 						{#each inTreeOrder(placeable(locations)) as { location: l } (l.id)}<option value={l.id}>
 								{locationLabel(l, locations)}{roomNote(l)}
@@ -762,21 +735,21 @@
 					</select>
 				</label>
 				<label>
-					<span class={label}>Label code</span>
-					<input bind:value={form.label_code} placeholder="R-0042" class={input} />
+					<span class="field-label">Label code</span>
+					<input bind:value={form.label_code} placeholder="R-0042" class="field mt-1 w-full" />
 				</label>
 				<label>
-					<span class={label}>Lot number</span>
+					<span class="field-label">Lot number</span>
 					<input
 						bind:value={form.lot_number}
 						placeholder="from the box, optional"
 						autocomplete="off"
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 				<label class="col-span-2">
-					<span class={label}>Notes</span>
-					<textarea rows="2" bind:value={form.notes} class={input}></textarea>
+					<span class="field-label">Notes</span>
+					<textarea rows="2" bind:value={form.notes} class="field mt-1 w-full"></textarea>
 				</label>
 			</section>
 
@@ -794,11 +767,11 @@
 				<button
 					type="submit"
 					disabled={saving}
-					class="flex-1 rounded-lg bg-orange-700 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+					class="btn-primary flex-1 py-2.5 text-base disabled:opacity-60"
 				>
 					{saving ? 'Saving…' : 'Save spool'}
 				</button>
 			</div>
 		</form>
 	{/if}
-</dialog>
+</Modal>

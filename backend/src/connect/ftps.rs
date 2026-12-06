@@ -5,6 +5,7 @@
 //! required` otherwise.
 
 use super::tls;
+use crate::net::Reach;
 use rustls::{
     ClientConfig, NamedGroup,
     client::{ClientSessionStore, Resumption, Tls12ClientSessionValue, Tls13ClientSessionValue},
@@ -47,8 +48,9 @@ struct Login {
     port: u16,
     user: String,
     password: String,
-    /// Checks the data connections' address too.
-    public_only: bool,
+    /// How far the connections may go; the data connections' address is
+    /// checked too.
+    reach: Reach,
 }
 
 /// One FTPS login's TLS session store. It keeps only what the control
@@ -185,7 +187,7 @@ impl Ftps {
         port: u16,
         user: &str,
         password: &str,
-        public_only: bool,
+        reach: Reach,
     ) -> io::Result<Self> {
         Self::open(Login {
             config,
@@ -193,7 +195,7 @@ impl Ftps {
             port,
             user: user.to_string(),
             password: password.to_string(),
-            public_only,
+            reach,
         })
         .await
     }
@@ -203,13 +205,7 @@ impl Ftps {
         let mut config = (*login.config).clone();
         config.resumption = Resumption::store(session.clone());
         let config = Arc::new(config);
-        let stream = step(tls::connect(
-            &config,
-            &login.host,
-            login.port,
-            login.public_only,
-        ))
-        .await?;
+        let stream = step(tls::connect(&config, &login.host, login.port, login.reach)).await?;
         let mut c = Self {
             control: BufReader::new(stream),
             config,
@@ -348,12 +344,7 @@ impl Ftps {
         let (_, text) = self.expect(&[227]).await?;
         let port = passive_port(&text).ok_or_else(|| err("bad PASV reply"))?;
         // The printer's own address, whatever PASV says: it may be behind NAT.
-        let tcp = step(crate::net::tcp_connect(
-            &self.login.host,
-            port,
-            self.login.public_only,
-        ))
-        .await?;
+        let tcp = step(self.login.reach.tcp_connect(&self.login.host, port)).await?;
         let w = self.control.get_mut();
         step(async {
             w.write_all(cmd.as_bytes()).await?;

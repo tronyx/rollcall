@@ -236,38 +236,33 @@
 			busy = false;
 		}
 	}
-
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3 sm:grid-cols-[2fr_1fr_5rem]">
 		<label class="col-span-2 sm:col-span-1">
-			<span class={label}>Name *</span>
-			<input type="text" bind:value={form.name} class="{input} mt-1" required />
+			<span class="field-label">Name *</span>
+			<input type="text" bind:value={form.name} class="field w-full mt-1" required />
 		</label>
 		<label>
-			<span class={label}>Kind</span>
-			<select bind:value={form.kind} class="{input} mt-1">
+			<span class="field-label">Kind</span>
+			<select bind:value={form.kind} class="field w-full mt-1">
 				{#each kinds as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
 			</select>
 		</label>
 		<label>
-			<span class={label}>Order</span>
+			<span class="field-label">Order</span>
 			<input
 				type="number"
 				inputmode="numeric"
 				step="1"
 				bind:value={form.sort_order}
-				class="{input} mt-1"
+				class="field w-full mt-1"
 			/>
 		</label>
 		<label class="col-span-2 sm:col-span-2">
-			<span class={label}>Inside</span>
-			<select bind:value={form.parent_id} class="{input} mt-1">
+			<span class="field-label">Inside</span>
+			<select bind:value={form.parent_id} class="field w-full mt-1">
 				<option value={null}>Nothing (top level)</option>
 				{#each parents as p (p.location.id)}
 					<option value={p.location.id}>{'\u00a0\u00a0'.repeat(p.depth)}{p.location.name}</option>
@@ -275,7 +270,7 @@
 			</select>
 		</label>
 		<label class="col-span-2 sm:col-span-1">
-			<span class={label}>Holds</span>
+			<span class="field-label">Holds</span>
 			<input
 				type="number"
 				inputmode="numeric"
@@ -283,12 +278,12 @@
 				step="1"
 				placeholder="Spools"
 				bind:value={form.capacity}
-				class="{input} mt-1"
+				class="field w-full mt-1"
 			/>
 		</label>
 		{#if editingId === 'new'}
 			<label>
-				<span class={label}>How many</span>
+				<span class="field-label">How many</span>
 				<input
 					type="number"
 					inputmode="numeric"
@@ -296,19 +291,19 @@
 					max={MAX_BATCH}
 					step="1"
 					bind:value={count}
-					class="{input} mt-1"
+					class="field w-full mt-1"
 				/>
 			</label>
 			{#if many}
 				<label>
-					<span class={label}>Start at</span>
+					<span class="field-label">Start at</span>
 					<input
 						type="number"
 						inputmode="numeric"
 						min="0"
 						step="1"
 						bind:value={start}
-						class="{input} mt-1"
+						class="field w-full mt-1"
 					/>
 				</label>
 				<p class="col-span-2 -mt-1 text-xs text-slate-500 sm:col-span-3 dark:text-slate-400">
@@ -317,8 +312,8 @@
 			{/if}
 		{/if}
 		<label class="col-span-2 sm:col-span-3">
-			<span class={label}>Description</span>
-			<input type="text" bind:value={form.description} class="{input} mt-1" />
+			<span class="field-label">Description</span>
+			<input type="text" bind:value={form.description} class="field w-full mt-1" />
 		</label>
 		<div class="col-span-2 flex justify-end gap-2 sm:col-span-3">
 			<button
@@ -328,11 +323,7 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={busy}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy} class="btn-primary">
 				{many ? `Add ${Math.min(Number(count), MAX_BATCH)}` : editingId === 'new' ? 'Add' : 'Save'}
 			</button>
 		</div>
@@ -387,14 +378,14 @@
 					{:else}
 						<button
 							type="button"
-							class={link}
+							class="link-action"
 							aria-expanded={sharingId === l.id}
 							onclick={() => openSharing(l.id)}
 						>
 							{l.share_count ? `Shared (${l.share_count})` : 'Share'}
 						</button>
-						<NfcLocationWrite id={l.id} name={l.name} class={link} />
-						<button type="button" class={link} onclick={() => startEdit(l)}>Edit</button>
+						<NfcLocationWrite id={l.id} name={l.name} class="link-action" />
+						<button type="button" class="link-action" onclick={() => startEdit(l)}>Edit</button>
 						<button
 							type="button"
 							class="text-sm text-slate-500 dark:text-slate-400 hover:text-red-600"
@@ -437,24 +428,20 @@
 						{/each}
 						<form onsubmit={(e) => addShare(e, l.id)} class="flex flex-wrap items-end gap-2">
 							<label class="min-w-0 flex-1">
-								<span class={label}>Username</span>
+								<span class="field-label">Username</span>
 								<input
 									type="text"
 									bind:value={shareName}
 									autocapitalize="none"
 									spellcheck="false"
-									class="{input} mt-1"
+									class="field w-full mt-1"
 								/>
 							</label>
-							<select bind:value={shareAccess} aria-label="Access" class="{input} w-auto">
+							<select bind:value={shareAccess} aria-label="Access" class="field w-full w-auto">
 								<option value="view">Can view</option>
 								<option value="edit">Can edit and add</option>
 							</select>
-							<button
-								type="submit"
-								disabled={busy || !shareName.trim()}
-								class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-							>
+							<button type="submit" disabled={busy || !shareName.trim()} class="btn-primary">
 								Share
 							</button>
 						</form>

@@ -114,10 +114,6 @@
 
 	const range = (a: number | null, b: number | null, unit: string) =>
 		a == null && b == null ? '—' : a === b || b == null ? `${a}${unit}` : `${a}–${b}${unit}`;
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 <h2 class="mb-1 font-semibold">Materials</h2>
@@ -130,7 +126,7 @@
 
 <form onsubmit={add} class="mb-3 flex flex-wrap items-end gap-3">
 	<label class="w-36">
-		<span class={label}>New material code</span>
+		<span class="field-label">New material code</span>
 		<input
 			type="text"
 			required
@@ -140,26 +136,20 @@
 			spellcheck="false"
 			placeholder="PLA-WOOD"
 			bind:value={adding.code}
-			class="{input} uppercase placeholder:normal-case"
+			class="field mt-1 w-full uppercase placeholder:normal-case"
 		/>
 	</label>
 	<label class="min-w-40 flex-1">
-		<span class={label}>Name</span>
+		<span class="field-label">Name</span>
 		<input
 			type="text"
 			maxlength="100"
 			placeholder={newCode ?? 'same as the code'}
 			bind:value={adding.display_name}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
-	<button
-		type="submit"
-		disabled={busy}
-		class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-	>
-		Add
-	</button>
+	<button type="submit" disabled={busy} class="btn-primary"> Add </button>
 </form>
 {#if addError}
 	<p class="mb-2 text-sm text-red-600 dark:text-red-400" role="alert">{addError}</p>
@@ -175,11 +165,11 @@
 			{#if editing === m.id && form}
 				<form onsubmit={save} class="grid grid-cols-2 gap-3 sm:grid-cols-4">
 					<label class="col-span-2">
-						<span class={label}>Name</span>
-						<input type="text" bind:value={form.display_name} class={input} required />
+						<span class="field-label">Name</span>
+						<input type="text" bind:value={form.display_name} class="field mt-1 w-full" required />
 					</label>
 					<label>
-						<span class={label}>Code</span>
+						<span class="field-label">Code</span>
 						<input
 							type="text"
 							required
@@ -188,11 +178,11 @@
 							autocomplete="off"
 							spellcheck="false"
 							bind:value={form.code}
-							class="{input} uppercase"
+							class="field mt-1 w-full uppercase"
 						/>
 					</label>
 					<label>
-						<span class={label}>Group (for filters)</span>
+						<span class="field-label">Group (for filters)</span>
 						<input
 							type="text"
 							required
@@ -201,22 +191,22 @@
 							autocomplete="off"
 							spellcheck="false"
 							bind:value={form.family}
-							class="{input} uppercase"
+							class="field mt-1 w-full uppercase"
 						/>
 					</label>
 					<label>
-						<span class={label}>Density (g/cm³)</span>
+						<span class="field-label">Density (g/cm³)</span>
 						<input
 							type="number"
 							inputmode="decimal"
 							step="0.01"
 							min="0.01"
 							bind:value={form.density_g_cm3}
-							class={input}
+							class="field mt-1 w-full"
 						/>
 					</label>
 					<label>
-						<span class={label}>Dry after (days open)</span>
+						<span class="field-label">Dry after (days open)</span>
 						<input
 							type="number"
 							inputmode="numeric"
@@ -224,18 +214,18 @@
 							min="1"
 							placeholder="never"
 							bind:value={form.dry_after_days}
-							class={input}
+							class="field mt-1 w-full"
 						/>
 					</label>
 					{#each [['Nozzle min (°C)', 'default_nozzle_temp_min_c'], ['Nozzle max (°C)', 'default_nozzle_temp_max_c'], ['Bed min (°C)', 'default_bed_temp_min_c'], ['Bed max (°C)', 'default_bed_temp_max_c'], ['Drying (°C)', 'default_drying_temp_c'], ['Drying (min)', 'default_drying_time_min']] as const as [name, key] (key)}
 						<label>
-							<span class={label}>{name}</span>
+							<span class="field-label">{name}</span>
 							<input
 								type="number"
 								inputmode="numeric"
 								step="1"
 								bind:value={form[key]}
-								class={input}
+								class="field mt-1 w-full"
 							/>
 						</label>
 					{/each}
@@ -255,13 +245,7 @@
 						>
 							Cancel
 						</button>
-						<button
-							type="submit"
-							disabled={busy}
-							class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-						>
-							Save
-						</button>
+						<button type="submit" disabled={busy} class="btn-primary"> Save </button>
 					</div>
 					{#if error}<p class="col-span-2 text-sm text-red-600 dark:text-red-400" role="alert">
 							{error}
@@ -299,7 +283,7 @@
 					{:else}
 						<button
 							type="button"
-							class="{link} rounded px-2 py-2"
+							class="link-action rounded px-2 py-2"
 							aria-label="Edit {m.display_name}"
 							disabled={editing !== null}
 							onclick={() => start(m)}

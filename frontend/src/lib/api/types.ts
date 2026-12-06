@@ -1107,23 +1107,97 @@ export interface BackupSettings {
 	enabled: boolean;
 	interval_hours: number;
 	keep: number;
+	/** Check each backup after it is made. Left out of a save, it stays as it is. */
+	check_after?: boolean | null;
+	/** Whether a backup password is saved, so backups are encrypted. */
+	password_set?: boolean;
 	last_backup_at?: string | null;
-	/** Why the automatic backup has been failing, and since when; null once one works. */
+	/** Why backups have been failing, and since when; null once one works. */
 	last_error?: string | null;
 	last_error_at?: string | null;
+}
+
+/** How the last check of a backup went. */
+export interface BackupCheck {
+	checked_at: string;
+	ok: boolean;
+	/** What was read back, or what is wrong with it. */
+	detail: string | null;
 }
 
 export interface BackupFile {
 	name: string;
 	size_bytes: number;
 	created_at: string;
+	/** Protected with the backup password: restoring it needs that. */
+	encrypted: boolean;
+	/** Null when it was never checked. */
+	check: BackupCheck | null;
+}
+
+/** The S3-compatible storage backups are copied to. The secret key is never sent back. */
+export interface BackupRemote {
+	enabled: boolean;
+	endpoint: string | null;
+	region: string | null;
+	bucket: string | null;
+	prefix: string | null;
+	access_key: string | null;
+	secret_key_set: boolean;
+	/** `https://endpoint/bucket/key` rather than `https://bucket.endpoint/key`. */
+	path_style: boolean;
+	/** The last copy that worked: when, and which backup. */
+	last_at: string | null;
+	last_name: string | null;
+	/** Why copying has been failing, and since when; null once one works. */
+	last_error: string | null;
+	last_error_at: string | null;
+}
+
+/** `PUT /admin/backups/remote`. A secret key left out keeps the saved one; empty removes it. */
+export interface SaveBackupRemote {
+	enabled: boolean;
+	endpoint: string | null;
+	region: string | null;
+	bucket: string | null;
+	prefix: string | null;
+	access_key: string | null;
+	secret_key?: string;
+	path_style: boolean;
 }
 
 export interface BackupOverview {
 	settings: BackupSettings;
+	remote: BackupRemote;
 	/** The server's BACKUP_DIR. */
 	folder: string;
 	backups: BackupFile[];
+}
+
+export type JobKind = 'library_scan' | 'backup' | 'backup_check';
+export type JobState = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+
+/**
+ * Work the server does in the background. `T` is what it makes: a
+ * `LibraryScan`, a `BackupFile` or a `BackupCheck`.
+ */
+export interface Job<T = unknown> {
+	id: string;
+	owner_id: string;
+	kind: JobKind | (string & {});
+	state: JobState;
+	/** How far along it is; `total` is 0 while that isn't known. */
+	done: number;
+	total: number;
+	/** What it's doing now. */
+	message: string | null;
+	/** What it made, once it's done. */
+	result: T | null;
+	/** Why it failed. */
+	error: string | null;
+	created_at: string;
+	updated_at: string;
+	finished_at: string | null;
 }
 
 /** What a restore put back. */

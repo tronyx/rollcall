@@ -171,3 +171,22 @@ export function sameFilament(spools: Spool[], typed: TypedFilament): Spool[] {
 		)
 		.sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
+
+const VIEW_KEY = 'rollcall.compact';
+
+/** Whether this browser last showed the dashboard as rows, not cards. */
+export function savedCompact(): boolean {
+	try {
+		return localStorage.getItem(VIEW_KEY) === '1';
+	} catch {
+		return false;
+	}
+}
+
+export function saveCompact(compact: boolean) {
+	try {
+		localStorage.setItem(VIEW_KEY, compact ? '1' : '0');
+	} catch {
+		// Private windows may refuse; the view still works for this visit.
+	}
+}

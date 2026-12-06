@@ -39,9 +39,7 @@
 			aria-hidden="true"
 		>
 			{#each places as i (i)}
-				<div
-					class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
-				>
+				<div class="card">
 					<div class="flex items-start gap-3">
 						<div class="size-12 shrink-0 rounded-full bg-slate-200 dark:bg-slate-800"></div>
 						<div class="flex-1 space-y-2 pt-1">

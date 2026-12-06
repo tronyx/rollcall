@@ -44,6 +44,8 @@ pub const COLUMNS: &[(&str, Option<&str>, &str)] = &[
     ("app_settings", None, "ai_api_key"),
     ("app_settings", None, "smtp_password"),
     ("app_settings", None, "mqtt_password"),
+    ("app_settings", None, "backup_password"),
+    ("app_settings", None, "backup_remote_secret_key"),
     ("notification_channels", Some("id"), "token"),
     ("printer_connections", Some("printer_id"), "secret"),
 ];

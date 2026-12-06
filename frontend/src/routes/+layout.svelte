@@ -16,6 +16,7 @@
 	import SlowNotice from '#lib/components/SlowNotice.svelte';
 	import { loadPrefs } from '#lib/state/prefs.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
+	import { resetLookups } from '#lib/state/lookups.svelte.ts';
 	import { apply, followDevice, savedMode, savedTheme } from '#lib/theme.ts';
 	import { watchInstall } from '#lib/state/install.svelte.ts';
 	import { onMount } from 'svelte';
@@ -29,6 +30,14 @@
 		if (!session.user) return;
 		loadPrefs();
 		return onLiveChange(['settings'], loadPrefs);
+	});
+
+	// The shared lists (locations, materials, brands) are the account's:
+	// forgotten when it signs out, so the next one doesn't see them.
+	const account = $derived(session.user?.id ?? null);
+	$effect(() => {
+		if (account === null) return;
+		return () => resetLookups();
 	});
 
 	// A view-only account: the stylesheet hides what changes things (every

@@ -1,13 +1,11 @@
 <script lang="ts">
 	let {
 		refill = $bindable(),
-		onchange,
-		label
+		onchange
 	}: {
 		/** True for a refill: filament without a spool of its own. */
 		refill: boolean;
 		onchange?: (refill: boolean) => void;
-		label: string;
 	} = $props();
 
 	const options = [
@@ -17,7 +15,7 @@
 </script>
 
 <fieldset class="col-span-2">
-	<legend class={label}>Comes as</legend>
+	<legend class="field-label">Comes as</legend>
 	<div class="mt-1 inline-flex rounded-lg p-0.5 ring-1 ring-slate-300 dark:ring-slate-700">
 		{#each options as o (o.title)}
 			<label

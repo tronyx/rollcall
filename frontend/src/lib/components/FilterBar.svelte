@@ -209,7 +209,7 @@
 					aria-pressed={compact === o.v}
 					onclick={() => (compact = o.v)}
 					class="px-3 py-1 text-xs font-medium first:rounded-l-lg last:rounded-r-lg {compact === o.v
-						? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+						? 'toggle-on'
 						: 'text-slate-700 dark:text-slate-200'}"
 				>
 					{o.label}

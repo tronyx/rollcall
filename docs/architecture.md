@@ -65,6 +65,11 @@ rollcall/
 │   │   ├── error.rs             # AppError -> IntoResponse
 │   │   ├── catalog.rs           # the Open Filament Database and SpoolmanDB: download, cache, merged in-memory search
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
+│   │   ├── backup/
+│   │   │   ├── check.rs         # the restore check: reads a backup back and restores it into a throwaway SQLite database
+│   │   │   ├── crypt.rs         # password-protected backups: Argon2id, ChaCha20-Poly1305 in chunks, readable in place
+│   │   │   └── remote.rs        # copies backups to S3-compatible storage (AWS Signature V4 over reqwest, no SDK)
+│   │   ├── jobs.rs              # background jobs: progress, cancel, one of a kind per account, "interrupted" after a restart
 │   │   ├── auth.rs              # passwords, session cookie, API tokens, require_user middleware
 │   │   ├── site.rs              # TRUSTED_PROXIES: the client's address, HTTPS or not, and refusing writes from other sites' pages
 │   │   ├── ratelimit.rs         # sign-in and registration limits, per address and per account
@@ -120,6 +125,9 @@ rollcall/
 ├── frontend/
 │   ├── package.json             # #lib/* subpath import for src/lib
 │   ├── vite.config.ts           # SvelteKit options (adapter-static), /api proxy in dev
+│   ├── eslint.config.js         # ESLint rules; `npm run lint` runs it after Prettier
+│   ├── playwright.config.ts     # the end-to-end smoke test (`npm run e2e`, run by hand)
+│   ├── e2e/                     # that test: sign up, add a spool, log a print, see it deducted
 │   ├── static/                  # icons, manifest.webmanifest and offline.html for the installed app
 │   └── src/
 │       ├── app.css              # Tailwind, the themes, dark mode and workshop mode
@@ -128,7 +136,9 @@ rollcall/
 │       ├── lib/
 │       │   ├── api/             # typed fetch client + types mirroring backend DTOs
 │       │   ├── components/      # SpoolCard, AddSpoolModal, DuplicateMerge, LabelDesigner, the settings sections, ...
-│       │   ├── state/           # live updates, installing as an app
+│       │   │   └── spool/, home/, prints/, equipment/   # the parts of the larger pages
+│       │   ├── state/           # live updates, the shared lists (locations, materials, brands), what the spool page, dashboard and prints page show, installing as an app
+│       │   ├── testing/         # a spool and a stand-in server for the component tests
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
 │       └── routes/              # dashboard (/), spools/[id], prints, labels, equipment, settings, login
@@ -172,5 +182,7 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **One set of queries.** They're written once, with `$1` placeholders, in SQL all three databases understand (no `ILIKE`, `FILTER`, `RETURNING`, or `::` casts). `db::Query` collects the values and binds them with each driver's types; for MySQL, `$N` becomes `?`, outside quoted text and comments. The few statements that differ, such as upserts, come from helpers in `db`. Rows decode with `sqlx::FromRow`, and `db::Dec` reads `NUMERIC` columns on SQLite, which has no decimal type.
 - **TD value** (HueForge transmission distance) is stored per filament.
 - **Label designs** (`label_templates`) are JSON the labels page writes and reads (`frontend/src/lib/util/labelDesign.ts`); the server checks only that each is a JSON object of at most 16 KB.
-- **Live updates** need no table. After a signed-in change succeeds, `events::announce` sends the first part of its path (the topic) and the tab's `X-Rollcall-Client` id to the accounts that can see it: the actor and everyone they share locations with in either direction, counted after the change, and also before it for the changes that can end a share (locations, accounts, a restore), so an unshare reaches the other account. `GET /api/events` passes on the ones for the signed-in account. They live in memory, so one Rollcall process serves them; a page that reconnects reloads everything.
+- **Live updates** need no table. After a signed-in change succeeds, `events::announce` sends the first part of its path (the topic) and the tab's `X-Rollcall-Client` id to the accounts that can see it: the actor and everyone they share locations with in either direction, counted after the change, and also before it for the changes that can end a share (locations, accounts, a restore), so an unshare reaches the other account. `GET /api/events` passes on the ones for the signed-in account. They live in memory, so one Rollcall process serves them; a page that reconnects reloads everything. In the frontend, `onLiveChange` (`lib/state/live.ts`) tells a listener which topics changed, so a page reads again only what they can have changed, and `lib/state/lookups.svelte.ts` keeps one copy of the lists nearly every page needs (locations, materials, brands, custom fields), which those topics and the tab's own saves mark out of date.
+- **Background jobs** (`jobs`; `0063_jobs.sql`). `jobs::start` writes a row, runs the work in its own task and gives it a `Progress` handle; progress is written at most every 400 ms and announced on the `jobs` topic to the owner and admins. There is no queue and no retry: a job runs in the process that started it, an account runs one of a kind at a time, and rows still `running` when Rollcall starts are marked `interrupted`. The table isn't in backups. Restoring isn't a job, since it replaces the accounts a job would belong to.
+- **Backups after they're written** (`backup::after_writing`). Whoever started it (the schedule, **Back up now**, `rollcall backup`), a new backup is checked (`backup::check`, results in `backup_checks`, by file name), old ones are pruned, and it is copied to the remote storage (`backup::remote`, settings in `app_settings`). A failure in any step is recorded as `last_backup_error`, which is what the page shows and `backup_failed` tells. A backup that fails its check isn't copied, and the newest one that passed is never pruned. The backup password and the storage's secret key are saved secrets (`secrets::COLUMNS`).
 - **Dashboard** totals are counted over the spools you can see; each spool is low by its owner's threshold in `user_settings` (default 200 g).

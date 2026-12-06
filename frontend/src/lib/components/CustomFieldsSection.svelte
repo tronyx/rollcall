@@ -45,11 +45,6 @@
 			saving = false;
 		}
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const btn =
-		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
 </script>
 
 {#if fields.length || (!readonly && spool.access === 'owner')}
@@ -57,7 +52,7 @@
 		<div class="flex items-center justify-between gap-2">
 			<h2 class="font-semibold">Custom fields</h2>
 			{#if !readonly && !editing && fields.length}
-				<button type="button" class={btn} onclick={open}>Edit</button>
+				<button type="button" class="btn-outline" onclick={open}>Edit</button>
 			{/if}
 		</div>
 		{#if !fields.length}
@@ -74,7 +69,7 @@
 			<form onsubmit={save} class="mt-3 grid gap-3 sm:grid-cols-2">
 				{#each fields as f (f.field_id)}
 					<label class="block">
-						<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+						<span class="field-label">
 							{f.name}
 						</span>
 						<CustomFieldInput
@@ -82,19 +77,17 @@
 							kind={f.kind}
 							choices={f.choices}
 							label={f.name}
-							class={input}
+							class="field mt-1 w-full"
 						/>
 					</label>
 				{/each}
 				<div class="flex gap-2 sm:col-span-2">
-					<button
-						type="submit"
-						disabled={saving}
-						class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-					>
+					<button type="submit" disabled={saving} class="btn-primary">
 						{saving ? 'Saving…' : 'Save'}
 					</button>
-					<button type="button" class={btn} onclick={() => (editing = false)}>Cancel</button>
+					<button type="button" class="btn-outline" onclick={() => (editing = false)}>
+						Cancel
+					</button>
 				</div>
 				{#if error}<p class="text-sm text-red-600 dark:text-red-400 sm:col-span-2" role="alert">
 						{error}
