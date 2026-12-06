@@ -75,6 +75,85 @@ pub async fn create_from_printer(
     Ok(created)
 }
 
+/// The runs of one printer job already logged, oldest first, as (run key,
+/// print). A job printed again from the printer ("Print again": the same
+/// task and name) is a new run: the first run's key is the job's key, the
+/// next ones add "#2", "#3" and so on, so each is a print of its own.
+pub async fn runs(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+) -> AppResult<Vec<(String, Uuid)>> {
+    let mut out = Vec::new();
+    for n in 1.. {
+        let run = if n == 1 {
+            job.to_string()
+        } else {
+            format!("{job}#{n}")
+        };
+        let id: Option<Uuid> = pool
+            .scalar_opt(
+                q("SELECT id FROM prints WHERE owner_id = $1 AND fingerprint = $2")
+                    .bind(me)
+                    .bind(format!("printer:{printer_id}:{run}")),
+            )
+            .await?;
+        match id {
+            Some(id) => out.push((run, id)),
+            None => break,
+        }
+    }
+    Ok(out)
+}
+
+/// The key for a new run of `job`, after the `runs` already logged.
+pub fn next_run(job: &str, runs: &[(String, Uuid)]) -> String {
+    if runs.is_empty() {
+        job.to_string()
+    } else {
+        format!("{job}#{}", runs.len() + 1)
+    }
+}
+
+/// What a job printed again took, from the last of its runs that printed to
+/// the end with all its grams known: a reprint is the same file, so when the
+/// printer doesn't share the file, its grams are those.
+pub async fn reprint_of(
+    pool: &Db,
+    me: Uuid,
+    runs: &[(String, Uuid)],
+) -> AppResult<Option<SlicedPrint>> {
+    for (_, id) in runs.iter().rev() {
+        let print = super::get(pool, me, *id).await?;
+        if print.outcome != PrintOutcome::Success || print.slots.is_empty() {
+            continue;
+        }
+        let slots: Option<Vec<_>> = print
+            .slots
+            .iter()
+            .map(|s| {
+                Some(crate::gcode::SlotUsage {
+                    slot: s.slot,
+                    grams: s.grams?,
+                    profile: s.profile_name.clone(),
+                    filament_type: s.filament_type.clone(),
+                    color_hex: s.color_hex.clone(),
+                })
+            })
+            .collect();
+        if let Some(slots) = slots {
+            return Ok(Some(SlicedPrint {
+                slicer: print.slicer.clone(),
+                printer: print.printer_preset.clone(),
+                slots,
+                duration_s: print.duration_s.map(i64::from),
+            }));
+        }
+    }
+    Ok(None)
+}
+
 /// One filament slot of a printer a print fed from, when its grams can't be
 /// read: the spool in it, else the tray's material and color.
 #[derive(Debug, Clone, Default)]

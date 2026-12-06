@@ -555,6 +555,8 @@ impl Tracker {
                 && (!was_active || self.current.as_ref() != Some(&key))
             {
                 self.current = Some(key.clone());
+                // The same job printed again ends again.
+                self.ended = None;
                 self.trays_used.clear();
                 self.best_percent = 0;
                 // The last print's 100% isn't this one's.
