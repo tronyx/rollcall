@@ -8,9 +8,14 @@ import type {
 	SpoolBatch,
 	SaveAiSettings,
 	UpdateStatus,
+	BackupCheck,
 	BackupFile,
 	BackupOverview,
+	BackupRemote,
 	BackupSettings,
+	Job,
+	JobKind,
+	SaveBackupRemote,
 	Restored,
 	LabelTemplate,
 	CatalogSearch,
@@ -146,6 +151,8 @@ export interface RequestOptions {
 	signal?: AbortSignal;
 	/** Milliseconds before it is given up on, in place of the usual time. */
 	timeout?: number;
+	/** Headers to send beside the usual ones. */
+	headers?: Record<string, string>;
 }
 
 /** Whether an error is a request that was cancelled on purpose, which is nothing to show. */
@@ -308,7 +315,7 @@ async function answered<T>(
 ): Promise<{ data: T; headers: Headers }> {
 	// FormData and Blob bodies carry their own content type.
 	const form = body instanceof FormData || body instanceof Blob;
-	const headers: Record<string, string> = { 'x-rollcall-client': CLIENT_ID };
+	const headers: Record<string, string> = { ...opts.headers, 'x-rollcall-client': CLIENT_ID };
 	if (body !== undefined && !form) headers['content-type'] = 'application/json';
 	const init: RequestInit = {
 		method,
@@ -435,6 +442,11 @@ export function toQuery(params: object): string {
 /** For calls that are slow by nature. */
 const SLOW: RequestOptions = { timeout: SLOW_TIMEOUT_MS };
 
+/** A protected backup's password, as the header a restore carries it in. */
+function backupPassword(password: string | undefined): Record<string, string> | undefined {
+	return password ? { 'x-backup-password': encodeURIComponent(password) } : undefined;
+}
+
 export const api = {
 	authStatus: () => request<AuthStatus>('GET', '/auth/status'),
 	updateStatus: () => request<UpdateStatus>('GET', '/update'),
@@ -462,23 +474,49 @@ export const api = {
 	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, SLOW),
 	updateBackupSettings: (body: BackupSettings) =>
 		request<BackupSettings>('PUT', '/admin/backups/settings', body),
-	createBackup: () => request<BackupFile>('POST', '/admin/backups', undefined, SLOW),
+	/** Makes a backup in the background; the job's result is the new file. */
+	createBackup: () => request<Job<BackupFile>>('POST', '/admin/backups?background=true'),
+	/** Checks that a backup can be restored, in the background. `password` opens a protected one the saved password doesn't. */
+	checkBackup: (name: string, password?: string) =>
+		request<Job<BackupCheck>>(
+			'POST',
+			`/admin/backups/${encodeURIComponent(name)}/check`,
+			password ? { password } : undefined,
+			SLOW
+		),
+	/** Sets the password new backups are encrypted with; empty removes it. */
+	setBackupPassword: (password: string) =>
+		request<BackupSettings>('PUT', '/admin/backups/password', { password }, SLOW),
+	saveBackupRemote: (body: SaveBackupRemote) =>
+		request<BackupRemote>('PUT', '/admin/backups/remote', body),
+	/** Lists the saved remote storage, to show that the address and keys work. */
+	testBackupRemote: () =>
+		request<{ backups: number }>('POST', '/admin/backups/remote/test', undefined, SLOW),
 	deleteBackup: (name: string) =>
 		request<void>('DELETE', `/admin/backups/${encodeURIComponent(name)}`),
-	/** `withoutSecrets` restores a backup whose saved secrets this server's `SECRET_KEY` can't read, leaving them out. */
-	restoreBackup: (name: string, withoutSecrets = false) =>
+	/**
+	 * `withoutSecrets` restores a backup whose saved secrets this server's `SECRET_KEY` can't read,
+	 * leaving them out. `password` opens a protected backup the saved password doesn't.
+	 */
+	restoreBackup: (name: string, withoutSecrets = false, password?: string) =>
 		request<Restored>(
 			'POST',
 			`/admin/backups/${encodeURIComponent(name)}/restore${withoutSecrets ? '?without_secrets=true' : ''}`,
 			undefined,
-			SLOW
+			{ ...SLOW, headers: backupPassword(password) }
 		),
-	restoreUpload: (file: Blob, withoutSecrets = false) =>
+	restoreUpload: (file: Blob, withoutSecrets = false, password?: string) =>
 		request<Restored>(
 			'POST',
 			`/admin/restore${withoutSecrets ? '?without_secrets=true' : ''}`,
-			file
+			file,
+			{ headers: backupPassword(password) }
 		),
+	/** Your newest background jobs, newest first; of one kind with `kind`. */
+	jobs: (kind?: JobKind) => request<Job[]>('GET', `/jobs${kind ? `?kind=${kind}` : ''}`),
+	job: <T = unknown>(id: string) => request<Job<T>>('GET', `/jobs/${id}`),
+	/** Asks a running job to stop where that is safe. */
+	cancelJob: (id: string) => request<Job>('POST', `/jobs/${id}/cancel`),
 	/** Where the browser downloads a backup from. */
 	backupUrl: (name: string) => serverUrl(`/api/admin/backups/${encodeURIComponent(name)}`),
 	stats: () => request<InventoryStats>('GET', '/stats'),
@@ -723,7 +761,8 @@ export const api = {
 		request<ModelFacets>('GET', '/models/facets', undefined, opts),
 	modelDuplicates: () => request<DuplicateFiles[]>('GET', '/models/duplicates'),
 	batchModels: (body: ModelBatch) => request<{ changed: number }>('POST', '/models/batch', body),
-	scanLibrary: () => request<LibraryScan>('POST', '/models/scan', undefined, SLOW),
+	/** Starts a scan of the library folder in the background; the job's result is what it found. */
+	scanLibrary: () => request<Job<LibraryScan>>('POST', '/models/scan'),
 	/** A link a slicer can open the file from, for a few minutes. */
 	modelFileOpenLink: (id: string) =>
 		request<{ url: string; expires_at: string }>('POST', `/model-files/${id}/open-link`),
