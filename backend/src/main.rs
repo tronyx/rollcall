@@ -164,6 +164,8 @@ async fn run() -> anyhow::Result<()> {
         Err(e) => tracing::warn!("could not clean up model files: {e}"),
     }
 
+    // Whatever was running in the background when Rollcall last stopped.
+    rollcall::jobs::recover(&pool).await;
     let events = rollcall::events::Events::default();
     let printers = rollcall::connect::Connections::new(pool.clone(), events.clone());
     let notify = rollcall::notify::Notifier::new(pool.clone(), config.public_url.clone());

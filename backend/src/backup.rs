@@ -57,6 +57,8 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("app_settings", "last_backup_at"),
     ("app_settings", "last_backup_error"),
     ("app_settings", "last_backup_error_at"),
+    // What the background jobs were doing.
+    ("jobs", "*"),
     // When an MQTT topic was last heard, and what it said.
     ("mqtt_inputs", "last_seen_at"),
     ("mqtt_inputs", "last_result"),

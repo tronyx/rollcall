@@ -31,6 +31,7 @@ mod drying;
 mod equipment;
 mod filaments;
 mod humidity;
+mod jobs;
 mod labels;
 mod library;
 mod lookups;
@@ -109,6 +110,7 @@ pub fn api_at(state: AppState, site: Site) -> Router {
         .merge(tuned::routes())
         .merge(update::routes())
         .merge(humidity::routes())
+        .merge(jobs::routes())
         .merge(drying::routes())
         .merge(reorder::routes())
         .merge(equipment::routes())

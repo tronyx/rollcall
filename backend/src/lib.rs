@@ -9,6 +9,7 @@ pub mod db;
 pub mod error;
 pub mod events;
 pub mod gcode;
+pub mod jobs;
 pub mod materials;
 pub mod mcp;
 pub mod metrics;

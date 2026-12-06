@@ -9,6 +9,7 @@ use super::{contains_pattern, page::Page};
 use crate::{
     db::{Db, Dec, Tx, ilike, now, q},
     error::{AppError, AppResult},
+    jobs::Progress,
     model_files,
     models::{
         DuplicateFile, DuplicateFiles, FacetCount, LibraryModel, LibraryModelDetail, LibraryScan,
@@ -1062,10 +1063,8 @@ pub async fn batch(pool: &Db, me: Uuid, uploads: &Path, b: &ModelBatch) -> AppRe
     Ok(mine.len())
 }
 
-/// Looks through the library folder: new models and files are added to
-/// your library, and files that are gone are dropped. A model's files are
-/// only read when they're new.
-pub async fn scan(pool: &Db, me: Uuid, uploads: &Path, root: &Path) -> AppResult<LibraryScan> {
+/// Refuses a library folder that isn't there, saying how to set one.
+pub async fn library_folder(root: &Path) -> AppResult<()> {
     let meta = tokio::fs::metadata(root).await;
     if !meta.as_ref().is_ok_and(|m| m.is_dir()) {
         return Err(AppError::BadRequest(format!(
@@ -1073,6 +1072,25 @@ pub async fn scan(pool: &Db, me: Uuid, uploads: &Path, root: &Path) -> AppResult
             root.display()
         )));
     }
+    Ok(())
+}
+
+/// Looks through the library folder: new models and files are added to
+/// your library, and files that are gone are dropped. A model's files are
+/// only read when they're new.
+///
+/// It runs as a background job: `progress` is told how many of the new
+/// files are read, and a cancelled scan stops between two models, keeping
+/// the ones it already added (the next scan goes on from there).
+pub async fn scan(
+    pool: &Db,
+    me: Uuid,
+    uploads: &Path,
+    root: &Path,
+    progress: &Progress,
+) -> AppResult<LibraryScan> {
+    library_folder(root).await?;
+    progress.say("Looking through the library folder");
     let root_buf = root.to_path_buf();
     let found = tokio::task::spawn_blocking(move || model_files::walk_library(&root_buf))
         .await
@@ -1110,16 +1128,24 @@ pub async fn scan(pool: &Db, me: Uuid, uploads: &Path, root: &Path) -> AppResult
         .collect();
 
     let mut out = LibraryScan::default();
+    let is_new = |p: &&String| !known_files.contains(p.as_str());
+    let total: u64 = found
+        .iter()
+        .map(|f| f.files.iter().filter(is_new).count() as u64)
+        .sum();
+    let mut read = 0u64;
+    progress.phase("Reading new files", total);
     for f in &found {
-        let new: Vec<&String> = f
-            .files
-            .iter()
-            .filter(|p| !known_files.contains(p.as_str()))
-            .collect();
+        let new: Vec<&String> = f.files.iter().filter(is_new).collect();
         if new.is_empty() {
             continue;
         }
-        let (files, problems) = read_new(root, &new).await;
+        // Between two models nothing is half done.
+        progress.check()?;
+        progress.say(format!("Reading {}", f.name));
+        let (files, problems) = read_new(root, &new, progress, read, total).await;
+        read += new.len() as u64;
+        progress.at(read, total);
         out.problems.extend(problems);
         if files.is_empty() {
             continue;
@@ -1140,6 +1166,8 @@ pub async fn scan(pool: &Db, me: Uuid, uploads: &Path, root: &Path) -> AppResult
     }
 
     // Files that are gone, and the scanned models left with none.
+    progress.check()?;
+    progress.say("Dropping files that are gone");
     let mut emptied = HashSet::new();
     for k in &known {
         if !on_disk.contains(k.file_name.as_str())
@@ -1170,14 +1198,23 @@ pub async fn scan(pool: &Db, me: Uuid, uploads: &Path, root: &Path) -> AppResult
     Ok(out)
 }
 
-/// Hashes the new files of a found model.
-async fn read_new(root: &Path, paths: &[&String]) -> (Vec<NewFile>, Vec<String>) {
+/// Hashes the new files of a found model, counting each for the job's
+/// progress (`before` of `total` were read already).
+async fn read_new(
+    root: &Path,
+    paths: &[&String],
+    progress: &Progress,
+    before: u64,
+    total: u64,
+) -> (Vec<NewFile>, Vec<String>) {
     let root = root.to_path_buf();
     let paths: Vec<String> = paths.iter().map(|p| (*p).clone()).collect();
+    let progress = progress.clone();
     tokio::task::spawn_blocking(move || {
         let mut files = Vec::new();
         let mut problems = Vec::new();
-        for rel in paths {
+        for (i, rel) in paths.into_iter().enumerate() {
+            progress.at(before + i as u64, total);
             let Some(format) = model_files::format_of(&rel) else {
                 continue;
             };

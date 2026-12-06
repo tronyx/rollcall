@@ -13,6 +13,7 @@ pub mod equipment;
 pub mod filaments;
 pub mod hueforge;
 pub mod humidity;
+pub mod jobs;
 pub mod labels;
 pub mod library;
 pub mod lookups;
