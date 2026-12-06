@@ -24,6 +24,8 @@ A small release: an About page, adding spools by barcode, and dependency updates
 
 - A Bambu Lab printer could skip the next plate of a project as "already logged": its reports don't always repeat the task id, so the new print carried the last one's and looked like the same job. A job is now told apart by its task id and its name.
 
+- The spool list in **Log print** (and the other spool pickers) was cut off by the dialog after two spools. It now floats over the page, opens upward when there's more room above, and shows up to about ten spools.
+
 ### Changed
 
 - The README's opening says what Rollcall does now: printers, prints, models and more, not just spools.
