@@ -325,6 +325,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an AI step is set up */
+        get: operations["ai_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -635,6 +652,23 @@ export interface paths {
         put?: never;
         /** Read a filament's details from a product page */
         post: operations["filaments_parse_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filaments/read-label": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read a filament's details from photos of its label */
+        post: operations["filaments_read_label"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2573,6 +2607,16 @@ export interface components {
             /** @description The local server's address. */
             url: string | null;
         };
+        AiStatus: {
+            /** @description `none`, `claude` or `local`: the AI step in use. */
+            provider: string;
+            /**
+             * @description Photos of a label can be read. True whenever there is an AI step; a
+             *     local model also has to be one that takes pictures, which only trying
+             *     tells.
+             */
+            reads_labels: boolean;
+        };
         AiTest: {
             /** @description What the model read from a short sample. */
             draft: components["schemas"]["ParseDraft"];
@@ -3375,6 +3419,13 @@ export interface components {
             /** Format: double */
             weight_g: number;
         };
+        /** @description One photo, as the page sends it. */
+        LabelPhoto: {
+            /** @description The picture, in base64. */
+            data: string;
+            /** @description `image/jpeg`, `image/png`, `image/webp` or `image/gif`. */
+            media_type: string;
+        };
         /**
          * @description A label design an account saved. The web interface owns the design's
          *     shape; the server checks only that it's a small JSON object.
@@ -3946,6 +3997,11 @@ export interface components {
             drying_time_min: number | null;
             finish: components["schemas"]["Finish"] | null;
             image_url: string | null;
+            /**
+             * @description The lot or batch number, read from a photo of the label. Product
+             *     pages don't have one, so it is never "missing" either.
+             */
+            lot_number: string | null;
             material_code: string | null;
             /** Format: double */
             nominal_weight_g: number | null;
@@ -3976,6 +4032,7 @@ export interface components {
             sources: {
                 [key: string]: components["schemas"]["FieldSource"];
             };
+            /** @description The link that was read; empty for photos of a label. */
             url: string;
             warnings: string[];
         };
@@ -4294,6 +4351,13 @@ export interface components {
             power_currency: string | null;
             /** Format: int64 */
             print_count: number;
+        };
+        ReadLabel: {
+            /**
+             * @description Up to three photos: the spool's label, its box or bag. The page
+             *     shrinks them first; each can be up to 5 MB.
+             */
+            photos: components["schemas"]["LabelPhoto"][];
         };
         /** @description A release on GitHub. */
         Release: {
@@ -5992,6 +6056,27 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    ai_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     signing_in_login: {
         parameters: {
             query?: never;
@@ -6571,6 +6656,31 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ParseUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_read_label: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadLabel"];
             };
         };
         responses: {

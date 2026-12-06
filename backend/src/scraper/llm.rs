@@ -4,7 +4,7 @@
 //! the deterministic extractors left important fields empty, and only fills
 //! gaps; it never overrides values found in structured data.
 
-use super::draft::Draft;
+use super::{draft::Draft, label};
 use crate::config::LlmConfig;
 use anyhow::{Context, Result, anyhow, bail};
 use reqwest::Client;
@@ -56,13 +56,27 @@ impl LlmExtractor {
             json!(format!(
                 "Product page URL: {url}\n\nPage text:\n{page_text}"
             )),
-            materials,
+            system_prompt(materials),
+            schema(),
         )
         .await
     }
 
-    async fn ask(&self, content: Value, materials: &[String]) -> Result<Draft> {
-        let schema = schema();
+    /// Reads a filament's label from photos of it.
+    pub async fn read_label(
+        &self,
+        photos: &[label::Checked],
+        materials: &[String],
+    ) -> Result<Draft> {
+        self.ask(
+            label::claude_content(photos),
+            label::system_prompt(materials),
+            label::schema(),
+        )
+        .await
+    }
+
+    async fn ask(&self, content: Value, system: String, schema: Value) -> Result<Draft> {
         let supports_fallbacks = ["claude-opus-5", "claude-fable-5", "claude-sonnet-5-5"]
             .iter()
             .any(|p| self.cfg.model.starts_with(p));
@@ -70,7 +84,7 @@ impl LlmExtractor {
         let mut body = json!({
             "model": self.cfg.model,
             "max_tokens": 4096,
-            "system": system_prompt(materials),
+            "system": system,
             "output_config": {
                 "effort": "low",
                 "format": { "type": "json_schema", "schema": schema }
