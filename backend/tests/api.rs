@@ -14005,7 +14005,7 @@ async fn prints_from_octoprint() {
         for _ in 0..100 {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             list = prints().await;
-            if list.as_array().is_some_and(|l| l.len() == n) {
+            if list.as_array().is_some_and(|l| l.len() == n) && newest_print_has_settled(&list) {
                 break;
             }
         }
@@ -14574,7 +14574,7 @@ async fn klipper_over_the_websocket() {
     for _ in 0..100 {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         list = call(&app, Method::GET, "/prints", None).await.1;
-        if list.as_array().is_some_and(|l| l.len() == 1) {
+        if list.as_array().is_some_and(|l| l.len() == 1) && newest_print_has_settled(&list) {
             break;
         }
     }
@@ -14746,4 +14746,15 @@ async fn a_nozzle_for_each_tool() {
     )
     .await;
     assert_eq!(emptied["extra_nozzles"], json!([]));
+}
+
+/// A printer's print is added first and takes its filament a moment later.
+/// True once the newest print's filaments that have both grams and a spool
+/// have been taken, so a test doesn't read it in between.
+fn newest_print_has_settled(list: &Value) -> bool {
+    list[0]["slots"].as_array().is_some_and(|slots| {
+        slots.iter().all(|slot| {
+            slot["status"] != "pending" || slot["grams"].is_null() || slot["spool_id"].is_null()
+        })
+    })
 }
