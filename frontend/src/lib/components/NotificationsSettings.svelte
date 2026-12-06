@@ -4,6 +4,13 @@
 	import type { ChannelKind, NotificationChannel, SaveChannel } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { dateTime } from '#lib/util/format.ts';
+	import { session } from '#lib/state/session.svelte.ts';
+	import {
+		defaultEvents,
+		eventChoices,
+		eventSummary,
+		toggleEvent
+	} from '#lib/util/notifyEvents.ts';
 	import { onMount } from 'svelte';
 
 	let channels = $state<NotificationChannel[]>([]);
@@ -20,6 +27,9 @@
 	let token = $state('');
 	let removeToken = $state(false);
 
+	const isAdmin = $derived(session.user?.is_admin ?? false);
+	const choices = $derived(eventChoices(isAdmin));
+
 	function blank(kind: ChannelKind = 'ntfy'): SaveChannel {
 		return {
 			kind,
@@ -29,6 +39,7 @@
 			on_low_stock: true,
 			on_print_pending: true,
 			on_drying_due: true,
+			events: defaultEvents(session.user?.is_admin ?? false),
 			enabled: true
 		};
 	}
@@ -66,8 +77,8 @@
 			value: 'webhook',
 			title: 'Webhook',
 			url: { label: 'Address to POST to', placeholder: 'https://example.com/hooks/rollcall' },
-			token: 'Bearer token (optional)',
-			help: 'Gets JSON with event, title, message, items and url, for Node-RED, n8n or your own script.'
+			token: 'Secret (optional)',
+			help: 'Gets JSON with event, title, message, items and url, for Node-RED, n8n, Home Assistant or your own script. The docs show the body for each event.'
 		},
 		{
 			value: 'slack',
@@ -118,6 +129,12 @@
 		}
 	});
 
+	function pickKind(k: ChannelKind) {
+		// A webhook's target says how its secret is used, not where to send.
+		if ((form.kind === 'webhook') !== (k === 'webhook')) form.target = '';
+		form.kind = k;
+	}
+
 	function startNew() {
 		editing = null;
 		form = blank();
@@ -137,6 +154,7 @@
 			on_low_stock: c.on_low_stock,
 			on_print_pending: c.on_print_pending,
 			on_drying_due: c.on_drying_due,
+			events: [...c.events],
 			enabled: c.enabled
 		};
 		token = '';
@@ -153,7 +171,15 @@
 			...form,
 			name: form.name.trim() || kind.title,
 			url: kind.url ? form.url : null,
-			target: kind.target ? form.target : null,
+			// A webhook keeps how its secret is used here.
+			target:
+				form.kind === 'webhook'
+					? form.target === 'hmac'
+						? 'hmac'
+						: null
+					: kind.target
+						? form.target
+						: null,
 			...(removeToken ? { token: '' } : token.trim() ? { token: token.trim() } : {})
 		};
 		try {
@@ -203,18 +229,6 @@
 		}
 	}
 
-	function events(c: NotificationChannel): string {
-		const on = [
-			c.on_low_stock && 'low stock',
-			c.on_print_pending && 'prints needing a spool',
-			c.on_drying_due && 'drying due'
-		].filter(Boolean);
-		return on.length ? on.join(', ') : 'nothing';
-	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const small =
 		'rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50 dark:text-slate-400 dark:hover:text-white';
 </script>
@@ -226,8 +240,9 @@
 	{/if}
 </div>
 <p class="mb-3 text-sm text-slate-600 dark:text-slate-300">
-	Hear about it when a spool runs low, a print needs a spool picked, or an open spool is due for
-	drying. Each is sent once, and again only after it clears and comes back.
+	Hear about it when a spool runs low, a print waits for you, a printer stops answering, a spool
+	sits in damp air, and more. Pick what each place is told. Each thing is sent once, and again only
+	after it clears and comes back.
 </p>
 
 {#if error}
@@ -247,13 +262,13 @@
 		class="mb-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
 	>
 		<fieldset>
-			<legend class={label}>Send with</legend>
+			<legend class="field-label">Send with</legend>
 			<div class="mt-1 flex flex-wrap gap-1">
 				{#each KINDS as k (k.value)}
 					<button
 						type="button"
 						aria-pressed={form.kind === k.value}
-						onclick={() => (form.kind = k.value)}
+						onclick={() => pickKind(k.value)}
 						class="rounded-full px-3 py-1.5 text-sm font-medium {form.kind === k.value
 							? 'bg-orange-700 text-white'
 							: 'bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
@@ -266,14 +281,19 @@
 		</fieldset>
 		<div class="grid gap-3 sm:grid-cols-2">
 			<label>
-				<span class={label}>Name</span>
-				<input class={input} bind:value={form.name} placeholder={kind.title} maxlength="200" />
+				<span class="field-label">Name</span>
+				<input
+					class="field mt-1 w-full"
+					bind:value={form.name}
+					placeholder={kind.title}
+					maxlength="200"
+				/>
 			</label>
 			{#if kind.url}
 				<label>
-					<span class={label}>{kind.url.label}</span>
+					<span class="field-label">{kind.url.label}</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						type="url"
 						required
 						bind:value={form.url}
@@ -283,9 +303,9 @@
 			{/if}
 			{#if kind.target}
 				<label>
-					<span class={label}>{kind.target.label}</span>
+					<span class="field-label">{kind.target.label}</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						type={form.kind === 'email' ? 'email' : 'text'}
 						required
 						bind:value={form.target}
@@ -295,9 +315,9 @@
 			{/if}
 			{#if kind.token}
 				<label>
-					<span class={label}>{kind.token}</span>
+					<span class="field-label">{kind.token}</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						type="password"
 						autocomplete="off"
 						bind:value={token}
@@ -312,36 +332,73 @@
 					{/if}
 				</label>
 			{/if}
+			{#if form.kind === 'webhook'}
+				<label>
+					<span class="field-label">Use the secret to</span>
+					<select class="field mt-1 w-full" bind:value={form.target}>
+						<option value="">Send it as a bearer token</option>
+						<option value="hmac">Sign the body (HMAC-SHA256)</option>
+					</select>
+					<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+						{form.target === 'hmac'
+							? 'The signature is in the X-Rollcall-Signature header, so the receiver can check the message is from Rollcall. The secret itself is never sent.'
+							: 'Sent in the Authorization header.'}
+					</span>
+				</label>
+			{/if}
 		</div>
-		<fieldset class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-			<legend class="{label} mb-1">Tell me about</legend>
-			<label class="flex items-center gap-2">
-				<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.on_low_stock} />
-				Low stock
-			</label>
-			<label class="flex items-center gap-2">
-				<input
-					type="checkbox"
-					class="size-4 accent-orange-600"
-					bind:checked={form.on_print_pending}
-				/>
-				Prints needing a spool
-			</label>
-			<label class="flex items-center gap-2">
-				<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.on_drying_due} />
-				Drying due
-			</label>
-			<label class="flex items-center gap-2">
-				<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.enabled} />
-				On
-			</label>
+		<fieldset class="text-sm">
+			<legend class="field-label mb-1">Tell me about</legend>
+			<div class="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+				<label class="flex items-center gap-2">
+					<input
+						type="checkbox"
+						class="size-4 shrink-0 accent-orange-600"
+						bind:checked={form.on_low_stock}
+					/>
+					Low stock, and filaments to reorder
+				</label>
+				<label class="flex items-center gap-2">
+					<input
+						type="checkbox"
+						class="size-4 shrink-0 accent-orange-600"
+						bind:checked={form.on_print_pending}
+					/>
+					Prints that need a spool or grams
+				</label>
+				<label class="flex items-center gap-2">
+					<input
+						type="checkbox"
+						class="size-4 shrink-0 accent-orange-600"
+						bind:checked={form.on_drying_due}
+					/>
+					Drying due
+				</label>
+				{#each choices as c (c.key)}
+					<label class="flex items-start gap-2">
+						<input
+							type="checkbox"
+							class="mt-0.5 size-4 shrink-0 accent-orange-600"
+							checked={(form.events ?? []).includes(c.key)}
+							onchange={(e) =>
+								(form.events = toggleEvent(form.events ?? [], c.key, e.currentTarget.checked))}
+						/>
+						<span>
+							{c.label}
+							{#if c.hint}
+								<span class="block text-xs text-slate-500 dark:text-slate-400">{c.hint}</span>
+							{/if}
+						</span>
+					</label>
+				{/each}
+			</div>
 		</fieldset>
+		<label class="flex items-center gap-2 text-sm">
+			<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.enabled} />
+			On
+		</label>
 		<div class="flex gap-2">
-			<button
-				type="submit"
-				disabled={busy === 'form'}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy === 'form'} class="btn-primary">
 				{editing ? 'Save' : 'Add'}
 			</button>
 			<button
@@ -373,7 +430,7 @@
 							· {kindTitle(c.kind)}{c.enabled ? '' : ' · off'}
 						</span>
 					</p>
-					<p class="text-xs text-slate-500 dark:text-slate-400">About {events(c)}</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">About {eventSummary(c, isAdmin)}</p>
 					{#if c.last_error}
 						<p class="text-xs text-red-700 dark:text-red-400">Last try failed: {c.last_error}</p>
 					{:else if c.last_sent_at}

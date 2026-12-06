@@ -49,12 +49,7 @@
 			{selected ? '✓' : ''}
 		</span>
 	{/if}
-	<ColorSwatch
-		hex={spool.color_hex}
-		secondary={spool.color_hex_secondary}
-		label="{spool.color_name} swatch"
-		size="sm"
-	/>
+	<ColorSwatch of={spool} label="{spool.color_name} swatch" size="sm" />
 	<div class="min-w-0 flex-1">
 		<p class="flex items-center gap-2 truncate text-sm font-semibold">
 			<a

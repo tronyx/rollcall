@@ -1,9 +1,10 @@
 use crate::{
     db::{Db, Tx, insert_ignore, new_id, now, q, upsert},
     error::{AppError, AppResult},
+    materials,
     models::{
-        Brand, KnownSpool, Location, LocationShare, Material, NewLocation, NewLocations,
-        NewReusableSpool, ReusableSpool, ShareLocation,
+        Brand, KnownSpool, Location, LocationKind, LocationShare, Material, NewLocation,
+        NewLocations, NewReusableSpool, ReusableSpool, ShareLocation,
     },
 };
 use uuid::Uuid;
@@ -35,7 +36,9 @@ pub async fn upsert_brand(tx: &mut Tx, name: &str) -> AppResult<Uuid> {
 pub(crate) const MATERIAL_SELECT: &str = "SELECT id, code, display_name, family, \
     density_g_cm3, default_drying_temp_c, default_drying_time_min, is_abrasive, \
     default_nozzle_temp_min_c, default_nozzle_temp_max_c, default_bed_temp_min_c, \
-    default_bed_temp_max_c, dry_after_days FROM materials";
+    default_bed_temp_max_c, dry_after_days, \
+    (SELECT count(*) FROM filaments f WHERE f.material_id = materials.id) AS filament_count \
+    FROM materials";
 
 pub async fn list_materials(pool: &Db) -> AppResult<Vec<Material>> {
     Ok(pool
@@ -43,7 +46,185 @@ pub async fn list_materials(pool: &Db) -> AppResult<Vec<Material>> {
         .await?)
 }
 
-/// Changes a material's defaults (admins only, checked by the route).
+/// Every material's code, for reading a page or a file against the list.
+pub async fn material_codes(pool: &Db) -> AppResult<Vec<String>> {
+    Ok(pool
+        .column(q("SELECT code FROM materials ORDER BY family, code"))
+        .await?)
+}
+
+async fn get_material(pool: &Db, id: Uuid) -> AppResult<Material> {
+    pool.opt(q(format!("{MATERIAL_SELECT} WHERE id = $1")).bind(id))
+        .await?
+        .ok_or(AppError::NotFound("material"))
+}
+
+/// A material code as it is stored, or why it can't be one.
+fn material_code(input: &str) -> AppResult<String> {
+    materials::normalize_code(input).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "'{}' can't be a material code: use up to {} letters, digits, + and -, like PETG-CF",
+            input.trim(),
+            materials::MAX_CODE_LEN
+        ))
+    })
+}
+
+/// A family as it is stored: written like a code.
+fn material_family(input: &str) -> AppResult<String> {
+    materials::normalize_code(input).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "'{}' can't be a material family: use letters, digits, + and -, like PETG",
+            input.trim()
+        ))
+    })
+}
+
+/// A minimum temperature isn't above its maximum. The database checks the
+/// rest of a material's numbers.
+fn check_ranges(
+    nozzle: (Option<i16>, Option<i16>),
+    bed: (Option<i16>, Option<i16>),
+) -> AppResult<()> {
+    let ordered = |(min, max): (Option<i16>, Option<i16>)| min.zip(max).is_none_or(|(a, b)| a <= b);
+    if !ordered(nozzle) || !ordered(bed) {
+        return Err(AppError::BadRequest(
+            "a minimum temperature is above its maximum".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Adds a material (admins only, checked by the route). What `m` leaves
+/// out comes from its code, as for one added by being used.
+pub async fn create_material(pool: &Db, m: &crate::models::NewMaterial) -> AppResult<Material> {
+    let code = material_code(&m.code)?;
+    let family = m
+        .family
+        .as_deref()
+        .filter(|f| !f.trim().is_empty())
+        .map(material_family)
+        .transpose()?;
+    let name = m.display_name.as_deref().map(str::trim).unwrap_or_default();
+    if name.chars().count() > 200 {
+        return Err(AppError::BadRequest("the name is too long".into()));
+    }
+    check_ranges(
+        (m.default_nozzle_temp_min_c, m.default_nozzle_temp_max_c),
+        (m.default_bed_temp_min_c, m.default_bed_temp_max_c),
+    )?;
+    let mut tx = pool.begin().await?;
+    let taken: Option<Uuid> = tx
+        .scalar_opt(q("SELECT id FROM materials WHERE code = $1").bind(&code))
+        .await?;
+    if taken.is_some() {
+        return Err(AppError::Conflict(format!(
+            "There's already a material with the code {code}."
+        )));
+    }
+    let mut new = start_material(&mut tx, &code, family).await?;
+    if !name.is_empty() {
+        new.display_name = name.to_string();
+    }
+    // What was sent wins over what the code suggests.
+    new.density_g_cm3 = m.density_g_cm3.or(new.density_g_cm3);
+    new.is_abrasive = m.is_abrasive.unwrap_or(new.is_abrasive);
+    if m.default_drying_temp_c.is_some() || m.default_drying_time_min.is_some() {
+        new.default_drying_temp_c = m.default_drying_temp_c;
+        new.default_drying_time_min = m.default_drying_time_min;
+    }
+    if m.default_nozzle_temp_min_c.is_some() || m.default_nozzle_temp_max_c.is_some() {
+        new.default_nozzle_temp_min_c = m.default_nozzle_temp_min_c;
+        new.default_nozzle_temp_max_c = m.default_nozzle_temp_max_c;
+    }
+    if m.default_bed_temp_min_c.is_some() || m.default_bed_temp_max_c.is_some() {
+        new.default_bed_temp_min_c = m.default_bed_temp_min_c;
+        new.default_bed_temp_max_c = m.default_bed_temp_max_c;
+    }
+    new.dry_after_days = m.dry_after_days.or(new.dry_after_days);
+    insert_material(&mut tx, &new, false).await?;
+    tx.commit().await?;
+    get_material(pool, new.id).await
+}
+
+/// A new material for `code`, not saved yet: named after its code, in the
+/// family given or the one its code suggests, and with the defaults of the
+/// material that family is named after (a new PLA-WOOD starts from PLA's).
+async fn start_material(tx: &mut Tx, code: &str, family: Option<String>) -> AppResult<Material> {
+    let family = family.unwrap_or_else(|| materials::guess_family(code));
+    let like: Option<Material> = tx
+        .opt(q(format!("{MATERIAL_SELECT} WHERE code = $1")).bind(&family))
+        .await?;
+    let abrasive = materials::guess_abrasive(code);
+    Ok(match like {
+        Some(like) => Material {
+            id: new_id(),
+            code: code.to_string(),
+            display_name: code.to_string(),
+            family,
+            is_abrasive: abrasive || like.is_abrasive,
+            filament_count: 0,
+            ..like
+        },
+        None => Material {
+            id: new_id(),
+            code: code.to_string(),
+            display_name: code.to_string(),
+            density_g_cm3: materials::typical_density(&family),
+            family,
+            default_drying_temp_c: None,
+            default_drying_time_min: None,
+            is_abrasive: abrasive,
+            default_nozzle_temp_min_c: None,
+            default_nozzle_temp_max_c: None,
+            default_bed_temp_min_c: None,
+            default_bed_temp_max_c: None,
+            dry_after_days: None,
+            filament_count: 0,
+        },
+    })
+}
+
+/// Saves a new material. With `or_keep`, another request having just added
+/// the same code is fine.
+async fn insert_material(tx: &mut Tx, m: &Material, or_keep: bool) -> AppResult<()> {
+    let insert = "INSERT INTO materials (id, code, display_name, family, density_g_cm3, \
+         default_drying_temp_c, default_drying_time_min, is_abrasive, \
+         default_nozzle_temp_min_c, default_nozzle_temp_max_c, default_bed_temp_min_c, \
+         default_bed_temp_max_c, dry_after_days, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)";
+    // "Or keep" is for a material made on first use, where someone else may
+    // have just made the same one. A material an admin types in is a plain
+    // insert: MySQL and MariaDB turn a failed CHECK into a warning under
+    // INSERT IGNORE and skip the row, so a bad value would look like success.
+    let sql = if or_keep {
+        insert_ignore(tx.backend(), insert)
+    } else {
+        insert.to_string()
+    };
+    tx.run(
+        q(sql)
+            .bind(m.id)
+            .bind(&m.code)
+            .bind(&m.display_name)
+            .bind(&m.family)
+            .bind(m.density_g_cm3)
+            .bind(m.default_drying_temp_c)
+            .bind(m.default_drying_time_min)
+            .bind(m.is_abrasive)
+            .bind(m.default_nozzle_temp_min_c)
+            .bind(m.default_nozzle_temp_max_c)
+            .bind(m.default_bed_temp_min_c)
+            .bind(m.default_bed_temp_max_c)
+            .bind(m.dry_after_days)
+            .bind(now()),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Changes a material's name and defaults, and its code or family when
+/// they're sent (admins only, checked by the route).
 pub async fn update_material(
     pool: &Db,
     id: Uuid,
@@ -53,13 +234,33 @@ pub async fn update_material(
     if name.is_empty() {
         return Err(AppError::BadRequest("the name can't be empty".into()));
     }
-    let range = |min: Option<i16>, max: Option<i16>| min.zip(max).is_none_or(|(a, b)| a <= b);
-    if !range(d.default_nozzle_temp_min_c, d.default_nozzle_temp_max_c)
-        || !range(d.default_bed_temp_min_c, d.default_bed_temp_max_c)
-    {
-        return Err(AppError::BadRequest(
-            "a minimum temperature is above its maximum".into(),
-        ));
+    if name.chars().count() > 200 {
+        return Err(AppError::BadRequest("the name is too long".into()));
+    }
+    check_ranges(
+        (d.default_nozzle_temp_min_c, d.default_nozzle_temp_max_c),
+        (d.default_bed_temp_min_c, d.default_bed_temp_max_c),
+    )?;
+    let current = get_material(pool, id).await?;
+    let code = match d.code.as_deref() {
+        Some(code) => material_code(code)?,
+        None => current.code,
+    };
+    let family = match d.family.as_deref() {
+        Some(family) => material_family(family)?,
+        None => current.family,
+    };
+    let taken: Option<Uuid> = pool
+        .scalar_opt(
+            q("SELECT id FROM materials WHERE code = $1 AND id <> $2")
+                .bind(&code)
+                .bind(id),
+        )
+        .await?;
+    if taken.is_some() {
+        return Err(AppError::Conflict(format!(
+            "There's already a material with the code {code}."
+        )));
     }
     let n = pool
         .run(
@@ -68,7 +269,7 @@ pub async fn update_material(
             default_drying_temp_c = $4, default_drying_time_min = $5, is_abrasive = $6,
             default_nozzle_temp_min_c = $7, default_nozzle_temp_max_c = $8,
             default_bed_temp_min_c = $9, default_bed_temp_max_c = $10,
-            dry_after_days = $11, updated_at = $12
+            dry_after_days = $11, updated_at = $12, code = $13, family = $14
         WHERE id = $1
         "#)
             .bind(id)
@@ -82,21 +283,60 @@ pub async fn update_material(
             .bind(d.default_bed_temp_min_c)
             .bind(d.default_bed_temp_max_c)
             .bind(d.dry_after_days)
-            .bind(now()),
+            .bind(now())
+            .bind(&code)
+            .bind(&family),
         )
         .await?;
     if n == 0 {
         return Err(AppError::NotFound("material"));
     }
-    pool.opt(q(format!("{MATERIAL_SELECT} WHERE id = $1")).bind(id))
-        .await?
-        .ok_or(AppError::NotFound("material"))
+    get_material(pool, id).await
 }
 
+/// Removes a material no filament is of (admins only, checked by the
+/// route). One in use stays: its filaments, in any account, need it.
+pub async fn delete_material(pool: &Db, id: Uuid) -> AppResult<()> {
+    let m = get_material(pool, id).await?;
+    let in_use = |count: i64| {
+        AppError::Conflict(format!(
+            "{} can't be removed: {count} {} of it. Change {} to another material first.",
+            m.code,
+            if count == 1 {
+                "filament is"
+            } else {
+                "filaments are"
+            },
+            if count == 1 { "it" } else { "them" },
+        ))
+    };
+    if m.filament_count > 0 {
+        return Err(in_use(m.filament_count));
+    }
+    // A filament added since the count is caught by the foreign key.
+    match pool
+        .run(q("DELETE FROM materials WHERE id = $1").bind(id))
+        .await
+    {
+        Ok(0) => Err(AppError::NotFound("material")),
+        Ok(_) => Ok(()),
+        Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => Err(in_use(1)),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The material with this code, added if the list doesn't have it: anyone
+/// adds a material by using it, as with brands. A new one starts from what
+/// its code says ([`start_material`]); an admin can change it afterwards.
 pub async fn material_id_by_code(tx: &mut Tx, code: &str) -> AppResult<Uuid> {
-    tx.scalar_opt(q("SELECT id FROM materials WHERE code = upper($1)").bind(code.trim()))
-        .await?
-        .ok_or_else(|| AppError::BadRequest(format!("unknown material code '{code}'")))
+    let code = material_code(code)?;
+    let find = || q("SELECT id FROM materials WHERE code = $1").bind(&code);
+    if let Some(id) = tx.scalar_opt(find()).await? {
+        return Ok(id);
+    }
+    let new = start_material(tx, &code, None).await?;
+    insert_material(tx, &new, true).await?;
+    Ok(tx.scalar(find()).await?)
 }
 
 /// Your locations, then the ones shared with you.
@@ -243,24 +483,49 @@ pub async fn create_location(pool: &Db, me: Uuid, input: NewLocation) -> AppResu
     }
     let id = new_id();
     pool.run(
-        q(r#"
-        INSERT INTO locations
-            (id, owner_id, name, kind, description, sort_order, created_at, updated_at,
-             parent_id, capacity)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
-        "#)
-        .bind(id)
-        .bind(me)
-        .bind(name)
-        .bind(input.kind)
-        .bind(input.description)
-        .bind(input.sort_order)
-        .bind(now())
-        .bind(input.parent_id)
-        .bind(input.capacity),
+        insert_location(id, me, name, input.kind)
+            .bind(input.description)
+            .bind(input.sort_order)
+            .bind(input.parent_id)
+            .bind(input.capacity),
     )
     .await?;
     get_location(pool, me, id).await
+}
+
+/// The start of the statement that adds a location: bind its description,
+/// sort order, parent and capacity next.
+fn insert_location(id: Uuid, me: Uuid, name: &str, kind: LocationKind) -> crate::db::Query {
+    q(r#"
+        INSERT INTO locations
+            (id, owner_id, name, kind, created_at, updated_at, description, sort_order,
+             parent_id, capacity)
+        VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9)
+        "#)
+    .bind(id)
+    .bind(me)
+    .bind(name)
+    .bind(kind)
+    .bind(now())
+}
+
+/// Adds a plain location of yours by name inside the caller's transaction
+/// (an import names ones you don't have yet), and returns its id.
+pub(crate) async fn create_location_in(tx: &mut Tx, me: Uuid, name: &str) -> AppResult<Uuid> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("name is required".into()));
+    }
+    let id = new_id();
+    tx.run(
+        insert_location(id, me, name, LocationKind::Other)
+            .bind(None::<String>)
+            .bind(0i32)
+            .bind(None::<Uuid>)
+            .bind(None::<i32>),
+    )
+    .await?;
+    Ok(id)
 }
 
 /// The most locations one batch adds.
@@ -347,11 +612,13 @@ pub async fn create_locations(
         ));
     }
     tx.commit().await?;
-    let mut out = Vec::with_capacity(ids.len());
-    for id in ids {
-        out.push(get_location(pool, me, id).await?);
-    }
-    Ok(out)
+    // One read for all of them, in the order they were added.
+    let mut made: std::collections::HashMap<Uuid, Location> = list_locations(pool, me)
+        .await?
+        .into_iter()
+        .map(|l| (l.id, l))
+        .collect();
+    Ok(ids.iter().filter_map(|id| made.remove(id)).collect())
 }
 
 pub async fn delete_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
@@ -492,6 +759,80 @@ pub async fn unshare(pool: &Db, me: Uuid, id: Uuid, user: Uuid) -> AppResult<()>
                                    WHERE l.id = $1 AND l.owner_id = $3))
         "#)
             .bind(id)
+            .bind(user)
+            .bind(me),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("share"));
+    }
+    Ok(())
+}
+
+/// Shares every location you own with an account at once, or changes its
+/// access to all of them: how a view-only account gets to see a whole
+/// inventory. Locations you add later aren't shared by this, and spools
+/// with no location stay yours alone. Returns how many locations it covers.
+pub async fn share_all(
+    pool: &Db,
+    me: Uuid,
+    input: crate::models::ShareAllLocations,
+) -> AppResult<crate::models::SharedAll> {
+    let username = input.username.trim();
+    let user: Uuid = pool
+        .scalar_opt(q("SELECT id FROM users WHERE lower(username) = lower($1)").bind(username))
+        .await?
+        .ok_or_else(|| AppError::BadRequest(format!("There's no account called {username}.")))?;
+    if user == me {
+        return Err(AppError::BadRequest("That's your own account.".into()));
+    }
+    let access = input.access.unwrap_or(crate::models::ShareAccess::View);
+    let mut tx = pool.begin().await?;
+    let mine: Vec<Uuid> = tx
+        .column(q("SELECT id FROM locations WHERE owner_id = $1").bind(me))
+        .await?;
+    if mine.is_empty() {
+        return Err(AppError::BadRequest(
+            "You have no locations to share yet. Add one, and put your spools in it.".into(),
+        ));
+    }
+    let sql = upsert(
+        tx.backend(),
+        "INSERT INTO location_shares (location_id, user_id, access, created_at) \
+         VALUES ($1, $2, $3, $4)",
+        "location_id, user_id",
+        &["access"],
+    );
+    let at = now();
+    for id in &mine {
+        tx.run(q(sql.clone()).bind(*id).bind(user).bind(access).bind(at))
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(crate::models::SharedAll {
+        locations: mine.len() as i64,
+    })
+}
+
+/// Stops sharing every location you own with an account, named by its id
+/// or its username.
+pub async fn unshare_all(pool: &Db, me: Uuid, user: &str) -> AppResult<()> {
+    let user: Uuid = match user.parse() {
+        Ok(id) => id,
+        Err(_) => pool
+            .scalar_opt(
+                q("SELECT id FROM users WHERE lower(username) = lower($1)").bind(user.trim()),
+            )
+            .await?
+            .ok_or(AppError::NotFound("share"))?,
+    };
+    let n = pool
+        .run(
+            q(r#"
+        DELETE FROM location_shares
+        WHERE user_id = $1
+          AND location_id IN (SELECT l.id FROM locations l WHERE l.owner_id = $2)
+        "#)
             .bind(user)
             .bind(me),
         )

@@ -3,6 +3,8 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Material } from '#lib/api/types.ts';
 	import { untrack } from 'svelte';
+	import FilamentLookFields from './FilamentLookFields.svelte';
+	import MaterialPicker from './MaterialPicker.svelte';
 
 	let {
 		filament,
@@ -42,8 +44,9 @@
 				material_code: form.material_code,
 				product_name: blank(form.product_name),
 				color_name: form.color_name,
-				color_hex: blank(form.color_hex),
-				color_hex_secondary: blank(form.color_hex_secondary),
+				color_hexes: form.color_hexes,
+				multi_color: form.color_hexes.length > 1 ? form.multi_color : null,
+				finish: form.finish,
 				diameter_mm: Number(form.diameter_mm),
 				nominal_weight_g: num(form.nominal_weight_g),
 				typical_tare_g: num(form.typical_tare_g),
@@ -68,10 +71,6 @@
 			saving = false;
 		}
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 {#snippet pair(
@@ -81,7 +80,7 @@
 	maxKey: 'nozzle_temp_max_c' | 'bed_temp_max_c' | 'print_speed_max_mm_s'
 )}
 	<fieldset class="col-span-2 sm:col-span-1">
-		<legend class={label}>{title} ({unit})</legend>
+		<legend class="field-label">{title} ({unit})</legend>
 		<div class="flex items-center gap-2">
 			<input
 				type="number"
@@ -89,7 +88,7 @@
 				placeholder="min"
 				aria-label="{title} minimum ({unit})"
 				bind:value={form[minKey]}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 			<span class="mt-1 text-slate-500 dark:text-slate-400" aria-hidden="true">–</span>
 			<input
@@ -98,7 +97,7 @@
 				placeholder="max"
 				aria-label="{title} maximum ({unit})"
 				bind:value={form[maxKey]}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 		</div>
 	</fieldset>
@@ -111,45 +110,31 @@
 		</Notice>
 	{/if}
 	<label>
-		<span class={label}>Brand *</span>
-		<input type="text" bind:value={form.brand_name} class={input} required />
+		<span class="field-label">Brand *</span>
+		<input type="text" bind:value={form.brand_name} class="field mt-1 w-full" required />
 	</label>
 	<label>
-		<span class={label}>Material *</span>
-		<select bind:value={form.material_code} class={input}>
-			{#each materials as m (m.id)}<option value={m.code}>{m.code}</option>{/each}
-		</select>
+		<span class="field-label">Material *</span>
+		<MaterialPicker bind:value={form.material_code} {materials} />
 	</label>
 	<label class="col-span-2 sm:col-span-1">
-		<span class={label}>Product line</span>
-		<input type="text" bind:value={form.product_name} class={input} />
+		<span class="field-label">Product line</span>
+		<input type="text" bind:value={form.product_name} class="field mt-1 w-full" />
 	</label>
 	<label class="col-span-2 sm:col-span-1">
-		<span class={label}>Color *</span>
-		<input type="text" bind:value={form.color_name} class={input} required />
+		<span class="field-label">Color *</span>
+		<input type="text" bind:value={form.color_name} class="field mt-1 w-full" required />
 	</label>
+	<FilamentLookFields
+		bind:colors={form.color_hexes}
+		bind:multi={form.multi_color}
+		bind:finish={form.finish}
+		name={form.color_name}
+		td={form.td_value}
+	/>
 	<label>
-		<span class={label}>Swatch</span>
-		<div class="flex items-center gap-2">
-			<input
-				type="color"
-				value={form.color_hex ?? '#888888'}
-				oninput={(e) => (form.color_hex = e.currentTarget.value.toUpperCase())}
-				class="mt-1 h-11 w-12 shrink-0 rounded border-0 bg-transparent"
-				aria-label="Pick swatch color"
-			/>
-			<input
-				type="text"
-				bind:value={form.color_hex}
-				placeholder="#RRGGBB"
-				aria-label="Swatch color as a hex code"
-				class="{input} font-mono"
-			/>
-		</div>
-	</label>
-	<label>
-		<span class={label}>Diameter</span>
-		<select bind:value={form.diameter_mm} class={input}>
+		<span class="field-label">Diameter</span>
+		<select bind:value={form.diameter_mm} class="field mt-1 w-full">
 			<option value={1.75}>1.75 mm</option>
 			<option value={2.85}>2.85 mm</option>
 			<option value={3}>3.00 mm</option>
@@ -159,7 +144,7 @@
 	{@render pair('Bed', '°C', 'bed_temp_min_c', 'bed_temp_max_c')}
 	{@render pair('Speed', 'mm/s', 'print_speed_min_mm_s', 'print_speed_max_mm_s')}
 	<fieldset class="col-span-2 sm:col-span-1">
-		<legend class={label}>Drying (°C, minutes)</legend>
+		<legend class="field-label">Drying (°C, minutes)</legend>
 		<div class="flex items-center gap-2">
 			<input
 				type="number"
@@ -167,7 +152,7 @@
 				placeholder="°C"
 				aria-label="Drying temperature (°C)"
 				bind:value={form.drying_temp_c}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 			<input
 				type="number"
@@ -175,12 +160,12 @@
 				placeholder="min"
 				aria-label="Drying time (minutes)"
 				bind:value={form.drying_time_min}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 		</div>
 	</fieldset>
 	<label>
-		<span class={label}>TD value (HueForge)</span>
+		<span class="field-label">TD value (HueForge)</span>
 		<input
 			type="number"
 			inputmode="decimal"
@@ -188,13 +173,13 @@
 			min="0.1"
 			max="100"
 			bind:value={form.td_value}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	<label>
-		<span class={label}>Abrasive</span>
+		<span class="field-label">Abrasive</span>
 		<select
-			class={input}
+			class="field mt-1 w-full"
 			value={form.is_abrasive == null ? '' : String(form.is_abrasive)}
 			onchange={(e) => {
 				const v = e.currentTarget.value;
@@ -207,19 +192,19 @@
 		</select>
 	</label>
 	<label>
-		<span class={label}>Density (g/cm³)</span>
+		<span class="field-label">Density (g/cm³)</span>
 		<input
 			type="number"
 			inputmode="decimal"
 			step="0.01"
 			min="0.01"
 			bind:value={form.density_g_cm3}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	<label class="col-span-2">
-		<span class={label}>Product page</span>
-		<input type="url" bind:value={form.source_url} class={input} />
+		<span class="field-label">Product page</span>
+		<input type="url" bind:value={form.source_url} class="field mt-1 w-full" />
 	</label>
 	{#if error}<p class="col-span-2 text-sm text-red-600 dark:text-red-400" role="alert">
 			{error}
@@ -232,11 +217,7 @@
 		>
 			Cancel
 		</button>
-		<button
-			type="submit"
-			disabled={saving}
-			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-		>
+		<button type="submit" disabled={saving} class="btn-primary">
 			{saving ? 'Saving…' : 'Save'}
 		</button>
 	</div>

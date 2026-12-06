@@ -1,12 +1,14 @@
 <script lang="ts">
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { NewPrinter, Printer } from '#lib/api/types.ts';
+	import type { NewPrinter, Printer, ToolNozzle } from '#lib/api/types.ts';
 
 	let {
 		printers = $bindable(),
 		selected = $bindable(''),
 		itemCounts = {},
+		fitted = {},
 		linked = {},
 		onchange
 	}: {
@@ -15,6 +17,8 @@
 		selected?: string;
 		/** Equipment and accessories per printer id. */
 		itemCounts?: Record<string, number>;
+		/** What is on each printer now (nozzle, plate), by printer id. */
+		fitted?: Record<string, string[]>;
 		/** Connected printers' link state, by printer id. */
 		linked?: Record<string, string>;
 		/** After a printer is renamed or deleted, so items can show the change. */
@@ -32,6 +36,8 @@
 	});
 	let editingId = $state<string | null>(null);
 	let form = $state<NewPrinter>(empty());
+	/** The nozzles of the tools after the first, while editing. */
+	let nozzles = $state<ToolNozzle[]>([]);
 	let confirmId = $state<string | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -39,12 +45,14 @@
 	function startAdd() {
 		form = empty();
 		form.is_default = printers.length === 0;
+		nozzles = [];
 		editingId = 'new';
 		error = null;
 	}
 
 	function startEdit(p: Printer) {
 		form = { ...p, model: p.model ?? '', notes: p.notes ?? '' };
+		nozzles = (p.extra_nozzles ?? []).map((n) => ({ ...n }));
 		editingId = p.id;
 		error = null;
 	}
@@ -61,7 +69,10 @@
 			is_default: form.is_default,
 			notes: form.notes?.trim() || null,
 			hardened_nozzle: form.hardened_nozzle,
-			power_w: Number(form.power_w) > 0 ? Math.round(Number(form.power_w)) : null
+			power_w: Number(form.power_w) > 0 ? Math.round(Number(form.power_w)) : null,
+			extra_nozzles: nozzles
+				.map((n) => ({ tool: n.tool, diameter_mm: Number(n.diameter_mm) }))
+				.filter((n) => n.diameter_mm > 0)
 		};
 		try {
 			const added = editingId === 'new' ? await api.createPrinter(body) : null;
@@ -100,40 +111,47 @@
 		}
 	}
 
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
+	/** "0.4", or "0.4 + 0.6" on a printer with a nozzle for each tool. */
+	const nozzlesOf = (p: Printer) =>
+		[p.nozzle_diameter_mm, ...(p.extra_nozzles ?? []).map((n) => n.diameter_mm)].join(' + ');
 </script>
 
 {#snippet editor()}
 	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
 		<label>
-			<span class={label}>Name *</span>
-			<input type="text" bind:value={form.name} placeholder="X1C" class="{input} mt-1" required />
+			<span class="field-label">Name *</span>
+			<input
+				type="text"
+				bind:value={form.name}
+				placeholder="X1C"
+				class="field w-full mt-1"
+				required
+			/>
 		</label>
 		<label>
-			<span class={label}>Model</span>
+			<span class="field-label">Model</span>
 			<input
 				type="text"
 				bind:value={form.model}
 				placeholder="Bambu Lab X1 Carbon"
-				class="{input} mt-1"
+				class="field w-full mt-1"
 			/>
 		</label>
 		<label>
-			<span class={label}>Nozzle (mm)</span>
+			<span class="field-label">
+				{nozzles.length > 0 ? 'Nozzle of tool T0 (mm)' : 'Nozzle (mm)'}
+			</span>
 			<input
 				type="number"
 				inputmode="decimal"
 				step="0.05"
 				min="0.1"
 				bind:value={form.nozzle_diameter_mm}
-				class="{input} mt-1"
+				class="field w-full mt-1"
 			/>
 		</label>
 		<label>
-			<span class={label}>Power while printing (W)</span>
+			<span class="field-label">Power while printing (W)</span>
 			<input
 				type="number"
 				inputmode="numeric"
@@ -141,20 +159,21 @@
 				min="1"
 				bind:value={form.power_w}
 				placeholder="Bambu X1C: about 200"
-				class="{input} mt-1"
+				class="field w-full mt-1"
 			/>
 		</label>
 		<label class="mt-6 flex items-center gap-2 text-sm">
 			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-orange-600" />
 			Default printer
 		</label>
+		<ToolNozzles bind:nozzles />
 		<label class="col-span-2 flex items-center gap-2 text-sm">
 			<input type="checkbox" bind:checked={form.hardened_nozzle} class="size-4 accent-orange-600" />
 			Hardened nozzle (fit for abrasive filament like CF or GF)
 		</label>
 		<label class="col-span-2">
-			<span class={label}>Notes</span>
-			<input type="text" bind:value={form.notes} class="{input} mt-1" />
+			<span class="field-label">Notes</span>
+			<input type="text" bind:value={form.notes} class="field w-full mt-1" />
 		</label>
 		<div class="col-span-2 flex justify-end gap-2">
 			<button
@@ -164,11 +183,7 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={busy}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy} class="btn-primary">
 				{editingId === 'new' ? 'Add' : 'Save'}
 			</button>
 		</div>
@@ -250,11 +265,18 @@
 							{/if}
 						</p>
 						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
-							{p.model ? `${p.model} · ` : ''}{p.nozzle_diameter_mm} mm{p.hardened_nozzle
+							{p.model ? `${p.model} · ` : ''}{nozzlesOf(p)} mm{p.hardened_nozzle
 								? ' hardened'
-								: ''} nozzle{p.power_w ? ` · ${p.power_w} W` : ''} · {itemCounts[p.id] ?? 0}
+								: ''}
+							{p.extra_nozzles?.length ? 'nozzles' : 'nozzle'}{p.power_w ? ` · ${p.power_w} W` : ''} ·
+							{itemCounts[p.id] ?? 0}
 							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
 						</p>
+						{#if fitted[p.id]?.length}
+							<p class="text-xs text-slate-600 dark:text-slate-300">
+								On it now: {fitted[p.id].join(', ')}
+							</p>
+						{/if}
 					</button>
 					{#if confirmId === p.id}
 						<ConfirmInline
@@ -266,7 +288,8 @@
 					{:else}
 						<button
 							type="button"
-							class="{link} rounded px-2 py-2"
+							data-write
+							class="link-action rounded px-2 py-2"
 							aria-label="Edit {p.name}"
 							onclick={() => startEdit(p)}
 						>
@@ -274,6 +297,7 @@
 						</button>
 						<button
 							type="button"
+							data-write
 							class="rounded px-2 py-2 text-sm text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
 							aria-label="Delete {p.name}"
 							onclick={() => (confirmId = p.id)}

@@ -5,9 +5,18 @@
 //! from the printer over FTPS (port 990).
 
 use super::{Live, Tray, ftps::Ftps, mqtt, threemf, tls};
-use crate::gcode::SlicedPrint;
+use crate::{
+    gcode::SlicedPrint,
+    models::{AmsUnit, Fault},
+    net::Reach,
+};
+use rust_decimal::Decimal;
 use serde_json::Value;
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 pub const MQTT_PORT: u16 = 8883;
 pub const FTPS_PORT: u16 = 990;
@@ -55,7 +64,42 @@ pub struct Tracker {
     current: Option<String>,
     ended: Option<String>,
     best_percent: u8,
+    /// The AMS units and the air in them.
+    pub ams: Vec<AmsUnit>,
+    /// The spool weight each tray's `remain` percent is of, in grams.
+    weights: BTreeMap<i16, u32>,
+    /// A humidity reading that jumped, waiting for the next to agree.
+    doubted: BTreeMap<i16, u8>,
+    /// The printer's error code for the print, 0 for none.
+    print_error: i64,
+    /// The printer's health messages, as (attr, code).
+    hms: Vec<(i64, i64)>,
 }
+
+/// How much of each tray's spool was left, and what the spool weighs, when
+/// a print started: kept so the percent used over the print can be turned
+/// into grams when the print's file can't be read.
+pub type Remains = BTreeMap<i16, Remain>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Remain {
+    /// Percent of the spool left.
+    pub pct: u8,
+    /// The spool's filament when full, in grams.
+    pub weight_g: u32,
+}
+
+/// The print error a printer reports when its print was cancelled by hand,
+/// which isn't a fault.
+const CANCELLED: i64 = 0x0300_400C;
+/// Health messages that report routine progress, not a problem.
+const HMS_STATUS: &[&str] = &[
+    // Inspecting the first layer.
+    "HMS_0C00_0300_0003_000B",
+];
+/// A humidity reading this far from the last is held back until the next
+/// one agrees: the AMS now and then reports one wildly wrong sample.
+const HUMIDITY_JUMP: u8 = 5;
 
 fn text(v: &Value) -> Option<String> {
     match v {
@@ -85,13 +129,42 @@ fn tray_color(v: &Value) -> Option<String> {
         .then(|| format!("#{}", hex[..6].to_ascii_uppercase()))
 }
 
-/// What a person calls the slot: "AMS 1 slot 2", "AMS HT 1", "External spool".
-pub fn slot_label(slot: i16) -> String {
+/// The AMS unit a slot is in and its place there, both from 0: slot
+/// `unit * 4 + position` for the AMS units, and the unit's own number (128
+/// and up) for an AMS HT, which holds one spool. None for an external spool.
+pub fn unit_of(slot: i16) -> Option<(i16, i16)> {
     match slot {
-        0..=127 => format!("AMS {} slot {}", slot / 4 + 1, slot % 4 + 1),
-        128..=253 => format!("AMS HT {}", slot - 127),
-        254 => "External spool".into(),
-        _ => format!("External spool {}", slot - 253),
+        0..=127 => Some((slot / 4, slot % 4)),
+        128..=253 => Some((slot, 0)),
+        _ => None,
+    }
+}
+
+/// The slot of a tray in an AMS unit, the other way round from [`unit_of`].
+pub fn slot_of(unit: i16, position: i16) -> i16 {
+    if unit >= 128 {
+        unit
+    } else {
+        unit * 4 + position
+    }
+}
+
+/// What a person calls an AMS unit: "AMS 2", "AMS HT 1".
+pub fn unit_label(unit: i16) -> String {
+    if unit >= 128 {
+        format!("AMS HT {}", unit - 127)
+    } else {
+        format!("AMS {}", unit + 1)
+    }
+}
+
+/// What a person calls the slot: "AMS 1 · slot 2", "AMS HT 1", "External spool".
+pub fn slot_label(slot: i16) -> String {
+    match (unit_of(slot), slot) {
+        (Some((unit, _)), 128..) => unit_label(unit),
+        (Some((unit, position)), _) => format!("{} · slot {}", unit_label(unit), position + 1),
+        (None, 254) => "External spool".into(),
+        (None, _) => format!("External spool {}", slot - 253),
     }
 }
 
@@ -99,14 +172,92 @@ fn tray(slot: i16, t: &Value) -> Option<Tray> {
     let filament_type = t.get("tray_type").and_then(text);
     // An empty slot has no type.
     filament_type.as_ref()?;
+    let (unit, position) = unit_of(slot).unzip();
     Some(Tray {
         slot,
         label: slot_label(slot),
+        unit,
+        position,
+        // -1 when the AMS doesn't know.
+        remain_pct: t
+            .get("remain")
+            .and_then(int)
+            .filter(|r| (0..=100).contains(r))
+            .map(|r| r as u8),
         filament_type,
         color_hex: t.get("tray_color").and_then(tray_color),
         name: t.get("tray_sub_brands").and_then(text),
         tag: tray_tag(t),
     })
+}
+
+/// The health message's code as Bambu Lab writes it, and what is known
+/// about it: `attr` says which part, `code` how bad and what.
+fn hms_fault(attr: i64, code: i64) -> Option<Fault> {
+    let name = format!(
+        "HMS_{:04X}_{:04X}_{:04X}_{:04X}",
+        (attr >> 16) & 0xFFFF,
+        attr & 0xFFFF,
+        (code >> 16) & 0xFFFF,
+        code & 0xFFFF
+    );
+    let severity = match (code >> 16) & 0xFFFF {
+        1 => "fatal",
+        2 => "serious",
+        3 => "common",
+        // Level 4 is information, and anything else isn't a level.
+        _ => return None,
+    };
+    if HMS_STATUS.contains(&name.as_str()) {
+        return None;
+    }
+    let part = match (attr >> 24) & 0xFF {
+        0x03 => "motion controller",
+        0x05 => "mainboard",
+        0x07 => "AMS",
+        0x08 => "toolhead",
+        0x0C => "camera",
+        _ => "printer",
+    };
+    Some(Fault {
+        text: format!(
+            "The printer reports a {severity} problem with its {part} ({name}). Its screen, \
+             Bambu Studio or Bambu Handy says what to do."
+        ),
+        code: name,
+    })
+}
+
+/// The print error's code as Bambu Lab writes it, like `0700_8006`.
+fn print_fault(error: i64) -> Option<Fault> {
+    if error <= 0 || error == CANCELLED {
+        return None;
+    }
+    let code = format!("{:04X}_{:04X}", (error >> 16) & 0xFFFF, error & 0xFFFF);
+    Some(Fault {
+        text: format!(
+            "The printer stopped with error {code}. Its screen, Bambu Studio or Bambu Handy \
+             says what to do."
+        ),
+        code,
+    })
+}
+
+/// The weight of filament on a full spool, which the tray's `remain`
+/// percent is of: 1000 for most Bambu Lab spools.
+fn tray_weight(t: &Value) -> Option<u32> {
+    t.get("tray_weight")
+        .and_then(int)
+        .filter(|w| (1..=20_000).contains(w))
+        .map(|w| w as u32)
+}
+
+fn decimal(v: &Value) -> Option<Decimal> {
+    match v {
+        Value::Number(n) => n.to_string().parse().ok(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
 }
 
 /// A Bambu Lab spool's RFID: its tray UUID, which both tags on the spool
@@ -156,6 +307,15 @@ impl Tracker {
         if let Some(m) = p.get("mapping").and_then(Value::as_array) {
             self.mapping = m.iter().filter_map(int).map(|v| v as i16).collect();
         }
+        if let Some(e) = p.get("print_error").and_then(int) {
+            self.print_error = e;
+        }
+        if let Some(list) = p.get("hms").and_then(Value::as_array) {
+            self.hms = list
+                .iter()
+                .filter_map(|h| Some((h.get("attr").and_then(int)?, h.get("code").and_then(int)?)))
+                .collect();
+        }
         if let Some(ams) = p.get("ams") {
             if let Some(units) = ams.get("ams").and_then(Value::as_array) {
                 let mut trays: Vec<Tray> = self
@@ -164,10 +324,19 @@ impl Tracker {
                     .filter(|t| t.slot >= 254)
                     .cloned()
                     .collect();
+                self.weights.retain(|slot, _| *slot >= 254);
                 for unit in units {
                     let Some(id) = unit.get("id").and_then(int) else {
                         continue;
                     };
+                    if (0..254).contains(&id) {
+                        self.air(
+                            id as i16,
+                            unit.get("humidity_raw").and_then(int),
+                            unit.get("humidity").and_then(int),
+                            unit.get("temp").and_then(decimal),
+                        );
+                    }
                     for t in unit
                         .get("tray")
                         .and_then(Value::as_array)
@@ -179,11 +348,20 @@ impl Tracker {
                         };
                         let slot = if id >= 128 { id } else { id * 4 + tid };
                         if let Some(tr) = tray(slot as i16, t) {
+                            if let Some(w) = tray_weight(t) {
+                                self.weights.insert(tr.slot, w);
+                            }
                             trays.push(tr);
                         }
                     }
                 }
                 self.trays = trays;
+                // A unit that's gone takes its air with it.
+                let ids: Vec<i64> = units
+                    .iter()
+                    .filter_map(|u| u.get("id").and_then(int))
+                    .collect();
+                self.ams.retain(|a| ids.contains(&i64::from(a.unit)));
             }
             if let Some(now) = ams.get("tray_now").and_then(int) {
                 self.tray_now = Some(now as i16);
@@ -196,9 +374,13 @@ impl Tracker {
         }
         if !external.is_empty() {
             self.trays.retain(|t| t.slot < 254);
+            self.weights.retain(|slot, _| *slot < 254);
             for (i, t) in external.into_iter().enumerate() {
                 let slot = t.get("id").and_then(int).unwrap_or(254 + i as i64) as i16;
                 if let Some(tr) = tray(slot, t) {
+                    if let Some(w) = tray_weight(t) {
+                        self.weights.insert(tr.slot, w);
+                    }
                     self.trays.push(tr);
                 }
             }
@@ -206,9 +388,142 @@ impl Tracker {
         self.trays.sort_by_key(|t| t.slot);
     }
 
+    /// Takes in what an AMS unit says about its air. Fields it leaves out
+    /// keep their last value.
+    fn air(&mut self, unit: i16, pct: Option<i64>, index: Option<i64>, temp: Option<Decimal>) {
+        let at = match self.ams.iter().position(|a| a.unit == unit) {
+            Some(i) => i,
+            None => {
+                self.ams.push(AmsUnit {
+                    unit,
+                    label: unit_label(unit),
+                    humidity_pct: None,
+                    humidity_level: None,
+                    temperature_c: None,
+                });
+                self.ams.sort_by_key(|a| a.unit);
+                self.ams.iter().position(|a| a.unit == unit).unwrap_or(0)
+            }
+        };
+        let a = &mut self.ams[at];
+        if let Some(pct) = pct.filter(|p| (1..=100).contains(p)).map(|p| p as u8) {
+            let jumped = a
+                .humidity_pct
+                .is_some_and(|last| last.abs_diff(pct) > HUMIDITY_JUMP);
+            let confirmed = self
+                .doubted
+                .get(&unit)
+                .is_some_and(|d| d.abs_diff(pct) <= HUMIDITY_JUMP);
+            if jumped && !confirmed {
+                self.doubted.insert(unit, pct);
+            } else {
+                self.doubted.remove(&unit);
+                a.humidity_pct = Some(pct);
+            }
+        }
+        // The printer counts 5 as dry and 1 as wet; Bambu Studio and Bambu
+        // Handy show it the other way round, which is what people know.
+        if let Some(i) = index.filter(|i| (1..=5).contains(i)) {
+            a.humidity_level = Some(6 - i as u8);
+        }
+        if let Some(t) = temp.filter(|t| *t > Decimal::from(-40) && *t < Decimal::from(150)) {
+            a.temperature_c = Some(t.round_dp(1));
+        }
+    }
+
+    /// Takes in the line some printers send instead, on `mc_print`:
+    /// `[AMS][TASK]ams0 temp:18.4;humidity:30%;humidity_idx:4`.
+    fn air_line(&mut self, line: &str) {
+        let Some(rest) = line.trim().strip_prefix("[AMS][TASK]ams") else {
+            return;
+        };
+        let Some((unit, fields)) = rest.split_once(' ') else {
+            return;
+        };
+        let Ok(unit) = unit.parse::<i16>() else {
+            return;
+        };
+        if !(0..254).contains(&unit) {
+            return;
+        }
+        let field = |name: &str| {
+            fields.split(';').find_map(|f| {
+                let (k, v) = f.split_once(':')?;
+                (k.trim() == name).then(|| v.trim().trim_end_matches('%').to_string())
+            })
+        };
+        // Only a line about the air: other task lines name the unit too.
+        if field("humidity").is_none() && field("temp").is_none() {
+            return;
+        }
+        self.air(
+            unit,
+            field("humidity").and_then(|v| v.parse().ok()),
+            field("humidity_idx").and_then(|v| v.parse().ok()),
+            field("temp").and_then(|v| v.parse().ok()),
+        );
+    }
+
+    /// What's left on each tray's spool now, for the trays that say.
+    pub fn remains(&self) -> Remains {
+        self.trays
+            .iter()
+            .filter_map(|t| {
+                Some((
+                    t.slot,
+                    Remain {
+                        pct: t.remain_pct?,
+                        weight_g: *self.weights.get(&t.slot)?,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// The grams each tray gave since `start`, from the percent its spool
+    /// lost. The AMS counts in whole percents, so this is to the nearest
+    /// 10 g on a 1 kg spool: an estimate for a person to check, no more.
+    /// A tray whose spool was changed meanwhile (more left than before, or
+    /// another weight) has none.
+    pub fn used_since(&self, start: &Remains) -> BTreeMap<i16, Decimal> {
+        let now = self.remains();
+        start
+            .iter()
+            .filter_map(|(slot, was)| {
+                let is = now.get(slot)?;
+                if is.weight_g != was.weight_g || is.pct >= was.pct {
+                    return None;
+                }
+                let grams = Decimal::from(was.pct - is.pct) * Decimal::from(was.weight_g)
+                    / Decimal::ONE_HUNDRED;
+                Some((*slot, grams.round_dp(0)))
+            })
+            .collect()
+    }
+
+    /// What the printer says is wrong with it now.
+    pub fn faults(&self) -> Vec<Fault> {
+        let mut out: Vec<Fault> = print_fault(self.print_error).into_iter().collect();
+        for (attr, code) in &self.hms {
+            if let Some(f) = hms_fault(*attr, *code)
+                && !out.contains(&f)
+            {
+                out.push(f);
+            }
+        }
+        out
+    }
+
     /// Takes in one report (the JSON sent on the report topic) and says
     /// whether a print started or ended.
     pub fn report(&mut self, msg: &Value) -> Vec<JobEvent> {
+        if let Some(line) = msg
+            .get("mc_print")
+            .and_then(|m| m.get("param"))
+            .and_then(Value::as_str)
+        {
+            self.air_line(line);
+        }
         let Some(p) = msg.get("print") else {
             return Vec::new();
         };
@@ -302,6 +617,8 @@ impl Tracker {
             .is_some_and(is_active)
             .then_some(self.percent);
         live.trays = self.trays.clone();
+        live.ams = self.ams.clone();
+        live.faults = self.faults();
     }
 }
 
@@ -403,9 +720,19 @@ pub struct Target {
     pub access_code: String,
     pub mqtt_port: u16,
     pub ftps_port: u16,
-    /// Refuse local network addresses (see `net::tcp_connect`).
-    pub public_only: bool,
+    /// How far the printer's owner may connect: both the MQTT and the
+    /// FTPS connections check where they go (see `Reach::tcp_connect`).
+    pub reach: Reach,
 }
+
+/// How many print files are downloaded and read at once, over every
+/// printer: a file is held in memory until it's read, so this and the
+/// largest file fetched bound what the downloads can take together.
+static FETCHES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+/// How long a download waits for its turn.
+const FETCH_WAIT: Duration = Duration::from_secs(120);
+/// How long one download and its reading may take in all.
+const FETCH_TIME: Duration = Duration::from_secs(15 * 60);
 
 /// Downloads and reads the print's 3MF, saying in the log which file it read
 /// and why it couldn't use it.
@@ -415,16 +742,31 @@ pub async fn fetch_print(
     name: &str,
     gcode_file: Option<&str>,
 ) -> std::io::Result<Option<SlicedPrint>> {
+    let _turn = match tokio::time::timeout(FETCH_WAIT, FETCHES.acquire()).await {
+        Ok(Ok(turn)) => turn,
+        _ => {
+            return Err(std::io::Error::other(
+                "other printers' files are still being read",
+            ));
+        }
+    };
+    match tokio::time::timeout(FETCH_TIME, fetch_print_now(config, t, name, gcode_file)).await {
+        Ok(done) => done,
+        Err(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "the print file took too long to download",
+        )),
+    }
+}
+
+async fn fetch_print_now(
+    config: Arc<rustls::ClientConfig>,
+    t: &Target,
+    name: &str,
+    gcode_file: Option<&str>,
+) -> std::io::Result<Option<SlicedPrint>> {
     let plate = gcode_file.and_then(threemf::plate_from);
-    let mut ftp = Ftps::login(
-        config,
-        &t.host,
-        t.ftps_port,
-        USER,
-        &t.access_code,
-        t.public_only,
-    )
-    .await?;
+    let mut ftp = Ftps::login(config, &t.host, t.ftps_port, USER, &t.access_code, t.reach).await?;
     let mut found = None;
     for path in file_candidates(name, gcode_file) {
         if let Some(bytes) = ftp.get(&path).await? {
@@ -512,7 +854,15 @@ pub async fn fetch_print(
     let Some((path, bytes)) = found else {
         return Ok(None);
     };
-    let sliced = threemf::parse(&bytes, plate);
+    // Unpacking is work for a thread of its own, not one that serves requests.
+    let size = bytes.len();
+    let (sliced, holds) = tokio::task::spawn_blocking(move || {
+        let sliced = threemf::parse(&bytes, plate);
+        let holds = sliced.is_none().then(|| threemf::describe(&bytes));
+        (sliced, holds)
+    })
+    .await
+    .map_err(std::io::Error::other)?;
     match &sliced {
         Some(p) => tracing::info!(
             "printer {}: read {name:?} from {path}: {} filament(s)",
@@ -520,11 +870,10 @@ pub async fn fetch_print(
             p.slots.len()
         ),
         None => tracing::info!(
-            "printer {}: {path} ({} bytes) has no filament amounts for {name:?} \
+            "printer {}: {path} ({size} bytes) has no filament amounts for {name:?} \
              (plate {plate:?}, reported file {gcode_file:?}); {}",
             t.host,
-            bytes.len(),
-            threemf::describe(&bytes)
+            holds.unwrap_or_default()
         ),
     }
     Ok(sliced)
@@ -542,7 +891,7 @@ impl Session {
     pub async fn open(config: Arc<rustls::ClientConfig>, t: &Target) -> std::io::Result<Self> {
         let stream = tokio::time::timeout(
             Duration::from_secs(15),
-            tls::connect(&config, &t.host, t.mqtt_port, t.public_only),
+            tls::connect(&config, &t.host, t.mqtt_port, t.reach),
         )
         .await
         .map_err(|_| {
@@ -632,8 +981,8 @@ mod tests {
         assert_eq!(
             slots,
             vec![
-                (0, "AMS 1 slot 1".into()),
-                (2, "AMS 1 slot 3".into()),
+                (0, "AMS 1 · slot 1".into()),
+                (2, "AMS 1 · slot 3".into()),
                 (128, "AMS HT 1".into()),
                 (254, "External spool".into())
             ]
@@ -678,6 +1027,148 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(t.tray_for(&print, 1), Some(2));
+    }
+
+    /// The AMS part of a report, as in the public notes on the format
+    /// (OpenBambuAPI's `mqtt.md`): two units, the second read by its
+    /// newer firmware in percent as well.
+    fn ams_report(remain_a: i64, remain_b: i64, humidity_raw: &str) -> Value {
+        json!({"print": {"ams": {
+            "ams": [
+                {"id": "0", "humidity": "4", "temp": "22.7", "tray": [
+                    {"id": "0", "remain": remain_a, "tray_type": "PLA", "tray_color": "FFFFFFFF",
+                     "tray_weight": "1000", "tray_uuid": "A1B2C3D4E5F60718293A4B5C6D7E8F90"},
+                    {"id": "1", "remain": -1, "tray_type": "PETG", "tray_color": "000000FF",
+                     "tray_weight": "0"},
+                    {"id": "2"}
+                ]},
+                {"id": "1", "humidity": "2", "humidity_raw": humidity_raw, "temp": "25.4", "tray": [
+                    {"id": "1", "remain": remain_b, "tray_type": "PETG", "tray_color": "FF0000FF",
+                     "tray_weight": "250"}
+                ]}
+            ],
+            "ams_exist_bits": "3", "tray_exist_bits": "23", "tray_now": "255"
+        }}})
+    }
+
+    #[test]
+    fn reads_what_the_ams_holds_and_its_air() {
+        let mut t = Tracker::default();
+        t.report(&ams_report(85, 40, "38"));
+        let seen: Vec<_> = t
+            .trays
+            .iter()
+            .map(|t| (t.slot, t.unit, t.position, t.remain_pct, t.label.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                (0, Some(0), Some(0), Some(85), "AMS 1 · slot 1"),
+                // The AMS doesn't know how much is on a spool with no tag.
+                (1, Some(0), Some(1), None, "AMS 1 · slot 2"),
+                (5, Some(1), Some(1), Some(40), "AMS 2 · slot 2"),
+            ]
+        );
+        // The printer counts 5 as dry; people know it as 1.
+        assert_eq!(t.ams.len(), 2);
+        assert_eq!(
+            (
+                t.ams[0].label.as_str(),
+                t.ams[0].humidity_level,
+                t.ams[0].humidity_pct
+            ),
+            ("AMS 1", Some(2), None)
+        );
+        assert_eq!(
+            (
+                t.ams[1].label.as_str(),
+                t.ams[1].humidity_level,
+                t.ams[1].humidity_pct
+            ),
+            ("AMS 2", Some(4), Some(38))
+        );
+        assert_eq!(t.ams[1].temperature_c, Some(Decimal::new(254, 1)));
+
+        // One wild sample is held back; the next agreeing with it is taken.
+        t.report(&ams_report(85, 40, "88"));
+        assert_eq!(t.ams[1].humidity_pct, Some(38));
+        t.report(&ams_report(85, 40, "39"));
+        assert_eq!(t.ams[1].humidity_pct, Some(39));
+        t.report(&ams_report(85, 40, "60"));
+        t.report(&ams_report(85, 40, "61"));
+        assert_eq!(t.ams[1].humidity_pct, Some(61));
+
+        // Printers that only send the percent as a line of text.
+        t.report(
+            &json!({"mc_print": {"command": "push_info", "sequence_id": "83",
+            "param": "[AMS][TASK]ams0 temp:18.4;humidity:30%;humidity_idx:4"}}),
+        );
+        assert_eq!(t.ams[0].humidity_pct, Some(30));
+        assert_eq!(t.ams[0].temperature_c, Some(Decimal::new(184, 1)));
+        t.report(&json!({"mc_print": {"param": "[AMS][TASK]ams0 tray 1 loaded"}}));
+        assert_eq!(t.ams[0].humidity_pct, Some(30));
+
+        // A unit that's unplugged goes, with its trays.
+        t.report(&json!({"print": {"ams": {"ams": [{"id": "0", "tray": []}]}}}));
+        assert_eq!(t.ams.len(), 1);
+        assert!(t.trays.is_empty());
+    }
+
+    #[test]
+    fn the_percent_a_spool_lost_estimates_the_grams() {
+        let mut t = Tracker::default();
+        t.report(&ams_report(85, 40, "38"));
+        let start = t.remains();
+        assert_eq!(
+            start.get(&0),
+            Some(&Remain {
+                pct: 85,
+                weight_g: 1000
+            })
+        );
+        // A spool with no tag has nothing to compare.
+        assert!(!start.contains_key(&1));
+        assert!(t.used_since(&start).is_empty());
+        // 3% of a 1 kg spool and 8% of a 250 g one.
+        t.report(&ams_report(82, 32, "38"));
+        let used = t.used_since(&start);
+        assert_eq!(used.get(&0), Some(&Decimal::from(30)));
+        assert_eq!(used.get(&5), Some(&Decimal::from(20)));
+        // A spool swapped for a fuller one says nothing about the print.
+        t.report(&ams_report(100, 32, "38"));
+        assert!(!t.used_since(&start).contains_key(&0));
+        // It survives being written down and read back.
+        let kept: Remains = serde_json::from_str(&serde_json::to_string(&start).unwrap()).unwrap();
+        assert_eq!(kept, start);
+    }
+
+    #[test]
+    fn faults_are_named_by_their_codes() {
+        let mut t = Tracker::default();
+        t.report(&json!({"print": {"gcode_state": "RUNNING", "print_error": 0, "hms": []}}));
+        assert!(t.faults().is_empty());
+        // The examples in ha-bambulab's notes on the format: a heatbed
+        // sensor fault, and a print error for filament that won't feed.
+        t.report(&json!({"print": {"print_error": 117473286, "hms": [
+            {"attr": 50331904, "code": 65543},
+            // Information, and the first-layer inspection, aren't faults.
+            {"attr": 50331904, "code": 262151},
+            {"attr": 201327360, "code": 196619}
+        ]}}));
+        let codes: Vec<_> = t.faults().into_iter().map(|f| f.code).collect();
+        assert_eq!(codes, ["0700_8006", "HMS_0300_0100_0001_0007"]);
+        assert!(
+            t.faults()[1]
+                .text
+                .contains("fatal problem with its motion controller")
+        );
+        // Cancelling a print by hand isn't one either.
+        t.report(&json!({"print": {"print_error": 50348044, "hms": []}}));
+        assert!(t.faults().is_empty());
+        let mut live = Live::default();
+        t.report(&json!({"print": {"print_error": 117473286}}));
+        t.live(&mut live);
+        assert_eq!(live.faults.len(), 1);
     }
 
     #[test]
@@ -747,7 +1238,13 @@ mod tests {
 
     #[test]
     fn labels_and_files() {
-        assert_eq!(slot_label(7), "AMS 2 slot 4");
+        assert_eq!(slot_label(7), "AMS 2 · slot 4");
+        assert_eq!(slot_label(129), "AMS HT 2");
+        assert_eq!(unit_of(7), Some((1, 3)));
+        assert_eq!(unit_of(129), Some((129, 0)));
+        assert_eq!(unit_of(254), None);
+        assert_eq!(slot_of(1, 3), 7);
+        assert_eq!(slot_of(128, 0), 128);
         assert_eq!(slot_label(255), "External spool 2");
         assert_eq!(file_candidates("A", None)[0], "/cache/A.gcode.3mf");
     }

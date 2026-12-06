@@ -1,44 +1,54 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{Filament, NewFilament},
-    repo::{filaments, hueforge, reorder},
+    repo::{filaments, hueforge, lookups, reorder},
     scraper::{ParseResult, order},
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::header,
     response::IntoResponse,
-    routing::{get, post, put},
 };
 use serde::Deserialize;
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/filaments", get(list))
-        .route("/filaments/hueforge.csv", get(hueforge_csv))
-        .route("/filaments/{id}", get(show).put(update))
-        .route("/filaments/parse-url", post(parse_url))
-        .route("/filaments/{id}/reorder", put(set_reorder))
-        .route("/reorder", get(reorder_list))
-        .route("/orders/parse", post(parse_order))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Filaments",
+        OpenApiRouter::default()
+            .routes(routes!(list))
+            .routes(routes!(hueforge_csv))
+            .routes(routes!(show, update))
+            .routes(routes!(parse_url))
+            .routes(routes!(set_reorder))
+            .routes(routes!(reorder_list))
+            .routes(routes!(parse_order)),
+    )
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct OrderText {
     text: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct OrderItems {
     items: Vec<order::OrderItem>,
 }
 
 /// `POST /api/orders/parse`: the filament in a pasted order email, to check
 /// and add as spools. Never saves anything.
+#[utoipa::path(
+    post,
+    path = "/orders/parse",
+    summary = "Find the filament in a pasted order email",
+    responses((status = 200, body = OrderItems)),
+)]
 async fn parse_order(
     CurrentUser(_me): CurrentUser,
     Json(body): Json<OrderText>,
@@ -53,6 +63,12 @@ async fn parse_order(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/filaments",
+    summary = "Your filaments",
+    responses((status = 200, body = [Filament])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -60,6 +76,12 @@ async fn list(
     Ok(Json(filaments::list_filaments(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/filaments/{id}",
+    summary = "One filament",
+    responses((status = 200, body = Filament)),
+)]
 async fn show(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -69,6 +91,12 @@ async fn show(
 }
 
 /// `PUT /api/filaments/{id}`: same body as an inline filament on a new spool.
+#[utoipa::path(
+    put,
+    path = "/filaments/{id}",
+    summary = "Change a filament",
+    responses((status = 200, body = Filament)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -80,26 +108,40 @@ async fn update(
     ))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct ParseUrlRequest {
     url: String,
 }
 
 /// Fetches a product page and returns a pre-fill draft. Never saves anything.
+#[utoipa::path(
+    post,
+    path = "/filaments/parse-url",
+    summary = "Read a filament's details from a product page",
+    responses((status = 200, body = ParseResult)),
+)]
 async fn parse_url(
     State(s): State<AppState>,
     Json(body): Json<ParseUrlRequest>,
 ) -> AppResult<Json<ParseResult>> {
-    Ok(Json(s.scraper.parse(&body.url).await?))
+    let materials = lookups::material_codes(&s.pool).await?;
+    Ok(Json(s.scraper.parse(&body.url, &materials).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = SetReorder)]
 struct ReorderBody {
     /// Keep at least this many spools; null turns the alert off.
     reorder_below: Option<i32>,
 }
 
 /// `PUT /api/filaments/{id}/reorder`: how many spools of it to keep.
+#[utoipa::path(
+    put,
+    path = "/filaments/{id}/reorder",
+    summary = "Say how many spools of a filament to keep",
+    responses((status = 200, body = Filament)),
+)]
 async fn set_reorder(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -111,6 +153,12 @@ async fn set_reorder(
 }
 
 /// `GET /api/reorder`: your filaments with fewer spools left than you keep.
+#[utoipa::path(
+    get,
+    path = "/reorder",
+    summary = "Your filaments with fewer spools left than you keep",
+    responses((status = 200, body = [reorder::Reorder])),
+)]
 async fn reorder_list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -121,6 +169,12 @@ async fn reorder_list(
 /// `GET /api/filaments/hueforge.csv`: your filaments with a color and a TD,
 /// in HueForge's filament library layout. `X-Skipped` says how many were
 /// left out.
+#[utoipa::path(
+    get,
+    path = "/filaments/hueforge.csv",
+    summary = "Your filaments as a HueForge filament library",
+    responses((status = 200, description = "CSV. `X-Skipped` says how many filaments without a color or a TD were left out.", body = String, content_type = "text/csv")),
+)]
 async fn hueforge_csv(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

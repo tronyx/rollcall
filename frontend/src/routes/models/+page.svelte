@@ -4,16 +4,17 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { goto, replaceState } from '$app/navigation';
-	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
+	import { api, ApiError, latestOnly, serverUrl, SUPERSEDED } from '#lib/api/client.ts';
 	import type {
 		DuplicateFiles,
 		LibraryModel,
-		LibraryScan,
 		ModelFacets,
 		ModelFilter,
 		UploadConflict
 	} from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import LibraryScanButton from '#lib/components/LibraryScanButton.svelte';
+	import LibraryScanStatus from '#lib/components/LibraryScanStatus.svelte';
 	import UploadDuplicateDialog, {
 		type DuplicateChoice
 	} from '#lib/components/UploadDuplicateDialog.svelte';
@@ -53,16 +54,21 @@
 		!!(filter.q || filter.tag || filter.designer || filter.license || filter.format)
 	);
 
+	// Typing in the search asks again and again: only the newest answer is shown.
+	const newest = latestOnly();
 	async function load() {
 		try {
-			[models, facets] = await Promise.all([api.models(filter), api.modelFacets()]);
+			const r = await newest((signal) =>
+				Promise.all([api.models(filter, { signal }), api.modelFacets({ signal })])
+			);
+			if (r === SUPERSEDED) return;
+			[models, facets] = r;
 			error = null;
 			queueThumbnails();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load your models.';
-		} finally {
-			loading = false;
 		}
+		loading = false;
 	}
 
 	let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -210,22 +216,6 @@
 		await load();
 	}
 
-	// The library folder.
-	let scanning = $state(false);
-	let scan = $state<LibraryScan | null>(null);
-	async function runScan() {
-		scanning = true;
-		error = null;
-		try {
-			scan = await api.scanLibrary();
-			await load();
-		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Could not scan the library folder.';
-		} finally {
-			scanning = false;
-		}
-	}
-
 	// Duplicate files.
 	let duplicates = $state<DuplicateFiles[] | null>(null);
 	async function showDuplicates() {
@@ -303,9 +293,7 @@
 	<h1 class="text-xl font-bold tracking-tight">Models</h1>
 	<div class="flex flex-wrap gap-2">
 		{#if session.user?.is_admin}
-			<button type="button" class={button} disabled={scanning} onclick={runScan}>
-				{scanning ? 'Scanning…' : 'Scan library folder'}
-			</button>
+			<LibraryScanButton class={button} />
 		{/if}
 		{#if models.length > 1}
 			<button
@@ -325,13 +313,16 @@
 		</button>
 		<button
 			type="button"
+			data-write
 			class={button}
 			aria-pressed={selecting}
 			onclick={() => (selecting ? stopSelecting() : (selecting = true))}
 		>
 			{selecting ? 'Done' : 'Select'}
 		</button>
-		<button type="button" class={primary} onclick={() => fileInput?.click()}>Add models</button>
+		<button type="button" data-write class={primary} onclick={() => fileInput?.click()}>
+			Add models
+		</button>
 	</div>
 	<input
 		bind:this={fileInput}
@@ -423,25 +414,7 @@
 		{notice}
 	</Notice>
 {/if}
-{#if scan}
-	<section class="{card} mb-4 text-sm" aria-label="Scan result">
-		<p>
-			Found {scan.models_added} new {scan.models_added === 1 ? 'model' : 'models'} and {scan.files_added}
-			new {scan.files_added === 1 ? 'file' : 'files'}{scan.files_removed
-				? `; ${scan.files_removed} ${scan.files_removed === 1 ? 'file is' : 'files are'} gone from the folder`
-				: ''}.
-		</p>
-		{#if scan.problems.length}
-			<details class="mt-2">
-				<summary class="cursor-pointer">{scan.problems.length} files couldn't be read</summary>
-				<ul class="mt-1 list-disc pl-5 text-slate-600 dark:text-slate-400">
-					{#each scan.problems as p (p)}<li>{p}</li>{/each}
-				</ul>
-			</details>
-		{/if}
-		<button type="button" class="mt-2 text-xs underline" onclick={() => (scan = null)}>Hide</button>
-	</section>
-{/if}
+<LibraryScanStatus class="{card} mb-4" onchanged={load} />
 
 {#if duplicates}
 	<section class="{card} mb-4" aria-labelledby="dup-title">

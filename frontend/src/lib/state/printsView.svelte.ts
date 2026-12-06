@@ -1,0 +1,440 @@
+// The prints page's list and what its cards do to it. The page creates one
+// and hands it to the cards, so the prints, the spools for the pickers, the
+// one busy key and the error and success lines are shared, and each card
+// keeps only its own open forms.
+import { api, ApiError } from '#lib/api/client.ts';
+import type { LibraryModel, Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
+import { grams } from '#lib/util/format.ts';
+import { gcodeSummary, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
+
+// Prints come a page at a time, newest first; the rest load as the end of
+// the list comes near, so a long history opens as fast as a short one.
+const PAGE = 50;
+/** The most the server gives in one answer. */
+const MOST = 500;
+const NO_SPOOLS: Spool[] = [];
+
+/** A print that was printed and still has a filament without a spool. */
+export const waiting = (p: Print) =>
+	!p.awaiting_print && p.slots.some((s) => s.status === 'pending');
+
+/** Names one filament of one print, for what is picked or typed for it. */
+export const slotKey = (p: Print, s: PrintSlot) => `${p.id}:${s.slot}`;
+
+const spoolIds = (p: Print | undefined) =>
+	p ? p.slots.map((s) => s.spool_id).filter((id) => id !== null) : [];
+
+export class PrintsView {
+	prints = $state<Print[]>([]);
+	/** Where the next page starts; null once everything is loaded. */
+	next = $state<string | null>(null);
+	/** How many prints match in all, loaded or not. */
+	total = $state<number | null>(null);
+	loadingMore = $state(false);
+	moreError = $state<string | null>(null);
+	loading = $state(true);
+	error = $state<string | null>(null);
+	/** What the last change did, in words. */
+	notice = $state<string | null>(null);
+	/** Only the prints that still need a spool. */
+	onlyPending = $state(false);
+	/** Only this project's prints; '' for every project. */
+	projectId = $state('');
+	/** How many prints still need a spool picked, loaded or not. */
+	pendingCount = $state(0);
+
+	spools = $state<Spool[]>([]);
+	/** Whether the spools for the pickers have arrived. */
+	spoolsLoaded = $state(false);
+	projects = $state<Project[]>([]);
+	/** Models from the library, to say which one a print was. */
+	models = $state<LibraryModel[]>([]);
+
+	/** What is being saved: a print's id, a slot's key, or 'project'. */
+	busy = $state<string | null>(null);
+
+	// Per slot: the spool picked, whether to remember the preset, and the
+	// grams typed for a slot a printer reported without them.
+	picked = $state<Record<string, string>>({});
+	remember = $state<Record<string, boolean>>({});
+	typed = $state<Record<string, number | null>>({});
+
+	readonly project = $derived(this.projects.find((x) => x.id === this.projectId) ?? null);
+	// A print whose last spool was just picked leaves "Needs a spool" at once.
+	readonly shown = $derived(this.onlyPending ? this.prints.filter(waiting) : this.prints);
+	// The spools each waiting slot may take from, likeliest first. Ranked
+	// once for a slot, however often the page asks.
+	readonly #choices = $derived.by(() => {
+		const out = new Map<string, Spool[]>();
+		for (const p of this.shown) {
+			if (p.awaiting_print) continue;
+			for (const s of p.slots) {
+				if (s.status === 'pending') out.set(slotKey(p, s), spoolChoices(s, this.spools));
+			}
+		}
+		return out;
+	});
+
+	// Counts the loads from the top: an answer that a newer load has
+	// replaced is dropped.
+	#loads = 0;
+
+	constructor(start: { onlyPending: boolean; projectId: string }) {
+		this.onlyPending = start.onlyPending;
+		this.projectId = start.projectId;
+	}
+
+	/**
+	 * Loads the prints from the top: one page, or as many as `atLeast` when
+	 * what is on the page is only being brought up to date.
+	 */
+	async loadPrints(atLeast = PAGE) {
+		const mine = ++this.#loads;
+		const project_id = this.projectId || undefined;
+		const onlyPending = this.onlyPending;
+		try {
+			const [p, needing] = await Promise.all([
+				api.printsPage({
+					project_id,
+					pending: onlyPending,
+					limit: Math.min(MOST, Math.max(PAGE, atLeast))
+				}),
+				// The count on the "Needs a spool" tab; the list is worth showing without it.
+				onlyPending
+					? null
+					: api.printsPage({ project_id, pending: true, limit: 1 }).catch(() => null)
+			]);
+			if (mine !== this.#loads) return;
+			this.prints = p.items;
+			this.next = p.next;
+			this.total = p.total;
+			this.pendingCount = onlyPending
+				? (p.total ?? p.items.length)
+				: (needing?.total ?? this.pendingCount);
+			this.moreError = null;
+			this.error = null;
+		} catch (e) {
+			if (mine === this.#loads) {
+				this.error = e instanceof ApiError ? e.message : 'Could not load prints.';
+			}
+		} finally {
+			if (mine === this.#loads) this.loading = false;
+		}
+	}
+
+	/** The next page, added below what is shown. */
+	async more() {
+		if (!this.next || this.loadingMore) return;
+		const mine = this.#loads;
+		this.loadingMore = true;
+		this.moreError = null;
+		try {
+			const p = await api.printsPage({
+				project_id: this.projectId || undefined,
+				pending: this.onlyPending,
+				limit: PAGE,
+				cursor: this.next
+			});
+			if (mine !== this.#loads) return;
+			const have = new Set(this.prints.map((x) => x.id));
+			this.prints = [...this.prints, ...p.items.filter((x) => !have.has(x.id))];
+			this.next = p.next;
+			this.total = p.total ?? this.total;
+		} catch (e) {
+			if (mine === this.#loads) {
+				this.moreError = e instanceof ApiError ? e.message : 'Could not load more prints.';
+			}
+		} finally {
+			this.loadingMore = false;
+		}
+	}
+
+	refreshPending() {
+		const mine = this.#loads;
+		api
+			.printsPage({ project_id: this.projectId || undefined, pending: true, limit: 1 })
+			.then((p) => {
+				if (mine === this.#loads && p.total !== null) this.pendingCount = p.total;
+			})
+			.catch(() => {});
+	}
+
+	async loadSpools() {
+		try {
+			this.spools = await api.spools();
+			this.spoolsLoaded = true;
+		} catch {
+			// The pickers keep what they had.
+		}
+	}
+
+	/**
+	 * What the prints are shown with: the spools for the pickers, the
+	 * projects and the models. The prints don't wait for them.
+	 */
+	loadRest() {
+		this.loadSpools();
+		api
+			.projects()
+			.then((r) => (this.projects = r))
+			.catch(() => {});
+		api
+			.models({ sort: 'name' })
+			.then((r) => (this.models = r))
+			.catch(() => {});
+	}
+
+	/** Brings the page up to date, keeping as many prints loaded. */
+	load() {
+		this.loadRest();
+		return this.loadPrints(this.prints.length);
+	}
+
+	/** Another project, or the other tab: the list starts over. */
+	show(change: { projectId?: string; onlyPending?: boolean }) {
+		if (change.projectId !== undefined) this.projectId = change.projectId;
+		if (change.onlyPending !== undefined) this.onlyPending = change.onlyPending;
+		this.loading = true;
+		this.loadPrints();
+	}
+
+	/**
+	 * Reads these spools again, after a print took from them or gave back.
+	 * A few are read one by one; the whole list only when many changed.
+	 */
+	async refreshSpools(ids: Iterable<string>) {
+		const want = [...new Set(ids)];
+		if (!want.length) return;
+		if (!this.spoolsLoaded || want.length > 8) return this.loadSpools();
+		const fresh = (await Promise.all(want.map((id) => api.spool(id).catch(() => null)))).filter(
+			(s) => s !== null
+		);
+		const byId = new Map(fresh.map((s) => [s.id, s]));
+		const have = new Set(this.spools.map((s) => s.id));
+		this.spools = [
+			...this.spools.map((s) => byId.get(s.id) ?? s),
+			// One that was used up and has filament again.
+			...fresh.filter((s) => !have.has(s.id))
+		];
+	}
+
+	choicesFor(p: Print, s: PrintSlot): Spool[] {
+		return this.#choices.get(slotKey(p, s)) ?? NO_SPOOLS;
+	}
+
+	/**
+	 * A slot's grams: from the slicer, else what was typed for it, else the
+	 * printer's estimate, which shows in the field until you change it.
+	 */
+	gramsOf(p: Print, s: PrintSlot): number | null {
+		if (s.grams != null) return s.grams;
+		const k = slotKey(p, s);
+		const g = k in this.typed ? this.typed[k] : (s.estimated_grams ?? null);
+		return g != null && g > 0 ? g : null;
+	}
+
+	/** The spool a waiting slot takes from: the one picked, else the likeliest. */
+	spoolFor(p: Print, s: PrintSlot): string | undefined {
+		return this.picked[slotKey(p, s)] ?? this.choicesFor(p, s)[0]?.id;
+	}
+
+	/** The pending slots that have a spool to take from. */
+	ready(p: Print): PrintSlot[] {
+		return p.slots.filter(
+			(s) => s.status === 'pending' && this.gramsOf(p, s) != null && this.spoolFor(p, s)
+		);
+	}
+
+	/** The spool a waiting slot would take from, when it holds less than the slot used. */
+	short(p: Print, s: PrintSlot): Spool | null {
+		const g = this.gramsOf(p, s);
+		const id = this.spoolFor(p, s);
+		const spool = this.choicesFor(p, s).find((x) => x.id === id);
+		return spool && g != null && g > spool.remaining_weight_g ? spool : null;
+	}
+
+	#replace(updated: Print) {
+		this.prints = this.prints.map((p) => (p.id === updated.id ? updated : p));
+	}
+
+	/**
+	 * Does one change to a print. `fn` answers the print as it is now, and
+	 * calls `touch` for any other print whose spools it changed. Answers
+	 * whether it worked; a failure shows as the page's error.
+	 */
+	async act(k: string, fn: (touch: (p: Print) => void) => Promise<Print | void>): Promise<boolean> {
+		this.busy = k;
+		this.error = null;
+		let ok = true;
+		const touched = new Set<string>();
+		const touch = (p: Print | undefined) => {
+			for (const id of spoolIds(p)) touched.add(id);
+		};
+		try {
+			const result = await fn(touch);
+			if (result) {
+				touch(this.prints.find((p) => p.id === result.id));
+				touch(result);
+				this.#replace(result);
+			}
+			// Weights changed: read those spools again for the pickers.
+			await this.refreshSpools(touched);
+		} catch (e) {
+			ok = false;
+			this.error = e instanceof ApiError ? e.message : 'That didn’t work.';
+			// Part of it may have happened.
+			if (this.spoolsLoaded) this.loadSpools();
+		} finally {
+			this.busy = null;
+		}
+		this.refreshPending();
+		return ok;
+	}
+
+	/** Sets a print's project, outcome or time, keeping the project totals current. */
+	setPrint(
+		p: Print,
+		change: { project_id?: string | null; failed?: boolean; duration_s?: number | null }
+	): Promise<boolean> {
+		return this.act(p.id, async () => {
+			const updated = await api.updatePrint(p.id, {
+				project_id: change.project_id !== undefined ? change.project_id : p.project_id,
+				outcome: change.failed !== undefined ? (change.failed ? 'failed' : 'success') : p.outcome,
+				...('duration_s' in change ? { duration_s: change.duration_s } : {})
+			});
+			this.projects = await api.projects();
+			return updated;
+		});
+	}
+
+	/** Makes a project and puts the print in it. Answers whether the project was made. */
+	async addProject(p: Print, name: string): Promise<boolean> {
+		this.busy = p.id;
+		this.error = null;
+		let created: Project | undefined;
+		try {
+			created = await api.createProject({ name });
+			this.projects = [created, ...this.projects];
+		} catch (e) {
+			this.error = e instanceof ApiError ? e.message : 'Could not add the project.';
+		} finally {
+			this.busy = null;
+		}
+		if (created) await this.setPrint(p, { project_id: created.id });
+		return created !== undefined;
+	}
+
+	/** Takes one filament of a print from the spool shown for it. */
+	log(p: Print, s: PrintSlot) {
+		const k = slotKey(p, s);
+		const spoolId = this.spoolFor(p, s);
+		const g = this.gramsOf(p, s);
+		if (!spoolId || g == null) return;
+		const spool = this.spools.find((x) => x.id === spoolId);
+		this.notice = null;
+		this.act(k, async () => {
+			const updated = await api.assignPrintSlot(p.id, s.slot, {
+				spool_id: spoolId,
+				remember: this.remember[k] ?? true,
+				...(s.grams == null ? { grams: g } : {})
+			});
+			// With "Needs a spool" showing, the print may drop out of the list.
+			if (spool) this.notice = `Took ${grams(g)} from ${spoolLabel(spool)} for ${p.name}.`;
+			return updated;
+		});
+	}
+
+	/** Takes every waiting filament of a print from the spool shown for it. */
+	takeAll(p: Print) {
+		const slots = this.ready(p);
+		this.notice = null;
+		this.act(p.id, async () => {
+			let updated: Print | undefined;
+			for (const s of slots) {
+				updated = await api.assignPrintSlot(p.id, s.slot, {
+					spool_id: this.spoolFor(p, s)!,
+					remember: this.remember[slotKey(p, s)] ?? true,
+					...(s.grams == null ? { grams: this.gramsOf(p, s)! } : {})
+				});
+			}
+			const total = slots.reduce((g, s) => g + (this.gramsOf(p, s) ?? 0), 0);
+			this.notice = `Took ${grams(total)} for ${p.name}.`;
+			return updated;
+		});
+	}
+
+	/** Logs the same print once more, from the same spools. */
+	printAgain(p: Print) {
+		this.notice = null;
+		this.act(p.id, async (touch) => {
+			const again = await api.printAgain(p.id);
+			touch(again);
+			this.prints = [again, ...this.prints];
+			if (this.total !== null) this.total += 1;
+			const taken = again.slots
+				.filter((s) => s.status === 'logged')
+				.reduce((g, s) => g + (s.grams ?? 0), 0);
+			this.notice = taken
+				? `Logged ${p.name} again and took ${grams(taken)}.`
+				: `Logged ${p.name} again. Pick the spools below.`;
+		});
+	}
+
+	markPrinted(p: Print) {
+		this.notice = null;
+		this.act(p.id, async () => {
+			const done = await api.markPrinted(p.id);
+			const taken = done.slots.filter((s) => s.status === 'logged').length;
+			this.notice =
+				taken === done.slots.length
+					? `Took ${p.name}'s filament off your spools.`
+					: `Logged ${p.name}. Pick the spool for what's left below.`;
+			return done;
+		});
+	}
+
+	async remove(p: Print) {
+		await this.act(p.id, async (touch) => {
+			await api.deletePrint(p.id);
+			touch(p);
+			this.prints = this.prints.filter((x) => x.id !== p.id);
+			if (this.total !== null) this.total -= 1;
+		});
+	}
+
+	/** Adds prints from G-code files, sending only the lines Rollcall reads. */
+	async upload(files: File[]) {
+		this.error = null;
+		this.notice = null;
+		const added: string[] = [];
+		const took: string[] = [];
+		for (const f of files) {
+			try {
+				const p = await api.logPrint(f.name, gcodeSummary(await f.text()));
+				if (this.prints.some((x) => x.id === p.id)) this.#replace(p);
+				else {
+					this.prints = [p, ...this.prints];
+					if (this.total !== null) this.total += 1;
+				}
+				added.push(p.name);
+				took.push(...spoolIds(p));
+			} catch (err) {
+				this.error = `${f.name}: ${err instanceof ApiError ? err.message : 'could not read it'}`;
+			}
+		}
+		if (added.length) {
+			this.notice = `Added ${added.join(', ')}.`;
+			this.refreshPending();
+			await this.refreshSpools(took);
+		}
+	}
+
+	/** A print logged by hand goes to the top, and the spools it took from are read again. */
+	async loggedByHand(p: Print) {
+		if (this.total !== null && !this.prints.some((x) => x.id === p.id)) this.total += 1;
+		this.prints = [p, ...this.prints.filter((x) => x.id !== p.id)];
+		const taken = p.slots.reduce((g, s) => g + (s.grams ?? 0), 0);
+		this.notice = `Logged ${p.name} and took ${grams(taken)}.`;
+		await this.refreshSpools(spoolIds(p));
+	}
+}

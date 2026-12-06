@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, ApiError } from '#lib/api/client.ts';
+	import { api, ApiError, latestOnly, SUPERSEDED } from '#lib/api/client.ts';
 	import type { CatalogEntry, CatalogSize, CatalogSource } from '#lib/api/types.ts';
 	import { CATALOG_LABELS, CATALOG_LINKS, sourceJoiner } from '#lib/util/catalog.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
@@ -21,14 +21,20 @@
 	let error = $state<string | null>(null);
 	// The sources that answered; both until a search says otherwise.
 	let sources = $state<CatalogSource[]>(['ofd', 'spoolmandb']);
-	let seq = 0;
+	// A newer search cancels the one before it, so an old answer can't replace a new one.
+	const newest = latestOnly();
 
 	// Loads the catalog on the server while you type, and hides the search
 	// where it's turned off.
 	onMount(() => {
-		api.catalog('', 1).catch((e) => {
-			if (e instanceof ApiError && e.status === 404) off = true;
-		});
+		api
+			.catalog('', 1)
+			.then((r) => {
+				if (!r.enabled) off = true;
+			})
+			.catch(() => {
+				// Couldn't ask: the search stays, and says what's wrong when used.
+			});
 	});
 
 	// Search as you type, waiting for a pause.
@@ -44,29 +50,25 @@
 	});
 
 	async function search(query: string) {
-		const mine = ++seq;
 		searching = true;
 		error = null;
 		try {
-			const r = await api.catalog(query, 20);
-			if (mine !== seq) return;
+			const r = await newest((signal) => api.catalog(query, 20, { signal }));
+			if (r === SUPERSEDED) return;
+			if (!r.enabled) off = true;
 			results = r.results;
 			sources = r.sources.map((s) => s.source);
 			searched = true;
+			searching = false;
 		} catch (e) {
-			if (mine !== seq) return;
-			if (e instanceof ApiError && e.status === 404) off = true;
 			error = e instanceof ApiError ? e.message : 'Could not search the catalog.';
-		} finally {
-			if (mine === seq) searching = false;
+			searching = false;
 		}
 	}
 
 	const sizeLabel = (s: CatalogSize) =>
 		`${s.weight_g >= 1000 ? `${s.weight_g / 1000} kg` : `${s.weight_g} g`} · ${s.diameter_mm} mm`;
 
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const chip =
 		'rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-slate-300 hover:bg-orange-50 hover:ring-orange-400 dark:ring-slate-600 dark:hover:bg-slate-700';
 </script>
@@ -74,14 +76,12 @@
 {#if !off}
 	<div class="space-y-2">
 		<label class="block">
-			<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
-				Search the community catalog
-			</span>
+			<span class="field-label"> Search the community catalog </span>
 			<input
 				type="search"
 				bind:value={q}
 				placeholder="Brand, material and color, like “Polymaker PETG blue”"
-				class={input}
+				class="field mt-1 w-full"
 				autocomplete="off"
 			/>
 		</label>
@@ -98,9 +98,11 @@
 			<ul
 				class="max-h-72 divide-y divide-slate-200 overflow-y-auto rounded-xl bg-white ring-1 ring-slate-200 dark:divide-slate-700 dark:bg-slate-800 dark:ring-slate-700"
 			>
-				{#each results as e (e.id)}
+				<!-- By place, not by id: two sources' files can repeat an id, and a
+				     repeated key would stop the whole page. -->
+				{#each results as e, i (i)}
 					<li class="flex items-start gap-3 px-3 py-2">
-						<ColorSwatch hex={e.color_hex} size="sm" label="{e.color_name} swatch" />
+						<ColorSwatch of={e} size="sm" label="{e.color_name} swatch" />
 						<div class="min-w-0 flex-1">
 							<button
 								type="button"

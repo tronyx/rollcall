@@ -33,7 +33,7 @@ pub fn normalize(code: &str) -> AppResult<String> {
 }
 
 /// The filament a code is linked to, for showing it.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct LinkedFilament {
     pub id: Uuid,
     pub brand_name: String,
@@ -44,7 +44,7 @@ pub struct LinkedFilament {
 }
 
 /// `GET /api/barcodes/{code}`: what a scanned code is.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct ScanResult {
     pub code: String,
     /// A spool you can see whose label code is this.

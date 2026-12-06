@@ -58,12 +58,7 @@
 	<ul class="space-y-2">
 		{#each candidates as c (c.id)}
 			<li class="flex items-center gap-3 text-sm">
-				<ColorSwatch
-					hex={c.color_hex}
-					secondary={c.color_hex_secondary}
-					size="sm"
-					label={c.color_name}
-				/>
+				<ColorSwatch of={c} size="sm" label={c.color_name} />
 				<span class="min-w-0 flex-1">
 					<span class="font-medium">{c.color_name}</span>
 					<span class="text-slate-500 dark:text-slate-400">
@@ -86,12 +81,7 @@
 	</p>
 	{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 	<div class="flex flex-wrap gap-2">
-		<button
-			type="button"
-			disabled={busy}
-			onclick={merge}
-			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-		>
+		<button type="button" disabled={busy} onclick={merge} class="btn-primary disabled:opacity-60">
 			{busy ? 'Merging…' : fresh ? 'Add to the existing entry' : 'Merge into this one'}
 		</button>
 		{#if onSkip}

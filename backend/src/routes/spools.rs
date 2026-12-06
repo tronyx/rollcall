@@ -1,48 +1,62 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
     error::{AppError, AppResult},
     models::{
-        BatchAction, BatchFailure, BatchResult, CreateSpool, PhotoOwner, SpoolBatch, SpoolFilter,
-        SpoolView, UpdateSpool, WeightAdjustment, WeightEvent, WeightEventKind,
+        BatchAction, BatchFailure, BatchResult, CreateSpool, MoveSpool, MovedSpools, PhotoOwner,
+        SpoolBatch, SpoolFilter, SpoolView, UpdateSpool, WeightAdjustment, WeightEvent,
+        WeightEventKind,
     },
     repo::{
         activity::{self, Action},
         photos, prints, spool_csv,
+        spool_page::{self, SpoolPaging, SpoolSummary},
         spools::{self, WeightChange},
     },
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{DefaultBodyLimit, Path, Query, RawQuery, State},
     http::{StatusCode, header},
-    response::IntoResponse,
-    routing::{delete, get, post, put},
+    response::{IntoResponse, Response},
 };
 use serde::Deserialize;
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/spools", get(list).post(create))
-        .route("/spools/batch", post(batch))
-        .route("/spools/{id}", get(show).put(update).delete(remove))
-        .route("/spools/{id}/favorite", put(favorite))
-        .route("/spools/{id}/weight", post(adjust_weight))
-        .route("/spools/{id}/weight-events", get(history))
-        .route("/spools/{id}/duplicates", get(duplicates))
-        .route("/spools/{id}/merge", post(merge))
-        .route("/spools/{id}/split", post(split))
-        .route("/spools/{id}/printer-tag", delete(unlink_printer_tag))
-        .route("/spools/export.csv", get(export_csv))
-        .route("/spools/scale", post(scale_reading))
-        .route(
-            "/spools/import",
-            post(import_csv).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
-        )
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Spools",
+        OpenApiRouter::default()
+            .routes(routes!(list, create))
+            .routes(routes!(summary))
+            .routes(routes!(batch))
+            .routes(routes!(show, update, remove))
+            .routes(routes!(favorite))
+            .routes(routes!(move_to))
+            .routes(routes!(adjust_weight))
+            .routes(routes!(history))
+            .routes(routes!(duplicates))
+            .routes(routes!(merge))
+            .routes(routes!(split))
+            .routes(routes!(unlink_printer_tag))
+            .routes(routes!(export_csv))
+            .routes(routes!(scale_reading))
+            .routes(routes!(import_csv).layer(DefaultBodyLimit::max(10 * 1024 * 1024))),
+    )
 }
 
 /// Your own spools as CSV, for a spreadsheet.
+#[utoipa::path(
+    get,
+    path = "/spools/export.csv",
+    summary = "Your spools as CSV",
+    responses((status = 200, description = "A CSV file, one row per spool.", body = String, content_type = "text/csv")),
+)]
 async fn export_csv(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -64,13 +78,22 @@ async fn export_csv(
     ))
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[schema(as = SpoolsImported)]
 struct Imported {
     created: usize,
 }
 
 /// Adds spools from a CSV file sent as the request body. All or nothing:
-/// a problem in any row adds none and names the lines.
+/// the rows are checked first and then added in one transaction, so a
+/// problem in any row, whenever it shows, adds none and names the line.
+#[utoipa::path(
+    post,
+    path = "/spools/import",
+    summary = "Add spools from a CSV file",
+    request_body(content = String, content_type = "text/csv", description = "The CSV file, as `export.csv` writes it. At most 10 MB."),
+    responses((status = 201, body = Imported)),
+)]
 async fn import_csv(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -80,13 +103,8 @@ async fn import_csv(
     Ok((StatusCode::CREATED, Json(Imported { created })))
 }
 
-async fn list(
-    State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
-    Query(mut f): Query<SpoolFilter>,
-    RawQuery(raw): RawQuery,
-) -> AppResult<Json<Vec<SpoolView>>> {
-    // Custom field filters: `field.<id>=value`.
+/// Custom field filters, from `field.<id>=value` in the query string.
+fn field_filters(f: &mut SpoolFilter, raw: Option<String>) -> AppResult<()> {
     for (k, v) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
         if let Some(id) = k.strip_prefix("field.") {
             let id = Uuid::parse_str(id)
@@ -94,9 +112,58 @@ async fn list(
             f.fields.push((id, v.into_owned()));
         }
     }
-    Ok(Json(spools::list_spools(&s.pool, me.id, &f).await?))
+    Ok(())
 }
 
+/// `GET /api/spools`: the answer is the array it always was. With `limit`
+/// it is one page of it; `X-Next-Cursor` says there is more, and
+/// `X-Total-Count` how many match in all.
+#[utoipa::path(
+    get,
+    path = "/spools",
+    summary = "Your spools and the ones shared with you",
+    params(SpoolFilter, SpoolPaging),
+    responses((status = 200, body = [SpoolView])),
+)]
+async fn list(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Query(mut f): Query<SpoolFilter>,
+    Query(paging): Query<SpoolPaging>,
+    RawQuery(raw): RawQuery,
+) -> AppResult<Response> {
+    field_filters(&mut f, raw)?;
+    let page = spool_page::page_spools(&s.pool, me.id, &f, &paging).await?;
+    Ok(super::paged::paged(page))
+}
+
+/// `GET /api/spools/summary`: counts over every spool the same filters match.
+#[utoipa::path(
+    get,
+    path = "/spools/summary",
+    summary = "Counts over every spool the same filters match",
+    params(SpoolFilter, SpoolPaging),
+    responses((status = 200, body = SpoolSummary)),
+)]
+async fn summary(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Query(mut f): Query<SpoolFilter>,
+    Query(paging): Query<SpoolPaging>,
+    RawQuery(raw): RawQuery,
+) -> AppResult<Json<SpoolSummary>> {
+    field_filters(&mut f, raw)?;
+    Ok(Json(
+        spool_page::summary(&s.pool, me.id, &f, &paging).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/spools/{id}",
+    summary = "One spool",
+    responses((status = 200, body = SpoolView)),
+)]
 async fn show(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -105,6 +172,12 @@ async fn show(
     Ok(Json(spools::get_spool(&s.pool, me.id, id).await?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/spools",
+    summary = "Add a spool",
+    responses((status = 201, body = SpoolView)),
+)]
 async fn create(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -116,6 +189,12 @@ async fn create(
     Ok((StatusCode::CREATED, Json(spool)))
 }
 
+#[utoipa::path(
+    put,
+    path = "/spools/{id}",
+    summary = "Change a spool",
+    responses((status = 200, body = SpoolView)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -130,6 +209,12 @@ async fn update(
     Ok(Json(after))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/spools/{id}",
+    summary = "Delete a spool",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -147,12 +232,19 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = FavoriteSpool)]
 struct FavoriteBody {
     favorite: bool,
 }
 
 /// `PUT /api/spools/{id}/favorite`: star a spool, or take its star off.
+#[utoipa::path(
+    put,
+    path = "/spools/{id}/favorite",
+    summary = "Star a spool, or take its star off",
+    responses((status = 200, body = SpoolView)),
+)]
 async fn favorite(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -164,12 +256,43 @@ async fn favorite(
     ))
 }
 
+/// `POST /api/spools/{id}/move`: puts the spool in a location and, when
+/// asked, moves the spools already there out of its way (to where it came
+/// from, or somewhere else) in the same step, all or nothing.
+#[utoipa::path(
+    post,
+    path = "/spools/{id}/move",
+    summary = "Put a spool in a location",
+    responses((status = 200, body = MovedSpools)),
+)]
+async fn move_to(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<MoveSpool>,
+) -> AppResult<Json<MovedSpools>> {
+    let (moved, befores) = spools::move_spool(&s.pool, me.id, id, body).await?;
+    let afters = std::iter::once(&moved.spool).chain(&moved.moved_out);
+    for (before, after) in befores.iter().zip(afters) {
+        if let Some((action, detail)) = activity::changes(before, after) {
+            activity::spool(&s.pool, Some(me.id), after, action, Some(detail)).await;
+        }
+    }
+    Ok(Json(moved))
+}
+
 /// The most spools one batch changes.
 const MAX_BATCH: usize = 500;
 
 /// `POST /api/spools/batch`: moves, sets the status of, stars or deletes
 /// several spools. Each is changed as it would be on its own, so a spool
 /// you may only view is skipped and named in `failed`; the rest still change.
+#[utoipa::path(
+    post,
+    path = "/spools/batch",
+    summary = "Move, change the status of, star or delete several spools",
+    responses((status = 200, body = BatchResult)),
+)]
 async fn batch(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -246,6 +369,12 @@ async fn batch_one(s: &AppState, me: Uuid, id: Uuid, action: &BatchAction) -> Ap
 
 /// `DELETE /api/spools/{id}/printer-tag`: forgets the printer RFID tag
 /// linked to the spool.
+#[utoipa::path(
+    delete,
+    path = "/spools/{id}/printer-tag",
+    summary = "Forget the printer RFID tag linked to a spool",
+    responses((status = 200, body = SpoolView)),
+)]
 async fn unlink_printer_tag(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -256,6 +385,12 @@ async fn unlink_printer_tag(
 }
 
 /// Your other entries of the same filament and spool size.
+#[utoipa::path(
+    get,
+    path = "/spools/{id}/duplicates",
+    summary = "Your other entries of the same filament and spool size",
+    responses((status = 200, body = [SpoolView])),
+)]
 async fn duplicates(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -264,12 +399,19 @@ async fn duplicates(
     Ok(Json(spools::duplicates(&s.pool, me.id, id).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = MergeSpools)]
 struct MergeBody {
     spool_ids: Vec<Uuid>,
 }
 
 /// Folds `spool_ids` into this entry and deletes them.
+#[utoipa::path(
+    post,
+    path = "/spools/{id}/merge",
+    summary = "Fold other entries of the same filament into this one",
+    responses((status = 200, body = SpoolView)),
+)]
 async fn merge(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -288,6 +430,12 @@ async fn merge(
 }
 
 /// Takes one spool out of this entry into its own; returns the new entry.
+#[utoipa::path(
+    post,
+    path = "/spools/{id}/split",
+    summary = "Take one spool out of an entry into its own",
+    responses((status = 201, body = SpoolView)),
+)]
 async fn split(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -305,6 +453,12 @@ async fn split(
     Ok((StatusCode::CREATED, Json(new)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/spools/{id}/weight",
+    summary = "Change a spool's weight: used some, weighed it, or a correction",
+    responses((status = 200, body = WeightChange)),
+)]
 async fn adjust_weight(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -337,6 +491,12 @@ async fn adjust_weight(
 }
 
 /// `POST /api/spools/scale`: a scale's reading for the spool whose tag it read.
+#[utoipa::path(
+    post,
+    path = "/spools/scale",
+    summary = "A scale's reading for the spool whose tag it read",
+    responses((status = 200, body = crate::repo::scale::ScaleResult)),
+)]
 async fn scale_reading(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -360,11 +520,18 @@ async fn scale_reading(
     Ok(Json(result))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 struct HistoryQuery {
     limit: Option<i64>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/spools/{id}/weight-events",
+    summary = "A spool's weight history",
+    params(HistoryQuery),
+    responses((status = 200, body = [WeightEvent])),
+)]
 async fn history(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

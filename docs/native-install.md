@@ -178,6 +178,7 @@ The `rollcall` command runs Rollcall's own commands with the settings file, as t
 sudo rollcall reset-password USERNAME   # a new password for a locked-out account
 sudo rollcall backup                    # a backup now, in the data folder's backups/
 sudo rollcall restore FILE              # restore a backup; stop the service first
+sudo rollcall restore FILE --without-secrets   # one made with a SECRET_KEY you no longer have
 sudo rollcall --version
 ```
 
@@ -209,7 +210,7 @@ A PostgreSQL or MySQL/MariaDB database stays on its server.
 
 ## 🧩 Other systems
 
-On another CPU or system (FreeBSD on ARM, OpenBSD, NetBSD, illumos, macOS, 32-bit ARM), build Rollcall from source. You need Rust 1.88 or newer, Node.js 26 with npm, and a C compiler:
+On another CPU or system (FreeBSD on ARM, OpenBSD, NetBSD, illumos, macOS, 32-bit ARM), build Rollcall from source. You need Rust 1.94 or newer, Node.js 26 with npm, and a C compiler:
 
 ```bash
 git clone https://github.com/tronyx/rollcall.git

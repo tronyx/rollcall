@@ -52,6 +52,24 @@ async fn require_edit(pool: &Db, me: Uuid, owner: &PhotoOwner) -> AppResult<()> 
     Ok(())
 }
 
+/// The account that owns the thing the photos are of: its storage is
+/// what they take up, also when someone it's shared with adds one.
+async fn account_of(pool: &Db, owner: &PhotoOwner) -> AppResult<Option<Uuid>> {
+    let (table, id) = if let Some(id) = owner.spool_id {
+        ("spools", id)
+    } else if let Some(id) = owner.filament_id {
+        ("filaments", id)
+    } else {
+        ("equipment", owner.equipment_id.unwrap_or_default())
+    };
+    Ok(pool
+        .scalar_opt::<Option<Uuid>>(
+            q(format!("SELECT owner_id FROM {table} WHERE id = $1")).bind(id),
+        )
+        .await?
+        .flatten())
+}
+
 /// Photos of one spool, filament or piece of equipment, oldest first.
 pub async fn list(pool: &Db, me: Uuid, owner: &PhotoOwner) -> AppResult<Vec<Photo>> {
     access(pool, me, owner).await?;
@@ -105,6 +123,10 @@ pub async fn add(
     caption: Option<String>,
 ) -> AppResult<Photo> {
     require_edit(pool, me, owner).await?;
+    if let Some(account) = account_of(pool, owner).await? {
+        let room = super::storage::room(pool, account).await?;
+        super::storage::fits(room, bytes.len() as u64, account == me)?;
+    }
 
     let id = Uuid::now_v7();
     let file_name = format!("{id}.{ext}");

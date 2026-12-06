@@ -1,7 +1,7 @@
 <script lang="ts">
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
-	import { activity, slotTrays } from '#lib/util/printerSlots.ts';
+	import { activity, amsAir, amsUnitLabel, slotTrays } from '#lib/util/printerSlots.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
@@ -41,7 +41,8 @@
 	const KINDS: { kind: ConnectionKind; label: string }[] = [
 		{ kind: 'bambu', label: 'Bambu Lab' },
 		{ kind: 'moonraker', label: 'Klipper (Moonraker)' },
-		{ kind: 'prusalink', label: 'Prusa (PrusaLink)' }
+		{ kind: 'prusalink', label: 'Prusa (PrusaLink)' },
+		{ kind: 'octoprint', label: 'OctoPrint' }
 	];
 	/** A secret saved for the kind of printer picked now. */
 	const keepsSecret = $derived(!!connection?.has_secret && connection.kind === form.kind);
@@ -111,6 +112,14 @@
 	}
 
 	const trays = $derived(connection ? slotTrays(connection) : []);
+	/** More than one AMS: the slots are shown under their unit. */
+	const multiUnit = $derived(new Set(trays.map((t) => t.unit).filter((u) => u != null)).size > 1);
+
+	/** An AMS unit's name and what the printer says about the air in it. */
+	function unitOf(unit: number): { label: string; air: string } {
+		const a = connection?.live.ams?.find((x) => x.unit === unit);
+		return { label: a?.label ?? amsUnitLabel(unit), air: a ? amsAir(a) : '' };
+	}
 
 	function choices(t: Tray, current: string | undefined): Spool[] {
 		const slot = {
@@ -139,17 +148,12 @@
 				return { dot: 'bg-slate-400', text: 'Starting…' };
 		}
 	});
-
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 <div class="mb-1 flex items-center justify-between gap-2">
 	<h2 class="font-semibold">Log prints from {printer.name}</h2>
 	{#if connection && !editing}
-		<button type="button" class={link} onclick={startEdit}>Edit</button>
+		<button type="button" class="link-action" onclick={startEdit}>Edit</button>
 	{/if}
 </div>
 
@@ -178,33 +182,33 @@
 				as Rollcall.
 			</p>
 			<label>
-				<span class={label}>IP address *</span>
+				<span class="field-label">IP address *</span>
 				<input
 					type="text"
 					bind:value={form.host}
 					placeholder="192.168.1.50"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>Serial number *</span>
+				<span class="field-label">Serial number *</span>
 				<input
 					type="text"
 					bind:value={form.serial}
 					placeholder="01P00A123456789"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>Access code {keepsSecret ? '' : '*'}</span>
+				<span class="field-label">Access code {keepsSecret ? '' : '*'}</span>
 				<input
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : '12345678'}
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required={!keepsSecret}
 				/>
 			</label>
@@ -216,33 +220,62 @@
 				that uses an API key, leave the user name empty and enter the key as the password.
 			</p>
 			<label>
-				<span class={label}>IP address *</span>
+				<span class="field-label">IP address *</span>
 				<input
 					type="text"
 					bind:value={form.host}
 					placeholder="192.168.1.70"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>User name</span>
+				<span class="field-label">User name</span>
 				<input
 					type="text"
 					autocomplete="off"
 					bind:value={form.username}
 					placeholder="maker"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 				/>
 			</label>
 			<label>
-				<span class={label}>Password {keepsSecret ? '' : '*'}</span>
+				<span class="field-label">Password {keepsSecret ? '' : '*'}</span>
 				<input
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
-					class="{input} mt-1"
+					class="field w-full mt-1"
+					required={!keepsSecret}
+				/>
+			</label>
+		{:else if form.kind === 'octoprint'}
+			<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
+				Any printer run by OctoPrint. Use the address you open OctoPrint at; add the port if it
+				isn't 80, like <code>192.168.1.80:5000</code>. In OctoPrint, open
+				<strong>Settings › Application Keys</strong>, make a key for Rollcall and paste it here.
+				Rollcall works out the grams from OctoPrint's own analysis of the file and the spool you
+				pick for each tool below; a print it can't work out waits for its grams on the Prints page.
+			</p>
+			<label class="sm:col-span-2">
+				<span class="field-label">Address *</span>
+				<input
+					type="text"
+					bind:value={form.host}
+					placeholder="octopi.local or 192.168.1.80:5000"
+					class="field w-full mt-1"
+					required
+				/>
+			</label>
+			<label>
+				<span class="field-label">API key {keepsSecret ? '' : '*'}</span>
+				<input
+					type="password"
+					autocomplete="off"
+					bind:value={form.secret}
+					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
+					class="field w-full mt-1"
 					required={!keepsSecret}
 				/>
 			</label>
@@ -255,23 +288,23 @@
 				<code>trusted_clients</code>.
 			</p>
 			<label class="sm:col-span-2">
-				<span class={label}>Address *</span>
+				<span class="field-label">Address *</span>
 				<input
 					type="text"
 					bind:value={form.host}
 					placeholder="192.168.1.60 or voron.local"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>API key</span>
+				<span class="field-label">API key</span>
 				<input
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : 'Optional'}
-					class="{input} mt-1"
+					class="field w-full mt-1"
 				/>
 			</label>
 		{/if}
@@ -306,21 +339,18 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={busy}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy} class="btn-primary">
 				{connection ? 'Save' : 'Connect'}
 			</button>
 		</div>
 	</form>
 {:else if !connection}
 	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-		Connect a Bambu Lab, Klipper or Prusa printer and Rollcall follows it over your network: each
-		print it finishes, or stops partway, comes off the right spool by itself, with no slicer script.
+		Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer and Rollcall follows it over your
+		network: each print it finishes, or stops partway, comes off the right spool by itself, with no
+		slicer script.
 	</p>
-	<button type="button" class={link} onclick={startEdit}>+ Connect this printer</button>
+	<button type="button" class="link-action" onclick={startEdit}>+ Connect this printer</button>
 {:else}
 	{#if status}
 		<p class="flex items-center gap-2 text-sm" role="status">
@@ -331,6 +361,11 @@
 	{/if}
 	{#if connection.live.message}
 		<p class="mt-1 text-sm text-amber-700 dark:text-amber-400">{connection.live.message}</p>
+	{/if}
+	{#if connection.live.state === 'online'}
+		{#each connection.live.faults ?? [] as fault (fault.code)}
+			<Notice kind="warning" class="mt-2 text-sm">{fault.text}</Notice>
+		{/each}
 	{/if}
 	<h3 class="mt-4 mb-1 text-sm font-semibold">Spools in the printer</h3>
 	<p class="mb-2 text-xs text-slate-500 dark:text-slate-400">
@@ -347,8 +382,19 @@
 		</p>
 	{:else}
 		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
-			{#each trays as t (t.slot)}
+			{#each trays as t, i (t.slot)}
 				{@const current = connection.slots.find((s) => s.slot === t.slot)?.spool_id}
+				{@const unit = t.unit != null && trays[i - 1]?.unit !== t.unit ? unitOf(t.unit) : null}
+				{#if unit && (multiUnit || unit.air)}
+					<li class="flex flex-wrap items-baseline gap-x-2 pt-3 pb-1 text-xs">
+						<span class="font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-200">
+							{unit.label}
+						</span>
+						{#if unit.air}
+							<span class="text-slate-600 dark:text-slate-300">{unit.air}</span>
+						{/if}
+					</li>
+				{/if}
 				<li class="flex flex-wrap items-center gap-3 py-2 text-sm">
 					<span class="flex min-w-16 items-center gap-1.5 text-xs font-semibold">
 						<ColorSwatch hex={t.color_hex} size="sm" />
@@ -359,6 +405,14 @@
 						{#if t.name}<span class="block text-xs text-slate-500 dark:text-slate-400">
 								{t.name}
 							</span>{/if}
+						{#if t.remain_pct != null}
+							<span
+								class="block text-xs text-slate-500 dark:text-slate-400"
+								title="What the AMS says is left on this spool. Rollcall's own weight for the spool is the one that counts."
+							>
+								AMS: {t.remain_pct}% left
+							</span>
+						{/if}
 						{#if t.tag}
 							<span
 								class="block text-xs text-slate-500 dark:text-slate-400"

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Spool } from '#lib/api/types.ts';
-import { colorFamily, filtering, fromParams, sortSpools, toParams } from './spoolList.ts';
+import {
+	colorFamily,
+	filtering,
+	fromParams,
+	sameFilament,
+	sortSpools,
+	toParams
+} from './spoolList.ts';
 
 const spool = (id: string, remaining: number, hex: string | null, updated: string) =>
 	({ id, remaining_weight_g: remaining, color_hex: hex, updated_at: updated }) as Spool;
@@ -17,6 +24,13 @@ describe('dashboard address', () => {
 		expect(toParams({}, 'default', 'blue')).toBe('?hue=blue');
 		expect(fromParams(new URLSearchParams('hue=blue')).hue).toBe('blue');
 		expect(fromParams(new URLSearchParams('hue=plaid')).hue).toBe('');
+	});
+	it('keeps the finish filter, and drops one it does not know', () => {
+		const q = toParams({ finish: 'silk', favorite: true }, 'default');
+		expect(q).toBe('?finish=silk&favorite=1');
+		expect(fromParams(new URLSearchParams(q)).filter).toEqual({ finish: 'silk', favorite: true });
+		expect(fromParams(new URLSearchParams('finish=shiny')).filter).toEqual({});
+		expect(filtering({ finish: 'matte' })).toBe(true);
 	});
 	it('is empty with nothing set, and ignores unknown sorts', () => {
 		expect(toParams({ include_empty: false }, 'default')).toBe('');
@@ -63,5 +77,37 @@ describe('color families', () => {
 		expect(colorFamily('#7B2FBE')).toBe('purple');
 		expect(colorFamily('#F55A9A')).toBe('pink');
 		expect(colorFamily(null)).toBeNull();
+	});
+});
+
+describe('a filament you already have', () => {
+	const have = (id: string, over: Partial<Spool> = {}) =>
+		({
+			id,
+			access: 'owner',
+			brand_name: 'Polymaker',
+			material_code: 'PLA',
+			product_name: 'PolyTerra',
+			color_name: 'Charcoal Black',
+			created_at: `2026-01-0${id}T00:00:00Z`,
+			...over
+		}) as Spool;
+	const typed = { brand_name: ' polymaker', material_code: 'PLA', color_name: 'charcoal black ' };
+
+	it('matches brand, material and color whatever the case, newest first', () => {
+		const found = sameFilament([have('1'), have('3'), have('2', { color_name: 'Red' })], typed);
+		expect(found.map((s) => s.id)).toEqual(['3', '1']);
+	});
+	it('minds the product line only when one is typed', () => {
+		const spools = [have('1'), have('2', { product_name: 'PolyLite' })];
+		expect(sameFilament(spools, typed)).toHaveLength(2);
+		expect(sameFilament(spools, { ...typed, product_name: 'polylite' }).map((s) => s.id)).toEqual([
+			'2'
+		]);
+	});
+	it('leaves out other materials, shared spools and half-typed filaments', () => {
+		expect(sameFilament([have('1', { material_code: 'PETG' })], typed)).toEqual([]);
+		expect(sameFilament([have('1', { access: 'edit' })], typed)).toEqual([]);
+		expect(sameFilament([have('1')], { ...typed, color_name: ' ' })).toEqual([]);
 	});
 });

@@ -284,6 +284,11 @@ impl Client {
         }
     }
 
+    /// How often the printer is asked; also the wait before trying again.
+    pub fn every(&self) -> std::time::Duration {
+        self.target.every
+    }
+
     fn request(&self, path: &str) -> reqwest::RequestBuilder {
         let mut req = self.http.get(format!("{}{path}", self.target.base));
         match (&self.target.username, &self.target.secret) {
@@ -320,7 +325,7 @@ impl Client {
     }
 
     pub async fn status(&self) -> Result<Status, Error> {
-        let v: Value = self.get("/api/v1/status").await?.json().await?;
+        let v = http::json(self.get("/api/v1/status").await?).await?;
         Ok(Status {
             state: v["printer"]["state"]
                 .as_str()
@@ -337,15 +342,15 @@ impl Client {
         if res.status().as_u16() == 204 {
             return Ok(None);
         }
-        let v: Value = res.json().await?;
+        let v = http::json(res).await?;
         Ok(Job::from_json(&v))
     }
 
     /// How many tools the printer has, as far as PrusaLink says: five with
     /// an MMU, otherwise one (an XL's tools show from its prints).
     pub async fn tools(&self) -> Result<usize, Error> {
-        let v: Value = match self.get("/api/v1/info").await {
-            Ok(r) => r.json().await?,
+        let v = match self.get("/api/v1/info").await {
+            Ok(r) => http::json(r).await?,
             Err(Error::Missing) => return Ok(1),
             Err(e) => return Err(e),
         };

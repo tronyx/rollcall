@@ -7,17 +7,28 @@
 		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
 		<link rel="icon" href="%sveltekit.assets%/icon-32.png" type="image/png" sizes="32x32" />
 		<link rel="icon" href="%sveltekit.assets%/icon-64.png" type="image/png" sizes="64x64" />
-		<link rel="apple-touch-icon" href="%sveltekit.assets%/icon-256.png" />
+		<link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
+		<!-- Installing Rollcall as an app (docs/usage.md). With credentials, so a
+		     sign-in in front of Rollcall, such as a proxy's, lets it through. -->
+		<link
+			rel="manifest"
+			href="%sveltekit.assets%/manifest.webmanifest"
+			crossorigin="use-credentials"
+		/>
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-title" content="Rollcall" />
 		<title>Rollcall</title>
 		<script>
-			// The saved theme and light or dark mode, before the page paints
-			// (src/lib/theme.ts keeps it up to date after that).
+			// The saved theme, light or dark mode and workshop mode, before the
+			// page paints (src/lib/theme.ts keeps it up to date after that).
 			(function () {
 				var theme = null,
-					mode = null;
+					mode = null,
+					contrast = null;
 				try {
 					theme = localStorage.getItem('rollcall-theme');
 					mode = localStorage.getItem('rollcall-mode');
+					contrast = localStorage.getItem('rollcall-contrast');
 				} catch (e) {}
 				var root = document.documentElement;
 				var dark =
@@ -26,12 +37,14 @@
 				// Only a theme app.css has (src/lib/theme.ts lists them).
 				if (/^(bambu|prusa|snapmaker|elegoo|creality|anycubic)$/.test(theme))
 					root.dataset.theme = theme;
+				if (contrast === 'high') root.dataset.contrast = 'high';
 				if (dark) root.classList.add('dark');
 				root.style.colorScheme = dark ? 'dark' : 'light';
-				// The browser's bar, light or dark to match; theme.ts then reads
-				// the theme's exact color from the page.
+				// The browser's bar, light or dark to match: Rollcall's own page
+				// colors, since the stylesheet hasn't loaded yet. theme.ts then
+				// reads the exact color of the theme from the page.
 				var bar = document.querySelector('meta[name="theme-color"]');
-				if (bar) bar.content = dark ? '#020618' : '#f8fafc';
+				if (bar) bar.content = dark ? '#07090d' : '#f8fafc';
 			})();
 		</script>
 		%sveltekit.head%

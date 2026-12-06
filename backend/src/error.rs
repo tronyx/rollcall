@@ -19,9 +19,27 @@ pub enum AppError {
     Unauthorized(String),
     #[error("{0}")]
     Forbidden(String),
+    /// Refused for what the caller is, with a code of its own so the app
+    /// can say it once and plainly: `view_only` for a view-only account,
+    /// `token_scope` for an API token that may not do this.
+    #[error("{message}")]
+    Denied { code: &'static str, message: String },
+    /// More was sent than Rollcall takes: a file over its limit, or one
+    /// that would put an account over its storage limit.
+    #[error("{0}")]
+    TooLarge(String),
     /// Something Rollcall relies on, like the filament catalog, can't be reached.
     #[error("{0}")]
     Unavailable(String),
+    /// A change the app should ask the person about first, or offer another
+    /// way to make: 409 with a code of its own, and what the app needs to
+    /// ask (`data`, an object) beside the error.
+    #[error("{message}")]
+    Ask {
+        code: &'static str,
+        message: String,
+        data: serde_json::Value,
+    },
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
@@ -36,7 +54,14 @@ impl AppError {
             Self::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.clone()),
             Self::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.clone()),
             Self::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m.clone()),
+            Self::Denied { code, message } => (StatusCode::FORBIDDEN, code, message.clone()),
+            Self::TooLarge(m) => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                m.clone(),
+            ),
             Self::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m.clone()),
+            Self::Ask { code, message, .. } => (StatusCode::CONFLICT, code, message.clone()),
             Self::Database(sqlx::Error::RowNotFound) => (
                 StatusCode::NOT_FOUND,
                 "not_found",
@@ -155,6 +180,15 @@ impl IntoResponse for AppError {
         let (status, code, message) = self.parts();
         if status.is_server_error() {
             tracing::error!(error = ?self, "request failed");
+        }
+        if let Self::Ask { data, .. } = self {
+            let mut body = json!({ "error": { "code": code, "message": message } });
+            if let (Some(body), serde_json::Value::Object(more)) = (body.as_object_mut(), data) {
+                for (k, v) in more {
+                    body.entry(k).or_insert(v);
+                }
+            }
+            return (status, Json(body)).into_response();
         }
         error_response(status, code, &message)
     }

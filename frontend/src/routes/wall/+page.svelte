@@ -21,13 +21,31 @@
 	let updated = $state<Date | null>(null);
 	let fullscreen = $state(false);
 
+	// Up to this many loaded spools are asked for one by one; a wall of more
+	// printers than that reads the whole inventory in one go instead.
+	const ONE_BY_ONE = 16;
+
+	/** The spools in the printers' slots, which are all this page shows of the inventory. */
+	async function loaded(of: PrinterConnection[]): Promise<Spool[]> {
+		const ids = [
+			...new Set(
+				of
+					.filter((c) => c.enabled)
+					.flatMap((c) => c.slots.map((sl) => sl.spool_id))
+					.filter((id): id is string => !!id)
+			)
+		];
+		if (ids.length > ONE_BY_ONE) return api.spools({ include_empty: true });
+		// One that is gone (deleted, or no longer shared) just doesn't show.
+		const found = await Promise.all(ids.map((id) => api.spool(id).catch(() => null)));
+		return found.filter((s): s is Spool => s !== null);
+	}
+
 	async function load() {
 		try {
-			[printers, connections, spools] = await Promise.all([
-				api.printers(),
-				api.printerConnections(),
-				api.spools({ include_empty: true })
-			]);
+			const [p, c] = await Promise.all([api.printers(), api.printerConnections()]);
+			const sp = await loaded(c);
+			[printers, connections, spools] = [p, c, sp];
 			error = null;
 			updated = new Date();
 		} catch (e) {
@@ -192,12 +210,10 @@
 						>
 							{#each trays as t (t.slot)}
 								{@const s = spoolFor(c, t)}
-								{@const hex = s?.color_hex ?? t.color_hex}
 								<li class="flex min-w-0 flex-col rounded-xl bg-slate-800/70 p-3">
 									<div class="mb-2 flex items-center gap-2">
 										<ColorSwatch
-											{hex}
-											secondary={s?.color_hex_secondary}
+											of={s ?? { color_hex: t.color_hex }}
 											size="custom"
 											class="size-8"
 											surface="dark"

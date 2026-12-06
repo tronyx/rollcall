@@ -8,6 +8,182 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 Nothing yet.
 
+## 0.2.0 (beta), 2026-12-06
+
+A large release that follows a full review of the app and its code: fixes for what the review found, and the features on its list.
+
+**Before you upgrade:**
+
+- Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address. Without it every visitor shares the proxy's address for the sign-in limit.
+- With the PostgreSQL or MariaDB compose examples from before this release, backups and logs sat in an unnamed volume. **Upgrading from an older compose file** in the installation guide shows how to move them.
+- `POST /api/models/scan` now answers 202 with a job, and new API tokens are **Read and write** unless you choose otherwise. Tokens made earlier keep full access.
+- The database is migrated when the new version first starts. Make a backup first; a database opened by 0.2.0 can't go back to 0.1.1.
+
+**Not yet tried on real hardware or services:** the AMS details of a Bambu Lab printer (humidity, estimates, problems), OctoPrint, Klipper over Moonraker's WebSocket, PrusaLink, copying backups to a real S3 provider, and installing the app on real phones and in Safari and Firefox. They were built against simulators; please report what doesn't match your setup.
+
+### Added
+
+- Your own materials: pick **Add a material…** in any material list, or let a catalog entry, product link or CSV file name one. Admins add, rename and remove materials under **Settings › Materials** (`POST /api/materials`, `DELETE /api/materials/{id}`, `code` and `family` on `PUT`). 24 more materials come out of the box, including PCTG, PET, PA6, PA12, PC-ABS, PP, PPS, PVB and TPE.
+- A **Finish** for each filament (glossy, matte, silk, translucent, sparkle, glow in the dark, marble, wood, carbon fiber), filled in from the catalog or the name and shown on the swatch, with a finish filter on the dashboard (`finish` on filaments and spools, `GET /api/spools?finish=`, and in the MCP `search_spools` tool).
+- Up to eight **Colors** per filament, side by side or changing along the spool (`color_hexes`, `multi_color`). The spool CSV has `finish`, `color_hexes` and `multi_color` columns.
+- **Lot number**, colors and finish in the **Add spool** form.
+- **Buy again** (or **Refill**) on a used-up spool's card, on a spool's page and in **Time to reorder** adds sealed spools of the same filament, asking only how many, the weight, price, date and lot number. **Add spool** says when the filament you typed is one you already have, and offers **Buy it again instead**.
+- Moving a spool into a single-spool location that's taken offers **Swap them** or **Move it out to** another location in one step (`POST /api/spools/{id}/move`).
+- **Log by hand** on the Prints page, and **More than one filament? Log them together** under **Log print**, log a print of several filaments as one entry (`POST /api/prints/by-hand`).
+- The two quick-deduct buttons can be set per account under **Settings › General**, and `−…` on a spool takes any amount (`quick_deduct_1_g`, `quick_deduct_2_g` on `/api/settings`).
+- Equipment has a **Nozzle size**, a **Plate surface** and whether it is on the printer now, and each printer lists what is on it (`nozzle_diameter_mm`, `plate_surface`, `installed`).
+- Your username shows in the bar, with **Your account** and **Sign out**. The dashboard lists **Your spools** apart from spools shared with you, with a filter for either (`shared_spools_in_stock`, `shared_remaining_kg` on `/api/stats`).
+- Search finds spools by several words at once, such as "red petg", and looks in the brand, material, color, product, label code, lot number, notes and location name.
+- **Last dried** is set by itself when a spool leaves **Drying**.
+- Notifications for more events, picked per channel under **Settings › Notifications**: **Print finished**, **Print failed or stopped**, **Printer offline, and back**, **Printer error**, **Humidity over your limit**, **Spool used up**, **Drying finished**, and for admins **Automatic backup failed**, **Backup made** and **Newer Rollcall is out** (`events` on `/api/notifications/channels`). **Humidity alert above (%)** is under **Settings › General** (`humidity_alert_pct` on `/api/settings`).
+- Webhook channels can sign their body: pick **Sign the body (HMAC-SHA256)** and check the `X-Rollcall-Signature` header (`"target": "hmac"`). The body now also has `items[].kind` and `sent_at`.
+- **Sensors over MQTT** under **Settings › Notifications**: humidity sensors and scales are read from MQTT topics (`/api/mqtt-inputs`).
+- **Encryption (TLS)** for the MQTT broker under **Settings › Email and Home Assistant**, with an optional certificate authority (`mqtt_tls`, `mqtt_ca` on `/api/admin/integrations`). Home Assistant sensors turn unavailable while Rollcall is away (`rollcall/status`, MQTT last will), and are announced again on every connect.
+- Prometheus metrics at `GET /metrics`, turned on with `METRICS_TOKEN`.
+- An admin can limit the storage each account's photos and uploaded model files take, with **Storage for each account (MB)** in **Settings › Accounts**. **Settings › Your account** shows what you use (`GET /api/storage`, `storage_quota_mb` in `/api/admin/settings`).
+- Prints keep when they finished and, when a printer measured it, when they started (`finished_at`, `started_at`).
+- A `TRUSTED_PROXIES` setting that lists the reverse proxies Rollcall believes `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` from. Set it when Rollcall runs behind a proxy, so the sign-in limit counts each visitor on their own.
+- On a phone, **More** in the top bar opens **Stats**, **Activity**, **Labels** and **Settings**, and **Models** is always in the bar.
+- The list view on the dashboard has column headers and shows each spool's status, percent left and metres where there's room.
+- A friendly "not here" page for a spool that doesn't exist and for an unknown address, a loading placeholder on the main lists, and a note that says **Taking longer than usual** when a request is slow, with **Retry** or **Stop waiting**.
+- **Settings › Backups** shows why the automatic backup is failing.
+- Every response has an `X-Request-Id` header, and the log lines of that request carry it. Pages are sent with a `Permissions-Policy` header that allows only the camera, for scanning.
+- PostgreSQL older than 18 can run Rollcall: it adds the `uuidv7()` function it needs (tried on PostgreSQL 16).
+- **View only** accounts: a third account role that can see everything a member could but cannot change anything. Admins pick the role (Admin, Member, View only) in **Settings › Accounts** (`role` on `POST /api/users` and `PUT /api/users/{id}`; refused changes answer 403 with code `view_only`). A **View only** marker shows under the top bar, and add, edit and delete controls are hidden for those accounts.
+- API tokens can be limited to **Read only**, **Read and write** or **Full access**, and can be given an expiry, in **Settings › Your account**. The list shows each token's access, when it was last used and when it expires (`scope` and `expires_in_days` on `POST /api/account/tokens`).
+- **Share all your locations at once** in **Settings › Locations**, to give another account your whole inventory in one step (`PUT /api/locations/shares`, `DELETE /api/locations/shares/{user}`).
+- Stats count filament that left a spool without a logged print (a weigh-in, a quick deduct, a new remaining weight or a scale reading) as **Other use**, next to what your prints took and never counted twice (`other_grams` and `other_costs` in `GET /api/stats/usage`).
+- The dashboard and the **Prints** page load a page at a time and fetch more as you scroll or select **Load more**, so large inventories and long print histories open quickly. Prints older than the newest 500 can now be reached.
+- Long API lists page with `limit` and `cursor`; the answer is still an array, with `X-Next-Cursor` and `X-Total-Count` headers. `GET /api/spools` takes `sort`, `hue`, `needs_drying`, `owner` and `filament_id`, and `GET /api/spools/summary` gives the counts.
+- A spool's humidity readings load 200 at a time, with **Load older readings**.
+- **Time to reorder** also lists filaments that run out soon at the pace you use them, with the reason on each line, such as "about 9 days left at 32 g a day". Set **Warn me this many days ahead** under **Settings › General** (14 days to start with, 0 to go by the spool count only), and take a filament off with **Not this one** (`GET /api/reorder` gains `reasons`, `reason`, `grams_left`, `grams_per_day`, `days_left`; new `GET /api/reorder/outlook`, `PUT /api/reorder/settings`, `PUT /api/reorder/skip/{id}`).
+- Wear counters for equipment: an item that is on a printer counts the print hours and grams it has been through, with abrasive filament counted on its own. Set **Replace after** limits to get a **Due for replacement** badge and a notification, and **Replaced it: reset counters** when you fit a new one (`GET /api/equipment/wear`, `PUT /api/equipment/{id}/wear`, `POST /api/equipment/{id}/wear/reset`; new notification event `maintenance_due`).
+- Humidity for a location: log a reading for a dry box or shelf under **Settings › Locations**, and it goes for every spool kept there. Each location shows its newest reading and trend (`GET /api/locations/humidity`, `GET`, `POST /api/locations/{id}/humidity`).
+- Drying runs: **Dry it…** on a spool, or **Dry…** for several selected spools, starts a run with temperature, hours and dryer. When the time is up the spool goes back to **Active** and **Last dried** is set. Each spool keeps its drying history (`GET`, `POST /api/spools/drying`, `POST /api/spools/drying/{id}/end`, `DELETE /api/spools/drying/{id}`, `GET /api/spools/{id}/drying`).
+- **Tuned settings** can be for one **Nozzle size**, so a printer can have a set for each. The size goes into the exported slicer preset's name and notes.
+- AI assistants can read your reorder list and how long each filament lasts (MCP tool `reorder_list`), and see each location's newest humidity.
+- Rollcall connects to printers run by **OctoPrint**: pick **OctoPrint** under **+ Connect this printer** and enter the address and an application key. Grams come from OctoPrint's analysis of the file and the spool on each tool.
+- A Bambu Lab print that waits with a **needs grams** tag comes with an **estimate** from the AMS, worked out from the percent each spool lost. Nothing is taken until you choose **Take**.
+- The printer's card shows each AMS unit with its humidity and temperature, the percent the AMS counts for a spool, and the problems the printer reports.
+- AMS humidity is added as humidity readings to the spools in that unit, once an hour or when it changes by 10 points.
+- **Printer error** notifications tell you about a Bambu Lab printer's HMS messages and print errors, once for each code.
+- A Klipper macro can tell Rollcall which spool is on a tool, through the `rollcall_set_spool` remote method.
+- A printer can have a nozzle for each tool: **+ Add a nozzle for a second tool** in the printer editor (`extra_nozzles` on `/api/printers`).
+- **Workshop mode** under **Settings › Appearance**: bigger text and buttons and stronger contrast for the phone at the printer. It is kept per browser.
+- Rollcall can be **installed as an app** on Android, iPhone, iPad and desktop (needs HTTPS or `localhost`). It keeps only its own files on the device, says **Can't reach Rollcall** when the server is down, and offers **Reload** when the server has been updated.
+- Long work runs in the background with a progress bar and **Cancel**: **Scan library folder**, **Back up now** and checking a backup. A job cut off by a restart says so (`GET /api/jobs`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`).
+- Every backup is checked after it is made: it is read back and restored into an empty database on the side. **Check** does the same for any backup, and **Check each backup after it is made** turns it off (`POST /api/admin/backups/{name}/check`, `check_after`).
+- Backups can be copied to S3-compatible storage (Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO) under **Settings › Backups › A copy somewhere else**, keeping as many there as on the server, with **Save and try it** (`PUT /api/admin/backups/remote`, `POST /api/admin/backups/remote/test`).
+- Backups can be protected with a password (`.zip.enc`, Argon2id and ChaCha20-Poly1305). Restoring asks for it, or use `rollcall restore FILE --password-file FILE`. A lost password can't be recovered (`PUT /api/admin/backups/password`, header `X-Backup-Password`).
+- The API describes itself: an OpenAPI 3.1 document with every address, what it takes, what it answers and who may call it. Signed-in accounts and API tokens read it at `GET /api/openapi.json`, `rollcall openapi` prints it without starting the server, and the copy for each version is `docs/openapi.json`. Any OpenAPI viewer or client generator can open it.
+- `/?add` opens the add-spool dialog and `/?scan` the scanner, and the installed app has shortcuts for **Add a spool**, **Scan a label**, **Prints** and **Printers**.
+- The web interface is checked with ESLint, component tests and an end-to-end test (see `docs/testing.md`).
+
+### Changed
+
+- Taking more filament than a spool has left asks before it marks the spool used up (API: `allow_empty`, answer `409` with code `would_empty`; requests without it work as before). **Weigh** shows what the scale should read and warns when the reading is below the empty spool's weight.
+- Spool pickers show the material, location, status and grams left on every row.
+- **Labels** opens with no spool chosen, with **Select all in stock**, **Select shown** and **Select none**.
+- Equipment is added and edited in a dialog, and "For printer" now says whether the item is on the printer or a spare.
+- The dashboard's numbers count your own spools and say how many more are shared with you. A spool shared with you to view says so, instead of offering buttons that don't work.
+- Swatches show the finish and every color, with a rim that keeps white visible on white cards and black on dark ones. Natural and clear filament get their own look instead of the "no color" checker.
+- A material Rollcall doesn't know is added instead of being refused or saved as PLA, and the AI step is told your materials list instead of a fixed one.
+- Field outlines, the keyboard focus ring, level bars, the favorite star, placeholders and muted text have more contrast in every theme, light and dark. Primary buttons in the dark brand themes use a darker fill so they stand out from the card.
+- On a desktop, **Custom fields**, **Humidity** and **Photos** on a spool's page sit in the left column, so the two columns are closer in length.
+- In the add-spool review step, optional details that weren't found are marked "not found, optional" and no longer look like errors.
+- Emoji icons are replaced with line icons, and **Settings** uses one style for its Add buttons. The browser's bar color follows the page background in every theme, and animations are reduced when your device asks for reduced motion.
+- A CSV import adds every row or none: a problem on any line, or a label code used twice, stops the import and says which line.
+- The Stats page counts a print in the month it finished, on your device's clock instead of UTC (`tz` on `GET /api/stats/usage`). The date of a print is when it finished, not when it was sliced.
+- The health check includes the database: `GET /api/health` answers 503 when the database doesn't reply.
+- Rollcall stops within a few seconds on `docker stop` (it now handles SIGTERM, and open pages no longer keep it running).
+- A session now ends 90 days after signing in, however much it is used. The session cookie is limited to `BASE_PATH`, and whether it is marked `Secure` no longer depends on a header anyone can send.
+- Changing a printer connection's address needs its access code, API key or password entered again.
+- A filament's product link must be an `http://` or `https://` address (`source_url`, 400 otherwise).
+- Every refusal under `/api` is in the JSON error shape, including malformed requests, wrong methods and unknown paths, and API responses are sent with `Cache-Control: no-store`. When the database refuses a value, the message says why in plain words (409 and 422, codes unchanged).
+- The filament catalog search answers normally when the catalog is turned off (`GET /api/catalog` returns 200 with `enabled: false` instead of 404).
+- A sliced 3MF fetched from a Bambu Lab printer can be up to 256 MB (was 512 MB).
+- Searching spools, listing printer connections and matching RFID tags ask the database fewer times, and PostgreSQL and SQLite have indexes they lacked.
+- Printer and print notifications link to their pages when `PUBLIC_URL` is set.
+- The image's health check now runs as Rollcall's user instead of root (`PUID` and `PGID` work as before), and the Docker image's base images are pinned to exact versions, which Dependabot updates each week.
+- Native installs: the systemd service runs in a tighter sandbox (no capabilities, network sockets only, a limited set of system calls), and files Rollcall saves are readable by its own user only. To listen on a port below 1024, see the comment in `rollcall.service`.
+- New API tokens are **Read and write** unless you choose otherwise. Tokens made before this release keep full access; replace them to narrow it.
+- Accounts have a `role`; `is_admin` is still sent for older clients and backups.
+- A print keeps what its filament and electricity cost when it was logged. Changing a spool's price, your rate per kWh or a printer's watts later no longer changes past prints, projects or stats. Costs that could not be known at the time are filled in the first time you enter the price, rate or watts. Existing prints are filled once from today's values when the server starts after the update.
+- Your own spools always come first in the spool list, then the ones each other person shares with you.
+- `GET /api/spools/{id}/humidity` returns the newest 200 readings unless you ask for more (up to 1000); `GET /api/spools` and `GET /api/models` return at most 5000 rows per answer.
+- **Needs a spool** no longer lists slices that are still waiting to be printed.
+- A humidity sensor read over MQTT that sits in a location stores one reading for the location, not a copy for every spool there. **Humidity over your limit** is told once for a location.
+- **Drying finished** is also told when a drying run reaches its planned time.
+- Rollcall follows a Klipper printer over Moonraker's WebSocket, so prints and progress show right away. When the WebSocket can't open it asks every few seconds, as before.
+- AMS slots read "AMS 2 · slot 3", and with more than one AMS they are listed under their unit.
+- Every printer connection reconnects the same way, waiting 5 seconds to 2 minutes between tries with a little randomness.
+- Dark mode in every theme uses neutral greys in three steps, with visible edges around cards, buttons and fields. **Log print** on spool cards is no longer white in dark mode.
+- Notice icons are filled and keep the same color per kind in every theme: amber for a warning, red for an error, green for success.
+- The theme picker shows each theme's color with a tick on the one in use.
+- `POST /api/models/scan` answers 202 with a job instead of waiting for the scan, so a script that reads its answer needs updating. `POST /api/admin/backups?background=true` does the same.
+- **Automatic backup failed** also covers a failed check or a failed copy to remote storage, and **Backup made** is sent only when everything worked. Backups carry a `manifest.json`.
+- Pages reload less when something changes elsewhere: a spool's page asks the server 5 times or fewer for each change instead of 15, and the dashboard 6 or fewer instead of 10. Locations, materials and brands are fetched once and shared, and the wall view reads only the spools loaded in printers.
+- In dark mode the picked **Cards** or **List** toggle is a soft grey.
+- An OctoPrint error is told also when OctoPrint has already dropped the printer.
+- The web interface's API types are generated from the OpenAPI document instead of written by hand, so they can't fall behind the server (`npm run gen:api`; `npm run lint` fails when they are out of date).
+- Building from source needs Rust 1.94. The database library (sqlx) is updated to 0.9; databases from earlier versions open as they are.
+- The largest backend files and the API tests are split into modules by area (see `docs/testing.md` for where a new test goes).
+
+### Fixed
+
+- Logging or undoing a print's filament twice at the same moment took the grams off the spool, or gave them back, twice. The second request now gets a conflict (409). The same G-code upload arriving twice at the same moment is logged once.
+- A print logged from a spool that was already empty couldn't be undone or deleted.
+- Opening one spool of several could leave the spool split off when the change itself was refused.
+- An amount of more than a spool ever held (such as `2500` for `25.00`) is refused instead of emptying the spool.
+- Pages no longer scroll sideways by a few pixels on phones, and the floating **+ Add spool** button no longer sits under the favorite stars or covers the last card's buttons.
+- When the spool list can't be loaded, Rollcall says so, keeps the last list and offers **Retry**. It no longer shows "No spools yet". Server errors show a plain message, not the server's text.
+- A request that gets no answer no longer leaves a button spinning: it stops after 20 seconds with an error. Searching while typing can't show the answer to an earlier search, and moving between spool pages can't show the previous spool. A server answer that isn't JSON is reported as an error instead of being treated as success.
+- Checkboxes, radio buttons, sliders and color pickers are no longer stretched on touch screens; small buttons and action links are easier to tap. Selects, the "not connected" pill and the "From" placeholder no longer cut off on phones.
+- Screen readers announce NFC messages, the unlabelled fields in the filament form have labels, and activity entries and the stats legend no longer rely on color alone.
+- The second color and lot number could not be set while adding a spool.
+- A notification was lost when no channel could deliver it. It's now kept and sent when a channel works again.
+- A print from a connected printer was lost when its file couldn't be read at the first try or the database was busy. It's tried three times before the printer's card says why.
+- A PostgreSQL backup could read tables at different moments; a backup is now one snapshot on every database.
+- The print list failed when an account had two default printers, and two printers saved as the default at the same moment no longer both stay the default on MySQL and MariaDB.
+- MariaDB again refuses weights below zero and similar values; earlier migrations had dropped those rules.
+- PostgreSQL searches can use their trigram indexes. A decimal value SQLite can't keep is an error instead of being saved as 0. A setting such as `SCRAPER_TIMEOUT_SECS` that isn't a number is warned about at startup.
+- A request that hits a bug in Rollcall gets the usual error answer (500) instead of a dropped connection.
+- The PostgreSQL and MariaDB examples in the installation guide now mount `/app/data`, where backups and logs are kept. With the old examples they were in an unnamed volume that `docker compose down -v` removes. **Upgrading from an older compose file** in the guide shows how to move them.
+- Deleting a spool no longer removes what its prints cost from the stats and project totals, and its prints still show which filament they used.
+- Starred-only and location filters work across the whole spool list rather than after it was loaded.
+- Picking spools in select mode stays quick with thousands of spools.
+- A warning in the Bambu Lab theme no longer looks like a success.
+- The browser bar's first color in dark mode matches the page.
+- A print keeps at least one filament when two are removed at the same moment (409 for the last one).
+- Leftover `.partial` backup files are removed at the next backup.
+- The top bar no longer runs off the screen at tablet and small-laptop widths.
+- A view-only account is no longer offered linking a scanned barcode, designing label templates, or editing or deleting a model.
+- Another background job of the same kind can start as soon as the last one shows as ended, instead of being refused as already running for a moment.
+- The catalog search no longer breaks the page when a catalog source lists the same filament id twice.
+
+### Security
+
+- An account with a share on one location could change spools in other locations and other accounts' inventories by their id, at that share's level. A share now reaches only its own location.
+- The sign-in limit could be sidestepped on a local network by sending an `X-Forwarded-For` header. Forwarded headers are now believed only from `TRUSTED_PROXIES`, and wrong passwords are also counted per account (30 in 15 minutes). **If Rollcall is behind a reverse proxy, set `TRUSTED_PROXIES`**; without it every visitor shares the proxy's address for the limit.
+- Changes sent from another site's page are refused (403), unless that site is `PUBLIC_URL` or `CORS_ORIGIN`. Requests with an API token are not affected.
+- Answers from printers, print files, 3MF and ZIP archives, G-code uploads and restored backups are read up to a limit, so a large or hostile file can't use up the server's memory. A backup uploaded for restore is kept in a file only Rollcall's user can read.
+- Saved passwords and tokens (printer access codes, notification tokens, AI, mail and MQTT passwords) can be encrypted in the database with `SECRET_KEY` or `SECRET_KEY_FILE`. Backups then carry them encrypted, and restoring needs the same key (`rollcall restore FILE --without-secrets`, `?without_secrets=true` to restore without them).
+- Accounts that aren't admins can no longer point a notification channel or printer connection at the machine Rollcall runs on (`localhost`, `127.0.0.1`) or a link-local address, even when **local network for everyone** is on.
+- A spool shared with you to view no longer shows what its owner paid (`purchase_price`, `discounted` and `discount_note` are empty for view-only access).
+- A failed notification no longer shows the address it was sent to, which for Telegram contains the bot token. A failed sign-in logs the address it came from, not the username typed.
+- Text in the spool and HueForge CSV exports that a spreadsheet would run as a formula is written as text. Importing the file back gives the same values.
+- The link parser, and notifications and printer connections of non-admin accounts, no longer go through `HTTP_PROXY` / `HTTPS_PROXY`, so the address check can't be bypassed by a proxy. A filament's product page is shown as a link only when it is an http or https address.
+- **Settings › Email and Home Assistant** warns when the mail server's security is **None**, and when MQTT encryption is on without checking the certificate.
+- The installation guide keeps the database password out of `docker-compose.yml` (Docker secrets, `DATABASE_URL_FILE`), and has a new **Hardening** section: a read-only container, dropped capabilities, memory, process and log limits, publishing the port to one address, and pinning a version. A local `backend/.env` is no longer sent to the Docker build.
+- Rollcall's crates and npm packages are checked for known vulnerabilities every week, and the security policy describes what is in scope now that Rollcall has accounts, shared locations and API tokens.
+- A token can never do more than its owner, and an admin's read or read-and-write token cannot reach backups, accounts or server settings (403 with code `token_scope`).
+- View only accounts and read-only tokens are refused on the server for every change, including assistant (MCP) tools, the scale API, uploads and printer connections.
+- Expired tokens are refused with a clear message (401).
+- The Moonraker WebSocket and OctoPrint connections follow the same address rules as other printer connections.
+- The bundled SQLite and the MySQL client's RSA code are updated (RUSTSEC-2026-0459, RUSTSEC-2023-0071), and the dependency check now fails a pull request that brings in a known vulnerability.
+- A Bambu Lab printer connection of an account that isn't an admin can no longer be pointed at the machine Rollcall runs on or a link-local address.
+- The backup password and the remote storage's secret key are saved secrets: encrypted with `SECRET_KEY`, never returned or logged. If the password can't be read, backups stop instead of being written unprotected.
+
 ## 0.1.1 (beta), 2026-12-05
 
 ### Added

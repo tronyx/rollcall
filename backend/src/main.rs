@@ -1,6 +1,6 @@
 use anyhow::Context;
 use rollcall::{AppState, config::Config, db, routes, scraper::ScraperService};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
 /// How many days of log files LOG_DIR keeps.
@@ -54,8 +54,26 @@ fn logging() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     guard
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// How long requests still running get to finish after SIGTERM or Ctrl-C,
+/// before the server stops anyway. With `EXIT_WAIT` it stays well under the
+/// 10 seconds Docker waits before it kills a container.
+const GRACE: Duration = Duration::from_secs(5);
+/// How long a job on a blocking thread (a backup being zipped) gets after
+/// that.
+const EXIT_WAIT: Duration = Duration::from_secs(1);
+
+fn main() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("starting the async runtime")?;
+    let result = runtime.block_on(run());
+    // Dropping the runtime would wait for blocking jobs without limit.
+    runtime.shutdown_timeout(EXIT_WAIT);
+    result
+}
+
+async fn run() -> anyhow::Result<()> {
     // Answered before anything else, so it works without settings or a database.
     if matches!(
         std::env::args().nth(1).as_deref(),
@@ -71,6 +89,12 @@ async fn main() -> anyhow::Result<()> {
         }
         return Ok(());
     }
+    // The description of the API, for CI and the frontend's type generator:
+    // made from the code alone, without settings or a database.
+    if std::env::args().nth(1).as_deref() == Some("openapi") {
+        print!("{}", rollcall::openapi::pretty());
+        return Ok(());
+    }
     // For the image's HEALTHCHECK: asks the running server, without a database.
     if std::env::args().nth(1).as_deref() == Some("health") {
         dotenvy::dotenv().ok();
@@ -83,6 +107,14 @@ async fn main() -> anyhow::Result<()> {
     let pool = db::connect(&config.database_url).await?;
     db::migrate(&pool).await?;
     tracing::info!("using {}", pool.backend().name());
+    // Before anything reads a saved secret: the commands below too.
+    rollcall::secrets::install_from_env()?;
+    rollcall::secrets::migrate_and_log(&pool).await;
+    // Prints and weight changes from before costs were kept with them get
+    // theirs from today's values, once. It only fills what is missing.
+    if let Err(e) = rollcall::repo::snapshots::backfill(&pool).await {
+        tracing::warn!("could not record costs for older history: {e}");
+    }
 
     // Commands: `rollcall reset-password USERNAME` for a locked-out account,
     // `rollcall backup`, and `rollcall restore FILE`.
@@ -100,8 +132,20 @@ async fn main() -> anyhow::Result<()> {
             println!("{}", config.backup_dir.join(file.name).display());
             return Ok(());
         }
-        ["restore", file] => {
-            let r = rollcall::backup::restore(&pool, &config.upload_dir, file.as_ref()).await?;
+        ["restore", file, flags @ ..] => {
+            let options = restore_options(flags)?;
+            let r =
+                rollcall::backup::restore_opts(&pool, &config.upload_dir, file.as_ref(), &options)
+                    .await
+                    .map_err(|e| match e {
+                        // The page asks for the password; here it's a file.
+                        rollcall::error::AppError::Ask { message, .. } => anyhow::anyhow!(
+                            "{message} Give it with --password-file FILE (- reads it from \
+                             standard input)."
+                        ),
+                        e => e.into(),
+                    })?;
+            rollcall::secrets::migrate_and_log(&pool).await;
             println!(
                 "Restored the backup from {}: {} accounts, {} spools, {} photos. Everyone needs to sign in again.",
                 r.created_at.format("%Y-%m-%d %H:%M UTC"),
@@ -114,7 +158,7 @@ async fn main() -> anyhow::Result<()> {
         [] => {}
         _ => anyhow::bail!(
             "unknown command. Use no arguments to run the server, or one of:\n  \
-             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE\n  rollcall health\n  rollcall --version"
+             rollcall reset-password USERNAME\n  rollcall backup\n  rollcall restore FILE [--without-secrets] [--password-file FILE]\n  rollcall health\n  rollcall openapi\n  rollcall --version"
         ),
     }
 
@@ -134,10 +178,14 @@ async fn main() -> anyhow::Result<()> {
         Err(e) => tracing::warn!("could not clean up model files: {e}"),
     }
 
+    // Whatever was running in the background when Rollcall last stopped.
+    rollcall::jobs::recover(&pool).await;
     let events = rollcall::events::Events::default();
     let printers = rollcall::connect::Connections::new(pool.clone(), events.clone());
     let notify = rollcall::notify::Notifier::new(pool.clone(), config.public_url.clone());
+    notify.watch_printers(printers.clone());
     notify.start(&events);
+    rollcall::metrics::set_token(rollcall::config::var("METRICS_TOKEN")?);
     let state = AppState {
         notify,
         pool,
@@ -150,13 +198,16 @@ async fn main() -> anyhow::Result<()> {
         printers,
     };
     state.printers.start_all().await;
-    rollcall::update::spawn(config.update_check);
+    rollcall::update::spawn(config.update_check, &state.events);
+    rollcall::repo::drying::spawn(state.pool.clone(), &state.events);
     rollcall::repo::ai::apply(&state.pool, &state.scraper).await?;
     rollcall::backup::spawn_schedule(
         state.pool.clone(),
         config.upload_dir.clone(),
         config.backup_dir.clone(),
+        state.events.clone(),
     );
+    let events = state.events.clone();
     let web = match &config.static_dir {
         Some(dir) => Some(rollcall::web::WebApp::load(dir, &config.base_path)?),
         None => None,
@@ -172,13 +223,67 @@ async fn main() -> anyhow::Result<()> {
         config.base_path
     );
     // The client's address, for the sign-in limits.
-    axum::serve(
+    let serve = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    .with_graceful_shutdown({
+        let events = events.clone();
+        async move {
+            shutdown_signal().await;
+            // Ends the live update streams, which would keep the server up
+            // for as long as a page is open, and stops the background jobs.
+            events.close();
+        }
+    })
+    .into_future();
+    tokio::select! {
+        served = serve => served?,
+        _ = async {
+            events.closed().await;
+            tokio::time::sleep(GRACE).await;
+        } => tracing::warn!(
+            "requests were still running {} seconds after the signal; stopping anyway",
+            GRACE.as_secs()
+        ),
+    }
     Ok(())
+}
+
+/// What follows `rollcall restore FILE`: `--without-secrets`, and
+/// `--password-file FILE` for a protected backup, where `-` reads the
+/// password from standard input. The password is the file's first line.
+fn restore_options(flags: &[&str]) -> anyhow::Result<rollcall::backup::RestoreOptions> {
+    let mut options = rollcall::backup::RestoreOptions::default();
+    let mut flags = flags.iter();
+    while let Some(flag) = flags.next() {
+        match *flag {
+            "--without-secrets" => options.without_secrets = true,
+            "--password-file" => {
+                let file = flags
+                    .next()
+                    .context("--password-file needs a file (or - for standard input)")?;
+                let text = if *file == "-" {
+                    let mut line = String::new();
+                    std::io::stdin()
+                        .read_line(&mut line)
+                        .context("reading the backup password from standard input")?;
+                    line
+                } else {
+                    std::fs::read_to_string(file)
+                        .with_context(|| format!("reading the backup password from {file}"))?
+                };
+                let password = text.lines().next().unwrap_or("").trim_end_matches('\r');
+                anyhow::ensure!(!password.is_empty(), "the password file is empty");
+                options.password = Some(password.to_string());
+            }
+            other => anyhow::bail!(
+                "unknown option {other}. Use: rollcall restore FILE [--without-secrets] \
+                 [--password-file FILE]"
+            ),
+        }
+    }
+    Ok(options)
 }
 
 /// Gives the account a new random password, prints it, signs it out
@@ -222,7 +327,60 @@ async fn health() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Waits for Ctrl-C or, on Unix, SIGTERM: what `docker stop`, systemd and
+/// `service rollcall stop` send. As process 1 of a container Rollcall gets
+/// SIGTERM only when it asks for it, so without this Docker waited its 10
+/// seconds and then killed it.
 async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            },
+            Err(e) => {
+                tracing::warn!("can't listen for SIGTERM: {e}");
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restore_options;
+
+    #[test]
+    fn restore_takes_its_password_from_a_file() {
+        let none = restore_options(&[]).unwrap();
+        assert!(!none.without_secrets && none.password.is_none());
+
+        let file = std::env::temp_dir().join(format!("rollcall-pw-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&file, "caf\u{e9} au lait 100%\r\nnot this line\n").unwrap();
+        let path = file.to_str().unwrap();
+        let both = restore_options(&["--password-file", path, "--without-secrets"]).unwrap();
+        assert!(both.without_secrets);
+        assert_eq!(both.password.as_deref(), Some("caf\u{e9} au lait 100%"));
+
+        std::fs::write(&file, "\n").unwrap();
+        assert!(
+            restore_options(&["--password-file", path]).is_err(),
+            "empty"
+        );
+        std::fs::remove_file(&file).unwrap();
+        assert!(restore_options(&["--password-file", path]).is_err(), "gone");
+        assert!(
+            restore_options(&["--password-file"]).is_err(),
+            "no file named"
+        );
+        assert!(
+            restore_options(&["--password", "x"]).is_err(),
+            "unknown option"
+        );
+    }
 }

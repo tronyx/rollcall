@@ -8,7 +8,7 @@ Rollcall is one container (the API server with the web interface built in) plus 
 
 - To run it: Docker with Docker Compose, or, without Docker, Linux (x86_64 or aarch64) or FreeBSD. See [Installing without Docker](native-install.md).
 - A database: PostgreSQL 18, MySQL 8.0 or newer, MariaDB 10.6 or newer, or none at all with SQLite.
-- To build it from source: Rust (stable, 1.88 or newer), Node.js 26, and Docker for the database.
+- To build it from source: Rust (stable, 1.94 or newer), Node.js 26, and Docker for the database.
 
 The image runs on `amd64` and `arm64`, so a Raspberry Pi 4 or 5, or a NAS with an ARM processor, works too.
 
@@ -265,7 +265,7 @@ services:
 | Setting | What it does |
 | --- | --- |
 | `read_only` | The container's own files can't be changed. Rollcall only writes to its two volumes |
-| `tmpfs` | A `/tmp` in memory, since the rest is read-only. SQLite may put temporary files there |
+| `tmpfs` | A `/tmp` in memory, since the rest is read-only. SQLite may put temporary files there, and the [backup check](docker.md#-checking-that-a-backup-restores) loads each backup into a throwaway database there |
 | `cap_drop`, `cap_add` | Takes every capability away, then gives back the three the start-up uses. Once Rollcall runs as its own user it holds none |
 | `no-new-privileges` | No process in the container can gain privileges, for example through a program that runs as root whoever starts it. Giving root up, which is all the start-up does, still works |
 | `mem_limit` | The most memory the container may use. Each password check takes about 19 MB for a moment, and a print's file from a printer is read into memory, so raise it if Docker stops the container on a very large print (`docker inspect` then shows `OOMKilled`) |
@@ -321,13 +321,13 @@ With a reverse proxy in the same compose file, leave `ports:` out and send the p
 `latest` becomes each new release the next time you pull, and `develop` every change as it's made. To decide yourself when to update, name a release:
 
 ```yaml
-    image: ghcr.io/tronyx/rollcall:0.1.1
+    image: ghcr.io/tronyx/rollcall:0.2.0
 ```
 
 The newest release's tag is still rebuilt every week with Debian's security fixes. For the very same image every time, use its digest, which never changes (and so gets no fixes until you change it):
 
 ```bash
-docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/tronyx/rollcall:0.1.1
+docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/tronyx/rollcall:0.2.0
 ```
 
 Put what it prints, `ghcr.io/tronyx/rollcall@sha256:...`, in `image:`.

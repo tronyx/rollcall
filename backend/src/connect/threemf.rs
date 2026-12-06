@@ -6,7 +6,7 @@ use crate::gcode::{self, SlicedPrint, SlotUsage};
 use regex::Regex;
 use rust_decimal::Decimal;
 use std::{
-    io::{Cursor, Read},
+    io::{BufRead, Cursor, Read, Seek},
     str::FromStr,
     sync::LazyLock,
 };
@@ -18,59 +18,200 @@ pub fn plate_from(gcode_file: &str) -> Option<u32> {
     RE.captures(gcode_file)?.get(1)?.as_str().parse().ok()
 }
 
-fn read(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<String> {
-    let mut f = zip.by_name(name).ok()?;
-    let mut s = String::new();
-    f.read_to_string(&mut s).ok()?;
-    Some(s)
+/// How much of a 3MF is unpacked to read it, all its files together. A
+/// 3MF is a ZIP, and a small one can be made to unpack to any size.
+pub const MAX_UNPACKED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// A settings file inside is read whole, so it's at most this big. Real
+/// ones run from a few kilobytes to a few megabytes.
+const MAX_SETTINGS_BYTES: u64 = 32 * 1024 * 1024;
+/// The most files a 3MF holds.
+const MAX_ENTRIES: usize = 20_000;
+/// The most plates looked at.
+pub const MAX_PLATES: usize = 64;
+/// One XML tag is at most this long; a longer one isn't read.
+const MAX_TAG_BYTES: u64 = 1024 * 1024;
+
+/// Counts what's read through it.
+struct Counted<R> {
+    inner: R,
+    read: u64,
+}
+
+impl<R: Read> Read for Counted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        Ok(n)
+    }
+}
+
+/// A 3MF being read, with a limit on how much is unpacked from it in all.
+/// The files inside are read as they unpack and never held whole, apart
+/// from the small settings files.
+pub struct Archive<R> {
+    zip: zip::ZipArchive<R>,
+    /// How much more may be unpacked.
+    left: u64,
+    /// `Metadata/slice_info.config`, once read.
+    info: Option<Option<String>>,
+}
+
+impl<R: Read + Seek> Archive<R> {
+    /// None when it isn't a ZIP, or holds more files than a 3MF does.
+    pub fn open(file: R) -> Option<Self> {
+        Self::within(file, MAX_UNPACKED_BYTES)
+    }
+
+    fn within(file: R, left: u64) -> Option<Self> {
+        let zip = zip::ZipArchive::new(file).ok()?;
+        (zip.len() <= MAX_ENTRIES).then_some(Self {
+            zip,
+            left,
+            info: None,
+        })
+    }
+
+    /// The names of the files inside.
+    pub fn names(&self) -> Vec<String> {
+        self.zip
+            .file_names()
+            .filter_map(Result::ok)
+            .map(|n| n.into_owned())
+            .collect()
+    }
+
+    /// Unpacks the file `name` through `read`, up to `limit` bytes and what
+    /// is left of the whole 3MF's limit. None when it isn't there, can't be
+    /// read, or is cut off by a limit: half a file isn't taken for all of it.
+    fn unpack<T>(
+        &mut self,
+        name: &str,
+        limit: u64,
+        read: impl FnOnce(&mut dyn Read) -> Option<T>,
+    ) -> Option<T> {
+        let file = self.zip.by_name(name).ok()?;
+        let allowed = limit.min(self.left);
+        let mut counted = Counted {
+            inner: file.take(allowed.saturating_add(1)),
+            read: 0,
+        };
+        let out = read(&mut counted);
+        self.left = self.left.saturating_sub(counted.read);
+        if counted.read > allowed {
+            return None;
+        }
+        out
+    }
+
+    /// A settings file, whole.
+    pub fn text(&mut self, name: &str) -> Option<String> {
+        self.unpack(name, MAX_SETTINGS_BYTES, |r| {
+            let mut s = String::new();
+            r.read_to_string(&mut s).ok()?;
+            Some(s)
+        })
+    }
+
+    /// The lines of a plate's G-code that say what it uses.
+    fn gcode(&mut self, name: &str) -> Option<String> {
+        self.unpack(name, u64::MAX, |r| gcode::read_comments(r).ok())
+    }
+
+    /// Reads an XML file one tag at a time: `each` gets a tag with the text
+    /// before it. A model's mesh is millions of short tags, so this reads a
+    /// file of any size in little memory.
+    fn tags(&mut self, name: &str, mut each: impl FnMut(&str)) -> Option<()> {
+        self.unpack(name, u64::MAX, |r| {
+            let mut r = std::io::BufReader::with_capacity(256 * 1024, r);
+            let mut tag = Vec::new();
+            loop {
+                tag.clear();
+                let n = (&mut r)
+                    .take(MAX_TAG_BYTES)
+                    .read_until(b'>', &mut tag)
+                    .ok()?;
+                if n == 0 {
+                    return Some(());
+                }
+                if tag.last() == Some(&b'>') {
+                    each(&String::from_utf8_lossy(&tag));
+                }
+            }
+        })
+    }
+
+    fn slice_info(&mut self) -> Option<String> {
+        if self.info.is_none() {
+            self.info = Some(self.text("Metadata/slice_info.config"));
+        }
+        self.info.clone().flatten()
+    }
+
+    /// The plates `Metadata/slice_info.config` lists, by number.
+    pub fn listed_plates(&mut self) -> Vec<u32> {
+        static INDEX: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r#"key="index"\s+value="(\d+)""#).unwrap());
+        self.slice_info()
+            .map(|s| {
+                INDEX
+                    .captures_iter(&s)
+                    .filter_map(|c| c.get(1)?.as_str().parse().ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The print on `plate` (or the only plate).
+    pub fn plate(&mut self, plate: Option<u32>) -> Option<SlicedPrint> {
+        let gcodes: Vec<String> = self
+            .names()
+            .into_iter()
+            .filter(|n| n.starts_with("Metadata/plate_") && n.ends_with(".gcode"))
+            .collect();
+        let name = match plate {
+            Some(p)
+                if gcodes
+                    .iter()
+                    .any(|n| *n == format!("Metadata/plate_{p}.gcode")) =>
+            {
+                Some(format!("Metadata/plate_{p}.gcode"))
+            }
+            _ if gcodes.len() == 1 => gcodes.first().cloned(),
+            _ => None,
+        };
+        if let Some(text) = name.and_then(|n| self.gcode(&n)) {
+            let sliced = gcode::parse(&text);
+            if !sliced.slots.is_empty() {
+                return Some(sliced);
+            }
+        }
+        let info = self.slice_info()?;
+        let profiles = self
+            .text("Metadata/project_settings.config")
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| v.get("filament_settings_id").cloned())
+            .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+            .unwrap_or_default();
+        let sliced = from_slice_info(&info, plate, &profiles);
+        (!sliced.slots.is_empty()).then_some(sliced)
+    }
 }
 
 /// The print in a 3MF, for `plate` (or its only plate).
 pub fn parse(bytes: &[u8], plate: Option<u32>) -> Option<SlicedPrint> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
-    let gcodes: Vec<String> = zip
-        .file_names()
-        .filter_map(Result::ok)
-        .filter(|n| n.starts_with("Metadata/plate_") && n.ends_with(".gcode"))
-        .map(|n| n.into_owned())
-        .collect();
-    let name = match plate {
-        Some(p)
-            if gcodes
-                .iter()
-                .any(|n| *n == format!("Metadata/plate_{p}.gcode")) =>
-        {
-            Some(format!("Metadata/plate_{p}.gcode"))
-        }
-        _ if gcodes.len() == 1 => gcodes.first().cloned(),
-        _ => None,
-    };
-    if let Some(text) = name.and_then(|n| read(&mut zip, &n)) {
-        let sliced = gcode::parse(&text);
-        if !sliced.slots.is_empty() {
-            return Some(sliced);
-        }
-    }
-    let info = read(&mut zip, "Metadata/slice_info.config")?;
-    let profiles = read(&mut zip, "Metadata/project_settings.config")
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v.get("filament_settings_id").cloned())
-        .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
-        .unwrap_or_default();
-    let sliced = from_slice_info(&info, plate, &profiles);
-    (!sliced.slots.is_empty()).then_some(sliced)
+    Archive::open(Cursor::new(bytes))?.plate(plate)
 }
 
 /// What a 3MF holds, for the log when no filament amounts are found in it.
 pub fn describe(bytes: &[u8]) -> String {
-    let Ok(zip) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+    let Some(zip) = Archive::open(Cursor::new(bytes)) else {
         return "not a readable 3MF".into();
     };
     let names: Vec<String> = zip
-        .file_names()
-        .filter_map(Result::ok)
+        .names()
+        .into_iter()
         .filter(|n| n.starts_with("Metadata/"))
-        .map(|n| n.into_owned())
+        .take(40)
         .collect();
     format!("its Metadata files: {names:?}")
 }
@@ -160,11 +301,22 @@ pub struct ProjectFilament {
 /// slicing. Every filament for a plate with painted colors. Empty when the
 /// project lists no filaments.
 pub fn project_plates(bytes: &[u8]) -> Vec<(u32, Vec<ProjectFilament>)> {
+    Archive::open(Cursor::new(bytes))
+        .map(|mut zip| zip.project_plates())
+        .unwrap_or_default()
+}
+
+impl<R: Read + Seek> Archive<R> {
+    /// See [`project_plates`].
+    pub fn project_plates(&mut self) -> Vec<(u32, Vec<ProjectFilament>)> {
+        project_plates_in(self)
+    }
+}
+
+fn project_plates_in<R: Read + Seek>(zip: &mut Archive<R>) -> Vec<(u32, Vec<ProjectFilament>)> {
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
-    let Ok(mut zip) = zip::ZipArchive::new(Cursor::new(bytes)) else {
-        return Vec::new();
-    };
-    let Some(settings) = read(&mut zip, "Metadata/project_settings.config")
+    let Some(settings) = zip
+        .text("Metadata/project_settings.config")
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
     else {
         return Vec::new();
@@ -195,8 +347,8 @@ pub fn project_plates(bytes: &[u8]) -> Vec<(u32, Vec<ProjectFilament>)> {
         })
     };
     let all = || (1..=count as i16).filter_map(filament).collect::<Vec<_>>();
-    let painted = painted_objects(&mut zip);
-    let Some(settings_xml) = read(&mut zip, "Metadata/model_settings.config") else {
+    let painted = painted_objects(zip);
+    let Some(settings_xml) = zip.text("Metadata/model_settings.config") else {
         return vec![(1, all())];
     };
     let value_of = |chunk: &str, key: &str| -> Vec<String> {
@@ -255,60 +407,76 @@ pub fn project_plates(bytes: &[u8]) -> Vec<(u32, Vec<ProjectFilament>)> {
         plates.push((1, pick(&[])));
     }
     plates.sort_by_key(|(n, _)| *n);
+    plates.truncate(MAX_PLATES);
     plates
 }
 
 /// The filaments painted onto each object of a 3MF, by the object's id in
 /// `3D/3dmodel.model`. Bambu Studio and OrcaSlicer keep an object's mesh in
 /// its own file under `3D/Objects/`, which the object points to.
-fn painted_objects(
-    zip: &mut zip::ZipArchive<Cursor<&[u8]>>,
+fn painted_objects<R: Read + Seek>(
+    zip: &mut Archive<R>,
 ) -> std::collections::HashMap<String, Vec<i16>> {
     static PAINT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"paint_color="([0-9A-Fa-f]+)""#).unwrap());
     static PATH: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?:p:)?path="/?([^"]+)""#).unwrap());
-    let painted_in = |text: &str| -> Vec<i16> {
-        let mut out: Vec<i16> = PAINT
-            .captures_iter(text)
-            .flat_map(|c| paint_states(c.get(1).map_or("", |m| m.as_str())))
-            .collect();
-        out.sort_unstable();
-        out.dedup();
-        out
+    // A mesh is read a tag at a time, and most tags are a vertex or an
+    // unpainted triangle: a look for the word comes before the pattern.
+    let painted_in = |text: &str, out: &mut Vec<i16>| {
+        if text.contains("paint_color") {
+            out.extend(
+                PAINT
+                    .captures_iter(text)
+                    .flat_map(|c| paint_states(c.get(1).map_or("", |m| m.as_str()))),
+            );
+            out.sort_unstable();
+            out.dedup();
+        }
     };
     let names: Vec<String> = zip
-        .file_names()
-        .filter_map(Result::ok)
-        .filter(|n| n.starts_with("3D/Objects/") && n.ends_with(".model"))
-        .map(|n| n.into_owned())
-        .collect();
-    let files: std::collections::HashMap<String, Vec<i16>> = names
+        .names()
         .into_iter()
-        .filter_map(|n| {
-            let found = painted_in(&read(zip, &n)?);
-            (!found.is_empty()).then_some((n, found))
-        })
+        .filter(|n| n.starts_with("3D/Objects/") && n.ends_with(".model"))
         .collect();
-    let mut out = std::collections::HashMap::new();
-    let Some(main) = read(zip, "3D/3dmodel.model") else {
-        return out;
-    };
-    for chunk in main.split("<object ").skip(1) {
-        let chunk = chunk.split("</object>").next().unwrap_or(chunk);
-        let Some(id) = attr(chunk, "id") else {
-            continue;
-        };
-        let mut found = painted_in(chunk);
-        for c in PATH.captures_iter(chunk) {
-            if let Some(more) = c.get(1).and_then(|p| files.get(p.as_str())) {
-                found.extend(more.iter().copied());
-            }
-        }
+    let mut files: std::collections::HashMap<String, Vec<i16>> = Default::default();
+    for n in names {
+        let mut found = Vec::new();
+        zip.tags(&n, |tag| painted_in(tag, &mut found));
         if !found.is_empty() {
-            out.insert(id, found);
+            files.insert(n, found);
         }
     }
+    let mut out = std::collections::HashMap::new();
+    // The object being read: its id and what's painted onto it so far.
+    let mut object: Option<(String, Vec<i16>)> = None;
+    let mut done = |object: &mut Option<(String, Vec<i16>)>| {
+        if let Some((id, found)) = object.take()
+            && !found.is_empty()
+        {
+            out.insert(id, found);
+        }
+    };
+    zip.tags("3D/3dmodel.model", |piece| {
+        let tag = piece.rfind('<').map_or(piece, |i| &piece[i..]);
+        if tag.starts_with("<object ") {
+            done(&mut object);
+            object = attr(tag, "id").map(|id| (id, Vec::new()));
+        } else if tag.starts_with("</object") {
+            done(&mut object);
+        }
+        if let Some((_, found)) = &mut object {
+            painted_in(piece, found);
+            if piece.contains("path=") {
+                for c in PATH.captures_iter(piece) {
+                    if let Some(more) = c.get(1).and_then(|p| files.get(p.as_str())) {
+                        found.extend(more.iter().copied());
+                    }
+                }
+            }
+        }
+    });
+    done(&mut object);
     out
 }
 
@@ -536,5 +704,72 @@ mod tests {
 
         // Not a project.
         assert!(project_plates(&zip(&[("3D/3dmodel.model", "<model/>")])).is_empty());
+    }
+
+    #[test]
+    fn a_big_mesh_and_a_big_plate_are_read_in_passing() {
+        // 40 MB of mesh with one painted triangle at its end, in the main
+        // file and in an object's own, and a 40 MB plate.
+        let mesh = format!(
+            "<mesh>{}<triangle v1=\"0\" paint_color=\"8\"/></mesh>",
+            r#"<vertex x="10.5" y="20.25" z="0.2"/>"#.repeat(1_100_000)
+        );
+        let main = format!(
+            r#"<model><resources><object id="2" type="model">{mesh}</object>
+            <object id="5" type="model"><components>
+            <component p:path="/3D/Objects/lid.model" objectid="1"/></components></object>
+            </resources></model>"#
+        );
+        let lid = mesh.replace("paint_color=\"8\"", "paint_color=\"0C\"");
+        let gcode = format!(
+            "{}; filament used [g] = 12.5\n",
+            "G1 X10.000 Y10.000 E0.01234\n".repeat(1_400_000)
+        );
+        let file = zip(&[
+            ("Metadata/project_settings.config", PROJECT),
+            ("Metadata/model_settings.config", MODEL_SETTINGS),
+            ("3D/3dmodel.model", &main),
+            ("3D/Objects/lid.model", &lid),
+            ("Metadata/plate_1.gcode", &gcode),
+        ]);
+        let plates = project_plates(&file);
+        assert_eq!(slots(&plates[0]), vec![1, 2, 3]);
+        assert_eq!(slots(&plates[1]), vec![2, 3]);
+        assert_eq!(
+            parse(&file, Some(1)).unwrap().slots[0].grams.to_string(),
+            "12.5"
+        );
+    }
+
+    #[test]
+    fn a_zip_bomb_is_not_unpacked() {
+        // A settings file that unpacks to far more than any is.
+        let big = " ".repeat(MAX_SETTINGS_BYTES as usize + 1024);
+        let file = zip(&[
+            ("Metadata/slice_info.config", &big),
+            ("Metadata/project_settings.config", &big),
+        ]);
+        assert!(file.len() < 1024 * 1024, "it's small while packed");
+        assert!(parse(&file, None).is_none());
+        assert!(project_plates(&file).is_empty());
+
+        // All the files together stop at the 3MF's limit: the plate's
+        // G-code is cut off, so it isn't taken for a whole print.
+        let gcode = format!("; filament used [g] = 12.5\n{}", "G1 X1\n".repeat(200_000));
+        let file = zip(&[("Metadata/plate_1.gcode", &gcode)]);
+        assert!(parse(&file, Some(1)).is_some());
+        let mut cut = Archive::within(Cursor::new(file.as_slice()), 64 * 1024).unwrap();
+        assert!(cut.plate(Some(1)).is_none());
+        assert_eq!(cut.left, 0);
+        // And nothing more is unpacked after that.
+        assert!(cut.text("Metadata/plate_1.gcode").is_none());
+
+        // More files than a 3MF has.
+        let names: Vec<String> = (0..=MAX_ENTRIES).map(|i| format!("f{i}")).collect();
+        let many: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).collect();
+        let file = zip(&many);
+        assert!(Archive::open(Cursor::new(file.as_slice())).is_none());
+        assert_eq!(describe(&file), "not a readable 3MF");
+        assert!(parse(&file, None).is_none());
     }
 }

@@ -78,9 +78,13 @@ export function spoolChoices(slot: PrintSlot, spools: Spool[]): Spool[] {
 		(nameMatch(slot.profile_name, s) ? -60 : 0) +
 		(s.status === 'sealed' ? 5 : 0) +
 		colorDistance(slot.color_hex, s.color_hex) / 10;
+	// Each spool is scored once, not at every comparison: with thousands of
+	// spools the sort would otherwise score them tens of thousands of times.
 	return spools
 		.filter((s) => IN_USE.has(s.status) && s.access !== 'view')
-		.sort((a, b) => score(a) - score(b));
+		.map((s) => ({ s, rank: score(s) }))
+		.sort((a, b) => a.rank - b.rank)
+		.map((x) => x.s);
 }
 
 /** Spools in name order: brand, product or material, color, then label (A2 before A10). */
@@ -91,7 +95,11 @@ export function sortByName<T extends Parameters<typeof spoolLabel>[0]>(spools: T
 	);
 }
 
-/** "Bambu Lab PLA Basic · Jade White · #R-0001". */
+/**
+ * "Bambu Lab PLA Basic · Jade White · #R-0001". The material is always in
+ * it: a product name that doesn't say it ("PolyLite", "Galaxy") gets it
+ * after, as in "Polymaker PolyLite (PETG) · Galaxy Blue".
+ */
 export function spoolLabel(s: {
 	brand_name: string;
 	material_code: string;
@@ -99,27 +107,72 @@ export function spoolLabel(s: {
 	color_name: string;
 	label_code: string | null;
 }): string {
+	const product = s.product_name?.trim();
+	const what = !product
+		? s.material_code
+		: namesMaterial(product, s.material_code)
+			? product
+			: `${product} (${s.material_code})`;
+	return [`${s.brand_name} ${what}`, s.color_name, s.label_code ? `#${s.label_code}` : null]
+		.filter(Boolean)
+		.join(' · ');
+}
+
+/** Whether a product name says its material, as a word of its own: "PETG HF" says PETG. */
+function namesMaterial(product: string, code: string): boolean {
+	const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(product);
+}
+
+/**
+ * What tells one spool from another of the same filament in a picker:
+ * its material, where it is, and whether it's open. The grams are shown
+ * beside it.
+ */
+export function spoolWhere(s: {
+	material_code: string;
+	location_name: string | null;
+	status: string;
+	owner_username?: string | null;
+}): string {
 	return [
-		`${s.brand_name} ${s.product_name ?? s.material_code}`,
-		s.color_name,
-		s.label_code ? `#${s.label_code}` : null
+		s.material_code,
+		s.location_name ?? 'No location',
+		s.status === 'active' ? 'open' : s.status,
+		s.owner_username ? `${s.owner_username}'s` : null
 	]
 		.filter(Boolean)
 		.join(' · ');
 }
 
 /**
- * What a print's logged filament cost, from its spools' prices. Null when
- * no logged spool has a price, or the prices are in different currencies.
+ * The spools to offer when logging by hand, likeliest first: open ones,
+ * then drying, then sealed; within each, by name. Used-up and archived
+ * spools, and ones you may only look at, are left out.
+ */
+export function spoolsToLogFrom<
+	T extends Parameters<typeof spoolLabel>[0] & { status: string; access: string }
+>(spools: T[]): T[] {
+	const rank: Record<string, number> = { active: 0, drying: 1, sealed: 2 };
+	return sortByName(spools.filter((s) => s.status in rank && s.access !== 'view')).sort(
+		(a, b) => rank[a.status] - rank[b.status]
+	);
+}
+
+/**
+ * What a print's logged filament cost: what each slot's grams cost when
+ * they were taken, which stays as it was when the spool's price changes or
+ * the spool is deleted. Null when no logged slot has a cost, or the costs
+ * are in different currencies.
  */
 export function printCost(p: Print): { amount: number; currency: string; partial: boolean } | null {
-	const logged = p.slots.filter((s) => s.status === 'logged' && s.spool);
-	const priced = logged.filter((s) => s.spool?.cost != null);
+	const priced = p.slots.filter((s) => s.status === 'logged' && s.cost != null && s.currency);
 	if (!priced.length) return null;
-	const currency = priced[0].spool!.currency;
-	if (priced.some((s) => s.spool!.currency !== currency)) return null;
+	const currency = priced[0].currency!;
+	if (priced.some((s) => s.currency !== currency)) return null;
 	return {
-		amount: priced.reduce((sum, s) => sum + (s.spool!.cost ?? 0), 0),
+		// Summed whole and rounded once, so the parts' fractions of a cent count.
+		amount: Math.round(priced.reduce((sum, s) => sum + (s.cost ?? 0), 0) * 100) / 100,
 		currency,
 		partial: priced.length < p.slots.filter((s) => s.status !== 'skipped').length
 	};

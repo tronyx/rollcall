@@ -1,0 +1,327 @@
+//! Reading prints: one, a list, or a page, with their slots.
+
+use super::{PRINTED_AT, drop_old_slices};
+use crate::{
+    db::{Db, OptDec, q},
+    error::{AppError, AppResult},
+    models::{
+        Print, PrintFilter, PrintOutcome, PrintSlot, PrintSlotStatus, PrintSpool, UsedFilament,
+    },
+    repo::page::Page,
+};
+use rust_decimal::Decimal;
+use std::collections::HashMap;
+use uuid::Uuid;
+
+pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
+    let mut found = load(
+        pool,
+        me,
+        &Which {
+            id: Some(id),
+            ..Which::default()
+        },
+        1,
+    )
+    .await?;
+    found.pop().ok_or(AppError::NotFound("print"))
+}
+
+/// The most prints one page returns.
+pub const MAX_PAGE: i64 = 500;
+/// How many a page holds when the request doesn't say.
+pub const DEFAULT_PAGE: i64 = 50;
+
+/// The newest prints first, without a cursor: for callers inside Rollcall
+/// that want only the first page.
+pub async fn list(pool: &Db, me: Uuid, f: &PrintFilter) -> AppResult<Vec<Print>> {
+    Ok(page(pool, me, f, None).await?.items)
+}
+
+/// `GET /api/prints`: a page of your prints, newest first, with the cursor
+/// for the next one and how many match in all. The order is when each was
+/// printed, then its id, so a cursor is the two of the last print shown.
+pub async fn page(
+    pool: &Db,
+    me: Uuid,
+    f: &PrintFilter,
+    cursor: Option<&str>,
+) -> AppResult<Page<Print>> {
+    drop_old_slices(pool, me).await?;
+    let limit = crate::repo::page::size(f.limit, DEFAULT_PAGE, MAX_PAGE);
+    let after = match cursor.filter(|c| !c.trim().is_empty()) {
+        Some(c) => Some(crate::repo::page::parse_time_id(c)?),
+        None => None,
+    };
+    let which = Which {
+        id: None,
+        pending: f.pending,
+        project: f.project_id,
+        model: f.model_id,
+        after,
+    };
+    // One more than the page, to learn whether another follows.
+    let mut items = load(pool, me, &which, limit + 1).await?;
+    let more = crate::repo::page::cut(&mut items, limit);
+    let next_cursor = match (more, items.last()) {
+        (true, Some(last)) => Some(crate::repo::page::time_id(
+            last.finished_at.unwrap_or(last.created_at),
+            last.id,
+        )),
+        _ => None,
+    };
+    let total: i64 = pool
+        .scalar(
+            q(format!("SELECT count(*) FROM prints p WHERE {WHICH}"))
+                .bind(None::<Uuid>)
+                .bind(which.pending)
+                .bind(me)
+                .bind(which.project)
+                .bind(which.model),
+        )
+        .await?;
+    Ok(Page {
+        items,
+        next_cursor,
+        total: Some(total),
+    })
+}
+
+#[derive(sqlx::FromRow)]
+struct PrintRow {
+    id: Uuid,
+    name: String,
+    slicer: Option<String>,
+    printer_preset: Option<String>,
+    created_at: chrono::DateTime<chrono::Utc>,
+    started_at: Option<chrono::DateTime<chrono::Utc>>,
+    finished_at: Option<chrono::DateTime<chrono::Utc>>,
+    printer_id: Option<Uuid>,
+    printer_name: Option<String>,
+    project_id: Option<Uuid>,
+    project_name: Option<String>,
+    model_id: Option<Uuid>,
+    model_name: Option<String>,
+    outcome: PrintOutcome,
+    duration_s: Option<i32>,
+    #[sqlx(try_from = "OptDec")]
+    power_wh: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    power_cost: Option<Decimal>,
+    power_currency: Option<String>,
+    awaiting_print: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct SlotJoin {
+    print_id: Uuid,
+    slot: i16,
+    #[sqlx(try_from = "OptDec")]
+    grams: Option<Decimal>,
+    profile_name: Option<String>,
+    filament_type: Option<String>,
+    color_hex: Option<String>,
+    status: PrintSlotStatus,
+    spool_id: Option<Uuid>,
+    weight_event_id: Option<i64>,
+    printer_slot: Option<i16>,
+    printer_slot_label: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    estimated_grams: Option<Decimal>,
+    profile_filament_id: Option<Uuid>,
+    label_code: Option<String>,
+    brand_name: Option<String>,
+    material_code: Option<String>,
+    product_name: Option<String>,
+    color_name: Option<String>,
+    spool_color_hex: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    remaining_weight_g: Option<Decimal>,
+    spool_currency: Option<String>,
+    // What the filament was and cost when it was taken.
+    used_filament_id: Option<Uuid>,
+    used_brand: Option<String>,
+    used_material: Option<String>,
+    used_color: Option<String>,
+    used_hex: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    cost: Option<Decimal>,
+    currency: Option<String>,
+}
+
+/// Which prints [`load`] reads.
+#[derive(Default)]
+struct Which {
+    id: Option<Uuid>,
+    pending: bool,
+    project: Option<Uuid>,
+    model: Option<Uuid>,
+    /// Only prints after this one in the list's order: printed before
+    /// this time, or at it with a smaller id.
+    after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
+}
+
+/// The filter of [`Which`], for the `prints` table as `p`: `$1` the id,
+/// `$2` pending, `$3` the owner, `$4` the project, `$5` the model.
+const WHICH: &str = r#"
+        p.owner_id = $3 AND ($1 IS NULL OR p.id = $1)
+          AND ($4 IS NULL OR p.project_id = $4)
+          AND ($5 IS NULL OR p.model_id = $5)
+          AND (NOT $2 OR (NOT p.awaiting_print
+                          AND EXISTS (SELECT 1 FROM print_slots ps
+                                      WHERE ps.print_id = p.id AND ps.status = 'pending')))
+"#;
+
+async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<Print>> {
+    let prints: Vec<PrintRow> = pool
+        .all(
+            q(format!(
+                r#"
+        SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.started_at,
+               p.finished_at, p.printer_id,
+               pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
+               md.name AS model_name, p.outcome, p.duration_s, p.power_wh, p.power_cost,
+               p.power_currency, p.awaiting_print
+        FROM prints p
+        LEFT JOIN printers pr ON pr.id = p.printer_id
+        LEFT JOIN projects pj ON pj.id = p.project_id
+        LEFT JOIN models md ON md.id = p.model_id
+        WHERE {WHICH}
+          AND ($6 IS NULL OR {PRINTED_AT} < $6 OR ({PRINTED_AT} = $6 AND p.id < $7))
+        ORDER BY {PRINTED_AT} DESC, p.id DESC
+        LIMIT $8
+        "#
+            ))
+            .bind(which.id)
+            .bind(which.pending)
+            .bind(me)
+            .bind(which.project)
+            .bind(which.model)
+            .bind(which.after.map(|a| a.0))
+            .bind(which.after.map(|a| a.1))
+            .bind(limit),
+        )
+        .await?;
+    if prints.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders: Vec<String> = (0..prints.len()).map(|i| format!("${}", i + 2)).collect();
+    let mut query = q(format!(
+        r#"
+        SELECT ps.print_id, ps.slot, ps.grams, ps.profile_name, ps.filament_type, ps.color_hex,
+               ps.status, ps.spool_id, ps.weight_event_id,
+               ps.printer_slot, ps.printer_slot_label, ps.estimated_grams,
+               COALESCE(spc.filament_id, spa.filament_id) AS profile_filament_id,
+               s.label_code, b.name AS brand_name, m.code AS material_code,
+               f.product_name, f.color_name, f.color_hex AS spool_color_hex,
+               s.remaining_weight_g, s.currency AS spool_currency,
+               ps.filament_id AS used_filament_id, ps.brand_name AS used_brand,
+               ps.material_code AS used_material, ps.color_name AS used_color,
+               ps.spool_color_hex AS used_hex, ps.cost, ps.currency
+        FROM print_slots ps
+        LEFT JOIN slicer_profiles spc ON spc.name = ps.profile_name AND spc.owner_id = $1
+                                     AND spc.color_hex <> '' AND spc.color_hex = ps.color_hex
+        LEFT JOIN slicer_profiles spa ON spa.name = ps.profile_name AND spa.owner_id = $1
+                                     AND spa.color_hex = ''
+        LEFT JOIN spools s    ON s.id = ps.spool_id
+        LEFT JOIN filaments f ON f.id = s.filament_id
+        LEFT JOIN brands b    ON b.id = f.brand_id
+        LEFT JOIN materials m ON m.id = f.material_id
+        WHERE ps.print_id IN ({})
+        ORDER BY ps.slot
+        "#,
+        placeholders.join(", ")
+    ))
+    .bind(me);
+    for p in &prints {
+        query = query.bind(p.id);
+    }
+    let rows: Vec<SlotJoin> = pool.all(query).await?;
+    let mut slots: HashMap<Uuid, Vec<PrintSlot>> = HashMap::new();
+    for r in rows {
+        // To the cent for showing; totals add the kept amounts up first.
+        let cost = r.cost.map(|c| c.round_dp(2));
+        let currency = r.currency.map(|c| c.trim().to_string());
+        let spool = match (
+            r.brand_name,
+            r.material_code,
+            r.color_name,
+            r.remaining_weight_g,
+        ) {
+            (Some(brand_name), Some(material_code), Some(color_name), Some(remaining)) => {
+                Some(PrintSpool {
+                    label_code: r.label_code,
+                    brand_name,
+                    material_code,
+                    product_name: r.product_name,
+                    color_name,
+                    color_hex: r.spool_color_hex,
+                    remaining_weight_g: remaining,
+                    cost,
+                    currency: currency
+                        .clone()
+                        .or(r.spool_currency.map(|c| c.trim().to_string()))
+                        .unwrap_or_else(|| "USD".into()),
+                })
+            }
+            _ => None,
+        };
+        let used = match (r.used_brand, r.used_material, r.used_color) {
+            (Some(brand_name), Some(material_code), Some(color_name)) => Some(UsedFilament {
+                brand_name,
+                material_code,
+                color_name,
+                color_hex: r.used_hex,
+            }),
+            _ => None,
+        };
+        slots.entry(r.print_id).or_default().push(PrintSlot {
+            print_id: r.print_id,
+            slot: r.slot,
+            grams: r.grams,
+            profile_name: r.profile_name,
+            filament_type: r.filament_type,
+            color_hex: r.color_hex,
+            status: r.status,
+            spool_id: r.spool_id,
+            weight_event_id: r.weight_event_id,
+            printer_slot: r.printer_slot,
+            printer_slot_label: r.printer_slot_label,
+            estimated_grams: r.estimated_grams,
+            profile_filament_id: r.profile_filament_id,
+            spool,
+            filament_id: r.used_filament_id,
+            used,
+            cost,
+            currency,
+        });
+    }
+    Ok(prints
+        .into_iter()
+        .map(|p| Print {
+            slots: slots.remove(&p.id).unwrap_or_default(),
+            id: p.id,
+            name: p.name,
+            slicer: p.slicer,
+            printer_preset: p.printer_preset,
+            created_at: p.created_at,
+            started_at: p.started_at,
+            finished_at: p.finished_at,
+            awaiting_print: p.awaiting_print,
+            printer_id: p.printer_id,
+            printer_name: p.printer_name,
+            project_id: p.project_id,
+            project_name: p.project_name,
+            model_id: p.model_id,
+            model_name: p.model_name,
+            outcome: p.outcome,
+            duration_s: p.duration_s,
+            power_cost: p.power_cost.map(|c| c.round_dp(2)),
+            power_currency: p
+                .power_cost
+                .and(p.power_currency)
+                .map(|c| c.trim().to_string()),
+            power_wh: p.power_wh.map(|w| w.round_dp(1)),
+        })
+        .collect())
+}

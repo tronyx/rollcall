@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// How Rollcall reaches a printer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionKind {
     /// Bambu Lab, over the printer's local MQTT broker and FTPS.
@@ -11,6 +11,8 @@ pub enum ConnectionKind {
     Moonraker,
     /// Prusa, over PrusaLink's HTTP API.
     PrusaLink,
+    /// Any printer run by OctoPrint, over its HTTP API.
+    OctoPrint,
 }
 
 impl ConnectionKind {
@@ -19,6 +21,7 @@ impl ConnectionKind {
             Self::Bambu => "bambu",
             Self::Moonraker => "moonraker",
             Self::PrusaLink => "prusalink",
+            Self::OctoPrint => "octoprint",
         }
     }
 
@@ -27,13 +30,14 @@ impl ConnectionKind {
             "bambu" => Some(Self::Bambu),
             "moonraker" => Some(Self::Moonraker),
             "prusalink" => Some(Self::PrusaLink),
+            "octoprint" => Some(Self::OctoPrint),
             _ => None,
         }
     }
 }
 
 /// Whether Rollcall is connected to the printer right now.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum LinkState {
     #[default]
@@ -44,11 +48,23 @@ pub enum LinkState {
 }
 
 /// One of the printer's filament slots, as the printer reports it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Tray {
+    /// The slot's number, as `PUT /api/printers/{id}/slots/{slot}` takes
+    /// it. On a Bambu Lab printer it is `unit * 4 + position` for the AMS
+    /// units, 128 and up for an AMS HT, and 254 and 255 for external spools;
+    /// on the others it is the tool's index.
     pub slot: i16,
-    /// "AMS 1 slot 2", "AMS HT 1", "External spool" or "Tool T1".
+    /// "AMS 1 · slot 2", "AMS HT 1", "External spool" or "Tool T1".
     pub label: String,
+    /// The AMS unit the slot is in, from 0, where the printer reports
+    /// units. None for an external spool and for a tool.
+    pub unit: Option<i16>,
+    /// The slot's place in its unit, from 0.
+    pub position: Option<i16>,
+    /// How much filament the AMS says is left on the spool, in percent,
+    /// when it knows (a spool with a Bambu Lab tag, or one it measured).
+    pub remain_pct: Option<u8>,
     pub filament_type: Option<String>,
     /// `#RRGGBB`.
     pub color_hex: Option<String>,
@@ -59,8 +75,34 @@ pub struct Tray {
     pub tag: Option<String>,
 }
 
+/// One AMS unit and the air in it, as the printer reports it.
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct AmsUnit {
+    /// The unit's number, from 0; 128 and up for an AMS HT.
+    pub unit: i16,
+    /// "AMS 1" or "AMS HT 1".
+    pub label: String,
+    /// Relative humidity in percent, when the unit measures it.
+    pub humidity_pct: Option<u8>,
+    /// The humidity as Bambu Studio and Bambu Handy show it: 1 (dry) to
+    /// 5 (wet).
+    pub humidity_level: Option<u8>,
+    pub temperature_c: Option<rust_decimal::Decimal>,
+}
+
+/// Something the printer says is wrong with it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, utoipa::ToSchema)]
+#[schema(as = PrinterFault)]
+pub struct Fault {
+    /// The printer's own code, like `HMS_0700_2000_0002_0001` or `0700_8006`.
+    pub code: String,
+    /// What is known about it, in plain words.
+    pub text: String,
+}
+
 /// What the printer is doing, as last heard.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+#[schema(as = PrinterLive)]
 pub struct Live {
     pub state: LinkState,
     /// Why it's offline, in plain words.
@@ -72,11 +114,16 @@ pub struct Live {
     /// Percent done, while printing.
     pub progress: Option<u8>,
     pub trays: Vec<Tray>,
+    /// The printer's AMS units, where it has them.
+    pub ams: Vec<AmsUnit>,
+    /// What the printer reports as wrong right now. Each is told once
+    /// through the `printer_error` notification.
+    pub faults: Vec<Fault>,
     pub last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// `GET /api/printer-connections`. The secret is never sent back.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct PrinterConnection {
     pub printer_id: Uuid,
     pub kind: ConnectionKind,
@@ -91,7 +138,7 @@ pub struct PrinterConnection {
 }
 
 /// `PUT /api/printers/{id}/connection`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveConnection {
     pub kind: ConnectionKind,
     pub host: String,
@@ -109,14 +156,14 @@ fn yes() -> bool {
 }
 
 /// The spool in one of a printer's slots.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct PrinterSlot {
     pub slot: i16,
     pub spool_id: Uuid,
 }
 
 /// `PUT /api/printers/{id}/slots/{slot}`: `null` empties the slot.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SetSlot {
     pub spool_id: Option<Uuid>,
 }

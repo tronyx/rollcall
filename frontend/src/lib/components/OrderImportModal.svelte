@@ -1,6 +1,9 @@
 <script lang="ts">
+	import Modal from '#lib/components/Modal.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Location, Material, OrderItem, Spool } from '#lib/api/types.ts';
+	import type { Finish, Location, Material, OrderItem, Spool } from '#lib/api/types.ts';
+	import { FINISHES, materialCode } from '#lib/util/finish.ts';
+	import MaterialPicker from './MaterialPicker.svelte';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 
 	let {
@@ -23,6 +26,7 @@
 		color_name: string;
 		color_hex: string;
 		hexKnown: boolean;
+		finish: Finish | null;
 		weight_g: number;
 		diameter_mm: number;
 		quantity: number;
@@ -32,7 +36,6 @@
 		added: boolean;
 	};
 
-	let dialog = $state<HTMLDialogElement>();
 	let text = $state('');
 	let rows = $state<Row[] | null>(null);
 	let locationId = $state('');
@@ -40,12 +43,6 @@
 	let reading = $state(false);
 	let saving = $state(false);
 	let error = $state<string | null>(null);
-
-	$effect(() => {
-		if (!dialog) return;
-		if (open && !dialog.open) dialog.showModal();
-		if (!open && dialog.open) dialog.close();
-	});
 
 	function close() {
 		open = false;
@@ -55,7 +52,8 @@
 	}
 
 	function toRow(i: OrderItem): Row {
-		const code = materials.some((m) => m.code === i.material_code) ? i.material_code : 'PLA';
+		// A material that isn't in the list yet is added with the spool.
+		const code = (i.material_code && materialCode(i.material_code)) || 'PLA';
 		return {
 			include: true,
 			line: i.line,
@@ -64,6 +62,7 @@
 			color_name: i.color_name ?? '',
 			color_hex: i.color_hex ?? '#888888',
 			hexKnown: i.color_hex != null,
+			finish: i.finish,
 			weight_g: i.weight_g ?? 1000,
 			diameter_mm: i.diameter_mm ?? 1.75,
 			quantity: i.quantity,
@@ -119,6 +118,8 @@
 						product_name: null,
 						color_name: r.color_name.trim(),
 						color_hex: r.hexKnown ? r.color_hex : null,
+						// Left out, the server goes by the color's name.
+						...(r.finish && { finish: r.finish }),
 						diameter_mm: Number(r.diameter_mm) || 1.75,
 						nominal_weight_g: weight,
 						nozzle_temp_min_c: null,
@@ -154,44 +155,25 @@
 		saving = false;
 		if (rows.every((r) => r.added || !r.include)) close();
 	}
-
-	const input =
-		'w-full rounded-lg border-0 bg-white px-2 py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
-<dialog
-	bind:this={dialog}
+<Modal
+	bind:open
+	title={rows ? 'Check and add' : 'Add spools from an order'}
+	width="3xl"
+	padded={false}
 	onclose={close}
-	class="m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-2xl bg-slate-50 p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 sm:m-auto sm:max-w-3xl sm:rounded-2xl dark:bg-slate-900 dark:text-slate-100"
-	aria-labelledby="order-import-title"
 >
-	<div
-		class="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95"
-	>
-		<h2 id="order-import-title" class="text-lg font-semibold">
-			{rows ? 'Check and add' : 'Add spools from an order'}
-		</h2>
-		<button
-			type="button"
-			onclick={close}
-			class="-my-1 flex size-11 items-center justify-center rounded-lg text-2xl leading-none text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-			aria-label="Close"
-		>
-			×
-		</button>
-	</div>
-
 	{#if !rows}
 		<form class="space-y-3 p-4" onsubmit={read}>
 			<label class="block">
-				<span class={label}>Order confirmation email or receipt</span>
+				<span class="field-label">Order confirmation email or receipt</span>
 				<textarea
 					bind:value={text}
 					rows="10"
 					required
 					placeholder="Paste the email's text: the items you bought, with their quantities and prices."
-					class="{input} mt-1 font-mono text-xs"></textarea>
+					class="field w-full px-2 py-1.5 mt-1 font-mono text-xs"></textarea>
 			</label>
 			<p class="text-xs text-slate-500 dark:text-slate-400">
 				Rollcall reads each line that names a filament material (PLA, PETG and so on), with the
@@ -203,7 +185,7 @@
 				<button
 					type="submit"
 					disabled={reading}
-					class="rounded-lg bg-orange-700 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+					class="btn-primary py-2.5 text-base disabled:opacity-60"
 				>
 					{reading ? 'Reading…' : 'Read the order'}
 				</button>
@@ -229,17 +211,24 @@
 						</label>
 						<div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-6">
 							<label class="col-span-2 sm:col-span-2">
-								<span class={label}>Brand</span>
-								<input bind:value={r.brand_name} class={input} disabled={r.added} />
+								<span class="field-label">Brand</span>
+								<input
+									bind:value={r.brand_name}
+									class="field w-full px-2 py-1.5"
+									disabled={r.added}
+								/>
 							</label>
 							<label>
-								<span class={label}>Material</span>
-								<select bind:value={r.material_code} class={input} disabled={r.added}>
-									{#each materials as m (m.id)}<option value={m.code}>{m.code}</option>{/each}
-								</select>
+								<span class="field-label">Material</span>
+								<MaterialPicker
+									bind:value={r.material_code}
+									{materials}
+									input="field w-full px-2 py-1.5"
+									disabled={r.added}
+								/>
 							</label>
 							<label class="col-span-2 sm:col-span-2">
-								<span class={label}>Color</span>
+								<span class="field-label">Color</span>
 								<span class="flex gap-1">
 									<input
 										type="color"
@@ -249,52 +238,68 @@
 										aria-label="Color of {r.color_name || 'this filament'}"
 										disabled={r.added}
 									/>
-									<input bind:value={r.color_name} class={input} disabled={r.added} />
+									<input
+										bind:value={r.color_name}
+										class="field w-full px-2 py-1.5"
+										disabled={r.added}
+									/>
 								</span>
 							</label>
 							<label>
-								<span class={label}>Spools</span>
+								<span class="field-label">Spools</span>
 								<input
 									type="number"
 									min="1"
 									max="999"
 									step="1"
 									bind:value={r.quantity}
-									class={input}
+									class="field w-full px-2 py-1.5"
 									disabled={r.added}
 								/>
 							</label>
 							<label>
-								<span class={label}>Each (g)</span>
+								<span class="field-label">Each (g)</span>
 								<input
 									type="number"
 									min="1"
 									step="any"
 									bind:value={r.weight_g}
-									class={input}
+									class="field w-full px-2 py-1.5"
 									disabled={r.added}
 								/>
 							</label>
 							<label>
-								<span class={label}>Price each</span>
+								<span class="field-label">Price each</span>
 								<input
 									type="number"
 									min="0"
 									step="0.01"
 									bind:value={r.unit_price}
-									class={input}
+									class="field w-full px-2 py-1.5"
 									disabled={r.added}
 								/>
 							</label>
 							<label>
-								<span class={label}>Currency</span>
+								<span class="field-label">Currency</span>
 								<input
 									bind:value={r.currency}
 									maxlength="3"
 									placeholder="Default"
-									class="{input} uppercase"
+									class="field w-full px-2 py-1.5 uppercase"
 									disabled={r.added}
 								/>
+							</label>
+							<label class="sm:col-span-2">
+								<span class="field-label">Finish</span>
+								<select
+									class="field w-full px-2 py-1.5"
+									value={r.finish ?? ''}
+									onchange={(e) => (r.finish = (e.currentTarget.value || null) as Finish | null)}
+									disabled={r.added}
+								>
+									<option value="">From the name</option>
+									{#each FINISHES as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
+								</select>
 							</label>
 						</div>
 						{#if r.added}
@@ -307,8 +312,8 @@
 			</ul>
 			<div class="grid grid-cols-2 gap-2">
 				<label>
-					<span class={label}>Put them in</span>
-					<select bind:value={locationId} class={input}>
+					<span class="field-label">Put them in</span>
+					<select bind:value={locationId} class="field w-full px-2 py-1.5">
 						<option value="">No location</option>
 						{#each inTreeOrder(placeable(locations)) as { location: l } (l.id)}<option value={l.id}>
 								{locationLabel(l, locations)}{roomNote(l)}
@@ -316,8 +321,8 @@
 					</select>
 				</label>
 				<label>
-					<span class={label}>Bought on</span>
-					<input type="date" bind:value={purchaseDate} class={input} />
+					<span class="field-label">Bought on</span>
+					<input type="date" bind:value={purchaseDate} class="field w-full px-2 py-1.5" />
 				</label>
 			</div>
 			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
@@ -326,7 +331,7 @@
 					type="button"
 					disabled={saving || !chosen.length}
 					onclick={add}
-					class="rounded-lg bg-orange-700 px-4 py-2.5 font-semibold text-white disabled:opacity-60"
+					class="btn-primary py-2.5 text-base disabled:opacity-60"
 				>
 					{saving
 						? 'Adding…'
@@ -342,4 +347,4 @@
 			</div>
 		</div>
 	{/if}
-</dialog>
+</Modal>

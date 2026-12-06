@@ -27,7 +27,7 @@ const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const FIRST: Duration = Duration::from_secs(60);
 
 /// What an admin sees about updates.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct UpdateStatus {
     /// This build's commit, shortened; None for a build made by hand.
     pub commit: Option<String>,
@@ -41,7 +41,7 @@ pub struct UpdateStatus {
     pub newer: Option<Newer>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct Newer {
     /// The newer build's commit, shortened.
     pub commit: String,
@@ -75,8 +75,9 @@ pub fn status() -> UpdateStatus {
     state().read().map(|s| s.clone()).unwrap_or_default()
 }
 
-/// Starts the daily check, unless it's off or this build can't tell.
-pub fn spawn(enabled: bool) {
+/// Starts the daily check, unless it's off or this build can't tell. It
+/// stops when the server shuts down.
+pub fn spawn(enabled: bool, events: &crate::events::Events) {
     let channel = branch().filter(|b| tag(b).is_some());
     {
         let mut s = state().write().expect("update state");
@@ -87,7 +88,7 @@ pub fn spawn(enabled: bool) {
     let (Some(commit), Some(branch), true) = (commit(), channel, enabled) else {
         return;
     };
-    tokio::spawn(async move {
+    events.spawn(async move {
         let http = match reqwest::Client::builder()
             .user_agent(concat!("Rollcall/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
@@ -101,7 +102,9 @@ pub fn spawn(enabled: bool) {
         };
         tokio::time::sleep(FIRST).await;
         loop {
-            match check(&http, commit, branch).await {
+            let checked = check(&http, commit, branch).await;
+            crate::metrics::task("update_check", checked.is_ok());
+            match checked {
                 Ok(newer) => {
                     if let Some(n) = &newer {
                         tracing::info!("a newer Rollcall is out: {} changes", n.changes);

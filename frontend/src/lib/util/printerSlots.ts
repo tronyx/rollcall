@@ -1,11 +1,57 @@
-import type { PrinterConnection, PrinterLive, Tray } from '#lib/api/types.ts';
+import type { AmsUnit, PrinterConnection, PrinterLive, PrintSlot, Tray } from '#lib/api/types.ts';
+
+/**
+ * The AMS unit a Bambu Lab slot is in and its place there, both from 0:
+ * slot `unit * 4 + position` for the AMS units, the unit's own number (128
+ * and up) for an AMS HT. Null for an external spool.
+ */
+export function amsUnitOf(slot: number): { unit: number; position: number } | null {
+	if (slot < 0 || slot >= 254) return null;
+	if (slot >= 128) return { unit: slot, position: 0 };
+	return { unit: Math.floor(slot / 4), position: slot % 4 };
+}
+
+/** What a person calls an AMS unit: "AMS 2", "AMS HT 1". */
+export function amsUnitLabel(unit: number): string {
+	return unit >= 128 ? `AMS HT ${unit - 127}` : `AMS ${unit + 1}`;
+}
 
 /** A slot's name when the printer doesn't report it now. */
 export function slotLabel(kind: PrinterConnection['kind'], slot: number): string {
 	if (kind !== 'bambu') return `Tool T${slot}`;
-	if (slot < 128) return `AMS ${Math.floor(slot / 4) + 1} slot ${(slot % 4) + 1}`;
-	if (slot < 254) return `AMS HT ${slot - 127}`;
-	return 'External spool';
+	const at = amsUnitOf(slot);
+	if (!at) return slot === 254 ? 'External spool' : `External spool ${slot - 253}`;
+	return at.unit >= 128
+		? amsUnitLabel(at.unit)
+		: `${amsUnitLabel(at.unit)} · slot ${at.position + 1}`;
+}
+
+/** The air in an AMS unit, in a few words: "38% humidity (level 2 of 5), 25 °C". */
+export function amsAir(a: AmsUnit): string {
+	const parts: string[] = [];
+	if (a.humidity_pct != null) {
+		parts.push(
+			`${a.humidity_pct}% humidity${a.humidity_level != null ? ` (level ${a.humidity_level} of 5)` : ''}`
+		);
+	} else if (a.humidity_level != null) {
+		parts.push(`humidity level ${a.humidity_level} of 5`);
+	}
+	if (a.temperature_c != null) parts.push(`${Math.round(a.temperature_c * 10) / 10} °C`);
+	return parts.join(', ');
+}
+
+/**
+ * Where a printer's estimate of a slot's grams comes from, for the hint
+ * under the grams field. Null when there's no estimate to show.
+ */
+export function estimateNote(
+	s: Pick<PrintSlot, 'grams'> & Partial<Pick<PrintSlot, 'estimated_grams' | 'printer_slot_label'>>
+): string | null {
+	if (s.grams != null || s.estimated_grams == null || s.estimated_grams <= 0) return null;
+	const about = `About ${Math.round(s.estimated_grams * 10) / 10} g`;
+	return s.printer_slot_label?.startsWith('AMS')
+		? `${about}, estimated from how much the AMS says the spool lost. It counts in whole percent of a spool, so check it before you take it.`
+		: `${about}, worked out from the printer's own numbers. Check it before you take it.`;
 }
 
 /** The printer's slots: the ones it reports, and any with a spool it doesn't report now. */
@@ -19,7 +65,11 @@ export function slotTrays(connection: Pick<PrinterConnection, 'kind' | 'live' | 
 				filament_type: null,
 				color_hex: null,
 				name: null,
-				tag: null
+				tag: null,
+				unit: null,
+				position: null,
+				remain_pct: null,
+				...(connection.kind === 'bambu' ? (amsUnitOf(s.slot) ?? {}) : {})
 			});
 		}
 	}
@@ -37,6 +87,9 @@ export function activity(l: PrinterLive): { printing: boolean; paused: boolean; 
 		paused: busy && paused,
 		text: busy
 			? `${paused ? 'Paused on' : 'Printing'} ${l.job}${l.progress != null ? `, ${l.progress}%` : ''}`
-			: 'Idle'
+			: // OctoPrint runs, but has no connection to its printer.
+				s?.startsWith('OFFLINE')
+				? 'OctoPrint has no printer'
+				: 'Idle'
 	};
 }

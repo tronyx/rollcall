@@ -22,7 +22,9 @@ pub const COLUMNS: &[&str] = &[
 ];
 
 /// The file, and how many filaments were left out for having no color, no
-/// TD or two colors (HueForge models one).
+/// TD or more than one color. HueForge blends layers of one color with one
+/// TD, so a co-extruded or gradient filament has no place in its library,
+/// and writing only its first color would give blends that never print.
 pub async fn export(pool: &Db, me: Uuid) -> AppResult<(Vec<u8>, usize)> {
     let owned: HashSet<Uuid> = pool
         .column::<Uuid>(
@@ -41,6 +43,7 @@ pub async fn export(pool: &Db, me: Uuid) -> AppResult<(Vec<u8>, usize)> {
             skipped += 1;
             continue;
         };
+        // A second color is there whenever there are several.
         if f.color_hex_secondary.is_some() {
             skipped += 1;
             continue;

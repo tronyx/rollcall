@@ -1,0 +1,786 @@
+//! End-to-end API tests. Each test gets a fresh database with the migrations
+//! applied, on the server `TEST_DATABASE_URL` (or `DATABASE_URL`) names:
+//!
+//! - `postgres://user:pass@host/` or `mysql://user:pass@host/`: a new database
+//!   `rc_test_<random>` on that server, so the user needs CREATE DATABASE.
+//! - `sqlite:` (anything after the colon is ignored): a new file in the temp folder.
+//!
+//! CI runs them once for each backend.
+
+use axum::{
+    Router,
+    body::Body,
+    http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use rollcall::db::Db;
+use rollcall::{AppState, config::ScraperConfig, routes, scraper::ScraperService};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+mod auth;
+mod backups;
+mod care;
+mod equipment;
+mod filaments;
+mod import_export;
+mod jobs;
+mod library;
+mod locations;
+mod misc;
+mod notifications;
+mod openapi;
+mod paging;
+mod photos;
+mod printers;
+mod printers_bambu;
+mod prints;
+mod security;
+mod sharing;
+mod spools;
+mod stats;
+
+/// A new, migrated database for one test.
+pub(crate) async fn test_db() -> Db {
+    let base = std::env::var("TEST_DATABASE_URL")
+        .or_else(|_| std::env::var("DATABASE_URL"))
+        .expect("set TEST_DATABASE_URL (or DATABASE_URL) to run the API tests");
+    let name = format!("rc_test_{}", uuid::Uuid::new_v4().simple());
+    let url = match rollcall::db::Backend::from_url(&base).unwrap() {
+        rollcall::db::Backend::Sqlite => {
+            let path = std::env::temp_dir().join(format!("{name}.db"));
+            format!("sqlite://{}", path.display())
+        }
+        backend => {
+            let admin = rollcall::db::connect(&base).await.unwrap();
+            let create = match backend {
+                rollcall::db::Backend::MySql => {
+                    format!("CREATE DATABASE {name} CHARACTER SET utf8mb4")
+                }
+                _ => format!("CREATE DATABASE {name}"),
+            };
+            admin.run(rollcall::db::q(create)).await.unwrap();
+            admin.close().await;
+            let mut url = url::Url::parse(&base).unwrap();
+            url.set_path(&name);
+            url.to_string()
+        }
+    };
+    let db = rollcall::db::connect(&url).await.unwrap();
+    rollcall::db::migrate(&db).await.unwrap();
+    db
+}
+
+/// A fresh, empty folder for one test's uploads.
+pub(crate) fn test_upload_dir() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("rollcall-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The catalog, read from the fixture rather than the network.
+pub(crate) fn test_catalog() -> Arc<rollcall::catalog::Catalog> {
+    Arc::new(
+        rollcall::catalog::Catalog::new(rollcall::config::CatalogConfig {
+            urls: vec![concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ofd-all.json").into()],
+            cache: test_upload_dir().join("catalog.json.gz"),
+            spoolmandb_urls: vec![
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/spoolmandb-filaments.json"
+                )
+                .into(),
+            ],
+            spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+        })
+        .unwrap(),
+    )
+}
+
+pub(crate) fn state(pool: Db) -> AppState {
+    AppState {
+        pool: pool.clone(),
+        scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
+        uploads: Arc::new(test_upload_dir()),
+        backups: Arc::new(test_upload_dir()),
+        library: Arc::new(test_upload_dir().join("library")),
+        catalog: test_catalog(),
+        events: Default::default(),
+        printers: rollcall::connect::Connections::new(pool.clone(), Default::default()),
+        notify: rollcall::notify::Notifier::new(pool.clone(), Some("http://rollcall.test".into())),
+    }
+}
+
+pub(crate) async fn app(pool: Db) -> Router {
+    signed_in(state(pool)).await
+}
+
+/// The API, signed in as a new admin through an API token on every request.
+pub(crate) async fn signed_in(state: AppState) -> Router {
+    let pool = state.pool.clone();
+    let hash = rollcall::auth::hash_password("test password")
+        .await
+        .unwrap();
+    let user = rollcall::repo::accounts::create_user(&pool, "tester", &hash, false)
+        .await
+        .unwrap();
+    let secret = rollcall::auth::new_secret();
+    rollcall::repo::accounts::create_token(
+        &pool,
+        user.id,
+        "tests",
+        &rollcall::auth::hash_secret(&secret),
+    )
+    .await
+    .unwrap();
+    with_token(state, &secret)
+}
+
+/// The API, sending this API token on every request.
+pub(crate) fn with_token(state: AppState, secret: &str) -> Router {
+    let bearer = HeaderValue::from_str(&format!("Bearer {secret}")).unwrap();
+    routes::api(state).layer(axum::middleware::map_request(
+        move |mut req: Request<Body>| {
+            let bearer = bearer.clone();
+            async move {
+                req.headers_mut()
+                    .entry(header::AUTHORIZATION)
+                    .or_insert(bearer);
+                req
+            }
+        },
+    ))
+}
+
+pub(crate) async fn call(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json")
+        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let json = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (status, json)
+}
+
+pub(crate) fn new_spool(color: &str, hex: &str, weight: f64) -> Value {
+    json!({
+        "filament": {
+            "brand_name": "bambu lab",
+            "material_code": "petg",
+            "product_name": "PETG HF",
+            "color_name": color,
+            "color_hex": hex,
+            "nozzle_temp_min_c": 230,
+            "nozzle_temp_max_c": 260
+        },
+        "initial_weight_g": 1000,
+        "remaining_weight_g": weight,
+        "tare_weight_g": 250,
+        "purchase_price": 19.99
+    })
+}
+
+/// A `multipart/form-data` upload: text fields, then an optional file.
+pub(crate) async fn upload(
+    app: &Router,
+    fields: &[(&str, &str)],
+    file: Option<(&str, &[u8])>,
+) -> (StatusCode, Value) {
+    const B: &str = "rollcall-test-boundary";
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!("--{B}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
+                .as_bytes(),
+        );
+    }
+    if let Some((file_name, bytes)) = file {
+        body.extend_from_slice(
+            format!(
+                "--{B}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{B}--\r\n").as_bytes());
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/photos")
+        .header("content-type", format!("multipart/form-data; boundary={B}"))
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+pub(crate) async fn post_gcode(app: &Router, name: &str, gcode: &str) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/prints?name={name}&printed=true"))
+        .header("content-type", "text/plain")
+        .body(Body::from(gcode.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// A slice from the slicer script, which waits to be printed.
+pub(crate) async fn post_slice(app: &Router, name: &str, gcode: &str) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/prints?name={name}"))
+        .header("content-type", "text/plain")
+        .body(Body::from(gcode.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+pub(crate) fn orca_gcode(slots: &[(&str, &str)]) -> String {
+    let profiles: Vec<String> = slots.iter().map(|(p, _)| format!("\"{p}\"")).collect();
+    let grams: Vec<&str> = slots.iter().map(|(_, g)| *g).collect();
+    format!(
+        "; HEADER_BLOCK_START\n; generated by OrcaSlicer 2.3.1 on 2026-11-27 at 10:00:00 UTC\n; HEADER_BLOCK_END\n\
+         ; CONFIG_BLOCK_START\n; filament_settings_id = {}\n; filament_type = PETG;PETG\n\
+         ; filament_colour = #FF0000;#0000FF\n; printer_settings_id = \"X1C 0.4\"\n; CONFIG_BLOCK_END\n\
+         ; filament used [g] = {}\n",
+        profiles.join(";"),
+        grams.join(", ")
+    )
+}
+
+/// A request with optional `Cookie` or `Authorization` header, returning the response headers too.
+pub(crate) async fn send(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+    auth: Option<(header::HeaderName, String)>,
+) -> (StatusCode, HeaderMap, Value) {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json");
+    if let Some((name, value)) = auth {
+        req = req.header(name, value);
+    }
+    let req = req
+        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, headers, json)
+}
+
+/// The `rollcall_session=...` pair from a response's Set-Cookie.
+pub(crate) fn cookie(headers: &HeaderMap) -> (header::HeaderName, String) {
+    let set = headers[header::SET_COOKIE].to_str().unwrap();
+    (header::COOKIE, set.split(';').next().unwrap().to_string())
+}
+
+/// The API signed in as a new account (the first one made is the admin).
+pub(crate) async fn as_user(pool: &Db, username: &str) -> (Router, String) {
+    as_user_in(state(pool.clone()), username).await
+}
+
+/// Like `as_user`, sharing `state` (and its live updates) with other accounts.
+pub(crate) async fn as_user_in(state: AppState, username: &str) -> (Router, String) {
+    let pool = &state.pool;
+    let hash = rollcall::auth::hash_password("test password")
+        .await
+        .unwrap();
+    let user = rollcall::repo::accounts::create_user(pool, username, &hash, true)
+        .await
+        .unwrap();
+    let secret = rollcall::auth::new_secret();
+    rollcall::repo::accounts::create_token(
+        pool,
+        user.id,
+        "tests",
+        &rollcall::auth::hash_secret(&secret),
+    )
+    .await
+    .unwrap();
+    let bearer = HeaderValue::from_str(&format!("Bearer {secret}")).unwrap();
+    let id = user.id.to_string();
+    let app = routes::api(state).layer(axum::middleware::map_request(
+        move |mut req: Request<Body>| {
+            let bearer = bearer.clone();
+            async move {
+                req.headers_mut().insert(header::AUTHORIZATION, bearer);
+                req
+            }
+        },
+    ));
+    (app, id)
+}
+
+/// The next live update on an `/events` stream, skipping keep-alives, or
+/// None if nothing comes within half a second.
+pub(crate) async fn next_change(body: &mut Body) -> Option<Value> {
+    let read = async {
+        loop {
+            let frame = body.frame().await?.unwrap();
+            let Ok(data) = frame.into_data() else {
+                continue;
+            };
+            let text = String::from_utf8(data.to_vec()).unwrap();
+            if let Some(json) = text
+                .lines()
+                .find_map(|l| l.strip_prefix("data: "))
+                .map(|d| serde_json::from_str::<Value>(d).unwrap())
+            {
+                assert!(text.contains("event: change"), "{text}");
+                return Some(json);
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_millis(500), read)
+        .await
+        .ok()
+        .flatten()
+}
+
+pub(crate) async fn open_events(app: &Router) -> Body {
+    let req = Request::builder()
+        .uri("/events")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["content-type"], "text/event-stream");
+    resp.into_body()
+}
+
+/// A simulated Bambu Lab printer: an MQTT broker and an FTPS server, both
+/// over TLS with a self-signed certificate, as on the real thing.
+pub(crate) mod sim_bambu {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use serde_json::Value;
+    use std::{collections::HashMap, sync::Arc};
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+        sync::{Mutex, mpsc},
+    };
+    use tokio_rustls::TlsAcceptor;
+
+    pub struct Printer {
+        pub mqtt_port: u16,
+        pub ftps_port: u16,
+        pub reports: mpsc::UnboundedSender<Value>,
+    }
+
+    /// Like the printers, FTPS data connections must resume a session from
+    /// a control connection: sessions made on data connections are handed
+    /// out but never kept, so they can't be resumed.
+    #[derive(Debug)]
+    struct ControlSessionsOnly(Arc<dyn rustls::server::StoresServerSessions>);
+
+    impl rustls::server::StoresServerSessions for ControlSessionsOnly {
+        fn put(&self, _: Vec<u8>, _: Vec<u8>) -> bool {
+            true
+        }
+        fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
+            self.0.get(key)
+        }
+        fn take(&self, key: &[u8]) -> Option<Vec<u8>> {
+            self.0.take(key)
+        }
+        fn can_cache(&self) -> bool {
+            true
+        }
+    }
+
+    /// For control connections (and MQTT), and for FTPS data connections.
+    fn acceptor() -> (TlsAcceptor, TlsAcceptor) {
+        let cert = rcgen::generate_simple_self_signed(vec!["bambu-printer".into()]).unwrap();
+        let der = CertificateDer::from(cert.cert.der().to_vec());
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![der], key)
+        .unwrap();
+        let mut data = config.clone();
+        data.session_storage = Arc::new(ControlSessionsOnly(config.session_storage.clone()));
+        (
+            TlsAcceptor::from(Arc::new(config)),
+            TlsAcceptor::from(Arc::new(data)),
+        )
+    }
+
+    /// Whether a data connection resumed a control connection's session.
+    fn resumed(d: &tokio_rustls::server::TlsStream<tokio::net::TcpStream>) -> bool {
+        d.get_ref().1.handshake_kind() == Some(rustls::HandshakeKind::Resumed)
+    }
+
+    async fn read_packet<R: AsyncReadExt + Unpin>(r: &mut R) -> Option<(u8, Vec<u8>)> {
+        let kind = r.read_u8().await.ok()?;
+        let (mut len, mut mult) = (0usize, 1usize);
+        loop {
+            let b = r.read_u8().await.ok()?;
+            len += (b & 0x7f) as usize * mult;
+            mult *= 128;
+            if b & 0x80 == 0 {
+                break;
+            }
+        }
+        let mut body = vec![0; len];
+        r.read_exact(&mut body).await.ok()?;
+        Some((kind, body))
+    }
+
+    fn publish(topic: &str, payload: &[u8]) -> Vec<u8> {
+        let mut body = (topic.len() as u16).to_be_bytes().to_vec();
+        body.extend_from_slice(topic.as_bytes());
+        body.extend_from_slice(payload);
+        let mut out = vec![0x30];
+        let mut len = body.len();
+        loop {
+            let mut b = (len % 128) as u8;
+            len /= 128;
+            if len > 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if len == 0 {
+                break;
+            }
+        }
+        out.extend_from_slice(&body);
+        out
+    }
+
+    pub async fn start(serial: &str, code: &str, files: HashMap<String, Vec<u8>>) -> Printer {
+        let (tls, data_tls) = acceptor();
+        let (tx, rx) = mpsc::unbounded_channel::<Value>();
+        let rx = Arc::new(Mutex::new(rx));
+
+        let mqtt = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mqtt_port = mqtt.local_addr().unwrap().port();
+        let (acc, topic, code_m) = (
+            tls.clone(),
+            format!("device/{serial}/report"),
+            code.to_string(),
+        );
+        tokio::spawn(async move {
+            loop {
+                let (tcp, _) = mqtt.accept().await.unwrap();
+                let Ok(mut s) = acc.accept(tcp).await else {
+                    continue;
+                };
+                let Some((0x10, connect)) = read_packet(&mut s).await else {
+                    continue;
+                };
+                let ok = connect
+                    .windows(code_m.len())
+                    .any(|w| w == code_m.as_bytes());
+                s.write_all(&[0x20, 2, 0, if ok { 0 } else { 5 }])
+                    .await
+                    .unwrap();
+                if !ok {
+                    continue;
+                }
+                let rx = rx.clone();
+                let topic = topic.clone();
+                let mut rx = rx.lock().await;
+                loop {
+                    tokio::select! {
+                        p = read_packet(&mut s) => match p {
+                            Some((0x82, body)) => {
+                                s.write_all(&[0x90, 3, body[0], body[1], 0]).await.unwrap();
+                            }
+                            Some((0xc0, _)) => s.write_all(&[0xd0, 0]).await.unwrap(),
+                            Some(_) => {}
+                            None => break,
+                        },
+                        r = rx.recv() => match r {
+                            Some(v) => s.write_all(&publish(&topic, v.to_string().as_bytes())).await.unwrap(),
+                            None => return,
+                        },
+                    }
+                }
+            }
+        });
+
+        let ftps = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ftps_port = ftps.local_addr().unwrap().port();
+        let (control_acc, code_f, files) = (tls, code.to_string(), Arc::new(files));
+        tokio::spawn(async move {
+            loop {
+                let (tcp, _) = ftps.accept().await.unwrap();
+                let Ok(s) = control_acc.accept(tcp).await else {
+                    continue;
+                };
+                let (acc, code, files) = (data_tls.clone(), code_f.clone(), files.clone());
+                tokio::spawn(async move {
+                    let mut s = BufReader::new(s);
+                    s.get_mut().write_all(b"220 Bambu\r\n").await.unwrap();
+                    let mut data: Option<TcpListener> = None;
+                    loop {
+                        let mut line = String::new();
+                        if s.read_line(&mut line).await.unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let line = line.trim_end();
+                        let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
+                        let reply: String = match cmd {
+                            "USER" => "331 password\r\n".into(),
+                            "PASS" if arg == code => "230 in\r\n".into(),
+                            "PASS" => "530 no\r\n".into(),
+                            "PBSZ" | "PROT" | "TYPE" => "200 ok\r\n".into(),
+                            "PASV" => {
+                                let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                                let p = l.local_addr().unwrap().port();
+                                data = Some(l);
+                                format!(
+                                    "227 Entering Passive Mode (10,0,0,9,{},{}).\r\n",
+                                    p / 256,
+                                    p % 256
+                                )
+                            }
+                            "RETR" => match (files.get(arg), data.take()) {
+                                (Some(bytes), Some(l)) => {
+                                    s.get_mut().write_all(b"150 sending\r\n").await.unwrap();
+                                    let (tcp, _) = l.accept().await.unwrap();
+                                    let mut d = acc.accept(tcp).await.unwrap();
+                                    if !resumed(&d) {
+                                        "522 SSL connection failed: session reuse required\r\n"
+                                            .into()
+                                    } else {
+                                        d.write_all(bytes).await.unwrap();
+                                        d.shutdown().await.unwrap();
+                                        "226 done\r\n".into()
+                                    }
+                                }
+                                _ => "550 no such file\r\n".into(),
+                            },
+                            // The names in a folder; the later in the alphabet, the newer.
+                            "NLST" => match data.take() {
+                                Some(l) => {
+                                    let dir = format!("{}/", arg.trim_end_matches('/'));
+                                    // Files, and the folders that hold the rest.
+                                    let names: String = files
+                                        .keys()
+                                        .filter_map(|k| k.strip_prefix(&dir))
+                                        .filter_map(|n| n.split('/').next())
+                                        .collect::<std::collections::BTreeSet<_>>()
+                                        .into_iter()
+                                        .map(|n| format!("{n}\r\n"))
+                                        .collect();
+                                    s.get_mut().write_all(b"150 listing\r\n").await.unwrap();
+                                    let (tcp, _) = l.accept().await.unwrap();
+                                    let mut d = acc.accept(tcp).await.unwrap();
+                                    if !resumed(&d) {
+                                        "522 SSL connection failed: session reuse required\r\n"
+                                            .into()
+                                    } else {
+                                        d.write_all(names.as_bytes()).await.unwrap();
+                                        d.shutdown().await.unwrap();
+                                        "226 done\r\n".into()
+                                    }
+                                }
+                                None => "425 no data connection\r\n".into(),
+                            },
+                            "MDTM" => {
+                                let mut keys: Vec<_> = files.keys().collect();
+                                keys.sort();
+                                match keys.iter().position(|k| *k == arg) {
+                                    Some(i) => format!("213 202612010000{i:02}\r\n"),
+                                    None => "550 no such file\r\n".into(),
+                                }
+                            }
+                            "QUIT" => {
+                                let _ = s.get_mut().write_all(b"221 bye\r\n").await;
+                                return;
+                            }
+                            _ => "502 no\r\n".into(),
+                        };
+                        s.get_mut().write_all(reply.as_bytes()).await.unwrap();
+                    }
+                });
+            }
+        });
+        Printer {
+            mqtt_port,
+            ftps_port,
+            reports: tx,
+        }
+    }
+
+    /// A 3MF as Bambu Studio sends it, with one plate's G-code.
+    pub fn three_mf(filament_type: &str, color: &str, profile: &str, grams: &str) -> Vec<u8> {
+        use std::io::Write;
+        let gcode = format!(
+            "; BambuStudio 02.04.00.70\n; filament: 1\n; total filament weight [g] : {grams}\n\
+             ; CONFIG_BLOCK_START\n; filament_settings_id = \"{profile}\"\n; filament_type = {filament_type}\n\
+             ; filament_colour = {color}\n; printer_settings_id = \"Bambu Lab X1 Carbon 0.4 nozzle\"\n; CONFIG_BLOCK_END\n"
+        );
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut z = zip::ZipWriter::new(&mut out);
+        z.start_file(
+            "Metadata/plate_1.gcode",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        z.write_all(gcode.as_bytes()).unwrap();
+        z.finish().unwrap();
+        out.into_inner()
+    }
+}
+
+/// A webhook receiver on a random local port: what it got, as JSON.
+pub(crate) async fn webhook_receiver() -> (String, Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>) {
+    let got: Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>> = Default::default();
+    let keep = got.clone();
+    let app = Router::new().route(
+        "/hook",
+        axum::routing::post(move |headers: HeaderMap, body: String| {
+            let keep = keep.clone();
+            async move {
+                let v = serde_json::from_str(&body).unwrap_or(Value::String(body));
+                keep.lock().unwrap().push((headers, v));
+                StatusCode::NO_CONTENT
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}/hook"), got)
+}
+
+/// Waits until `check` holds, for a few seconds at most.
+pub(crate) async fn until<F, Fut>(what: &str, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = bool>,
+{
+    for _ in 0..400 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("waited too long for {what}");
+}
+
+/// A `multipart/form-data` request with text fields and files.
+pub(crate) async fn post_files(
+    app: &Router,
+    uri: &str,
+    fields: &[(&str, &str)],
+    files: &[(&str, &[u8])],
+) -> (StatusCode, Value) {
+    const B: &str = "rollcall-model-boundary";
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!("--{B}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
+                .as_bytes(),
+        );
+    }
+    for (file_name, bytes) in files {
+        body.extend_from_slice(
+            format!(
+                "--{B}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{B}--\r\n").as_bytes());
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header("content-type", format!("multipart/form-data; boundary={B}"))
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+pub(crate) async fn get_bytes(app: &Router, uri: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
+    let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, bytes.to_vec())
+}
+
+/// A ZIP holding these files.
+pub(crate) fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        for (name, bytes) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(bytes).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR fake png body";
+
+/// Waits for a background job to end and returns it as it ended.
+pub(crate) async fn job_done(app: &Router, job: &Value) -> Value {
+    let id = job["id"].as_str().expect("a job");
+    for _ in 0..1200 {
+        let (status, j) = call(app, Method::GET, &format!("/jobs/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{j}");
+        if j["state"] != "running" {
+            return j;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the job never ended: {job}");
+}

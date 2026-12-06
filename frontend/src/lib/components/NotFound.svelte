@@ -17,10 +17,5 @@
 			The link may be old or mistyped.
 		{/if}
 	</p>
-	<a
-		href={resolve('/')}
-		class="mt-4 inline-block rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800"
-	>
-		Back to your spools
-	</a>
+	<a href={resolve('/')} class="btn-primary mt-4 inline-block shadow-sm"> Back to your spools </a>
 </div>

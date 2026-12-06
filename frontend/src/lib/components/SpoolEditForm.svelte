@@ -92,22 +92,18 @@
 			saving = false;
 		}
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 <form onsubmit={save} class="grid grid-cols-2 gap-3">
 	<label class="col-span-2 sm:col-span-1">
-		<span class={label}>Status</span>
-		<select bind:value={form.status} class={input} use:autofocus>
+		<span class="field-label">Status</span>
+		<select bind:value={form.status} class="field mt-1 w-full" use:autofocus>
 			{#each statuses as s (s)}<option value={s}>{s}</option>{/each}
 		</select>
 	</label>
 	<label class="col-span-2 sm:col-span-1">
-		<span class={label}>Location</span>
-		<select bind:value={form.location_id} class={input}>
+		<span class="field-label">Location</span>
+		<select bind:value={form.location_id} class="field mt-1 w-full">
 			{#if !spool.owner_username}<option value="">None</option>{/if}
 			{#each inTreeOrder(placeable(locations, spool)) as { location: l } (l.id)}<option
 					value={l.id}
@@ -117,7 +113,7 @@
 		</select>
 	</label>
 	<label>
-		<span class={label}>Spools</span>
+		<span class="field-label">Spools</span>
 		<input
 			type="number"
 			inputmode="numeric"
@@ -125,18 +121,20 @@
 			max="999"
 			step="1"
 			bind:value={form.spool_count}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	<label>
-		<span class={label}>{countNow > 1 ? 'Net weight per spool (g) *' : 'Net weight (g) *'}</span>
+		<span class="field-label">
+			{countNow > 1 ? 'Net weight per spool (g) *' : 'Net weight (g) *'}
+		</span>
 		<input
 			type="number"
 			inputmode="decimal"
 			min="1"
 			step="0.1"
 			bind:value={form.spool_weight_g}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	{#if countChange !== 0}
@@ -146,12 +144,12 @@
 			the history.
 		</p>
 	{/if}
-	<SpoolKindField bind:refill={form.is_refill} {label} />
+	<SpoolKindField bind:refill={form.is_refill} />
 	{#if form.is_refill}
-		<ReusableSpoolField bind:weight={form.tare_weight_g} {label} {input} />
+		<ReusableSpoolField bind:weight={form.tare_weight_g} />
 	{/if}
 	<label>
-		<span class={label}>
+		<span class="field-label">
 			{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
 		</span>
 		<input
@@ -160,7 +158,7 @@
 			min="0"
 			step="0.1"
 			bind:value={form.tare_weight_g}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	{#if !form.is_refill}
@@ -177,28 +175,31 @@
 		bind:price={form.purchase_price}
 		bind:discounted={form.discounted}
 		bind:discountNote={form.discount_note}
-		{input}
-		{label}
 	/>
 	<label>
-		<span class={label}>Currency</span>
-		<input type="text" maxlength="3" bind:value={form.currency} class="{input} uppercase" />
+		<span class="field-label">Currency</span>
+		<input
+			type="text"
+			maxlength="3"
+			bind:value={form.currency}
+			class="field mt-1 w-full uppercase"
+		/>
 	</label>
 	<label>
-		<span class={label}>Label code</span>
-		<input type="text" bind:value={form.label_code} class="{input} font-mono" />
+		<span class="field-label">Label code</span>
+		<input type="text" bind:value={form.label_code} class="field mt-1 w-full font-mono" />
 	</label>
 	<label>
-		<span class={label}>Lot number</span>
-		<input type="text" bind:value={form.lot_number} class={input} />
+		<span class="field-label">Lot number</span>
+		<input type="text" bind:value={form.lot_number} class="field mt-1 w-full" />
 	</label>
 	<label class="col-span-2 sm:col-span-1">
-		<span class={label}>Last dried</span>
-		<input type="datetime-local" bind:value={form.last_dried_at} class={input} />
+		<span class="field-label">Last dried</span>
+		<input type="datetime-local" bind:value={form.last_dried_at} class="field mt-1 w-full" />
 	</label>
 	<label class="col-span-2">
-		<span class={label}>Notes</span>
-		<textarea rows="3" bind:value={form.notes} class={input}></textarea>
+		<span class="field-label">Notes</span>
+		<textarea rows="3" bind:value={form.notes} class="field mt-1 w-full"></textarea>
 	</label>
 	<p class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
 		The remaining weight changes only through the weight buttons, so every change is in the history.
@@ -214,11 +215,7 @@
 		>
 			Cancel
 		</button>
-		<button
-			type="submit"
-			disabled={saving}
-			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-		>
+		<button type="submit" disabled={saving} class="btn-primary">
 			{saving ? 'Saving…' : 'Save'}
 		</button>
 	</div>

@@ -1,28 +1,101 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::{Admin, CurrentUser},
     error::{AppError, AppResult},
-    repo::notifications::{self, Channel, Integrations, SaveChannel, SaveIntegrations},
+    repo::{
+        mqtt_inputs::{self, MqttInput, SaveMqttInput},
+        notifications::{self, Channel, Integrations, SaveChannel, SaveIntegrations},
+    },
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, post, put},
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/notifications/channels", get(list).post(create))
-        .route("/notifications/channels/{id}", put(update).delete(remove))
-        .route("/notifications/channels/{id}/test", post(test))
-        .route(
-            "/admin/integrations",
-            get(integrations).put(save_integrations),
-        )
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Notifications",
+        OpenApiRouter::default()
+            .routes(routes!(list, create))
+            .routes(routes!(update, remove))
+            .routes(routes!(test))
+            .routes(routes!(integrations, save_integrations))
+            .routes(routes!(inputs, add_input))
+            .routes(routes!(remove_input)),
+    )
 }
 
+/// `GET /api/mqtt-inputs`: the MQTT topics your sensors are read from,
+/// and whether the server has a broker to read them on.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[schema(as = MqttInputs)]
+struct Inputs {
+    /// The admin has turned the MQTT broker on (Email and Home Assistant).
+    broker: bool,
+    inputs: Vec<MqttInput>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/mqtt-inputs",
+    summary = "The MQTT topics Rollcall listens to for sensors and scales",
+    responses((status = 200, body = Inputs)),
+)]
+async fn inputs(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Inputs>> {
+    let server = notifications::server(&s.pool).await?;
+    Ok(Json(Inputs {
+        broker: server.mqtt_enabled && server.mqtt_host.is_some(),
+        inputs: mqtt_inputs::list(&s.pool, me.id).await?,
+    }))
+}
+
+/// `POST /api/mqtt-inputs`: listens to a topic for a humidity sensor or a
+/// scale. The broker connection starts again to subscribe to it.
+#[utoipa::path(
+    post,
+    path = "/mqtt-inputs",
+    summary = "Listen to an MQTT topic for a humidity sensor or a scale",
+    responses((status = 201, body = MqttInput)),
+)]
+async fn add_input(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<SaveMqttInput>,
+) -> AppResult<(StatusCode, Json<MqttInput>)> {
+    let input = mqtt_inputs::create(&s.pool, me.id, body).await?;
+    s.notify.reload_mqtt();
+    Ok((StatusCode::CREATED, Json(input)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/mqtt-inputs/{id}",
+    summary = "Stop listening to an MQTT topic",
+    responses((status = 204)),
+)]
+async fn remove_input(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    mqtt_inputs::delete(&s.pool, me.id, id).await?;
+    s.notify.reload_mqtt();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/notifications/channels",
+    summary = "Your notification channels",
+    responses((status = 200, body = [Channel])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -30,6 +103,12 @@ async fn list(
     Ok(Json(notifications::list(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/notifications/channels",
+    summary = "Add a notification channel",
+    responses((status = 201, body = Channel)),
+)]
 async fn create(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -42,6 +121,12 @@ async fn create(
     ))
 }
 
+#[utoipa::path(
+    put,
+    path = "/notifications/channels/{id}",
+    summary = "Change a notification channel",
+    responses((status = 200, body = Channel)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -52,6 +137,12 @@ async fn update(
     Ok(Json(notifications::update(&s.pool, me.id, id, body).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/notifications/channels/{id}",
+    summary = "Delete a notification channel",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -63,6 +154,13 @@ async fn remove(
 
 /// `POST /api/notifications/channels/{id}/test`: sends a test message.
 /// 503 with the reason when it doesn't arrive.
+#[utoipa::path(
+    post,
+    path = "/notifications/channels/{id}/test",
+    summary = "Send a test message to a channel",
+    description = "503 with the reason when it doesn't arrive.",
+    responses((status = 200, body = Channel)),
+)]
 async fn test(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -76,17 +174,32 @@ async fn test(
     Ok(Json(notifications::get(&s.pool, me.id, id).await?))
 }
 
-async fn integrations(State(s): State<AppState>, Admin(_): Admin) -> AppResult<Json<Integrations>> {
+#[utoipa::path(
+    get,
+    path = "/admin/integrations",
+    summary = "The MQTT broker and Home Assistant settings",
+    responses((status = 200, body = Integrations)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
+async fn integrations(State(s): State<AppState>, _: Admin) -> AppResult<Json<Integrations>> {
     let row = notifications::server(&s.pool).await?;
     Ok(Json(notifications::integrations(
         row,
         s.notify.mqtt_status(),
+        crate::secrets::unreadable(&s.pool).await?,
     )))
 }
 
+#[utoipa::path(
+    put,
+    path = "/admin/integrations",
+    summary = "Change the MQTT broker and Home Assistant settings",
+    responses((status = 200, body = Integrations)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn save_integrations(
     State(s): State<AppState>,
-    Admin(_): Admin,
+    _: Admin,
     Json(body): Json<SaveIntegrations>,
 ) -> AppResult<Json<Integrations>> {
     let row = notifications::save_server(&s.pool, body).await?;
@@ -96,5 +209,6 @@ async fn save_integrations(
     } else {
         "off".to_string()
     };
-    Ok(Json(notifications::integrations(row, status)))
+    let unreadable = crate::secrets::unreadable(&s.pool).await?;
+    Ok(Json(notifications::integrations(row, status, unreadable)))
 }

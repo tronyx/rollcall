@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A photo you uploaded. Exactly one of the three owner ids is set.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Photo {
     pub id: Uuid,
     pub spool_id: Option<Uuid>,
@@ -20,7 +20,7 @@ pub struct Photo {
 }
 
 /// `GET /api/photos`: give exactly one owner.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct PhotoOwner {
     pub spool_id: Option<Uuid>,
     pub filament_id: Option<Uuid>,

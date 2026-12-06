@@ -33,10 +33,22 @@
 		load();
 	});
 
-	const top = $derived(Math.max(1, ...(usage?.months.map((m) => m.grams) ?? [])));
+	const top = $derived(Math.max(1, ...(usage?.months.map((m) => m.grams + m.other_grams) ?? [])));
+	/** Two sets of costs together, per currency. */
+	function addCosts(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+		const out: Record<string, number> = { ...a };
+		for (const [cur, v] of Object.entries(b)) {
+			out[cur] = Math.round(((out[cur] ?? 0) + v) * 100) / 100;
+		}
+		return out;
+	}
+	/** What the prints took and what left spools some other way, per currency. */
+	const filamentCosts = $derived(
+		addCosts(usage?.totals.costs ?? {}, usage?.totals.other_costs ?? {})
+	);
 	/** Filament and electricity together, per currency. */
 	const totalCosts = $derived.by(() => {
-		const out: Record<string, number> = { ...(usage?.totals.costs ?? {}) };
+		const out: Record<string, number> = { ...filamentCosts };
 		const t = usage?.totals;
 		if (t?.power_cost != null && t.power_currency) {
 			out[t.power_currency] = Math.round(((out[t.power_currency] ?? 0) + t.power_cost) * 100) / 100;
@@ -59,8 +71,6 @@
 		);
 	}
 
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
 	const tile =
 		'rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
 	const muted = 'text-xs text-slate-500 dark:text-slate-400';
@@ -88,8 +98,8 @@
 </svelte:head>
 
 {#snippet ranking(title: string, groups: UsageGroup[], empty: string, link = false)}
-	{@const max = Math.max(1, ...groups.map((g) => g.grams))}
-	<section class={card}>
+	{@const max = Math.max(1, ...groups.map((g) => g.grams + g.other_grams))}
+	<section class="card">
 		<h2 class="mb-3 font-semibold">{title}</h2>
 		{#if groups.length}
 			<ul class="space-y-2.5">
@@ -107,20 +117,36 @@
 								<span class="min-w-0 truncate font-medium">{g.name}</span>
 							{/if}
 							<span class="shrink-0 tabular-nums">
-								{grams(g.grams)}
+								{grams(g.grams + g.other_grams)}
 								<span class={muted}>
 									· {g.prints}
-									{g.prints === 1 ? 'print' : 'prints'}{#if costs(g.costs)}&nbsp;· {costs(
-											g.costs
-										)}{/if}
+									{g.prints === 1
+										? 'print'
+										: 'prints'}{#if costs(addCosts(g.costs, g.other_costs))}&nbsp;·
+										{costs(addCosts(g.costs, g.other_costs))}{/if}
 								</span>
 							</span>
 						</div>
-						<div class="mt-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800" aria-hidden="true">
-							<div
-								class="h-2 rounded-full bg-orange-600 dark:bg-orange-500"
-								style="width: {Math.max(2, (g.grams / max) * 100)}%"
-							></div>
+						{#if g.other_grams}
+							<p class="text-right {muted}">{grams(g.other_grams)} of it other use</p>
+						{/if}
+						<!-- Printed, then other use, as shares of the longest bar. -->
+						<div
+							class="mt-1 flex h-2 gap-px overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+							aria-hidden="true"
+						>
+							{#if g.grams}
+								<div
+									class="h-2 bg-orange-600 dark:bg-orange-500"
+									style="width: {Math.max(2, (g.grams / max) * 100)}%"
+								></div>
+							{/if}
+							{#if g.other_grams}
+								<div
+									class="h-2 bg-slate-400 dark:bg-slate-500"
+									style="width: {Math.max(2, (g.other_grams / max) * 100)}%"
+								></div>
+							{/if}
 						</div>
 					</li>
 				{/each}
@@ -143,7 +169,7 @@
 		type="button"
 		onclick={shareStock}
 		disabled={sharing}
-		class="rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+		class="btn-outline font-semibold text-slate-700 dark:text-slate-200"
 	>
 		{sharing ? 'Making image…' : 'Share your stock'}
 	</button>
@@ -176,6 +202,7 @@
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else if usage}
 	{@const t = usage.totals}
+	{@const used = t.grams + t.other_grams}
 	<div class="space-y-4">
 		{#if t.pending_prints}
 			<Notice kind="warning" href={resolve('/prints') + '?pending'}>
@@ -195,8 +222,13 @@
 			<div class={tile}>
 				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Filament used</div>
 				<div class="mt-1 text-2xl font-semibold tabular-nums">
-					{t.grams >= 1000 ? `${(t.grams / 1000).toFixed(2)} kg` : grams(t.grams)}
+					{used >= 1000 ? `${(used / 1000).toFixed(2)} kg` : grams(used)}
 				</div>
+				{#if t.other_grams}
+					<div class="mt-0.5 {muted}">
+						{grams(t.grams)} in prints · {grams(t.other_grams)} other use
+					</div>
+				{/if}
 			</div>
 			<div class={tile}>
 				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Failed prints</div>
@@ -211,9 +243,11 @@
 			</div>
 			<div class={tile}>
 				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Filament cost</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{costs(t.costs) || '–'}</div>
-				{#if !costs(t.costs) && t.grams}
+				<div class="mt-1 text-2xl font-semibold tabular-nums">{costs(filamentCosts) || '–'}</div>
+				{#if !costs(filamentCosts) && used}
 					<div class="mt-0.5 {muted}">Add purchase prices to spools to see it</div>
+				{:else if costs(t.other_costs)}
+					<div class="mt-0.5 {muted}">{costs(t.other_costs)} of it other use</div>
 				{/if}
 			</div>
 			<div class={tile}>
@@ -239,7 +273,15 @@
 			</div>
 		</div>
 
-		<section class={card}>
+		{#if t.other_grams}
+			<p class="text-sm text-slate-600 dark:text-slate-300">
+				<strong>Other use</strong> is filament that left a spool without a logged print: a weigh-in that
+				came out lighter, a quick deduct, a new remaining weight, or a scale reading. What a print took
+				from the same spool in the same month is not counted twice.
+			</p>
+		{/if}
+
+		<section class="card">
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
 				<h2 class="font-semibold">Filament by month</h2>
 				<div class="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
@@ -251,14 +293,19 @@
 						<span class="hatch size-3 rounded-sm bg-slate-500 dark:bg-slate-400" aria-hidden="true"
 						></span> Failed (striped)
 					</span>
+					<span class="flex items-center gap-1.5">
+						<span class="size-3 rounded-sm bg-slate-400 dark:bg-slate-500" aria-hidden="true"
+						></span> Other use
+					</span>
 				</div>
 			</div>
 			<p class="mb-2 h-5 text-sm tabular-nums" aria-live="polite">
 				{#if hovered !== null}
 					{@const m = usage.months[hovered]}
 					<strong>{monthLabel(m.month, true)}</strong>: {grams(m.grams)} in {m.prints}
-					{m.prints === 1 ? 'print' : 'prints'}{#if m.failed_grams}, {grams(m.failed_grams)} failed{/if}{#if costs(m.costs)}&nbsp;·
-						{costs(m.costs)}{/if}
+					{m.prints === 1 ? 'print' : 'prints'}{#if m.failed_grams}, {grams(m.failed_grams)} failed{/if}{#if m.other_grams},
+						{grams(m.other_grams)} other use{/if}{#if costs(addCosts(m.costs, m.other_costs))}&nbsp;·
+						{costs(addCosts(m.costs, m.other_costs))}{/if}
 				{:else}
 					<span class={muted}>Point at a month for its numbers.</span>
 				{/if}
@@ -269,25 +316,34 @@
 					<button
 						type="button"
 						class="group flex h-full min-w-0 flex-1 flex-col justify-end rounded-t"
-						aria-label="{monthLabel(m.month, true)}: {grams(m.grams)}, {grams(
+						aria-label="{monthLabel(m.month, true)}: {grams(m.grams)} printed, {grams(
 							m.failed_grams
-						)} failed"
+						)} failed, {grams(m.other_grams)} other use"
 						onmouseenter={() => (hovered = i)}
 						onmouseleave={() => (hovered = null)}
 						onfocus={() => (hovered = i)}
 						onblur={() => (hovered = null)}
 					>
-						{#if m.failed_grams}
+						{#if m.other_grams}
 							<span
-								class="hatch block w-full rounded-t bg-slate-500 group-hover:opacity-80 dark:bg-slate-400 {ok
+								class="block w-full rounded-t bg-slate-400 group-hover:opacity-80 dark:bg-slate-500 {m.grams
 									? 'mb-0.5'
 									: ''}"
+								style="height: {(m.other_grams / top) * 100}%"
+							></span>
+						{/if}
+						{#if m.failed_grams}
+							<span
+								class="hatch block w-full bg-slate-500 group-hover:opacity-80 dark:bg-slate-400 {m.other_grams
+									? ''
+									: 'rounded-t'} {ok ? 'mb-0.5' : ''}"
 								style="height: {(m.failed_grams / top) * 100}%"
 							></span>
 						{/if}
 						{#if ok > 0}
 							<span
-								class="block w-full bg-orange-600 group-hover:opacity-80 dark:bg-orange-500 {m.failed_grams
+								class="block w-full bg-orange-600 group-hover:opacity-80 dark:bg-orange-500 {m.failed_grams ||
+								m.other_grams
 									? ''
 									: 'rounded-t'}"
 								style="height: {(ok / top) * 100}%"
@@ -310,8 +366,9 @@
 						<tr>
 							<th class="py-1 font-medium">Month</th>
 							<th class="py-1 text-right font-medium">Prints</th>
-							<th class="py-1 text-right font-medium">Used</th>
+							<th class="py-1 text-right font-medium">Printed</th>
 							<th class="py-1 text-right font-medium">Failed</th>
+							<th class="py-1 text-right font-medium">Other use</th>
 							<th class="py-1 text-right font-medium">Cost</th>
 						</tr>
 					</thead>
@@ -322,7 +379,8 @@
 								<td class="py-1 text-right">{m.prints}</td>
 								<td class="py-1 text-right">{grams(m.grams)}</td>
 								<td class="py-1 text-right">{grams(m.failed_grams)}</td>
-								<td class="py-1 text-right">{costs(m.costs) || '–'}</td>
+								<td class="py-1 text-right">{grams(m.other_grams)}</td>
+								<td class="py-1 text-right">{costs(addCosts(m.costs, m.other_costs)) || '–'}</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -330,7 +388,7 @@
 			</details>
 		</section>
 
-		{#if !t.prints}
+		{#if !t.prints && !t.other_grams}
 			<div
 				class="rounded-2xl border-2 border-dashed border-slate-300 px-4 py-10 text-center dark:border-slate-700"
 			>

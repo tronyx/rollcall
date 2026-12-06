@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::web::WebApp;
 use crate::{AppState, config::Config, error::error_response, site::Site};
 use axum::{
@@ -18,6 +19,7 @@ use tower_http::{
     cors::{Any as AnyOrigin, CorsLayer},
     trace::TraceLayer,
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 mod activity;
 mod ai;
@@ -27,16 +29,20 @@ mod barcodes;
 mod catalog;
 mod connections;
 mod custom;
+mod drying;
 mod equipment;
 mod filaments;
 mod humidity;
+mod jobs;
 mod labels;
 mod library;
 mod lookups;
 mod notifications;
+mod paged;
 mod photos;
 mod prints;
 mod projects;
+mod reorder;
 mod settings;
 mod spools;
 mod stats;
@@ -87,9 +93,18 @@ pub fn api(state: AppState) -> Router {
     api_at(state, Site::default())
 }
 
-/// The API as it is served at `site`.
-pub fn api_at(state: AppState, site: Site) -> Router {
-    let protected = Router::new()
+/// Every route under `/api`, each registered together with its description
+/// (see `openapi`): the ones anyone can call, and the ones for a signed-in
+/// account. This is all of them, so the document can't miss one.
+pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) {
+    let public = OpenApiRouter::default()
+        .merge(area(
+            "Status",
+            OpenApiRouter::default().routes(routes!(health)),
+        ))
+        .merge(auth::public_routes())
+        .merge(library::public_routes());
+    let protected = OpenApiRouter::default()
         .merge(auth::routes())
         .merge(activity::routes())
         .merge(ai::routes())
@@ -106,6 +121,9 @@ pub fn api_at(state: AppState, site: Site) -> Router {
         .merge(tuned::routes())
         .merge(update::routes())
         .merge(humidity::routes())
+        .merge(jobs::routes())
+        .merge(drying::routes())
+        .merge(reorder::routes())
         .merge(equipment::routes())
         .merge(photos::routes())
         .merge(prints::routes())
@@ -114,7 +132,18 @@ pub fn api_at(state: AppState, site: Site) -> Router {
         .merge(library::routes())
         .merge(catalog::routes())
         .merge(crate::mcp::routes())
-        .route("/events", get(crate::events::stream))
+        .merge(crate::events::routes())
+        .merge(area(
+            "Status",
+            OpenApiRouter::default().routes(routes!(openapi_json)),
+        ));
+    (public, protected)
+}
+
+/// The API as it is served at `site`.
+pub fn api_at(state: AppState, site: Site) -> Router {
+    let (public, protected) = described();
+    let protected = Router::from(protected)
         // Layers added later run first, so `announce` sees the signed-in user.
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -124,10 +153,7 @@ pub fn api_at(state: AppState, site: Site) -> Router {
             state.clone(),
             crate::auth::require_user,
         ));
-    Router::new()
-        .route("/health", get(|| async { Json(json!({ "status": "ok" })) }))
-        .merge(auth::public_routes())
-        .merge(library::public_routes())
+    Router::from(public)
         .merge(protected)
         .fallback(unknown_path)
         // Layers added later run first: `site` is there for everything, and
@@ -135,7 +161,119 @@ pub fn api_at(state: AppState, site: Site) -> Router {
         .layer(middleware::from_fn(crate::site::own_pages_only))
         .layer(middleware::map_response(api_response))
         .layer(Extension(Arc::new(site)))
+        // Outermost, so every answer is counted, refusals too.
+        .layer(middleware::from_fn(crate::metrics::track))
         .with_state(state)
+}
+
+/// `GET /api/openapi.json`: the description of this API, for any OpenAPI
+/// viewer or code generator.
+#[utoipa::path(
+    get,
+    path = "/openapi.json",
+    summary = "This description of the API",
+    responses((status = 200, description = "An OpenAPI 3.1 document.", body = Object)),
+)]
+async fn openapi_json() -> Json<&'static serde_json::Value> {
+    Json(crate::openapi::document())
+}
+
+/// What `GET /api/health` answers.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct Health {
+    /// `ok` or `unavailable`.
+    status: String,
+    /// Only when the database isn't answering.
+    #[schema(nullable = false)]
+    error: Option<crate::openapi::ApiErrorDetail>,
+}
+
+/// How long the database gets to answer a health check. Docker's waits
+/// five seconds for `rollcall health` in all.
+const HEALTH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `GET /api/health`: `{"status":"ok"}` while Rollcall can reach its
+/// database, and a 503 when the database doesn't answer in time, so a
+/// container whose database is gone shows as unhealthy.
+#[utoipa::path(
+    get,
+    path = "/health",
+    summary = "Whether Rollcall is up and can reach its database",
+    responses(
+        (status = 200, description = "Up.", body = Health),
+        (status = 503, description = "The database isn't answering.", body = Health),
+    ),
+)]
+async fn health(axum::extract::State(s): axum::extract::State<AppState>) -> Response {
+    let asked = tokio::time::timeout(HEALTH_WAIT, crate::repo::ping(&s.pool)).await;
+    let problem = match asked {
+        Ok(Ok(())) => return Json(json!({ "status": "ok" })).into_response(),
+        Ok(Err(e)) => e.to_string(),
+        Err(_) => format!("no answer in {} s", HEALTH_WAIT.as_secs()),
+    };
+    tracing::warn!("health check: the database isn't answering: {problem}");
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({
+            "status": "unavailable",
+            "error": { "code": "unavailable", "message": "The database isn't answering." },
+        })),
+    )
+        .into_response()
+}
+
+/// The header a request's id travels in.
+pub const REQUEST_ID: &str = "x-request-id";
+
+/// A request's id, for its log lines.
+#[derive(Clone)]
+struct RequestId(String);
+
+/// An id a proxy sent is kept when it's short and plain, so one request
+/// has one id all the way through. Anything else gets a new one.
+fn sent_request_id(headers: &HeaderMap) -> Option<String> {
+    let id = headers.get(REQUEST_ID)?.to_str().ok()?;
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    ok.then(|| id.to_string())
+}
+
+/// Gives every request an id: it's in the request's log lines and on the
+/// response as `X-Request-Id`, so a report of a failed request can be
+/// matched to what the log says about it.
+async fn request_id(mut req: Request, next: middleware::Next) -> Response {
+    let id =
+        sent_request_id(req.headers()).unwrap_or_else(|| uuid::Uuid::now_v7().simple().to_string());
+    req.extensions_mut().insert(RequestId(id.clone()));
+    let mut res = next.run(req).await;
+    if let Ok(value) = HeaderValue::from_str(&id) {
+        res.headers_mut().insert(REQUEST_ID, value);
+    }
+    res
+}
+
+/// The span a request's log lines are in. Its id and method always; the
+/// address only with debug logging, as tower-http's own span has it,
+/// because some addresses carry a short-lived token.
+fn request_span(req: &Request) -> tracing::Span {
+    let id = req
+        .extensions()
+        .get::<RequestId>()
+        .map_or("", |id| id.0.as_str());
+    let span = tracing::info_span!(
+        "request",
+        id,
+        method = %req.method(),
+        uri = tracing::field::Empty,
+    );
+    if tracing::enabled!(target: "tower_http::trace", tracing::Level::DEBUG) {
+        span.record("uri", tracing::field::display(req.uri()));
+    }
+    span
 }
 
 /// `/api/...` paths that don't exist get the API's 404, not the web app.
@@ -250,7 +388,17 @@ fn panicked(panic: Box<dyn Any + Send + 'static>) -> Response {
 
 /// The API under `/api` and the web interface, both under `BASE_PATH`.
 pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
-    let mut app = Router::new().nest("/api", api_at(state, Site::from_config(config)));
+    let metrics = state.clone();
+    let mut app = Router::new()
+        .nest("/api", api_at(state, Site::from_config(config)))
+        // For Prometheus; 404 unless `METRICS_TOKEN` is set.
+        .route(
+            "/metrics",
+            get(move |headers: HeaderMap| {
+                let state = metrics.clone();
+                async move { crate::metrics::serve(&state, &headers).await }
+            }),
+        );
 
     // Serve the built SvelteKit app, falling back to index.html for client
     // routes. Nothing under /api is one of those, however it is spelled
@@ -279,7 +427,8 @@ pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
         Some(origin) => CorsLayer::new()
             .allow_origin(origin)
             .allow_methods(AnyOrigin)
-            .allow_headers(AnyOrigin),
+            .allow_headers(AnyOrigin)
+            .expose_headers([paged::NEXT_CURSOR, paged::TOTAL_COUNT]),
         None => CorsLayer::new(),
     };
 
@@ -290,7 +439,10 @@ pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
         }))
         .layer(cors)
         .layer(CompressionLayer::new())
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(request_span))
+        // Added last, so it runs first: the id is there for the span, and
+        // goes on every response, whatever made it.
+        .layer(middleware::from_fn(request_id))
 }
 
 /// What Rollcall's pages may use of the browser: the camera, for scanning

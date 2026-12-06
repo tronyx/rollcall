@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { HumidityReading } from '#lib/api/types.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import {
 		dateTime,
 		fromLocalInput,
@@ -12,9 +14,16 @@
 
 	let {
 		spoolId,
+		locationId = null,
 		card,
 		readonly = false
-	}: { spoolId: string; card: string; readonly?: boolean } = $props();
+	}: {
+		spoolId: string;
+		/** Where the spool is kept: the readings of that place count for it too. */
+		locationId?: string | null;
+		card: string;
+		readonly?: boolean;
+	} = $props();
 
 	let readings = $state<HumidityReading[]>([]);
 	let loaded = $state(false);
@@ -23,21 +32,74 @@
 	let saving = $state(false);
 	let form = $state({ at: '', pct: null as number | null, temp: null as number | null, note: '' });
 	let showAll = $state(false);
+	// The newest readings come first; a spool on a sensor can have thousands,
+	// so the older ones are loaded only when asked for.
+	let next = $state<string | null>(null);
+	let total = $state<number | null>(null);
+	let loadingOlder = $state(false);
 
 	async function load(id: string) {
 		loaded = false;
 		error = null;
 		try {
-			readings = await api.humidity(id);
+			const page = await api.humidityPage(id);
+			readings = page.items;
+			next = page.next;
+			total = page.total;
 			loaded = true;
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load humidity readings.';
 		}
 	}
 
+	/** A reading came in somewhere else: shows the newest, keeping the older ones already loaded. */
+	async function refresh() {
+		const id = spoolId;
+		try {
+			const page = await api.humidityPage(id);
+			if (id !== spoolId) return;
+			const oldest = page.items.at(-1)?.measured_at;
+			const have = new Set(page.items.map((r) => r.id));
+			const older =
+				page.next && oldest
+					? readings.filter((r) => !have.has(r.id) && r.measured_at < oldest)
+					: [];
+			readings = [...page.items, ...older];
+			if (!older.length) next = page.next;
+			total = page.total;
+			loaded = true;
+		} catch {
+			// What's shown stays; the next change tries again.
+		}
+	}
+
+	async function loadOlder() {
+		if (!next || loadingOlder) return;
+		loadingOlder = true;
+		try {
+			const page = await api.humidityPage(spoolId, next);
+			const have = new Set(readings.map((r) => r.id));
+			readings = [...readings, ...page.items.filter((r) => !have.has(r.id))];
+			next = page.next;
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not load older readings.';
+		} finally {
+			loadingOlder = false;
+		}
+	}
+
+	// The values, not the spool they come from: a spool read again with the
+	// same place doesn't read the readings again.
+	const shownSpool = $derived(spoolId);
+	const shownPlace = $derived(locationId);
 	$effect(() => {
-		load(spoolId);
+		// Read again when the spool moves: another place, other readings.
+		void shownPlace;
+		load(shownSpool);
 	});
+
+	// A sensor or another tab added a reading, for the spool or its place.
+	onMount(() => onLiveChange(['spools', 'humidity', 'locations'], refresh));
 
 	function open() {
 		form = { at: toLocalInput(new Date().toISOString()), pct: null, temp: null, note: '' };
@@ -58,6 +120,7 @@
 				note: form.note.trim() || null
 			});
 			readings = [r, ...readings].sort((a, b) => b.measured_at.localeCompare(a.measured_at));
+			if (total !== null) total += 1;
 			adding = false;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the reading.';
@@ -73,6 +136,7 @@
 		try {
 			await api.deleteHumidity(r.id);
 			readings = readings.filter((x) => x.id !== r.id);
+			if (total !== null) total -= 1;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete the reading.';
 		}
@@ -106,23 +170,13 @@
 		ok: 'OK',
 		humid: 'Humid: dry it soon'
 	};
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 <section class={card}>
 	<div class="mb-2 flex items-center justify-between gap-2">
 		<h2 class="font-semibold">Humidity</h2>
 		{#if loaded && !adding && !readonly}
-			<button
-				type="button"
-				class="text-sm font-semibold text-orange-700 dark:text-orange-400"
-				onclick={open}
-			>
-				+ Add reading
-			</button>
+			<button type="button" class="link-action" onclick={open}> + Add reading </button>
 		{/if}
 	</div>
 
@@ -134,11 +188,11 @@
 			class="mb-3 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50"
 		>
 			<label class="col-span-2 sm:col-span-1">
-				<span class={label}>When</span>
-				<input type="datetime-local" bind:value={form.at} class={input} required />
+				<span class="field-label">When</span>
+				<input type="datetime-local" bind:value={form.at} class="field mt-1 w-full" required />
 			</label>
 			<label>
-				<span class={label}>Humidity (%) *</span>
+				<span class="field-label">Humidity (%) *</span>
 				<input
 					type="number"
 					inputmode="decimal"
@@ -146,12 +200,12 @@
 					max="100"
 					step="0.1"
 					bind:value={form.pct}
-					class={input}
+					class="field mt-1 w-full"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>Temperature (°C)</span>
+				<span class="field-label">Temperature (°C)</span>
 				<input
 					type="number"
 					inputmode="decimal"
@@ -159,16 +213,16 @@
 					max="150"
 					step="0.1"
 					bind:value={form.temp}
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 			<label class="col-span-2 sm:col-span-1">
-				<span class={label}>Note</span>
+				<span class="field-label">Note</span>
 				<input
 					type="text"
 					bind:value={form.note}
 					placeholder="Dry box, after drying…"
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 			<div class="col-span-2 flex justify-end gap-2">
@@ -179,11 +233,7 @@
 				>
 					Cancel
 				</button>
-				<button
-					type="submit"
-					disabled={saving}
-					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-				>
+				<button type="submit" disabled={saving} class="btn-primary">
 					{saving ? 'Saving…' : 'Save'}
 				</button>
 			</div>
@@ -194,7 +244,9 @@
 		<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
 	{:else if loaded && !readings.length}
 		<p class="text-sm text-slate-600 dark:text-slate-400">
-			Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying.
+			{readonly
+				? 'No humidity readings.'
+				: "Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying. A reading for the place it's kept in shows here too."}
 		</p>
 	{:else if latest}
 		<div class="flex items-center gap-3">
@@ -224,7 +276,11 @@
 				</svg>
 			{/if}
 		</div>
-		<p class="text-xs text-slate-500 dark:text-slate-400">{dateTime(latest.measured_at)}</p>
+		<p class="text-xs text-slate-500 dark:text-slate-400">
+			{dateTime(latest.measured_at)}{latest.location_name
+				? ` · measured in ${latest.location_name}`
+				: ''}
+		</p>
 		<ul class="mt-3 divide-y divide-slate-100 text-sm dark:divide-slate-800">
 			{#each shown as r (r.id)}
 				<li class="flex items-center justify-between gap-2 py-1.5">
@@ -236,12 +292,15 @@
 							</span>
 						{/if}
 						<span class="block truncate text-xs text-slate-500 dark:text-slate-400">
-							{dateTime(r.measured_at)}{r.note ? ` · ${r.note}` : ''}
+							{dateTime(r.measured_at)}{r.location_name ? ` · in ${r.location_name}` : ''}{r.note
+								? ` · ${r.note}`
+								: ''}
 						</span>
 					</span>
-					{#if !readonly && confirmId === r.id}
+					<!-- A reading of the place is the place's: it's removed there, not from one spool. -->
+					{#if !readonly && r.spool_id && confirmId === r.id}
 						<ConfirmInline onconfirm={() => remove(r)} oncancel={() => (confirmId = null)} />
-					{:else if !readonly}
+					{:else if !readonly && r.spool_id}
 						<button
 							type="button"
 							class="shrink-0 rounded px-2 py-1 text-xs font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
@@ -260,7 +319,17 @@
 				class="mt-1 text-sm font-medium text-orange-700 dark:text-orange-400"
 				onclick={() => (showAll = !showAll)}
 			>
-				{showAll ? 'Show fewer' : `Show all ${readings.length}`}
+				{showAll ? 'Show fewer' : `Show all ${total ?? readings.length}`}
+			</button>
+		{/if}
+		{#if showAll && next}
+			<button
+				type="button"
+				class="mt-1 ml-3 text-sm font-medium text-orange-700 disabled:opacity-50 dark:text-orange-400"
+				disabled={loadingOlder}
+				onclick={loadOlder}
+			>
+				{loadingOlder ? 'Loading…' : 'Load older readings'}
 			</button>
 		{/if}
 	{/if}

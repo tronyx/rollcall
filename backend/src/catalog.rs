@@ -14,7 +14,11 @@
 //! once: the Open Filament Database's entry, with gaps filled in from
 //! SpoolmanDB.
 
-use crate::config::CatalogConfig;
+use crate::{
+    config::CatalogConfig,
+    materials,
+    models::{Finish, MAX_COLORS, MultiColor},
+};
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use flate2::read::GzDecoder;
@@ -36,7 +40,8 @@ const MAX_DOWNLOAD: usize = 64 * 1024 * 1024;
 const MAX_JSON: u64 = 256 * 1024 * 1024;
 
 /// Where an entry comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogSource)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     /// The Open Filament Database.
@@ -54,7 +59,8 @@ impl Source {
 }
 
 /// One color of one filament, with the spool sizes it comes in.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogEntry)]
 pub struct Entry {
     /// The source's id for this color (SpoolmanDB's start with `spoolmandb:`).
     pub id: String,
@@ -63,7 +69,14 @@ pub struct Entry {
     pub material_code: String,
     pub product_name: String,
     pub color_name: String,
+    /// The first color, or the only one.
     pub color_hex: Option<String>,
+    /// Every color in order, for a filament of several.
+    pub color_hexes: Vec<String>,
+    /// How several colors are carried, when the source says or the name does.
+    pub multi_color: Option<MultiColor>,
+    /// How it looks printed: what the source says, else what the name does.
+    pub finish: Option<Finish>,
     pub nozzle_temp_min_c: Option<i32>,
     pub nozzle_temp_max_c: Option<i32>,
     pub bed_temp_min_c: Option<i32>,
@@ -87,7 +100,8 @@ pub struct Entry {
     keys: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogSize)]
 pub struct Size {
     pub weight_g: f64,
     pub diameter_mm: f64,
@@ -106,7 +120,8 @@ pub struct SearchResult {
     pub sources: Vec<Status>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogStatus)]
 pub struct Status {
     pub source: Source,
     /// "Open Filament Database" or "SpoolmanDB".
@@ -270,11 +285,19 @@ impl Feed {
             .ok_or_else(|| anyhow!("the filament catalog isn't loaded"))
     }
 
-    fn parse(&self, bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
-        match self.source {
-            Source::Ofd => parse(bytes),
-            Source::SpoolmanDb => parse_spoolmandb(bytes),
-        }
+    /// Unpacks and reads a catalog: megabytes of JSON, so on a thread of
+    /// its own rather than one that serves requests. Gives the bytes back.
+    async fn parse(&self, bytes: Vec<u8>) -> Result<((Vec<Entry>, Status), Vec<u8>)> {
+        let source = self.source;
+        tokio::task::spawn_blocking(move || {
+            let read = match source {
+                Source::Ofd => parse(&bytes),
+                Source::SpoolmanDb => parse_spoolmandb(&bytes),
+            };
+            read.map(|c| (c, bytes))
+        })
+        .await
+        .context("reading the catalog")?
     }
 
     /// Loads the cached copy if it's fresh (or `use_stale_cache` and there's
@@ -293,8 +316,12 @@ impl Feed {
         if self.current().is_none()
             && let Some(at) = cached_at.filter(|at| age(*at) <= MAX_AGE)
         {
-            match read_file(&cache).await.and_then(|b| self.parse(&b)) {
-                Ok(c) => return self.set(c, at),
+            let cached = match read_file(&cache).await {
+                Ok(b) => self.parse(b).await,
+                Err(e) => Err(e),
+            };
+            match cached {
+                Ok((c, _)) => return self.set(c, at),
                 Err(e) => tracing::warn!(
                     "ignoring the cached filament catalog ({}): {e:#}",
                     self.source.label()
@@ -304,10 +331,11 @@ impl Feed {
 
         let mut errors = Vec::new();
         for url in &self.urls {
-            match download(client, url)
-                .await
-                .and_then(|b| Ok((self.parse(&b)?, b)))
-            {
+            let fetched = match download(client, url).await {
+                Ok(b) => self.parse(b).await,
+                Err(e) => Err(e),
+            };
+            match fetched {
                 Ok((c, bytes)) => {
                     tracing::info!(
                         "loaded the filament catalog from {url}: {} colors",
@@ -328,7 +356,8 @@ impl Feed {
         if self.current().is_none()
             && (use_stale_cache || cached_at.is_some())
             && let Some(at) = cached_at
-            && let Ok(c) = read_file(&cache).await.and_then(|b| self.parse(&b))
+            && let Ok(b) = read_file(&cache).await
+            && let Ok((c, _)) = self.parse(b).await
         {
             tracing::warn!(
                 "using an old copy of the filament catalog: {}",
@@ -377,8 +406,19 @@ fn fill_in(e: &mut Entry, other: &Entry) {
             }
         )*};
     }
+    // The source that knows more colors has them all.
+    if other.color_hexes.len() > e.color_hexes.len() {
+        e.color_hexes = other.color_hexes.clone();
+        e.color_hex = e.color_hexes.first().cloned();
+    }
+    if e.color_hexes.len() < 2 {
+        e.multi_color = None;
+    } else if e.multi_color.is_none() {
+        e.multi_color = other.multi_color;
+    }
     gap!(
         color_hex,
+        finish,
         nozzle_temp_min_c,
         nozzle_temp_max_c,
         bed_temp_min_c,
@@ -555,9 +595,75 @@ struct Variant {
     id: String,
     filament_id: String,
     name: String,
-    color_hex: Option<String>,
+    /// One color, or a list for a filament of several.
+    color_hex: Option<serde_json::Value>,
+    /// What the color is like, as flags: `"translucent": true` and so on.
+    traits: Option<serde_json::Value>,
     #[serde(default)]
     discontinued: bool,
+}
+
+/// An Open Filament Database color's hex codes: the one it has, or each of
+/// its list. Anything else there is no color.
+fn ofd_hexes(v: Option<&serde_json::Value>) -> Vec<String> {
+    match v {
+        Some(serde_json::Value::String(one)) => ofd_hex(one).into_iter().collect(),
+        Some(serde_json::Value::Array(many)) => many
+            .iter()
+            .filter_map(|h| h.as_str().and_then(ofd_hex))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The finish an Open Filament Database color's traits name, most telling
+/// first, and whether its colors are side by side or change along it.
+fn ofd_traits(traits: Option<&serde_json::Value>) -> (Option<Finish>, Option<MultiColor>) {
+    let Some(traits) = traits.and_then(serde_json::Value::as_object) else {
+        return (None, None);
+    };
+    let has = |name: &str| traits.get(name).and_then(serde_json::Value::as_bool) == Some(true);
+    let finish = [
+        (Finish::Glow, &["glow"][..]),
+        (Finish::Sparkle, &["glitter", "sparkle"]),
+        (Finish::Marble, &["imitates_marble"]),
+        (Finish::Wood, &["imitates_wood", "contains_wood"]),
+        (Finish::Silk, &["silk"]),
+        (Finish::Matte, &["matte"]),
+        (Finish::Translucent, &["translucent", "transparent"]),
+        (Finish::Carbon, &["contains_carbon_fiber"]),
+    ]
+    .into_iter()
+    .find(|(_, names)| names.iter().any(|n| has(n)))
+    .map(|(f, _)| f);
+    let multi = if has("gradual_color_change") {
+        Some(MultiColor::Gradient)
+    } else if has("coextruded") {
+        Some(MultiColor::Coextruded)
+    } else {
+        None
+    };
+    (finish, multi)
+}
+
+/// "#3d3e3d" as "#3D3E3D"; anything else isn't a color.
+fn ofd_hex(h: &str) -> Option<String> {
+    (h.len() == 7 && h.starts_with('#') && h[1..].chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| h.to_uppercase())
+}
+
+/// An entry's colors and how they're carried: the kind the source gave or
+/// the names suggest, and none at all for fewer than two colors.
+fn colors_of(
+    mut hexes: Vec<String>,
+    multi: Option<MultiColor>,
+    names: &[Option<&str>],
+) -> (Option<String>, Vec<String>, Option<MultiColor>) {
+    hexes.truncate(MAX_COLORS);
+    let multi = (hexes.len() > 1)
+        .then(|| multi.or_else(|| MultiColor::guess(names)))
+        .flatten();
+    (hexes.first().cloned(), hexes, multi)
 }
 
 #[derive(Deserialize)]
@@ -633,23 +739,24 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
         let mut sizes = sizes.remove(v.id.as_str()).unwrap_or_default();
         sort_sizes(&mut sizes);
         let haystack = format!("{brand} {material} {product} {}", v.name).to_lowercase();
+        let material_code =
+            materials::from_text(material).unwrap_or_else(|| material.to_uppercase());
+        let names = [Some(product.as_str()), Some(v.name.as_str())];
+        let (trait_finish, trait_multi) = ofd_traits(v.traits.as_ref());
+        let hexes = ofd_hexes(v.color_hex.as_ref());
+        let (color_hex, color_hexes, multi_color) = colors_of(hexes, trait_multi, &names);
         entries.push(Entry {
             id: v.id.clone(),
             source: Source::Ofd,
             keys: ofd_keys(brand, material, &product, &v.name),
             brand_name: brand.to_string(),
-            material_code: material.to_uppercase(),
+            finish: trait_finish.or_else(|| Finish::guess(&material_code, &names)),
+            material_code,
             product_name: product,
             color_name: v.name.clone(),
-            color_hex: v
-                .color_hex
-                .as_deref()
-                .filter(|h| {
-                    h.len() == 7
-                        && h.starts_with('#')
-                        && h[1..].chars().all(|c| c.is_ascii_hexdigit())
-                })
-                .map(str::to_uppercase),
+            color_hex,
+            color_hexes,
+            multi_color,
             nozzle_temp_min_c: deg(f.min_print_temperature),
             nozzle_temp_max_c: deg(f.max_print_temperature),
             // A bed at 0 °C means no heated bed is needed; keep it.
@@ -705,6 +812,14 @@ struct SpoolmanRow {
     diameter: Option<f64>,
     color_hex: Option<String>,
     color_hexes: Option<Vec<String>>,
+    /// "matte" or "glossy".
+    finish: Option<String>,
+    /// "coaxial" (side by side in the strand) or "longitudinal" (along it).
+    multi_color_direction: Option<String>,
+    /// "marble" or "sparkle".
+    pattern: Option<String>,
+    translucent: Option<bool>,
+    glow: Option<bool>,
     transmission_distance: Option<f64>,
     extruder_temp: Option<f64>,
     extruder_temp_range: Option<Vec<f64>>,
@@ -753,10 +868,23 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
         }
         let (nozzle_min, nozzle_max) = temps(r.extruder_temp, &r.extruder_temp_range);
         let (bed_min, bed_max) = temps(r.bed_temp, &r.bed_temp_range);
-        let hex = r
-            .color_hex
-            .as_deref()
-            .or_else(|| r.color_hexes.as_ref()?.first().map(String::as_str));
+        // One color, or the list for a filament of several.
+        let hexes: Vec<String> = match r.color_hexes.as_deref() {
+            Some(list) if !list.is_empty() => list.iter().filter_map(|h| spoolman_hex(h)).collect(),
+            _ => r
+                .color_hex
+                .as_deref()
+                .and_then(spoolman_hex)
+                .into_iter()
+                .collect(),
+        };
+        let names = [Some(r.material.trim()), Some(name)];
+        let direction = match r.multi_color_direction.as_deref() {
+            Some("coaxial") => Some(MultiColor::Coextruded),
+            Some("longitudinal") => Some(MultiColor::Gradient),
+            _ => None,
+        };
+        let (color_hex, color_hexes, multi_color) = colors_of(hexes, direction, &names);
         index.insert(key.clone(), entries.len());
         entries.push(Entry {
             id: format!("spoolmandb:{color_id}"),
@@ -765,9 +893,12 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
             keys: vec![key],
             brand_name: brand.to_string(),
             product_name: r.material.trim().to_string(),
+            finish: spoolman_finish(r).or_else(|| Finish::guess(&material, &names)),
             material_code: material,
             color_name: name.to_string(),
-            color_hex: hex.and_then(spoolman_hex),
+            color_hex,
+            color_hexes,
+            multi_color,
             nozzle_temp_min_c: nozzle_min,
             nozzle_temp_max_c: nozzle_max,
             bed_temp_min_c: bed_min,
@@ -800,7 +931,8 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
 }
 
 /// SpoolmanDB's material names as Rollcall's codes: "Flexible (TPU)" is TPU,
-/// "Polycarbonate (PC)" is PC, and "PLA+" stays PLA+.
+/// "Polycarbonate (PC)" is PC, "PLA+" stays PLA+, and one Rollcall doesn't
+/// ship, like "PEKK", is its own code, added to the list when it's used.
 fn material_code(name: &str) -> String {
     let name = name.trim();
     let inner = name
@@ -809,7 +941,29 @@ fn material_code(name: &str) -> String {
         .filter(|(a, b)| a < b)
         .map(|(a, b)| name[a + 1..b].trim())
         .filter(|s| !s.is_empty());
-    inner.unwrap_or(name).to_uppercase()
+    let name = inner.unwrap_or(name);
+    materials::from_text(name).unwrap_or_else(|| name.to_uppercase())
+}
+
+/// What a SpoolmanDB row says about the finish, most telling first: it
+/// glows, has a pattern, is translucent, or is matte or glossy.
+fn spoolman_finish(r: &SpoolmanRow) -> Option<Finish> {
+    if r.glow == Some(true) {
+        return Some(Finish::Glow);
+    }
+    match r.pattern.as_deref() {
+        Some("sparkle") => return Some(Finish::Sparkle),
+        Some("marble") => return Some(Finish::Marble),
+        _ => {}
+    }
+    if r.translucent == Some(true) {
+        return Some(Finish::Translucent);
+    }
+    match r.finish.as_deref() {
+        Some("matte") => Some(Finish::Matte),
+        Some("glossy") => Some(Finish::Glossy),
+        _ => None,
+    }
 }
 
 /// "013220" or "013220CC" (with alpha) as "#013220".

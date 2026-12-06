@@ -1,0 +1,252 @@
+//! Prints a connected printer reports: with their grams, or waiting for them.
+
+use super::{PRINTED_AT, get, insert, price_power, printed, same_job, waiting_slice};
+use crate::{
+    db::{Db, OptDec, new_id, now, q},
+    error::AppResult,
+    gcode::SlicedPrint,
+    models::{Print, PrintOutcome},
+};
+use rust_decimal::Decimal;
+use std::collections::HashMap;
+use uuid::Uuid;
+
+/// Records a print a connected printer finished (or stopped). `spools` has
+/// the spool for each slot the printer said it fed from; the other slots
+/// are matched by slicer preset, as for an upload. `job` is the printer's
+/// own id for the print, so the same print is never logged twice. A print
+/// that stopped early is marked failed.
+#[allow(clippy::too_many_arguments)]
+pub async fn create_from_printer(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+    name: &str,
+    sliced: &SlicedPrint,
+    spools: &HashMap<i16, Uuid>,
+    finished: bool,
+) -> AppResult<(Print, bool)> {
+    let fingerprint = format!("printer:{printer_id}:{job}");
+    let outcome = if finished {
+        PrintOutcome::Success
+    } else {
+        PrintOutcome::Failed
+    };
+    // How long it really ran beats the slicer's estimate, unless a finished
+    // print took under half of it: Rollcall only saw it partway through.
+    let mut sliced = sliced.clone();
+    let mut ran = None;
+    if let Some(s) = crate::repo::connections::job_seconds(pool, printer_id).await?
+        && !(finished && sliced.duration_s.is_some_and(|e| s * 2 < e))
+    {
+        sliced.duration_s = Some(s);
+        ran = Some(s);
+    }
+    let created = insert(
+        pool,
+        me,
+        name,
+        &sliced,
+        fingerprint,
+        Some(printer_id),
+        spools,
+        outcome,
+        "Logged from the printer",
+        false,
+        ran,
+    )
+    .await?;
+    if created.1 {
+        // The printer read its own file, so its record wins over a slice of
+        // the same print waiting here. Taken away once the record is there,
+        // and only then: asked again for the same job (a printer connection
+        // tries again after a failure), no other slice goes.
+        if let Some(slice) = waiting_slice(pool, me, name).await? {
+            pool.run(q("DELETE FROM prints WHERE id = $1").bind(slice))
+                .await?;
+        }
+        let from = match &created.0.printer_name {
+            Some(n) => format!("from {n}"),
+            None => "from the printer".into(),
+        };
+        crate::repo::activity::print(pool, me, None, &created.0, &from).await;
+    }
+    Ok(created)
+}
+
+/// One filament slot of a printer a print fed from, when its grams can't be
+/// read: the spool in it, else the tray's material and color.
+#[derive(Debug, Clone, Default)]
+pub struct UsedTray {
+    pub spool_id: Option<Uuid>,
+    pub filament_type: Option<String>,
+    pub color_hex: Option<String>,
+    /// The printer's slot it is, and what a person calls it.
+    pub printer_slot: Option<i16>,
+    pub label: Option<String>,
+    /// The grams the printer's own count suggests (an AMS's percent left),
+    /// shown for the person to confirm; never taken off a spool by itself.
+    pub estimated_grams: Option<Decimal>,
+}
+
+/// Logs a print a connected printer finished whose file couldn't be read:
+/// each slot it fed from waits for its grams on the Prints page, with the
+/// spool that was in it picked. Returns None when the slicer script already
+/// logged a print of that name in the last day, so it isn't counted twice.
+pub async fn create_needing_grams(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+    name: &str,
+    trays: &[UsedTray],
+    finished: bool,
+) -> AppResult<Option<Print>> {
+    let fingerprint = format!("printer:{printer_id}:{job}");
+    let existing: Option<Uuid> = pool
+        .scalar_opt(
+            q("SELECT id FROM prints WHERE owner_id = $1 AND fingerprint = $2")
+                .bind(me)
+                .bind(&fingerprint),
+        )
+        .await?;
+    if existing.is_some() {
+        return Ok(None);
+    }
+    // The slice waiting for this print has its grams: it's printed now.
+    if let Some(slice) = waiting_slice(pool, me, name).await? {
+        let print = get(pool, me, slice).await?;
+        // With one filament, the tray it fed from is its spool.
+        let mut spools = HashMap::new();
+        if let ([slot], [tray]) = (print.slots.as_slice(), trays)
+            && let Some(spool) = tray.spool_id
+        {
+            spools.insert(slot.slot, spool);
+        }
+        return Ok(Some(
+            printed(pool, me, slice, Some((printer_id, job)), &spools, finished).await?,
+        ));
+    }
+    // A slice logged as printed straight away (`printed=true`) in the
+    // last day is this print too.
+    let recent: Vec<String> = pool
+        .column(
+            q(format!(
+                "SELECT p.name FROM prints p WHERE p.owner_id = $1 AND p.printer_id IS NULL \
+                 AND NOT p.awaiting_print AND p.fingerprint NOT LIKE 'by-hand:%' \
+                 AND {PRINTED_AT} > $2"
+            ))
+            .bind(me)
+            .bind(now() - chrono::Duration::hours(24)),
+        )
+        .await?;
+    if recent.iter().any(|n| same_job(name, n)) {
+        return Ok(None);
+    }
+    let trays: Vec<UsedTray> = if trays.is_empty() {
+        vec![UsedTray::default()]
+    } else {
+        trays.to_vec()
+    };
+    let seconds = crate::repo::connections::job_seconds(pool, printer_id).await?;
+    let at = now();
+    let mut tx = pool.begin().await?;
+    let id = new_id();
+    tx.run(
+        q(r#"
+        INSERT INTO prints (id, name, fingerprint, owner_id, created_at, printer_id, outcome,
+                            duration_s, started_at, finished_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $5)
+        "#)
+        .bind(id)
+        .bind(name)
+        .bind(&fingerprint)
+        .bind(me)
+        .bind(at)
+        .bind(printer_id)
+        .bind(if finished {
+            PrintOutcome::Success
+        } else {
+            PrintOutcome::Failed
+        })
+        .bind(seconds.and_then(|d| i32::try_from(d).ok()))
+        .bind(seconds.map(|s| at - chrono::Duration::seconds(s))),
+    )
+    .await?;
+    for (i, t) in trays.iter().enumerate() {
+        tx.run(
+            q(r#"
+            INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, spool_id,
+                                     printer_slot, printer_slot_label, estimated_grams)
+            VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8)
+            "#)
+            .bind(id)
+            .bind(i as i16 + 1)
+            .bind(&t.filament_type)
+            .bind(&t.color_hex)
+            .bind(t.spool_id)
+            .bind(t.printer_slot)
+            .bind(&t.label)
+            .bind(t.estimated_grams.filter(|g| *g > Decimal::ZERO)),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    price_power(pool, id).await?;
+    crate::repo::library::link_print(pool, me, id, name).await?;
+    let print = get(pool, me, id).await?;
+    crate::repo::activity::print(pool, me, None, &print, "from the printer; needs its grams").await;
+    Ok(Some(print))
+}
+
+/// Sets the grams a printer's own count suggests for the filaments of a
+/// print it reported that still wait for theirs: `estimates` is by the
+/// printer's slot. For a count that only settles a moment after the print
+/// ended. Returns whether anything changed.
+pub async fn estimate(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+    estimates: &std::collections::BTreeMap<i16, Decimal>,
+) -> AppResult<bool> {
+    let fingerprint = format!("printer:{printer_id}:{job}");
+    let Some(print): Option<Uuid> = pool
+        .scalar_opt(
+            q("SELECT id FROM prints WHERE owner_id = $1 AND fingerprint = $2")
+                .bind(me)
+                .bind(&fingerprint),
+        )
+        .await?
+    else {
+        return Ok(false);
+    };
+    let waiting: Vec<(i16, OptDec)> = pool
+        .all(
+            q("SELECT printer_slot, estimated_grams FROM print_slots \
+               WHERE print_id = $1 AND printer_slot IS NOT NULL AND grams IS NULL")
+            .bind(print),
+        )
+        .await?;
+    let mut changed = false;
+    for (slot, was) in waiting {
+        let was: Option<Decimal> = was.into();
+        let Some(grams) = estimates.get(&slot).filter(|g| **g > Decimal::ZERO) else {
+            continue;
+        };
+        if was == Some(*grams) {
+            continue;
+        }
+        pool.run(
+            q("UPDATE print_slots SET estimated_grams = $3 \
+               WHERE print_id = $1 AND printer_slot = $2 AND grams IS NULL")
+            .bind(print)
+            .bind(slot)
+            .bind(*grams),
+        )
+        .await?;
+        changed = true;
+    }
+    Ok(changed)
+}
