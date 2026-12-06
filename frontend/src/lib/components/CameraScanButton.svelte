@@ -93,7 +93,6 @@
 	aria-label="Scan with the camera"
 >
 	<div class="relative">
-		<!-- svelte-ignore a11y_media_has_caption -->
 		<video bind:this={video} playsinline muted class="aspect-[4/3] w-full bg-black object-cover"
 		></video>
 		<div

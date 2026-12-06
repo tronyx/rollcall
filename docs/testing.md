@@ -34,7 +34,39 @@ cd frontend
 npm run lint && npm run check && npm test && npm run build
 ```
 
-Prettier, `svelte-check` (TypeScript), Vitest unit tests for the formatting helpers, and a production build.
+- **`npm run lint`** runs Prettier for the formatting, then ESLint (`eslint.config.js`: the recommended rules of ESLint, typescript-eslint and `eslint-plugin-svelte`) for mistakes.
+- **`npm run check`** is `svelte-check`, which is TypeScript for the components too.
+- **`npm test`** runs the Vitest tests, which sit next to what they test as `*.test.ts`:
+  - **Unit tests** for the helpers in `src/lib/util/`: formatting, search, labels, the scan codes and so on.
+  - **The API client** (`src/lib/api/client.test.ts`): errors in the server's words, timeouts, retries of slow requests, being signed out, and the view-only notice.
+  - **Live updates** (`src/lib/state/live.test.ts`): one connection for all listeners, which topics a listener is told, and connecting again after the connection drops.
+  - **The shared lists and the paged spool list** (`src/lib/state/lookups.svelte.test.ts`, `spoolList.test.ts`): what is fetched when, and what a change makes them read again.
+  - **Component tests** render a component in jsdom with `@testing-library/svelte` and press its buttons: the spool picker, quick deduct on a spool card with its "Take the rest" warning, the end of a paged list, the reorder list and the view-only notice. A component test starts with `// @vitest-environment jsdom`; `src/lib/testing/` has a spool to test with and a stand-in for the server.
+- **`npm run build`** is the production build.
+
+### End to end
+
+One Playwright test (`frontend/e2e/smoke.spec.ts`) goes through the app in a real browser, as a new user would: it creates the first account, adds a spool by hand, logs a print by hand, and checks that the print's filament came off the spool.
+
+It needs a Rollcall server on an **empty database**, because the first account can only be created once. With the frontend built and the backend compiled:
+
+```bash
+cd frontend
+npm run build
+npx playwright install chromium   # once
+
+# In another terminal: a server on a throwaway SQLite file.
+cd backend
+rm -f /tmp/rollcall-e2e.db
+DATABASE_URL=sqlite:///tmp/rollcall-e2e.db BIND_ADDR=127.0.0.1:8099 \
+  STATIC_DIR=../frontend/build UPLOAD_DIR=/tmp/rollcall-e2e-uploads \
+  BACKUP_DIR=/tmp/rollcall-e2e-backups cargo run --release
+
+# Back in frontend/:
+E2E_BASE_URL=http://127.0.0.1:8099 npm run e2e
+```
+
+Delete the database file before each run. CI doesn't run this test: it is for checking a larger change to the interface by hand before it is merged.
 
 ## ⚙️ On GitHub
 
@@ -44,7 +76,7 @@ Prettier, `svelte-check` (TypeScript), Vitest unit tests for the formatting help
 | --- | --- |
 | Lint | actionlint (with shellcheck) on the workflows, shellcheck on the shell scripts, hadolint on the Dockerfile, and markdownlint on the documentation |
 | Backend | rustfmt, clippy, and the API tests on PostgreSQL 18, SQLite, MariaDB 11.4 and MySQL 8.4 |
-| Frontend | The checks above |
+| Frontend | The four checks above (not the end-to-end test) |
 | Dependency advisories | `cargo audit` on the backend's crates and `npm audit` on the frontend's packages, for known vulnerabilities. No other job waits for it, so it never holds back an image, and a finding fails only the Monday run |
 | Docker image | Builds the image on `amd64` and `arm64`, starts it next to PostgreSQL 18 and on its own with SQLite, checks the API, the web interface, saving a spool and the health check, and scans it with Trivy |
 | Native build | Builds the static Linux server for x86_64 and aarch64 and packs the downloads. It installs each one as a systemd service with `install.sh`, then checks the API, the `rollcall` command, an upgrade, and uninstalling. The x86_64 download is also installed in Debian 13, Ubuntu 24.04, Rocky Linux 9 and Oracle Linux 9 containers |

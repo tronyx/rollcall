@@ -55,6 +55,8 @@ export class Lookup<T> {
 	/** The list, fetched if it isn't known or is out of date. */
 	load(): Promise<T[]> {
 		listen();
+		// Fresh from when it was asked for: an answer still on its way is the list.
+		if (this.#inflight) return this.#inflight;
 		return this.#fresh ? Promise.resolve(this.#items) : this.refresh();
 	}
 
@@ -125,6 +127,7 @@ export class Lookup<T> {
 		this.loaded = false;
 		this.#fresh = false;
 		this.#inflight = null;
+		this.#lastFetch = 0;
 		if (this.#softTimer) clearTimeout(this.#softTimer);
 		this.#softTimer = null;
 	}

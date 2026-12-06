@@ -14,11 +14,8 @@
 	let { view, spool, filament }: { view: SpoolView; spool: Spool; filament: Filament } = $props();
 
 	// "Keep at least" as typed; a fresh load puts back what is saved.
-	let keep = $state<number | null>(null);
+	let keep = $derived<number | null>(filament.reorder_below);
 	let keepSaved = $state(false);
-	$effect(() => {
-		keep = filament.reorder_below;
-	});
 
 	async function saveKeep(e: SubmitEvent) {
 		e.preventDefault();

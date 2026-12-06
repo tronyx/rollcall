@@ -206,7 +206,7 @@
 	// cut lines on ordinary paper.
 	const pageStyle = $derived(
 		layout === 'printer'
-			? `<style>@page { size: ${design.width_mm}mm ${design.height_mm}mm; margin: 0; }
+			? `<style>@page { size: ${Number(design.width_mm)}mm ${Number(design.height_mm)}mm; margin: 0; }
 				@media print { .label-sheet { display: block; } .label-sheet > :not(:last-child) { break-after: page; } }</style>`
 			: `<style>@page { margin: 10mm; }
 				@media print { .label-sheet .spool-label { outline: 0.2mm dashed #94a3b8; } }</style>`
@@ -217,7 +217,9 @@
 
 <svelte:head>
 	<title>Labels · Rollcall</title>
-	<!-- The @page rules change with the chosen size and layout. -->
+	<!-- The @page rules change with the chosen size and layout. They are put
+	     together above from fixed text and two numbers, nothing anyone typed. -->
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 	{@html pageStyle}
 </svelte:head>
 

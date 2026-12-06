@@ -5,6 +5,7 @@ vi.mock('$app/paths', () => ({ asset: (p: string) => p }));
 import {
 	api,
 	ApiError,
+	handleSaved,
 	handleSignedOut,
 	handleViewOnly,
 	isAborted,
@@ -175,6 +176,35 @@ describe('request', () => {
 		await failure(api.users());
 		expect(told).toHaveBeenCalledTimes(1);
 		handleViewOnly(() => {});
+	});
+});
+
+describe('what this tab saves', () => {
+	afterEach(() => handleSaved(() => {}));
+
+	it('is told with its topic and path, once the server has taken it', async () => {
+		const saved = vi.fn();
+		handleSaved(saved);
+		vi.stubGlobal('fetch', answering(json({ spool: {}, event: {} })));
+		await api.adjustWeight('abc', { kind: 'quick_adjust', delta_g: -10 });
+		expect(saved).toHaveBeenCalledExactlyOnceWith('spools', '/spools/abc/weight');
+		// An answer without a body counts the same.
+		vi.stubGlobal('fetch', answering({ status: 204 }));
+		await api.deleteToken('t1');
+		expect(saved).toHaveBeenLastCalledWith('account', '/account/tokens/t1');
+		expect(saved).toHaveBeenCalledTimes(2);
+	});
+
+	it('is not told of a read, or of a change the server refused', async () => {
+		const saved = vi.fn();
+		handleSaved(saved);
+		vi.stubGlobal('fetch', answering(json([])));
+		await api.users();
+		vi.stubGlobal('fetch', answering(json({ error: { code: 'conflict', message: 'No.' } }, 409)));
+		await failure(api.adjustWeight('abc', { kind: 'quick_adjust', delta_g: -10 }));
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+		await failure(api.deleteToken('t1'));
+		expect(saved).not.toHaveBeenCalled();
 	});
 });
 

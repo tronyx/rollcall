@@ -2,6 +2,7 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
+import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -14,7 +15,10 @@ export default defineConfig({
 			// The Docker image builds with a placeholder base path, which the
 			// backend swaps for BASE_PATH when it starts.
 			paths: { base: (process.env.ROLLCALL_BUILD_BASE ?? '') as '' | `/${string}` }
-		})
+		}),
+		// For the component tests: the browser build of Svelte, and each
+		// test's components taken down after it.
+		svelteTesting()
 	],
 	server: {
 		// Forward API calls to the Rust backend during development.
