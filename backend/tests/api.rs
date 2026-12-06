@@ -18506,3 +18506,97 @@ async fn a_print_keeps_one_filament_when_removals_race() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
+
+/// A printer behind OctoPrint that reports an error is told once, whatever
+/// OctoPrint calls the state while it lasts, and again for the next error.
+#[tokio::test]
+async fn an_octoprint_error_is_told_once() {
+    use rollcall::models::{LinkState, Live};
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    st.notify.watch_printers(st.printers.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": url })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Ender" })),
+    )
+    .await;
+    let pid = printer["id"].as_str().unwrap().to_string();
+    let printer_id: uuid::Uuid = pid.parse().unwrap();
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}/connection"),
+        Some(
+            json!({ "kind": "octoprint", "host": "192.0.2.1", "secret": "octo-key",
+                     "enabled": true }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // OctoPrint itself answers all along; the state is its printer's.
+    let says = |print_state: &str| {
+        let printers = st.printers.clone();
+        let live = Live {
+            state: LinkState::Online,
+            print_state: Some(print_state.to_string()),
+            job: Some("Benchy".to_string()),
+            ..Default::default()
+        };
+        async move { printers.pretend(printer_id, live).await }
+    };
+    let errors = |got: &Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>| -> Vec<String> {
+        got.lock()
+            .unwrap()
+            .iter()
+            .filter(|g| g.1["event"] == "printer_error")
+            .map(|g| g.1["message"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+
+    says("Printing").await;
+    st.notify.scan(me).await.unwrap();
+    assert!(errors(&got).is_empty(), "{:?}", errors(&got));
+
+    // The printer reports an error, and OctoPrint then drops it: one error.
+    for state in [
+        "Error",
+        "Error: Too many consecutive timeouts",
+        "Offline after error",
+    ] {
+        says(state).await;
+        st.notify.scan(me).await.unwrap();
+        st.notify.scan(me).await.unwrap();
+        assert_eq!(
+            errors(&got),
+            ["Ender: It reports an error, on Benchy"],
+            "{state}"
+        );
+    }
+
+    // Plainly offline (someone disconnected it) isn't an error, and clears it.
+    says("Offline").await;
+    st.notify.scan(me).await.unwrap();
+    says("Operational").await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(errors(&got).len(), 1);
+
+    // The next error is told again, also when the first thing Rollcall
+    // sees of it is that OctoPrint dropped the printer.
+    says("Offline after error").await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(errors(&got).len(), 2);
+}
