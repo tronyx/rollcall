@@ -1,4 +1,4 @@
-//! Settings › AI: which model reads product pages.
+//! Settings › AI: which model reads product pages, order emails and labels.
 
 use crate::openapi::area;
 use crate::{
@@ -16,9 +16,41 @@ pub fn routes() -> OpenApiRouter<AppState> {
     area(
         "AI",
         OpenApiRouter::default()
+            .routes(routes!(status))
             .routes(routes!(show, save))
             .routes(routes!(test)),
     )
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = AiStatus)]
+struct Status {
+    /// `none`, `claude` or `local`: the AI step in use.
+    provider: &'static str,
+    /// Photos of a label can be read. True whenever there is an AI step; a
+    /// local model also has to be one that takes pictures, which only trying
+    /// tells.
+    reads_labels: bool,
+}
+
+/// `GET /api/ai`: whether there is an AI step, for every account, so the
+/// Add spool form knows whether to offer **Read a label**.
+#[utoipa::path(
+    get,
+    path = "/ai",
+    summary = "Whether an AI step is set up",
+    responses((status = 200, body = Status)),
+)]
+async fn status(State(s): State<AppState>) -> Json<Status> {
+    let provider = match s.scraper.ai().as_deref() {
+        None => "none",
+        Some(crate::scraper::Ai::Claude(_)) => "claude",
+        Some(crate::scraper::Ai::Local(_)) => "local",
+    };
+    Json(Status {
+        provider,
+        reads_labels: provider != "none",
+    })
 }
 
 #[utoipa::path(

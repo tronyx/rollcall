@@ -4,6 +4,8 @@ import { errorMessage } from '#lib/util/apiError.ts';
 import type {
 	AdminSettings,
 	AiSettings,
+	AiStatus,
+	LabelPhoto,
 	BatchResult,
 	SpoolBatch,
 	SaveAiSettings,
@@ -627,6 +629,11 @@ export const api = {
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }, SLOW),
+	/** Reads photos of a label or box with the AI step; saves nothing. */
+	readLabel: (photos: LabelPhoto[]) =>
+		request<ParseResult>('POST', '/filaments/read-label', { photos }, SLOW),
+	/** Whether there is an AI step, for every account. */
+	aiStatus: () => request<AiStatus>('GET', '/ai'),
 	/** The filament in a pasted order email; saves nothing. */
 	parseOrder: (text: string) =>
 		request<{ items: OrderItem[] }>('POST', '/orders/parse', { text }, SLOW),

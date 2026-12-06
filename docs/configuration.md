@@ -173,14 +173,17 @@ The search works as long as one source loads. With both set to `off`, the search
 
 ## 🤖 The AI step
 
-An optional AI model helps with links: when a product page still leaves important fields empty, it reads the page text and fills only those gaps (it never overwrites a value the parser found; see [Link parser](link-parser.md)). You check the form before saving.
+An optional AI model helps in two places, and you check the form before saving either way:
+
+- **Links**: when a product page still leaves important fields empty, it reads the page text and fills only those gaps (it never overwrites a value the parser found; see [Link parser](link-parser.md)).
+- **Labels**: **Read a label** in **Add spool** sends photos of a spool's label or box, and the model reads the filament's details and lot number from them (see [reading a label](usage.md#-reading-a-label)). Without an AI step the button doesn't show.
 
 An admin picks the model in **Settings › AI**:
 
 | Choice | What it is |
 | --- | --- |
 | **None** | No AI. Links are read by Rollcall's own parser only. Free, and nothing leaves your server. |
-| **A model on your own server** | Any server with an OpenAI-compatible chat API: [Ollama](https://ollama.com/), llama.cpp, LM Studio, vLLM and others. Give its address as Rollcall's server sees it (such as `http://ollama:11434`), the model's name, and a key only if the server wants one. Any chat model works, such as `qwen2.5` or `llama3.2`. Free, and pages stay on your network. |
+| **A model on your own server** | Any server with an OpenAI-compatible chat API: [Ollama](https://ollama.com/), llama.cpp, LM Studio, vLLM and others. Give its address as Rollcall's server sees it (such as `http://ollama:11434`), the model's name, and a key only if the server wants one. Any chat model reads links, such as `qwen2.5` or `llama3.2`; reading labels needs one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`. Free, and pages and photos stay on your network. |
 | **Claude** | Anthropic's model, with an API key from [the Anthropic Console](https://console.anthropic.com/). Usually the most accurate, and billed by Anthropic. |
 
 **Test** asks the model to read a short sample, so a wrong address, model name or key shows up right away. The key is kept in the database and never shown again; backups leave it out, so enter it again after restoring on a new server.
@@ -201,4 +204,4 @@ To run Ollama next to Rollcall with Docker Compose, add it as a service and pull
 docker compose exec ollama ollama pull qwen2.5:7b
 ```
 
-Then pick **A model on your own server** with the address `http://ollama:11434` and the model `qwen2.5:7b`, and add `ollama:` under `volumes:` at the bottom of the file. A 7B model wants roughly 6 GB of memory, and is much faster on a GPU than on a CPU.
+Then pick **A model on your own server** with the address `http://ollama:11434` and the model `qwen2.5:7b`, and add `ollama:` under `volumes:` at the bottom of the file. A 7B model wants roughly 6 GB of memory, and is much faster on a GPU than on a CPU. To read labels too, pull a vision model such as `qwen2.5vl:7b` instead and use it for both; it reads pages as well as photos.

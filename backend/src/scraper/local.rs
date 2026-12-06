@@ -4,6 +4,7 @@
 
 use super::{
     draft::Draft,
+    label,
     llm::{schema, system_prompt},
 };
 use anyhow::{Context, Result, anyhow, bail};
@@ -40,23 +41,39 @@ impl LocalExtractor {
             json!(format!(
                 "Product page URL: {url}\n\nPage text:\n{page_text}"
             )),
-            materials,
+            system_prompt(materials),
+            schema(),
         )
         .await
     }
 
-    async fn ask(&self, content: Value, materials: &[String]) -> Result<Draft> {
+    /// Reads a filament's label from photos of it. The model has to take
+    /// pictures (a vision model); one that doesn't says so in its error.
+    pub async fn read_label(
+        &self,
+        photos: &[label::Checked],
+        materials: &[String],
+    ) -> Result<Draft> {
+        self.ask(
+            label::openai_content(photos),
+            label::system_prompt(materials),
+            label::schema(),
+        )
+        .await
+    }
+
+    async fn ask(&self, content: Value, system: String, schema: Value) -> Result<Draft> {
         let body = json!({
             "model": self.cfg.model,
             "temperature": 0,
             "stream": false,
             "messages": [
-                { "role": "system", "content": system_prompt(materials) },
+                { "role": "system", "content": system },
                 { "role": "user", "content": content }
             ],
             "response_format": {
                 "type": "json_schema",
-                "json_schema": { "name": "filament", "strict": true, "schema": schema() }
+                "json_schema": { "name": "filament", "strict": true, "schema": schema }
             }
         });
         let mut req = self.client.post(chat_url(&self.cfg.url)).json(&body);

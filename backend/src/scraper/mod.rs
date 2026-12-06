@@ -23,6 +23,7 @@ pub mod colors;
 pub mod draft;
 pub mod fetch;
 pub mod heuristics;
+pub mod label;
 pub mod llm;
 pub mod local;
 pub mod order;
@@ -44,6 +45,7 @@ use url::Url;
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ParseResult {
+    /// The link that was read; empty for photos of a label.
     pub url: String,
     pub final_url: Option<String>,
     /// The page was downloaded (even if it turned out to be a bot wall).
@@ -86,6 +88,18 @@ impl Ai {
         match self {
             Ai::Claude(c) => c.extract(url, page_text, materials).await,
             Ai::Local(l) => l.extract(url, page_text, materials).await,
+        }
+    }
+
+    /// Reads photos of a filament's label or box.
+    pub async fn read_label(
+        &self,
+        photos: &[label::Checked],
+        materials: &[String],
+    ) -> anyhow::Result<Draft> {
+        match self {
+            Ai::Claude(c) => c.read_label(photos, materials).await,
+            Ai::Local(l) => l.read_label(photos, materials).await,
         }
     }
 }
@@ -276,6 +290,74 @@ impl ScraperService {
             final_url: fetched.then(|| final_url.to_string()),
             fetched,
             blocked,
+            complete,
+            draft,
+            sources,
+            missing,
+            warnings,
+        })
+    }
+
+    /// Reads a filament's details from photos of its label or box, for the
+    /// same form a product page fills. Needs the AI step, with a model that
+    /// takes pictures. Every field it fills is marked as read by the AI, so
+    /// the form asks to check it.
+    pub async fn read_label(
+        &self,
+        photos: Vec<label::Photo>,
+        materials: &[String],
+    ) -> AppResult<ParseResult> {
+        let photos = label::check(photos)?;
+        let Some(ai) = self.ai() else {
+            return Err(AppError::BadRequest(
+                "Reading labels needs an AI model. An admin can choose one under Settings › AI."
+                    .into(),
+            ));
+        };
+        let read = ai.read_label(&photos, materials).await.map_err(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "reading a label failed");
+            AppError::Unavailable(match &*ai {
+                Ai::Claude(_) => format!("Claude couldn't read the photos: {e:#}"),
+                Ai::Local(_) => format!(
+                    "The AI model couldn't read the photos: {e:#}. Reading labels needs a model \
+                     that takes pictures, such as qwen2.5vl, llama3.2-vision or gemma3."
+                ),
+            })
+        })?;
+        let mut draft = Draft::default();
+        let mut sources = BTreeMap::new();
+        let lot_number = read.lot_number.clone();
+        draft.fill_from(read, FieldSource::Llm, &mut sources);
+        draft.lot_number = lot_number;
+        if draft.lot_number.is_some() {
+            sources.insert("lot_number".into(), FieldSource::Llm);
+        }
+        finalize(&mut draft, &mut sources, materials);
+        if draft.lot_number.is_none() {
+            sources.remove("lot_number");
+        }
+        // A label has no picture link, price or store.
+        let missing: Vec<_> = draft
+            .missing()
+            .into_iter()
+            .filter(|f| !matches!(*f, "title" | "image_url" | "price" | "currency"))
+            .collect();
+        let complete = draft.has_essentials();
+        let mut warnings = Vec::new();
+        if sources.is_empty() {
+            warnings.push(
+                "Nothing could be read from the photos. Try a closer, sharper photo of the label."
+                    .into(),
+            );
+        } else if !complete {
+            warnings
+                .push("Some details weren't on the label. Check the highlighted fields.".into());
+        }
+        Ok(ParseResult {
+            url: String::new(),
+            final_url: None,
+            fetched: false,
+            blocked: false,
             complete,
             draft,
             sources,
