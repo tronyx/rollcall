@@ -89,7 +89,9 @@ struct Several {
     shared: bool,
 }
 
-/// Filament one print slot took from a spool, with what's needed to group it.
+/// Filament one print slot took from a spool, with what's needed to group
+/// it: what the filament was and cost when it was taken (see
+/// [`super::snapshots`]), so a spool deleted since still counts as what it was.
 #[derive(sqlx::FromRow)]
 pub(crate) struct UsedSlot {
     pub print_id: Uuid,
@@ -104,9 +106,7 @@ pub(crate) struct UsedSlot {
     pub material_code: Option<String>,
     pub brand_name: Option<String>,
     #[sqlx(try_from = "OptDec")]
-    pub purchase_price: Option<Decimal>,
-    #[sqlx(try_from = "OptDec")]
-    pub initial_weight_g: Option<Decimal>,
+    pub cost: Option<Decimal>,
     pub currency: Option<String>,
 }
 
@@ -124,16 +124,11 @@ pub(crate) async fn used_slots(
         SELECT p.id AS print_id, {PRINTED_AT} AS created_at, p.outcome, p.project_id,
                pj.name AS project_name,
                p.printer_id, pr.name AS printer_name, ps.grams,
-               m.code AS material_code, b.name AS brand_name,
-               s.purchase_price, s.initial_weight_g, s.currency
+               ps.material_code, ps.brand_name, ps.cost, ps.currency
         FROM prints p
         JOIN print_slots ps   ON ps.print_id = p.id AND ps.status = 'logged'
         LEFT JOIN projects pj ON pj.id = p.project_id
         LEFT JOIN printers pr ON pr.id = p.printer_id
-        LEFT JOIN spools s    ON s.id = ps.spool_id
-        LEFT JOIN filaments f ON f.id = s.filament_id
-        LEFT JOIN brands b    ON b.id = f.brand_id
-        LEFT JOIN materials m ON m.id = f.material_id
         WHERE p.owner_id = $1 AND ($2 IS NULL OR {PRINTED_AT} >= $2)
         "#
             ))
@@ -143,15 +138,47 @@ pub(crate) async fn used_slots(
         .await?)
 }
 
-/// What a slot's grams cost, from its spool's price for the whole spool.
+/// Filament that left a spool some other way than a logged print: one
+/// weigh-in, quick deduct or correction from the weight history, as kept
+/// in `other_use`. Negative grams put filament back.
+#[derive(sqlx::FromRow)]
+pub(crate) struct OtherUse {
+    pub spool_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    #[sqlx(try_from = "Dec")]
+    pub grams: Decimal,
+    #[sqlx(try_from = "OptDec")]
+    pub cost: Option<Decimal>,
+    pub currency: Option<String>,
+    pub material_code: Option<String>,
+    pub brand_name: Option<String>,
+}
+
+async fn other_use(pool: &Db, me: Uuid, since: DateTime<Utc>) -> AppResult<Vec<OtherUse>> {
+    Ok(pool
+        .all(
+            q(r#"
+        SELECT spool_id, created_at, grams, cost, currency, material_code, brand_name
+        FROM other_use
+        WHERE owner_id = $1 AND created_at >= $2
+        ORDER BY created_at, id
+        "#)
+            .bind(me)
+            .bind(since),
+        )
+        .await?)
+}
+
+/// What a slot's grams cost when they were taken, with the currency.
 pub(crate) fn slot_cost(s: &UsedSlot) -> Option<(String, Decimal)> {
-    match (s.purchase_price, s.initial_weight_g) {
-        (Some(p), Some(w)) if w > Decimal::ZERO => Some((
-            s.currency.clone().unwrap_or_else(|| "USD".into()),
-            p * s.grams / w,
-        )),
-        _ => None,
-    }
+    s.cost.map(|c| (currency_or_usd(s.currency.as_deref()), c))
+}
+
+fn currency_or_usd(c: Option<&str>) -> String {
+    c.map(str::trim)
+        .filter(|c| !c.is_empty())
+        .unwrap_or("USD")
+        .to_string()
 }
 
 pub(crate) fn add_cost(costs: &mut BTreeMap<String, Decimal>, s: &UsedSlot) {
@@ -204,6 +231,7 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
     let now = crate::db::now().with_timezone(&tz);
     let since = month_start(now, months - 1).with_timezone(&Utc);
     let used = used_slots(pool, me, Some(since)).await?;
+    let other = other_use(pool, me, since).await?;
     let pending_prints: i64 = pool
         .scalar(
             q(format!(
@@ -217,19 +245,16 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
             .bind(since),
         )
         .await?;
-    let mut stats = summarize(&used, now, months, pending_prints);
-    let rate = super::power::rate(pool, me).await?;
-    let mut seconds = 0i64;
-    let mut cost: Option<Decimal> = None;
-    for p in super::power::prints(pool, me, &rate, Some(since)).await? {
-        seconds += p.seconds;
-        if let Some(c) = p.cost {
-            *cost.get_or_insert_default() += c;
-        }
+    let mut stats = summarize(&used, &other, now, months, pending_prints);
+    // Each print's electricity was priced when it was logged; the amounts
+    // are added up as kept and the total rounded.
+    let power = super::power::total(pool, me, Some(since)).await?;
+    let currency = super::power::currency(pool, me).await?;
+    stats.totals.hours = power.hours();
+    if let Some((cost, currency)) = power.cost(&currency) {
+        stats.totals.power_cost = Some(cost);
+        stats.totals.power_currency = Some(currency);
     }
-    stats.totals.hours = (Decimal::from(seconds) / Decimal::from(3600)).round_dp(1);
-    stats.totals.power_currency = cost.map(|_| rate.currency.clone());
-    stats.totals.power_cost = cost;
     Ok(stats)
 }
 
@@ -240,6 +265,20 @@ struct Acc {
     grams: Decimal,
     failed_grams: Decimal,
     costs: BTreeMap<String, Decimal>,
+    other_grams: Decimal,
+    other_costs: BTreeMap<String, Decimal>,
+}
+
+/// What one spool lost in one month besides its prints: the weigh-ins,
+/// quick deducts and corrections of that month added together, so one that
+/// put filament back (a weigh-in that read more than Rollcall thought, an
+/// undo) takes away from the ones that took it. Never less than nothing.
+#[derive(Default)]
+struct Net {
+    grams: Decimal,
+    costs: BTreeMap<String, Decimal>,
+    material: Option<String>,
+    brand: Option<String>,
 }
 
 impl Acc {
@@ -251,9 +290,18 @@ impl Acc {
         }
         add_cost(&mut self.costs, s);
     }
+
+    fn add_other(&mut self, n: &Net) {
+        self.other_grams += n.grams;
+        for (currency, cost) in &n.costs {
+            if *cost > Decimal::ZERO {
+                *self.other_costs.entry(currency.clone()).or_default() += *cost;
+            }
+        }
+    }
 }
 
-/// Most grams first, the first `keep` of them.
+/// Most grams first (prints and other use together), the first `keep` of them.
 fn ranked<K>(
     groups: HashMap<K, Acc>,
     keep: usize,
@@ -264,16 +312,23 @@ fn ranked<K>(
         .map(|(k, mut a)| {
             let id = id(&k);
             round_costs(&mut a.costs);
+            round_costs(&mut a.other_costs);
             UsageGroup {
                 id,
                 name: a.name,
                 prints: a.prints.len() as i64,
                 grams: a.grams.round_dp(1),
                 costs: a.costs,
+                other_grams: a.other_grams.round_dp(1),
+                other_costs: a.other_costs,
             }
         })
         .collect();
-    out.sort_by(|a, b| b.grams.cmp(&a.grams).then_with(|| a.name.cmp(&b.name)));
+    out.sort_by(|a, b| {
+        (b.grams + b.other_grams)
+            .cmp(&(a.grams + a.other_grams))
+            .then_with(|| a.name.cmp(&b.name))
+    });
     out.truncate(keep);
     out
 }
@@ -282,6 +337,7 @@ fn ranked<K>(
 /// `now`'s. A print belongs to the month it was in on `now`'s clock.
 fn summarize(
     used: &[UsedSlot],
+    other: &[OtherUse],
     now: DateTime<FixedOffset>,
     months: u32,
     pending_prints: i64,
@@ -347,6 +403,44 @@ fn summarize(
             a.add(s);
         }
     }
+    // Other use, a spool and a month at a time.
+    let mut nets: BTreeMap<(Uuid, String), Net> = BTreeMap::new();
+    for o in other.iter().filter(|o| o.created_at >= since) {
+        let month = o
+            .created_at
+            .with_timezone(&now.timezone())
+            .format("%Y-%m")
+            .to_string();
+        let n = nets.entry((o.spool_id, month)).or_default();
+        n.grams += o.grams;
+        if let Some(cost) = o.cost {
+            *n.costs
+                .entry(currency_or_usd(o.currency.as_deref()))
+                .or_default() += cost;
+        }
+        // Named as it was at the latest change.
+        n.material = o.material_code.clone().or(n.material.take());
+        n.brand = o.brand_name.clone().or(n.brand.take());
+    }
+    let mut other_total = Acc::default();
+    for ((_, month), n) in nets.iter().filter(|(_, n)| n.grams > Decimal::ZERO) {
+        other_total.add_other(n);
+        if let Some(m) = by_month.get_mut(month) {
+            m.add_other(n);
+        }
+        let mat = n.material.clone().unwrap_or_else(|| "Unknown".into());
+        let a = material.entry(mat.clone()).or_default();
+        a.name = mat;
+        a.add_other(n);
+        let br = n.brand.clone().unwrap_or_else(|| "Unknown".into());
+        let a = brand.entry(br.clone()).or_default();
+        a.name = br;
+        a.add_other(n);
+    }
+    totals.other_grams = other_total.other_grams.round_dp(1);
+    totals.other_costs = other_total.other_costs;
+    round_costs(&mut totals.other_costs);
+
     totals.prints = prints.len() as i64;
     totals.failed_prints = failed.len() as i64;
     totals.grams = totals.grams.round_dp(1);
@@ -360,12 +454,15 @@ fn summarize(
             .into_iter()
             .map(|(month, mut a)| {
                 round_costs(&mut a.costs);
+                round_costs(&mut a.other_costs);
                 UsageMonth {
                     month,
                     prints: a.prints.len() as i64,
                     grams: a.grams.round_dp(1),
                     failed_grams: a.failed_grams.round_dp(1),
                     costs: a.costs,
+                    other_grams: a.other_grams.round_dp(1),
+                    other_costs: a.other_costs,
                 }
             })
             .collect(),
@@ -422,10 +519,67 @@ mod tests {
             grams: Decimal::from(grams),
             material_code: Some("PLA".into()),
             brand_name: None,
-            purchase_price: None,
-            initial_weight_g: None,
+            cost: None,
             currency: None,
         }
+    }
+
+    fn other(spool: Uuid, at: DateTime<Utc>, grams: i64, cost: Option<i64>) -> OtherUse {
+        OtherUse {
+            spool_id: spool,
+            created_at: at,
+            grams: Decimal::from(grams),
+            cost: cost.map(Decimal::from),
+            currency: Some("EUR".into()),
+            material_code: Some("PETG".into()),
+            brand_name: Some("Prusament".into()),
+        }
+    }
+
+    #[test]
+    fn other_use_is_what_a_spool_lost_besides_its_prints() {
+        let now = utc(2026, 3, 15, 12).fixed_offset();
+        let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+        let rows = [
+            // Spool a: a quick deduct, then a weigh-in that found 10 g more
+            // than Rollcall thought: 40 g went, not 50.
+            other(a, utc(2026, 3, 2, 9), 50, Some(5)),
+            other(a, utc(2026, 3, 3, 9), -10, Some(-1)),
+            // Spool b: weighed in heavier than thought, and nothing else.
+            // That isn't use, and doesn't take away from spool a's.
+            other(b, utc(2026, 3, 4, 9), -30, Some(-3)),
+            // Spool b in February: 20 g.
+            other(b, utc(2026, 2, 10, 9), 20, None),
+        ];
+        let prints = [slot(utc(2026, 3, 10, 12), 100)];
+        let s = summarize(&prints, &rows, now, 2, 0);
+        assert_eq!(s.totals.grams, Decimal::from(100));
+        assert_eq!(s.totals.other_grams, Decimal::from(60));
+        assert_eq!(s.totals.other_costs["EUR"], Decimal::from(4));
+        let month = |m: &str| s.months.iter().find(|x| x.month == m).unwrap();
+        assert_eq!(month("2026-02").other_grams, Decimal::from(20));
+        assert_eq!(month("2026-03").other_grams, Decimal::from(40));
+        assert_eq!(month("2026-03").grams, Decimal::from(100));
+        // Its own share by material and brand, next to the prints'.
+        let petg = s.by_material.iter().find(|g| g.name == "PETG").unwrap();
+        assert_eq!(
+            (petg.grams, petg.other_grams),
+            (Decimal::ZERO, Decimal::from(60))
+        );
+        assert_eq!(petg.prints, 0);
+        let pla = s.by_material.iter().find(|g| g.name == "PLA").unwrap();
+        assert_eq!(
+            (pla.grams, pla.other_grams),
+            (Decimal::from(100), Decimal::ZERO)
+        );
+        assert_eq!(
+            s.by_brand
+                .iter()
+                .find(|g| g.name == "Prusament")
+                .unwrap()
+                .other_grams,
+            Decimal::from(60)
+        );
     }
 
     #[test]
@@ -435,7 +589,7 @@ mod tests {
         let used = [slot(utc(2026, 3, 1, 2), 10), slot(utc(2026, 3, 10, 12), 5)];
         let now = utc(2026, 3, 15, 12);
         let grams = |tz: i32| -> Vec<(String, String)> {
-            summarize(&used, now.with_timezone(&clock(tz).unwrap()), 2, 0)
+            summarize(&used, &[], now.with_timezone(&clock(tz).unwrap()), 2, 0)
                 .months
                 .into_iter()
                 .map(|m| (m.month, m.grams.to_string()))

@@ -10,6 +10,7 @@ use crate::{
     repo::{
         activity::{self, Action},
         photos, prints, spool_csv,
+        spool_page::{self, SpoolPaging, SpoolSummary},
         spools::{self, WeightChange},
     },
 };
@@ -17,7 +18,7 @@ use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, RawQuery, State},
     http::{StatusCode, header},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
 use serde::Deserialize;
@@ -26,6 +27,7 @@ use uuid::Uuid;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/spools", get(list).post(create))
+        .route("/spools/summary", get(summary))
         .route("/spools/batch", post(batch))
         .route("/spools/{id}", get(show).put(update).delete(remove))
         .route("/spools/{id}/favorite", put(favorite))
@@ -83,13 +85,8 @@ async fn import_csv(
     Ok((StatusCode::CREATED, Json(Imported { created })))
 }
 
-async fn list(
-    State(s): State<AppState>,
-    CurrentUser(me): CurrentUser,
-    Query(mut f): Query<SpoolFilter>,
-    RawQuery(raw): RawQuery,
-) -> AppResult<Json<Vec<SpoolView>>> {
-    // Custom field filters: `field.<id>=value`.
+/// Custom field filters, from `field.<id>=value` in the query string.
+fn field_filters(f: &mut SpoolFilter, raw: Option<String>) -> AppResult<()> {
     for (k, v) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
         if let Some(id) = k.strip_prefix("field.") {
             let id = Uuid::parse_str(id)
@@ -97,7 +94,36 @@ async fn list(
             f.fields.push((id, v.into_owned()));
         }
     }
-    Ok(Json(spools::list_spools(&s.pool, me.id, &f).await?))
+    Ok(())
+}
+
+/// `GET /api/spools`: the answer is the array it always was. With `limit`
+/// it is one page of it; `X-Next-Cursor` says there is more, and
+/// `X-Total-Count` how many match in all.
+async fn list(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Query(mut f): Query<SpoolFilter>,
+    Query(paging): Query<SpoolPaging>,
+    RawQuery(raw): RawQuery,
+) -> AppResult<Response> {
+    field_filters(&mut f, raw)?;
+    let page = spool_page::page_spools(&s.pool, me.id, &f, &paging).await?;
+    Ok(super::paged::paged(page))
+}
+
+/// `GET /api/spools/summary`: counts over every spool the same filters match.
+async fn summary(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Query(mut f): Query<SpoolFilter>,
+    Query(paging): Query<SpoolPaging>,
+    RawQuery(raw): RawQuery,
+) -> AppResult<Json<SpoolSummary>> {
+    field_filters(&mut f, raw)?;
+    Ok(Json(
+        spool_page::summary(&s.pool, me.id, &f, &paging).await?,
+    ))
 }
 
 async fn show(

@@ -128,6 +128,38 @@ export interface SpoolFilter {
 	finish?: Finish;
 	/** Custom field filters, by field id. */
 	fields?: Record<string, string>;
+	/** Only spools of this filament. */
+	filament_id?: string;
+}
+
+/**
+ * What `GET /api/spools` takes besides the filters, for a list the server
+ * sorts and gives in pages.
+ */
+export interface SpoolQuery extends SpoolFilter {
+	/** How many to return, at most 5000. Left out: all of them. */
+	limit?: number;
+	/** The `X-Next-Cursor` of the page before. */
+	cursor?: string;
+	sort?: 'default' | 'remaining' | 'recent' | 'color';
+	/** Only spools whose color is in this family, such as `red` or `grey`. */
+	hue?: string;
+	/** Only open spools that are due for drying. */
+	needs_drying?: boolean;
+	/** Only yours, or only the ones shared with you. */
+	owner?: 'mine' | 'shared';
+}
+
+/** `GET /api/spools/summary`: counts over every spool the filters match. */
+export interface SpoolSummary {
+	/** Spools the list would show, with `hue`, `needs_drying` and `owner` applied. */
+	total: number;
+	/** Before those three narrow it, as the counts below are. */
+	mine: number;
+	shared: number;
+	needs_drying: number;
+	/** The color families that have a spool. */
+	hues: string[];
 }
 
 export interface FilamentSpecs {
@@ -768,6 +800,8 @@ export interface Print {
 	/** What that time cost in electricity, in `power_currency`. */
 	power_cost: number | null;
 	power_currency: string | null;
+	/** The energy it took, in Wh, at the watts its printer drew when it was logged. */
+	power_wh: number | null;
 	slots: PrintSlot[];
 }
 
@@ -833,9 +867,23 @@ export interface UsageStats {
 		/** Electricity for those hours, in `power_currency`. */
 		power_cost: number | null;
 		power_currency: string | null;
+		/**
+		 * Grams that left spools other than by a logged print: weigh-ins, quick
+		 * deducts, "set remaining" and scale readings, less what prints took.
+		 */
+		other_grams: number;
+		other_costs: Costs;
 	};
 	/** Oldest first; "2026-11". */
-	months: { month: string; prints: number; grams: number; failed_grams: number; costs: Costs }[];
+	months: {
+		month: string;
+		prints: number;
+		grams: number;
+		failed_grams: number;
+		costs: Costs;
+		other_grams: number;
+		other_costs: Costs;
+	}[];
 	by_material: UsageGroup[];
 	by_brand: UsageGroup[];
 	by_printer: UsageGroup[];
@@ -848,6 +896,9 @@ export interface UsageGroup {
 	prints: number;
 	grams: number;
 	costs: Costs;
+	/** Used other than by a logged print; always 0 for printers and projects. */
+	other_grams: number;
+	other_costs: Costs;
 }
 
 /** One filament a print used, and the spool it came from. */
@@ -865,6 +916,22 @@ export interface PrintSlot {
 	weight_event_id: number | null;
 	/** The Rollcall filament this preset is known to be. */
 	profile_filament_id: string | null;
+	/** The filament it was taken from, while that filament exists. */
+	filament_id: string | null;
+	/**
+	 * What the filament was when it was taken, kept as it was then: it stays
+	 * after the spool is deleted or the filament renamed.
+	 */
+	used: {
+		brand_name: string;
+		material_code: string;
+		color_name: string;
+		color_hex: string | null;
+	} | null;
+	/** What the slot's grams cost when they were taken, in `currency`; null without a price. */
+	cost: number | null;
+	currency: string | null;
+	/** The spool as it is now; null once it is deleted. */
 	spool: {
 		label_code: string | null;
 		brand_name: string;

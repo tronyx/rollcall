@@ -73,6 +73,11 @@ pub async fn update_settings(
         .bind(input.quick_deduct_2_g),
     )
     .await?;
+    if input.electricity_rate.is_some() {
+        // Prints that couldn't be priced for want of a rate can be now.
+        // Ones already priced keep the rate they were priced at.
+        super::snapshots::fill_power(pool, super::snapshots::Prints::Of(me)).await?;
+    }
     get_settings(pool, me).await
 }
 
@@ -199,6 +204,11 @@ pub async fn save_printer(
         )
         .await?;
     tx.commit().await?;
+    if power_w.is_some() {
+        // Prints that couldn't be priced for want of the printer's watts
+        // can be now. Ones already priced keep the watts they were priced at.
+        super::snapshots::fill_power(pool, super::snapshots::Prints::Of(me)).await?;
+    }
     Ok(printer)
 }
 

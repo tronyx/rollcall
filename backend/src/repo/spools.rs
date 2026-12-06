@@ -1,6 +1,6 @@
 use super::{contains_pattern, filaments, lookups, spool_access};
 use crate::{
-    db::{Db, Dec, OptDec, Tx, ilike, new_id, now, q},
+    db::{Arg, Db, Dec, OptDec, Tx, ilike, new_id, now, q},
     error::{AppError, AppResult},
     models::{
         Access, CreateSpool, MAX_SPOOL_COUNT, Measured, MoveSpool, MovedSpools, Occupants,
@@ -24,6 +24,193 @@ async fn query_spools(
     query_spools_among(pool, me, id, None, f).await
 }
 
+/// The tables a spool query reads, with the names its conditions use.
+const SPOOL_FROM: &str = r#"
+        FROM spools s
+        JOIN users u          ON u.id = s.owner_id
+        JOIN filaments f      ON f.id = s.filament_id
+        JOIN brands b         ON b.id = f.brand_id
+        JOIN materials m      ON m.id = f.material_id
+        LEFT JOIN locations l ON l.id = s.location_id
+        LEFT JOIN locations lp  ON lp.id = l.parent_id
+        LEFT JOIN locations lpp ON lpp.id = lp.parent_id
+        JOIN user_settings st ON st.user_id = s.owner_id
+"#;
+
+/// The order the database is asked for: by status, brand, material and
+/// color. It is a first pass only. [`ListKey`] sorts every list again once
+/// the rows are read, because the database's order can't be relied on here:
+/// MariaDB 10.11 was seen to drop the brand, material and color from this
+/// `ORDER BY` for good on a connection, once the statement had run there
+/// with a filament to match (it takes the joined tables for constants and
+/// keeps that for the prepared statement's later runs).
+const SPOOL_ORDER: &str = r#"
+        ORDER BY
+            CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
+                          WHEN 'empty' THEN 3 ELSE 4 END,
+            lower(b.name), m.code, lower(f.color_name), s.created_at, s.id
+"#;
+
+/// Where a spool comes in every spool list: yours first, then each other
+/// owner's (by name), and within one owner's by status (open, drying,
+/// sealed, used up, archived), brand, material and color. The id last makes
+/// it the same order every time, which the list's pages count on.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct ListKey {
+    theirs: Option<(String, String)>,
+    status: u8,
+    brand: String,
+    material: String,
+    color: String,
+    created_at: DateTime<Utc>,
+    id: Uuid,
+}
+
+impl ListKey {
+    /// `theirs` is the owner's name, for a spool that isn't yours.
+    pub(super) fn new(
+        theirs: Option<&str>,
+        status: SpoolStatus,
+        brand: &str,
+        material: &str,
+        color: &str,
+        created_at: DateTime<Utc>,
+        id: Uuid,
+    ) -> Self {
+        Self {
+            theirs: theirs.map(|name| (name.to_lowercase(), name.to_string())),
+            status: match status {
+                SpoolStatus::Active => 0,
+                SpoolStatus::Drying => 1,
+                SpoolStatus::Sealed => 2,
+                SpoolStatus::Empty => 3,
+                SpoolStatus::Archived => 4,
+            },
+            brand: brand.to_lowercase(),
+            material: material.to_string(),
+            color: color.to_lowercase(),
+            created_at,
+            id,
+        }
+    }
+}
+
+/// Puts your spools first, then each other owner's (by name), keeping the
+/// order within one owner's. `theirs` is the owner's name for a spool that
+/// isn't yours.
+pub(super) fn yours_first<T>(rows: &mut [T], theirs: impl Fn(&T) -> Option<&str>) {
+    rows.sort_by_cached_key(|r| theirs(r).map(|name| (name.to_lowercase(), name.to_string())));
+}
+
+/// [`SPOOL_FROM`] and [`SPOOL_ORDER`], for the paged list.
+pub(super) const SPOOL_FROM_ORDERED: (&str, &str) = (SPOOL_FROM, SPOOL_ORDER);
+
+/// The locations inside `location`, itself included: a location's spools
+/// are also those of the boxes and shelves in it.
+async fn locations_inside(pool: &Db, location: Uuid) -> AppResult<Vec<Uuid>> {
+    let pairs: Vec<(Uuid, Option<Uuid>)> = pool
+        .all(q(
+            "SELECT id, parent_id FROM locations WHERE parent_id IS NOT NULL",
+        ))
+        .await?;
+    let mut inside = std::collections::HashSet::from([location]);
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for (id, parent) in &pairs {
+            if parent.is_some_and(|p| inside.contains(&p)) && inside.insert(*id) {
+                grew = true;
+            }
+        }
+    }
+    let mut inside: Vec<Uuid> = inside.into_iter().collect();
+    inside.sort_unstable();
+    Ok(inside)
+}
+
+/// The conditions of a spool query over [`SPOOL_FROM`] and their values,
+/// in the order they are bound: every filter is applied by the database.
+/// `id` keeps one spool and `among` only those with these ids. `$10` is
+/// the account.
+pub(super) async fn spool_where(
+    pool: &Db,
+    me: Uuid,
+    id: Option<Uuid>,
+    among: Option<&[Uuid]>,
+    f: &SpoolFilter,
+) -> AppResult<(String, Vec<Arg>)> {
+    let terms = search_terms(f.q.as_deref());
+    let color = f.color.as_deref().and_then(contains_pattern);
+    let access = spool_access("s.owner_id", "s.location_id", "$10");
+    // $1 to $13 are fixed; the search words, the custom field filters, the
+    // ids and the locations follow, numbered as they are added.
+    let mut args: Vec<Arg> = vec![
+        id.into(),
+        f.material.as_deref().into(),
+        f.material_family.as_deref().into(),
+        f.brand_id.into(),
+        f.filament_id.into(),
+        f.status.into(),
+        color.into(),
+        f.low_stock.into(),
+        f.include_empty.into(),
+        me.into(),
+        f.favorite.into(),
+        f.finish.into(),
+    ];
+    let mut sql = format!(
+        r#"
+        {access} IS NOT NULL
+          AND ($1 IS NULL OR s.id = $1)
+          AND ($2 IS NULL OR m.code = upper($2))
+          AND ($3 IS NULL OR m.family = upper($3) OR m.code = upper($3))
+          AND ($4 IS NULL OR f.brand_id = $4)
+          AND ($5 IS NULL OR s.filament_id = $5)
+          AND ($6 IS NULL OR s.status = $6)
+          AND ($7 IS NULL OR {color_like})
+          AND (NOT $8 OR (s.status NOT IN ('empty', 'archived')
+                          AND s.remaining_weight_g < st.low_stock_threshold_g))
+          AND ($9 OR $1 IS NOT NULL OR $6 IS NOT NULL
+               OR s.status NOT IN ('empty', 'archived'))
+          AND (NOT $11 OR s.favorite)
+          AND ($12 IS NULL OR f.finish = $12)
+        "#,
+        color_like = ilike("f.color_name", "$7"),
+    );
+    for term in terms {
+        args.push(term.into());
+        sql.push_str(&term_sql(&format!("${}", args.len()), "$10"));
+    }
+    let (custom_sql, custom_binds) =
+        super::custom::filter_sql(pool, me, &f.fields, args.len() + 1).await?;
+    sql.push_str(&custom_sql);
+    for (field, value) in custom_binds {
+        args.push(field.into());
+        args.push(value.into());
+    }
+    let mut any_of = |column: &str, ids: &[Uuid]| {
+        if ids.is_empty() {
+            sql.push_str(" AND 1 = 0");
+            return;
+        }
+        let marks: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                args.push((*id).into());
+                format!("${}", args.len())
+            })
+            .collect();
+        sql.push_str(&format!(" AND {column} IN ({})", marks.join(", ")));
+    };
+    if let Some(ids) = among {
+        any_of("s.id", ids);
+    }
+    if let Some(location) = f.location_id {
+        any_of("s.location_id", &locations_inside(pool, location).await?);
+    }
+    Ok((sql, args))
+}
+
 /// `among`, when given, keeps only the spools with those ids.
 async fn query_spools_among(
     pool: &Db,
@@ -32,21 +219,8 @@ async fn query_spools_among(
     among: Option<&[Uuid]>,
     f: &SpoolFilter,
 ) -> AppResult<Vec<SpoolView>> {
-    let terms = search_terms(f.q.as_deref());
-    let color = f.color.as_deref().and_then(contains_pattern);
+    let (conditions, args) = spool_where(pool, me, id, among, f).await?;
     let access = spool_access("s.owner_id", "s.location_id", "$10");
-    // The search words are $11 onwards, then the custom field filters.
-    let search_sql: String = (0..terms.len())
-        .map(|i| term_sql(&format!("${}", 11 + i), "$10"))
-        .collect();
-    let (custom_sql, custom_binds) =
-        super::custom::filter_sql(pool, me, &f.fields, 11 + terms.len()).await?;
-    // The ids come last, after two values for each custom field filter.
-    let among_sql = among.map_or(String::new(), |ids| {
-        let first = 11 + terms.len() + 2 * custom_binds.len();
-        let marks: Vec<String> = (0..ids.len()).map(|i| format!("${}", first + i)).collect();
-        format!(" AND s.id IN ({})", marks.join(", "))
-    });
     let sql = format!(
         r#"
         SELECT
@@ -72,64 +246,27 @@ async fn query_spools_among(
             coalesce(f.is_abrasive, m.is_abrasive) AS is_abrasive,
             m.dry_after_days,
             coalesce(f.density_g_cm3, m.density_g_cm3) AS density_g_cm3
-        FROM spools s
-        JOIN users u          ON u.id = s.owner_id
-        JOIN filaments f      ON f.id = s.filament_id
-        JOIN brands b         ON b.id = f.brand_id
-        JOIN materials m      ON m.id = f.material_id
-        LEFT JOIN locations l ON l.id = s.location_id
-        LEFT JOIN locations lp  ON lp.id = l.parent_id
-        LEFT JOIN locations lpp ON lpp.id = lp.parent_id
-        JOIN user_settings st ON st.user_id = s.owner_id
-        WHERE {access} IS NOT NULL
-          AND ($1 IS NULL OR s.id = $1)
-          AND ($2 IS NULL OR m.code = upper($2))
-          AND ($3 IS NULL OR m.family = upper($3) OR m.code = upper($3))
-          AND ($4 IS NULL OR f.brand_id = $4)
-          AND ($5 IS NULL OR s.location_id = $5)
-          AND ($6 IS NULL OR s.status = $6)
-          AND ($7 IS NULL OR {color_like})
-          AND (NOT $8 OR (s.status NOT IN ('empty', 'archived')
-                          AND s.remaining_weight_g < st.low_stock_threshold_g))
-          AND ($9 OR $1 IS NOT NULL OR $6 IS NOT NULL
-               OR s.status NOT IN ('empty', 'archived'))
-          {search_sql}
-          {custom_sql}
-          {among_sql}
-        ORDER BY
-            CASE s.status WHEN 'active' THEN 0 WHEN 'drying' THEN 1 WHEN 'sealed' THEN 2
-                          WHEN 'empty' THEN 3 ELSE 4 END,
-            lower(b.name), m.code, lower(f.color_name), s.created_at
-        "#,
-        color_like = ilike("f.color_name", "$7"),
+        {SPOOL_FROM}
+        WHERE {conditions}
+        {SPOOL_ORDER}
+        "#
     );
-    let mut query = q(sql)
-        .bind(id)
-        .bind(f.material.as_deref())
-        .bind(f.material_family.as_deref())
-        .bind(f.brand_id)
-        .bind(f.location_id)
-        .bind(f.status)
-        .bind(color)
-        .bind(f.low_stock)
-        .bind(f.include_empty)
-        .bind(me);
-    for term in terms {
-        query = query.bind(term);
-    }
-    for (field, value) in custom_binds {
-        query = query.bind(field).bind(value);
-    }
-    for id in among.unwrap_or_default() {
-        query = query.bind(*id);
+    let mut query = q(sql);
+    for arg in args {
+        query = query.bind(arg);
     }
     let mut rows: Vec<SpoolView> = pool.all(query).await?;
-    if f.favorite {
-        rows.retain(|s| s.favorite);
-    }
-    if let Some(finish) = f.finish {
-        rows.retain(|s| s.finish == Some(finish));
-    }
+    rows.sort_by_cached_key(|s| {
+        ListKey::new(
+            s.owner_username.as_deref(),
+            s.status,
+            &s.brand_name,
+            &s.material_code,
+            &s.color_name,
+            s.created_at,
+            s.id,
+        )
+    });
     super::custom::attach(pool, &mut rows).await?;
     Ok(rows
         .into_iter()
@@ -147,7 +284,7 @@ async fn query_spools_among(
                 .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
             s.spool_weight_g = per_spool(s.initial_weight_g, s.spool_count);
             s.spools_left = spools_left(s.remaining_weight_g, s.spool_weight_g, s.spool_count);
-            s.dry_by = dry_by(&s);
+            s.dry_by = dry_by(s.status, s.dry_after_days, s.last_dried_at, s.opened_at);
             s.needs_drying = s.dry_by.is_some_and(|d| d <= now());
             s.remaining_length_m = s
                 .density_g_cm3
@@ -205,12 +342,17 @@ fn term_sql(term: &str, me: &str) -> String {
 
 /// When an open spool is due for drying: its material's days after it was
 /// last dried, or opened if it hasn't been.
-fn dry_by(s: &SpoolView) -> Option<chrono::DateTime<chrono::Utc>> {
-    if !matches!(s.status, SpoolStatus::Active) {
+pub(super) fn dry_by(
+    status: SpoolStatus,
+    dry_after_days: Option<i32>,
+    last_dried_at: Option<DateTime<Utc>>,
+    opened_at: Option<DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    if !matches!(status, SpoolStatus::Active) {
         return None;
     }
-    let days = s.dry_after_days?;
-    let since = match (s.last_dried_at, s.opened_at) {
+    let days = dry_after_days?;
+    let since = match (last_dried_at, opened_at) {
         (Some(d), Some(o)) => d.max(o),
         (d, o) => d.or(o)?,
     };
@@ -230,38 +372,12 @@ fn length_m(grams: Decimal, density_g_cm3: Decimal, diameter_mm: Decimal) -> Opt
     Some((cm / Decimal::ONE_HUNDRED).round_dp(1))
 }
 
-/// Your spools that match. A location includes the locations inside it.
+/// Every spool you can see that matches, in one read: for the callers
+/// inside Rollcall that need them all (the CSV export, the reorder list).
+/// A location includes the locations inside it. `GET /api/spools` answers
+/// in pages instead: see [`super::spool_page`].
 pub async fn list_spools(pool: &Db, me: Uuid, filter: &SpoolFilter) -> AppResult<Vec<SpoolView>> {
-    let Some(location) = filter.location_id else {
-        return query_spools(pool, me, None, filter).await;
-    };
-    let pairs: Vec<(Uuid, Option<Uuid>)> = pool
-        .all(q(
-            "SELECT id, parent_id FROM locations WHERE parent_id IS NOT NULL",
-        ))
-        .await?;
-    let mut inside = std::collections::HashSet::from([location]);
-    let mut grew = true;
-    while grew {
-        grew = false;
-        for (id, parent) in &pairs {
-            if parent.is_some_and(|p| inside.contains(&p)) && inside.insert(*id) {
-                grew = true;
-            }
-        }
-    }
-    if inside.len() == 1 {
-        return query_spools(pool, me, None, filter).await;
-    }
-    let everywhere = SpoolFilter {
-        location_id: None,
-        ..filter.clone()
-    };
-    Ok(query_spools(pool, me, None, &everywhere)
-        .await?
-        .into_iter()
-        .filter(|s| s.location_id.is_some_and(|l| inside.contains(&l)))
-        .collect())
+    query_spools(pool, me, None, filter).await
 }
 
 pub async fn get_spool(pool: &Db, me: Uuid, id: Uuid) -> AppResult<SpoolView> {
@@ -620,8 +736,15 @@ pub async fn update_spool(
             target = new;
         }
     }
+    let priced = input.purchase_price.is_some();
     apply_update(&mut tx, target, input).await?;
     tx.commit().await?;
+    if priced {
+        // Prints logged while the spool had no price get their cost now
+        // that it has one. Ones that have a cost keep it, whatever the
+        // price is changed to.
+        super::snapshots::fill_slots(pool, Some(target)).await?;
+    }
     get_spool(pool, me, target).await
 }
 
@@ -868,6 +991,10 @@ pub async fn adjust_weight(
     require_edit(pool, me, spool_id).await?;
     let mut tx = pool.begin().await?;
     let event = adjust_weight_in(&mut tx, spool_id, input).await?;
+    // No print explains this change, so the usage stats count it as
+    // filament used some other way. (A print's own changes go through
+    // `adjust_weight_in` and are counted on the print.)
+    super::snapshots::other_use(&mut tx, &event).await?;
     tx.commit().await?;
     Ok(WeightChange {
         spool: get_spool(pool, me, spool_id).await?,

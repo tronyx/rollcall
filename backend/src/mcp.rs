@@ -221,7 +221,7 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "usage_stats",
             "Filament usage",
-            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste. Months are UTC months unless utc_offset_minutes says where the person's clock is.",
+            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste. Costs are what each print cost when it was logged. other_grams and other_costs are filament that left spools without a logged print (weigh-ins, quick deducts, new remaining weights), counted apart from grams and costs. Months are UTC months unless utc_offset_minutes says where the person's clock is.",
             json!({
                 "months": { "type": "integer", "minimum": 1, "maximum": 120, "default": 12 },
                 "utc_offset_minutes": { "type": "integer", "minimum": -840, "maximum": 840, "default": 0, "description": "Minutes the person's clock is ahead of UTC (behind is negative), so months start at their midnight" }

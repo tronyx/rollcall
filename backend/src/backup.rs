@@ -502,6 +502,11 @@ pub const TABLES: &[Table] = &[
             ("awaiting_print", Kind::Bool),
             ("started_at", Kind::Time),
             ("finished_at", Kind::Time),
+            ("power_w", Kind::I32),
+            ("power_rate", Kind::Dec),
+            ("power_wh", Kind::Dec),
+            ("power_cost", Kind::Dec),
+            ("power_currency", Kind::Text),
         ],
     },
     Table {
@@ -516,6 +521,32 @@ pub const TABLES: &[Table] = &[
             ("status", Kind::Text),
             ("spool_id", Kind::Uuid),
             ("weight_event_id", Kind::I64),
+            ("filament_id", Kind::Uuid),
+            ("brand_name", Kind::Text),
+            ("material_code", Kind::Text),
+            ("color_name", Kind::Text),
+            ("spool_color_hex", Kind::Text),
+            ("cost", Kind::Dec),
+            ("currency", Kind::Text),
+        ],
+    },
+    Table {
+        name: "other_use",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("spool_id", Kind::Uuid),
+            ("weight_event_id", Kind::I64),
+            ("filament_id", Kind::Uuid),
+            ("kind", Kind::Text),
+            ("grams", Kind::Dec),
+            ("cost", Kind::Dec),
+            ("currency", Kind::Text),
+            ("brand_name", Kind::Text),
+            ("material_code", Kind::Text),
+            ("color_name", Kind::Text),
+            ("color_hex", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
     Table {
@@ -1091,6 +1122,10 @@ pub async fn restore_with(
     }
     if let Err(e) = crate::repo::library::remove_orphan_files(db, uploads).await {
         tracing::warn!("restore: could not clean up old model files: {e}");
+    }
+    // A backup from before costs were kept with each print has none.
+    if let Err(e) = crate::repo::snapshots::backfill(db).await {
+        tracing::warn!("restore: could not record costs for older history: {e}");
     }
     let count = |t: &str| data.tables.get(t).map_or(0, Vec::len);
     let restored = Restored {

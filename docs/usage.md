@@ -475,6 +475,8 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 - **Log by hand** logs a print without a file: a name and a row for each filament, with its spool and grams. A multi-color print is one entry with all its filaments.
 - When a waiting filament is more than its spool has left, the Prints page says so before you take it. What the slicer or the printer measured is taken as it is, and the spool is marked used up.
 - Spool pickers show each spool's material, color, location and grams left, with the likeliest first. Two spools that would otherwise read the same also show when each was added.
+- A print keeps what it used as it was when the filament was taken: which filament (brand, material and color) and what those grams cost at the spool's price then. Changing the spool's price later, renaming the filament or deleting the spool doesn't change a print you already logged; a print whose spool is gone still shows what it was taken from and what it cost. **Undo** clears what was kept, and taking the filament again records it afresh. One thing is filled in later: a print taken from a spool that had no price gets its cost the first time you give that spool a price, and keeps it from then on.
+- The Prints page shows the newest 50 prints and loads more as you reach the end of the list, or when you select **Load more**. **Needs a spool** finds every waiting print, however old.
 
 ### 📁 Projects and failed prints
 
@@ -488,6 +490,8 @@ Under each print, pick a project for it, or **+ New project…** to start one. P
 
 Give each printer its **Power while printing (W)** on the Printers page, and **Electricity per kWh** under **Settings › General** (in your default currency, up to five decimal places as on your bill, such as 0.10263). Each print then shows how long it ran and what that cost in power next to its filament cost, with the two added up as its total, and projects and the Stats page add it up. A print from the slicer uses the default printer's watts.
 
+A print's power cost is worked out once, when it's logged, from the rate and the printer's watts at that moment, and kept. Changing your rate or a printer's watts later changes what new prints cost, not the ones you already have. A print logged before you entered a rate or the watts is priced the first time both are known. **Change time** on a print works its cost out again from the watts and rate that were kept with it.
+
 The time comes from the printer when it's connected and Rollcall saw the print start, and otherwise from the slicer's estimate in the G-code (OrcaSlicer, PrusaSlicer and Bambu Studio write one; update `rollcall-print.py` to send it). **Add time** or **Change time** on a print sets it by hand.
 
 ### 🧮 Planned filament
@@ -497,6 +501,12 @@ A project shows **Planned filament** when you pick it. **+ Plan a filament** add
 ## 📊 Stats
 
 The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. A month is the month on the clock of the device you look from, and a print counts in the month it finished, not the month it was sliced. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
+
+Costs are what each print cost when it was logged (see [what Rollcall does with a print](#what-rollcall-does-with-a-print) and [power costs](#-power-costs)), so a price or rate you change today doesn't rewrite last year's numbers, and a spool you delete stays in them.
+
+**Other use** is filament that left a spool without a logged print: a weigh-in that came out lighter, a quick deduct, a new remaining weight, or a reading from an NFC scale. It counts as used, in the month it happened and under the spool's material and brand, and shows as its own share next to what your prints took: in the **Filament used** and **Filament cost** tiles, as the grey part of each month's bar, and under each material and brand. Nothing is counted twice: for each spool and month, Rollcall takes what those changes removed, less what they put back, and never less than nothing. So a weigh-in that only confirms what your prints took adds nothing, and undoing a print doesn't count as use. Other use is priced like a print's filament, at the spool's price when it happened. Filament on spools shared with you counts for their owner.
+
+When you update to this version, Rollcall fills these in once for the prints and weight changes you already have, from the prices, rate and watts you have today, since the older values were never kept. It does that when the server starts (and after a backup is restored), and running it again changes nothing.
 
 ## 🔔 Notifications
 
@@ -718,7 +728,7 @@ Column names don't care about case, and you can leave out any column that isn't 
 
 ## 📊 Dashboard
 
-The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search takes several words in any order, such as `red petg` or `bambu red`, and finds the spools that have every word somewhere in their brand, material, color, product name, label code, lot number, notes or location (for your own spools, the locations it is inside count too). Filter by material, brand, color, finish, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
+The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search takes several words in any order, such as `red petg` or `bambu red`, and finds the spools that have every word somewhere in their brand, material, color, product name, label code, lot number, notes or location (for your own spools, the locations it is inside count too). Filter by material, brand, color, finish, location and [custom fields](#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The server does the searching, filtering and sorting, and the page shows the first 60 spools and loads more as you reach the end of the list (or when you select **Load more**), so a large inventory opens as fast as a small one; the count beside the filters is of every spool that matches, loaded or not. Your own spools always come first, then the ones each other person shares with you. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
 
 The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories, with each spool's status, how much is left in grams and percent and, where there's room, in metres; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
@@ -750,11 +760,38 @@ An error comes back with its HTTP status and `{"error": {"code": "...", "message
 
 Every response has an `X-Request-Id` header, and the server's log lines for that request carry the same id, so one failed request can be found in the log. Send your own `X-Request-Id` (up to 64 letters, digits, `-`, `_` or `.`), as a reverse proxy can, and Rollcall uses that one.
 
+### 📄 Long lists come in pages
+
+The lists that grow without end take `limit` and `cursor`. The answer is the same JSON array either way, so a script that ignores paging keeps working, and two response headers say what's left:
+
+- `X-Next-Cursor`: send it back as `cursor` (with the same filters and sort) for the rows after these. It's missing on the last page. Treat it as an opaque string.
+- `X-Total-Count`: how many rows match in all.
+
+```bash
+curl -si -H "Authorization: Bearer $TOKEN" "https://rollcall.example.com/api/prints?limit=100"
+# x-next-cursor: 323032362d...   ← pass as &cursor= for the next 100
+# x-total-count: 3120
+```
+
+Rows added or deleted between requests don't make the pages repeat a row or skip one. (A spool whose place in the order changes between requests, such as by its weight when you sort by what's left, can still show on two pages or on none.) A `cursor` that the list didn't give out is a `400`. Every list has a most it returns at once, and a larger `limit` is brought down to it:
+
+| List | Without `limit` | Most at once | Order |
+| --- | --- | --- | --- |
+| `GET /api/prints` | 50 | 500 | Newest first, by when it finished |
+| `GET /api/spools` | All, up to 5000 | 5000 | Yours first, then each sharer's; then as `sort` says |
+| `GET /api/models` | All, up to 5000 | 5000 | As `sort` says |
+| `GET /api/spools/{id}/humidity` | 200 | 1000 | Newest first |
+| `GET /api/spools/{id}/weight-events` | 50 | 500 | Newest first (no cursor) |
+| `GET /api/activity` | 50 | 200 | Newest first; pages with `before` |
+
+`GET /api/spools` and `GET /api/models` answer with everything when you leave `limit` out, as they always did, up to 5000 rows; past that, `X-Next-Cursor` says there is more. The CSV export is not capped.
+
 The main endpoints are:
 
 | Method and path | What it does |
 | --- | --- |
-| `GET /api/spools`, `POST /api/spools` | List or add spools |
+| `GET /api/spools`, `POST /api/spools` | List or add spools. The list takes the filters `q`, `material`, `material_family`, `brand_id`, `filament_id`, `location_id` (with the locations inside it), `status`, `color`, `low_stock`, `include_empty`, `favorite`, `finish` and `field.<field id>`; `sort` (`default`, `remaining`, `recent` or `color`), `hue` (a color family: `red`, `orange`, `yellow`, `green`, `blue`, `purple`, `pink`, `brown`, `black`, `grey` or `white`), `needs_drying=true` and `owner` (`mine` or `shared`); and `limit` and `cursor` for [pages](#-long-lists-come-in-pages) |
+| `GET /api/spools/summary` | Counts over every spool the same filters match, for showing beside a partly loaded list: `total`, `mine`, `shared`, `needs_drying` and `hues` (the color families that have a spool). `hue`, `needs_drying` and `owner` narrow `total` only |
 | `GET`, `POST /api/label-templates`; `PUT`, `DELETE /api/label-templates/{id}` | Your saved label designs: `{ "name", "design" }`, where `design` is the JSON the labels page writes |
 | `DELETE /api/spools/{id}/printer-tag` | Forget the Bambu Lab RFID tag linked to a spool. Spools have `printer_tag` with the tag, or null |
 | `GET /api/events` | Live updates as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events): a `change` event with `{"topic": "spools", "client": "..."}` after any change you can see, where `topic` is the first part of the changed path and `client` is the `X-Rollcall-Client` header the change was sent with. Topic `*` means some were missed |
@@ -765,7 +802,7 @@ The main endpoints are:
 | `POST /api/spools/{id}/weight` | Adjust the weight, log a print (listed under prints too), or record a weigh-in; a `correction` with `undoes` set to a print's event puts that print back. `allow_empty: false` refuses a change that would use the spool up, with `409` and `{"error": {"code": "would_empty", ...}, "remaining_g", "spool_id"}`; `true` says you mean it. Left out, it is taken as before and stops at 0 g. Taking more than 1.1 times the spool's full weight by hand (`print`, `quick_adjust` or `correction`) is `400` either way, and so is a weigh-in below 0 g |
 | `POST /api/spools/{id}/move` | Move a spool and deal with the spool in its way: `{ "location_id", "occupants": "leave" (the default), "swap" or "move", "occupants_to" }`. `swap` puts the spools that are there where this one came from, `move` puts them in `occupants_to` (null for no location). One transaction; returns `spool` and `moved_out` |
 | `POST /api/prints/by-hand` | Log a print of several filaments without a file: `{ "name", "filaments": [{ "spool_id", "grams" }], "allow_empty" }` (1 to 32 filaments, each spool once). All are taken or none; returns the print (201) |
-| `GET /api/spools/{id}/weight-events` | A spool's weight history |
+| `GET /api/spools/{id}/weight-events?limit=50` | A spool's weight history, newest first; `limit` up to 500 |
 | `GET /api/spools/{id}/duplicates`, `POST /api/spools/{id}/merge` | Your other sealed entries of the same filament and spool size; merge `{"spool_ids": [...]}` into this one |
 | `GET /api/filaments/hueforge.csv` | Your filaments with a color and a TD value, in HueForge's filament library layout (`Brand,Type,Color,Name,TD,Tags,Secondary_Type,Secondary_Color,Secondary_Strength,Owned,Uuid`). Two-color filaments are left out; `X-Skipped` says how many were |
 | `PUT /api/spools/{id}/favorite` | Star a spool or take its star off: `{ "favorite": true }`. `GET /api/spools?favorite=true` lists only starred spools |
@@ -775,7 +812,7 @@ The main endpoints are:
 | `PUT /api/filaments/{id}` | Change a filament's details (for every spool that uses it). Send `color_hexes` (up to eight) to set every color; without it, `color_hex` and `color_hex_secondary` set the first two. `finish`, `multi_color` and the colors after the second stay as they are when left out, and `null` clears them. A `material_code` that is new is added to the materials. When adding a spool (`POST /api/spools`), a `finish` or `multi_color` that is left out is worked out from the names |
 | `PUT /api/filaments/{id}/reorder`; `GET /api/reorder` | Keep at least `{ "reorder_below": n }` spools of a filament (`null` turns it off); the filaments with fewer left |
 | `GET`, `PUT /api/filaments/{id}/tuned`; `DELETE /api/tuned/{id}` | Tuned settings for a filament, per printer or for any printer |
-| `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings |
+| `GET`, `POST /api/spools/{id}/humidity`; `DELETE /api/humidity/{id}` | A spool's humidity readings, newest first: the newest 200 unless you send `limit` (up to 1000), and `cursor` for the [ones before](#-long-lists-come-in-pages) |
 | `GET /api/catalog?q=` | Search the community filament catalog. The answer has `enabled`, which is `false` (with no results) when the catalog is turned off |
 | `GET`, `PUT /api/admin/ai` | The AI step: `none`, `local` (with `url`, `model`, optional `api_key`) or `claude` (with `api_key`, `model`). Admins only; the key is never returned |
 | `POST /api/admin/ai/test` | Ask the chosen model to read a short sample |
@@ -806,7 +843,7 @@ The main endpoints are:
 | `GET`, `POST /api/equipment`; `GET`, `PUT`, `DELETE /api/equipment/{id}` | Equipment and accessories, with `nozzle_diameter_mm`, `plate_surface` and `installed` (on its printer now; false without a printer). Filters: `category`, `brand_id`, `printer` (an id or `none`), `q`, `include_retired` |
 | `GET /api/photos?spool_id=` (or `filament_id`, `equipment_id`); `POST /api/photos` | List photos, or upload one as `multipart/form-data` with an owner id, a `file`, and an optional `caption` |
 | `GET`, `PATCH`, `DELETE /api/photos/{id}`; `GET /api/photos/{id}/file` | A photo's details, its caption, deleting it, and the image itself |
-| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body. It waits to be printed (`awaiting_print: true`) unless you add `printed=true`. A body can be up to 256 MB (`413` beyond that). A print has `created_at` (when it was logged or sliced, which never changes), `finished_at` (when it finished or was marked printed; null while it waits) and `started_at` (when a connected printer started it, when that is known); lists are ordered by `finished_at`, or `created_at` without one |
+| `GET /api/prints?pending=true`; `POST /api/prints?name=<file name>` | Prints, or log one: send G-code (or just its comment lines) as the body. It waits to be printed (`awaiting_print: true`) unless you add `printed=true`. A body can be up to 256 MB (`413` beyond that). A print has `created_at` (when it was logged or sliced, which never changes), `finished_at` (when it finished or was marked printed; null while it waits) and `started_at` (when a connected printer started it, when that is known); lists are ordered by `finished_at`, or `created_at` without one, and come 50 at a time unless you send `limit` (up to 500), with `cursor` for the [ones before](#-long-lists-come-in-pages). Each filament of a print (`slots`) has what it was when it was taken, which stays when the spool is deleted or its price changes: `filament_id`, `used` (`brand_name`, `material_code`, `color_name`, `color_hex`), `cost` and `currency`; `spool` is the spool as it is now, or null once it's deleted. The print has `power_wh`, `power_cost` and `power_currency`, worked out when it was logged |
 | `POST /api/prints/{id}/printed` | A waiting slice was printed: take its filament now (`409` if it already was) |
 | `GET`, `PUT`, `DELETE /api/prints/{id}`; `PUT /api/prints/{id}/slots/{slot}`; `POST /api/prints/{id}/slots/{slot}/undo` | A print; delete it and put its filament back; take a filament from a spool (`spool_id`, `remember`, `grams` for one that has none yet, and `allow_empty` as for a spool's weight) or skip it (`skip: true`); `grams` alone only sets them; undo one. `PUT` sets `{ "project_id", "outcome", "duration_s" }`, where `outcome` is `success` or `failed` and `duration_s` (seconds; left out, it stays) how long it ran. Prints have `duration_s`, `power_cost` and `power_currency` |
 | `POST /api/prints/{id}/again` | Log a print once more, from the same spools |
@@ -817,7 +854,7 @@ The main endpoints are:
 | `GET`, `POST /api/notifications/channels`; `PUT`, `DELETE /api/notifications/channels/{id}`; `POST .../{id}/test` | Where your notifications go. The token is never sent back; `token_set` says there is one. `events` lists what it's told besides `on_low_stock`, `on_print_pending` and `on_drying_due`: any of `print_finished`, `print_failed`, `printer_offline`, `printer_error`, `humidity_high`, `spool_emptied`, `drying_finished`, `backup_failed`, `backup_ok`, `update_available`. Left out, a new channel gets the defaults and a saved one keeps its own. A webhook with `"target": "hmac"` signs its body |
 | `GET`, `POST /api/mqtt-inputs`; `DELETE /api/mqtt-inputs/{id}` | The MQTT topics your sensors are read from: `{ "topic", "kind": "humidity" or "scale", "spool", "location_id" }`. The list comes as `{ "broker", "inputs" }`, where `broker` says whether the server has one |
 | `GET`, `PUT /api/admin/integrations` | The mail server and MQTT broker (admins), with `mqtt_tls` (`off`, `on` or `insecure`) and `mqtt_ca` (PEM; empty removes it). `secrets_encrypted` and `secrets_unreadable` say how saved secrets are kept |
-| `GET /api/stats/usage?months=12&tz=-300` | What your prints used over the last 1 to 120 months: totals, by month, material, brand, printer and project. `tz` is how many minutes your clock is ahead of UTC (`-300` for New York in winter, `60` for Berlin), from `-840` to `840`; months are that clock's months, and UTC months without it |
+| `GET /api/stats/usage?months=12&tz=-300` | What your prints used over the last 1 to 120 months: totals, by month, material, brand, printer and project. `tz` is how many minutes your clock is ahead of UTC (`-300` for New York in winter, `60` for Berlin), from `-840` to `840`; months are that clock's months, and UTC months without it. Costs are the ones kept with each print. `other_grams` and `other_costs`, on the totals, each month, and each material and brand, are filament that left spools without a logged print (weigh-ins, quick deducts, new remaining weights, scale readings): per spool and month, what those removed less what they put back and never below zero. They are not part of `grams` and `costs` |
 | `GET`, `POST /api/projects`; `GET`, `PUT`, `DELETE /api/projects/{id}` | Your projects: `{ "name", "notes", "archived" }`, with their print count, grams, costs, `hours` and `power_cost`. `GET /api/prints?project_id=` lists a project's prints |
 | `GET`, `PUT /api/projects/{id}/filaments` | What a project plans to use: `PUT` replaces it with `[{ "filament_id", "grams" }]`; each comes back with `used_g`, `in_stock_g` and `short_g` |
 | `GET /api/health` | Health check: `{"status":"ok"}`, or `503` with `{"status":"unavailable", "error": …}` when the database doesn't answer within 2 seconds. No sign-in needed |

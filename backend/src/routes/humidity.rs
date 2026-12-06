@@ -7,8 +7,9 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
+    response::Response,
     routing::{delete, get},
 };
 use uuid::Uuid;
@@ -19,12 +20,23 @@ pub fn routes() -> Router<AppState> {
         .route("/humidity/{id}", delete(remove))
 }
 
+#[derive(serde::Deserialize)]
+struct ListQuery {
+    /// How many to return: 200 unless given, at most 1000.
+    limit: Option<i64>,
+    /// The `X-Next-Cursor` of the page before.
+    cursor: Option<String>,
+}
+
+/// `GET /api/spools/{id}/humidity`: newest first, a page at a time.
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     Path(id): Path<Uuid>,
-) -> AppResult<Json<Vec<HumidityReading>>> {
-    Ok(Json(humidity::list(&s.pool, me.id, id).await?))
+    Query(page): Query<ListQuery>,
+) -> AppResult<Response> {
+    let page = humidity::list(&s.pool, me.id, id, page.limit, page.cursor.as_deref()).await?;
+    Ok(super::paged::paged(page))
 }
 
 async fn add(

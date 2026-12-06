@@ -34,6 +34,7 @@ mod labels;
 mod library;
 mod lookups;
 mod notifications;
+mod paged;
 mod photos;
 mod prints;
 mod projects;
@@ -369,7 +370,8 @@ pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
         Some(origin) => CorsLayer::new()
             .allow_origin(origin)
             .allow_methods(AnyOrigin)
-            .allow_headers(AnyOrigin),
+            .allow_headers(AnyOrigin)
+            .expose_headers([paged::NEXT_CURSOR, paged::TOTAL_COUNT]),
         None => CorsLayer::new(),
     };
 

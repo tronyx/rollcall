@@ -78,9 +78,13 @@ export function spoolChoices(slot: PrintSlot, spools: Spool[]): Spool[] {
 		(nameMatch(slot.profile_name, s) ? -60 : 0) +
 		(s.status === 'sealed' ? 5 : 0) +
 		colorDistance(slot.color_hex, s.color_hex) / 10;
+	// Each spool is scored once, not at every comparison: with thousands of
+	// spools the sort would otherwise score them tens of thousands of times.
 	return spools
 		.filter((s) => IN_USE.has(s.status) && s.access !== 'view')
-		.sort((a, b) => score(a) - score(b));
+		.map((s) => ({ s, rank: score(s) }))
+		.sort((a, b) => a.rank - b.rank)
+		.map((x) => x.s);
 }
 
 /** Spools in name order: brand, product or material, color, then label (A2 before A10). */
@@ -156,17 +160,19 @@ export function spoolsToLogFrom<
 }
 
 /**
- * What a print's logged filament cost, from its spools' prices. Null when
- * no logged spool has a price, or the prices are in different currencies.
+ * What a print's logged filament cost: what each slot's grams cost when
+ * they were taken, which stays as it was when the spool's price changes or
+ * the spool is deleted. Null when no logged slot has a cost, or the costs
+ * are in different currencies.
  */
 export function printCost(p: Print): { amount: number; currency: string; partial: boolean } | null {
-	const logged = p.slots.filter((s) => s.status === 'logged' && s.spool);
-	const priced = logged.filter((s) => s.spool?.cost != null);
+	const priced = p.slots.filter((s) => s.status === 'logged' && s.cost != null && s.currency);
 	if (!priced.length) return null;
-	const currency = priced[0].spool!.currency;
-	if (priced.some((s) => s.spool!.currency !== currency)) return null;
+	const currency = priced[0].currency!;
+	if (priced.some((s) => s.currency !== currency)) return null;
 	return {
-		amount: priced.reduce((sum, s) => sum + (s.spool!.cost ?? 0), 0),
+		// Summed whole and rounded once, so the parts' fractions of a cent count.
+		amount: Math.round(priced.reduce((sum, s) => sum + (s.cost ?? 0), 0) * 100) / 100,
 		currency,
 		partial: priced.length < p.slots.filter((s) => s.status !== 'skipped').length
 	};
