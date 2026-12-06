@@ -8,6 +8,7 @@ use super::{Live, Tray, ftps::Ftps, mqtt, threemf, tls};
 use crate::{
     gcode::SlicedPrint,
     models::{AmsUnit, Fault},
+    net::Reach,
 };
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -719,8 +720,9 @@ pub struct Target {
     pub access_code: String,
     pub mqtt_port: u16,
     pub ftps_port: u16,
-    /// Refuse local network addresses (see `net::tcp_connect`).
-    pub public_only: bool,
+    /// How far the printer's owner may connect: both the MQTT and the
+    /// FTPS connections check where they go (see `Reach::tcp_connect`).
+    pub reach: Reach,
 }
 
 /// How many print files are downloaded and read at once, over every
@@ -764,15 +766,7 @@ async fn fetch_print_now(
     gcode_file: Option<&str>,
 ) -> std::io::Result<Option<SlicedPrint>> {
     let plate = gcode_file.and_then(threemf::plate_from);
-    let mut ftp = Ftps::login(
-        config,
-        &t.host,
-        t.ftps_port,
-        USER,
-        &t.access_code,
-        t.public_only,
-    )
-    .await?;
+    let mut ftp = Ftps::login(config, &t.host, t.ftps_port, USER, &t.access_code, t.reach).await?;
     let mut found = None;
     for path in file_candidates(name, gcode_file) {
         if let Some(bytes) = ftp.get(&path).await? {
@@ -897,7 +891,7 @@ impl Session {
     pub async fn open(config: Arc<rustls::ClientConfig>, t: &Target) -> std::io::Result<Self> {
         let stream = tokio::time::timeout(
             Duration::from_secs(15),
-            tls::connect(&config, &t.host, t.mqtt_port, t.public_only),
+            tls::connect(&config, &t.host, t.mqtt_port, t.reach),
         )
         .await
         .map_err(|_| {

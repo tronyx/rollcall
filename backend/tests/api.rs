@@ -9084,7 +9084,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -9168,7 +9168,7 @@ async fn prints_from_a_bambu_printer() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -9405,7 +9405,7 @@ async fn bambu_rfid_tags_pick_the_spool() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -12653,7 +12653,7 @@ async fn finds_a_bambu_print_file_under_another_name() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        public_only: false,
+        reach: rollcall::net::Reach::Anywhere,
     };
     let config = rollcall::connect::tls::printer_config();
     let grams = |p: Option<rollcall::gcode::SlicedPrint>| {
@@ -12714,7 +12714,7 @@ async fn finds_a_bambu_print_file_in_internal_storage() {
         access_code: "12345678".into(),
         mqtt_port: sim.mqtt_port,
         ftps_port: sim.ftps_port,
-        public_only: false,
+        reach: rollcall::net::Reach::Anywhere,
     };
     let print = fetch_print(
         rollcall::connect::tls::printer_config(),
@@ -17251,7 +17251,7 @@ async fn bambu_ams_estimates_grams_and_notes_humidity() {
             access_code: "12345678".into(),
             mqtt_port: sim.mqtt_port,
             ftps_port: sim.ftps_port,
-            public_only: false,
+            reach: rollcall::net::Reach::Anywhere,
         },
         live.clone(),
     ));
@@ -18636,4 +18636,46 @@ async fn hueforge_leaves_out_filaments_of_several_colors() {
     let lines: Vec<&str> = csv.lines().collect();
     assert_eq!(lines.len(), 2, "{csv}");
     assert!(lines[1].contains(",#C8102E,Red,1.2,"), "{csv}");
+}
+
+/// A Bambu Lab printer's connections keep to how far its owner may
+/// connect, like the other kinds' do: someone who isn't an admin never
+/// gets to the machine Rollcall runs on, for the printer's state (MQTT) or
+/// its print files (FTPS), while an admin does.
+#[tokio::test]
+async fn bambu_connections_keep_to_the_owners_reach() {
+    use rollcall::connect::bambu::{Session, Target, fetch_print};
+    use rollcall::net::{LOCAL_OFF, Reach, THIS_MACHINE_OFF};
+    let sim = sim_bambu::start("01S00F", "12345678", Default::default()).await;
+    let target = |host: &str, reach: Reach| Target {
+        host: host.into(),
+        serial: "01S00F".into(),
+        access_code: "12345678".into(),
+        mqtt_port: sim.mqtt_port,
+        ftps_port: sim.ftps_port,
+        reach,
+    };
+    let config = rollcall::connect::tls::printer_config();
+
+    for (reach, why) in [
+        (Reach::Network, THIS_MACHINE_OFF),
+        (Reach::Public, LOCAL_OFF),
+    ] {
+        for host in ["127.0.0.1", "localhost"] {
+            let t = target(host, reach);
+            let e = match Session::open(config.clone(), &t).await {
+                Ok(_) => panic!("{reach:?} reached {host} over MQTT"),
+                Err(e) => e,
+            };
+            assert!(e.to_string().contains(why), "{reach:?} {host}: {e}");
+            let e = fetch_print(config.clone(), &t, "Benchy", None)
+                .await
+                .unwrap_err();
+            assert!(e.to_string().contains(why), "{reach:?} {host}: {e}");
+        }
+    }
+    // An admin's printer may be anywhere, this machine included.
+    let admin = target("127.0.0.1", Reach::Anywhere);
+    assert!(Session::open(config.clone(), &admin).await.is_ok());
+    assert!(fetch_print(config, &admin, "Benchy", None).await.is_ok());
 }

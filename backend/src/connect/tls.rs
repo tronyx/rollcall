@@ -3,6 +3,7 @@
 //! address, so Rollcall encrypts the connection without checking who signed
 //! it. The access code is what keeps others out.
 
+use crate::net::Reach;
 use rustls::{
     ClientConfig, DigitallySignedStruct, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -66,15 +67,15 @@ pub fn printer_config() -> Arc<ClientConfig> {
     Arc::new(config)
 }
 
-/// Connects to `host:port` and starts TLS. `public_only` refuses local
-/// network addresses (see `net::tcp_connect`).
+/// Connects to `host:port` and starts TLS, within `reach` (see
+/// `Reach::tcp_connect`).
 pub async fn connect(
     config: &Arc<ClientConfig>,
     host: &str,
     port: u16,
-    public_only: bool,
+    reach: Reach,
 ) -> io::Result<TlsStream<TcpStream>> {
-    let tcp = crate::net::tcp_connect(host, port, public_only).await?;
+    let tcp = reach.tcp_connect(host, port).await?;
     tcp.set_nodelay(true)?;
     wrap(config, host, tcp).await
 }
