@@ -21,7 +21,7 @@
 			onclick={() => (whose = o.v)}
 			class="rounded-lg px-3 py-1 text-xs font-medium whitespace-nowrap ring-1 ring-slate-300 dark:ring-slate-700 {whose ===
 			o.v
-				? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+				? 'toggle-on'
 				: 'text-slate-700 dark:text-slate-200'}"
 		>
 			{o.label}

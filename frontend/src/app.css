@@ -577,6 +577,19 @@ textarea {
 	}
 }
 
+/* The picked one in a row of toggles (Cards or List, whose spools, Select):
+   dark on light pages; on dark pages a lighter grey than the page with white
+   text, not white itself, so it reads as picked without outshining the
+   accent button beside it. */
+@utility toggle-on {
+	background-color: var(--color-slate-900);
+	color: #fff;
+	&:where(.dark, .dark *) {
+		background-color: var(--color-slate-600);
+		color: #fff;
+	}
+}
+
 /* Workshop mode (Settings › Appearance, `data-contrast="high"` on <html>): for
    the phone or tablet at the printer, in bright light, with dusty hands or
    gloves. Everything a size larger, controls tall enough to hit, text and

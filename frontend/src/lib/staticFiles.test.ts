@@ -60,11 +60,16 @@ describe('the web app manifest', () => {
 		expect(sizes('maskable')).toContain('512x512');
 	});
 
-	it('has shortcuts to pages that exist', () => {
+	it('has shortcuts to pages that exist, and no more than a launcher shows', () => {
 		expect(manifest.shortcuts.length).toBeGreaterThan(0);
+		// Android shows at most four.
+		expect(manifest.shortcuts.length).toBeLessThanOrEqual(4);
 		for (const s of manifest.shortcuts) {
-			const route = s.url.replace(/^\.\//, '');
-			expect(existsSync(at(`../routes/${route}/+page.svelte`)), s.url).toBe(true);
+			const [route, query] = s.url.replace(/^\.\//, '').split('?');
+			const file = route ? `../routes/${route}/+page.svelte` : '../routes/+page.svelte';
+			expect(existsSync(at(file)), s.url).toBe(true);
+			// What a shortcut asks the page to open is something the page knows.
+			if (query) expect(readFileSync(at(file), 'utf8'), s.url).toContain(`'${query}'`);
 		}
 	});
 });

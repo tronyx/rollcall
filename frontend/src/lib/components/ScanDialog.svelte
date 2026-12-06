@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, ApiError, BASE_PATH } from '#lib/api/client.ts';
+	import { canWrite } from '#lib/state/session.svelte.ts';
 	import type { Filament, ScanResult } from '#lib/api/types.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
@@ -42,7 +43,8 @@
 				return goto(resolve('/spools/[id]', { id: r.spool_id }));
 			}
 			result = r;
-			if (!r.filament && !filaments.length) {
+			// The filaments are only for linking the code to one.
+			if (!r.filament && !filaments.length && canWrite()) {
 				filaments = (await api.filaments()).sort((a, b) => name(a).localeCompare(name(b)));
 			}
 		} catch (e) {
@@ -104,6 +106,7 @@
 					<p class="min-w-0 flex-1 font-medium">{name(f)}</p>
 					<button
 						type="button"
+						data-write
 						class="text-sm text-slate-500 hover:text-red-600 disabled:opacity-50 dark:text-slate-400"
 						disabled={busy}
 						onclick={unlink}
@@ -132,9 +135,19 @@
 					</ul>
 				{:else}
 					<p class="text-sm text-slate-600 dark:text-slate-300">
-						You have none of it left. Add the new spool with <strong>+ Add spool</strong>.
+						{#if canWrite()}
+							You have none of it left. Add the new spool with <strong>+ Add spool</strong>.
+						{:else}
+							None of it is left.
+						{/if}
 					</p>
 				{/if}
+			{:else if !canWrite()}
+				<!-- Linking a code to a filament is a change, so a view-only account isn't offered it. -->
+				<p class="text-sm text-slate-600 dark:text-slate-300">
+					Rollcall doesn't know this code yet. Someone who can make changes can link it to a
+					filament.
+				</p>
 			{:else}
 				<p class="text-sm text-slate-600 dark:text-slate-300">
 					Rollcall doesn't know this code yet. Pick the filament it's on, and the next scan of it

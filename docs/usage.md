@@ -75,7 +75,7 @@ Installing needs Rollcall over HTTPS (or `localhost`), as the camera and NFC do;
 - **iPhone and iPad**: open Rollcall in Safari, tap **Share**, then **Add to Home Screen**. Other browsers on iOS 16.4 or newer have it in their Share menu too.
 - **Computer (Chrome, Edge)**: **Settings › Appearance › Install Rollcall**, or the install icon at the end of the address bar. In Safari on a Mac: **File › Add to Dock**.
 
-**Settings › Appearance** says which of these applies to the browser you're using, and tells you when Rollcall is already installed. Pressing and holding the app's icon on Android offers **Prints** and **Printers** as shortcuts.
+**Settings › Appearance** says which of these applies to the browser you're using, and tells you when Rollcall is already installed. Pressing and holding the app's icon on Android offers shortcuts: **Add a spool**, **Scan a label** (the camera scanner), **Prints** and **Printers**. The first two are also plain addresses you can bookmark: `/?add` opens the dashboard with the add-spool dialog, and `/?scan` with the scanner.
 
 After you update the server, an open Rollcall page or app shows **Rollcall has been updated** with a **Reload** button. Nothing reloads by itself, so a form you're filling in is safe; a page opened after the update is already the new version. To remove the app, uninstall it like any other; your data stays on the server.
 

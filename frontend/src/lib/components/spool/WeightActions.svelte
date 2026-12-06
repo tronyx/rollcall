@@ -250,7 +250,7 @@
 		<button
 			type="button"
 			class={spool.remaining_weight_g <= 0
-				? 'rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white transition active:scale-95 dark:bg-slate-100 dark:text-slate-900'
+				? 'rounded-lg px-3 py-2 text-sm font-semibold transition active:scale-95 btn-strong'
 				: 'btn-press'}
 			onclick={() => (refillOpen = true)}
 		>

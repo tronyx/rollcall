@@ -269,7 +269,7 @@
 					aria-pressed={p.outcome === 'failed'}
 					class="rounded-lg px-3 py-1.5 font-medium ring-1 disabled:opacity-50 {p.outcome ===
 					'failed'
-						? 'bg-slate-700 text-white ring-slate-700 dark:bg-slate-200 dark:text-slate-900'
+						? 'bg-slate-700 text-white ring-slate-700 dark:bg-slate-600 dark:text-white dark:ring-slate-600'
 						: 'text-slate-700 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
 					disabled={view.busy === p.id}
 					title="A failed print still used its filament; Stats shows how much went to waste."

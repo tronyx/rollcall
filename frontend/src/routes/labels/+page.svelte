@@ -254,8 +254,10 @@
 					{/each}
 				</select>
 				{#if !designing}
+					<!-- A design is made to be saved, which a view-only account can't. -->
 					<button
 						type="button"
+						data-write
 						onclick={startDesign}
 						class="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
 					>
@@ -316,7 +318,7 @@
 						class="field w-full"
 					/>
 				</div>
-				<div class="flex flex-wrap gap-2">
+				<div class="flex flex-wrap gap-2" data-write-all>
 					<button
 						type="button"
 						disabled={designBusy || !draftName.trim()}

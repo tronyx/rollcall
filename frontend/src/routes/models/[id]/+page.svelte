@@ -17,6 +17,7 @@
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import { onLiveChange } from '#lib/state/live.ts';
+	import { canWrite } from '#lib/state/session.svelte.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import { costs, dateTime, dayOf, duration, grams, money, printedAt } from '#lib/util/format.ts';
 	import {
@@ -149,6 +150,8 @@
 	let drawing = false;
 	async function autoPicture() {
 		const m = model;
+		// Saving the picture is a change: a view-only account goes without.
+		if (!canWrite()) return;
 		if (!m || m.thumbnail_url || drawing || typeof WebGLRenderingContext === 'undefined') return;
 		const f = previewFile(m.files);
 		if (!f || f.size_bytes > 50 * 1024 * 1024) return;
@@ -340,6 +343,7 @@
 			</a>
 			<button
 				type="button"
+				data-write
 				class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
 				onclick={startEdit}
 			>
@@ -352,7 +356,7 @@
 		<div class="space-y-4">
 			{#if shown}
 				{#key shown.id}
-					<ModelViewer file={shown} onpicture={savePicture} />
+					<ModelViewer file={shown} onpicture={canWrite() ? savePicture : undefined} />
 				{/key}
 			{:else}
 				<div
@@ -372,6 +376,7 @@
 					<h2 id="files-title" class="font-semibold">Files</h2>
 					<button
 						type="button"
+						data-write
 						class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
 						disabled={adding}
 						onclick={() => filesInput?.click()}
@@ -407,7 +412,9 @@
 									{/each}
 								{/if}
 								{#if canPreview(f.format)}
-									<p class="mt-1 flex flex-wrap gap-x-3 text-xs">
+									<!-- The slicer fetches the file through a link made for it,
+									     and making one is a change on the server. -->
+									<p class="mt-1 flex flex-wrap gap-x-3 text-xs" data-write>
 										{#each SLICERS as sl (sl.scheme)}
 											<button
 												type="button"
@@ -444,6 +451,7 @@
 									<a href={serverUrl(`${f.url}?download=true`)} class={link} download>Download</a>
 									<button
 										type="button"
+										data-write
 										class="font-medium text-red-700 hover:underline dark:text-red-300"
 										onclick={() => (confirmFile = f.id)}
 									>
@@ -761,7 +769,7 @@
 				{:else}
 					<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">No picture yet.</p>
 				{/if}
-				<div class="flex flex-wrap gap-2">
+				<div class="flex flex-wrap gap-2" data-write>
 					<button
 						type="button"
 						class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
@@ -786,12 +794,12 @@
 					class="hidden"
 					onchange={(e) => uploadPicture(e.currentTarget.files?.[0])}
 				/>
-				<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+				<p class="mt-2 text-xs text-slate-500 dark:text-slate-400" data-write>
 					Or turn the 3D view the way you like and press Use as picture.
 				</p>
 			</section>
 
-			<section class="card text-sm">
+			<section class="card text-sm" data-write>
 				{#if confirmDelete}
 					<ConfirmInline
 						message={model.library_path

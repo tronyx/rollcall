@@ -78,7 +78,12 @@
 		if (list.summary && sharedCount === 0 && whose !== '') whose = '';
 	});
 	const narrowed = $derived(filtering(filter) || !!hue || dryOnly || whose !== '');
-	let addOpen = $state(false);
+	// A link can ask for something to be open when the page shows, as the
+	// installed app's shortcuts do: `/?add` for the add-spool dialog, `/?scan`
+	// for the camera scanner. The address is tidied up once the list loads.
+	const wanted = page.url.searchParams;
+	let addOpen = $state(wanted.has('add') && canWrite());
+	const scanAtOnce = wanted.has('scan');
 	let orderOpen = $state(false);
 	let pendingPrints = $state(0);
 	let reorders = $state<Reorder[]>([]);
@@ -246,6 +251,7 @@
 	<h1 class="text-xl font-bold tracking-tight">{heading}</h1>
 	<div class="flex items-center gap-2">
 		<CameraScanButton
+			autostart={scanAtOnce}
 			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		/>
 		<NfcScanButton
@@ -309,7 +315,7 @@
 						onclick={toggleSelecting}
 						aria-pressed={selecting}
 						class="rounded-lg px-3 py-1 text-xs font-medium ring-1 ring-slate-300 dark:ring-slate-700 {selecting
-							? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+							? 'toggle-on'
 							: 'text-slate-700 dark:text-slate-200'}"
 					>
 						{selecting ? 'Done selecting' : 'Select'}

@@ -86,13 +86,23 @@
 
 	async function loadConnections() {
 		try {
-			const [c, sp] = await Promise.all([api.printerConnections(), api.spools()]);
-			connections = c;
-			spools = sp;
+			connections = await api.printerConnections();
 		} catch {
 			// The page works without them.
 		}
 	}
+
+	// The spools are for picking what is in a printer's slots, so they are
+	// read when a printer is picked, not for every visit to the page.
+	let spoolsAsked = false;
+	$effect(() => {
+		if (!selectedPrinter || spoolsAsked) return;
+		spoolsAsked = true;
+		api
+			.spools()
+			.then((sp) => (spools = sp))
+			.catch(() => (spoolsAsked = false));
+	});
 
 	// What connected printers are doing changes by itself: check now and then.
 	onMount(() => {
