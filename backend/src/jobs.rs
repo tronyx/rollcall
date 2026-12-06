@@ -171,7 +171,6 @@ where
     let (pool, events) = (pool.clone(), events.clone());
     tokio::spawn(async move {
         run(&pool, &events, id, &live, work).await;
-        running().remove(&id);
         let mut topics = vec!["jobs"];
         topics.extend(touches);
         announce(&pool, &events, owner, &topics).await;
@@ -236,6 +235,10 @@ where
             )
         }
     };
+    // The work is over, so the next of its kind may start. Before the end
+    // is written down, not after: whoever reads that it ended can start
+    // another straight away.
+    running().remove(&id);
     if let Err(e) = repo::finish(pool, id, state, result.as_ref(), error.as_deref()).await {
         tracing::error!(
             kind = live.kind,
