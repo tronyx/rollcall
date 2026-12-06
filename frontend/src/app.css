@@ -139,6 +139,48 @@ textarea {
 	@apply rounded-lg px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-slate-700 ring-1 ring-slate-400 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800;
 }
 
+/* The shared looks of the things every page has, so a page says `field` or
+   `btn-primary` and not thirty classes. Each is one rule here, and a plain
+   utility after it on the element still wins (`field px-2 py-1.5`,
+   `btn-primary shadow-sm`). Lines use the line tokens, so dark pages and
+   workshop mode get the right ones without the class-keyed rules below. */
+
+/* A text field, select or textarea. Says nothing about its width. */
+@utility field {
+	@apply rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-line-strong focus:ring-2 focus:ring-orange-500 dark:bg-raised;
+}
+
+/* The small label over a field. */
+@utility field-label {
+	@apply block text-xs font-medium text-slate-600 dark:text-slate-300;
+}
+
+/* A card on the page: a section of a page, a tile, a panel. */
+@utility card {
+	@apply rounded-2xl bg-card p-4 shadow-sm ring-1 ring-line;
+}
+
+/* The one accent button of a form or page: Save, Add, Sign in. */
+@utility btn-primary {
+	@apply rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50;
+}
+
+/* Every other button: an outline that fills when pointed at. */
+@utility btn-outline {
+	@apply rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-800;
+}
+
+/* An outline button that is pressed often, such as −10 g on a spool: a
+   little taller, and it gives under the thumb. */
+@utility btn-press {
+	@apply rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-line-strong transition hover:bg-slate-50 disabled:opacity-40 active:scale-95 dark:hover:bg-slate-800;
+}
+
+/* A text button in the accent color, such as Edit or "+ Add photos". */
+@utility link-action {
+	@apply text-sm font-semibold text-orange-700 dark:text-orange-400;
+}
+
 /* A view-only account (the layout sets `data-view-only` on the page): what
    changes things isn't offered. Give a control, or a block of them, the
    `data-write` attribute and it is hidden for that account; every "+ Add"
@@ -394,7 +436,7 @@ textarea {
 /* Primary buttons on dark pages: the 700 step is too close to the card in most
    themes, so each theme says how much of its accent the fill keeps. The result
    is 3:1 or better against the card with white text still at 4.5:1 or better. */
-.dark[data-theme] .bg-orange-700 {
+.dark[data-theme] :is(.bg-orange-700, .btn-primary) {
 	--color-orange-700: color-mix(in oklab, var(--accent) var(--dark-fill), black);
 	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
 }
@@ -535,6 +577,19 @@ textarea {
 	}
 }
 
+/* The picked one in a row of toggles (Cards or List, whose spools, Select):
+   dark on light pages; on dark pages a lighter grey than the page with white
+   text, not white itself, so it reads as picked without outshining the
+   accent button beside it. */
+@utility toggle-on {
+	background-color: var(--color-slate-900);
+	color: #fff;
+	&:where(.dark, .dark *) {
+		background-color: var(--color-slate-600);
+		color: #fff;
+	}
+}
+
 /* Workshop mode (Settings › Appearance, `data-contrast="high"` on <html>): for
    the phone or tablet at the printer, in bright light, with dusty hands or
    gloves. Everything a size larger, controls tall enough to hit, text and
@@ -571,7 +626,7 @@ html[data-contrast='high'] {
 		height: 1.375rem;
 	}
 	/* The small print, such as a field's label or what's left on a spool. */
-	& .text-xs {
+	& :is(.text-xs, .field-label) {
 		font-size: 0.8125rem;
 	}
 	/* A link looks like one without pointing at it. */

@@ -95,10 +95,6 @@
 		if (created) onCreated(created);
 		created = null;
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 <Modal bind:open title={created ? 'Added' : refill ? 'Refill' : 'Buy again'} onclose={closed}>
@@ -133,7 +129,7 @@
 		{:else}
 			<form onsubmit={save} class="grid grid-cols-2 gap-3">
 				<label>
-					<span class={label}>How many</span>
+					<span class="field-label">How many</span>
 					<input
 						type="number"
 						inputmode="numeric"
@@ -142,12 +138,12 @@
 						step="1"
 						required
 						bind:value={count}
-						class={input}
+						class="field mt-1 w-full"
 						use:autofocus
 					/>
 				</label>
 				<label>
-					<span class={label}>Filament on each (g)</span>
+					<span class="field-label">Filament on each (g)</span>
 					<input
 						type="number"
 						inputmode="decimal"
@@ -155,27 +151,27 @@
 						step="1"
 						required
 						bind:value={weight}
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 				<label>
-					<span class={label}>Price{n > 1 ? `, all ${n}` : ''} ({spool.currency})</span>
+					<span class="field-label">Price{n > 1 ? `, all ${n}` : ''} ({spool.currency})</span>
 					<input
 						type="number"
 						inputmode="decimal"
 						min="0"
 						step="0.01"
 						bind:value={price}
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 				<label>
-					<span class={label}>Bought on</span>
-					<input type="date" bind:value={date} class={input} />
+					<span class="field-label">Bought on</span>
+					<input type="date" bind:value={date} class="field mt-1 w-full" />
 				</label>
 				<label class="col-span-2">
-					<span class={label}>Lot number (optional)</span>
-					<input type="text" bind:value={lot} class={input} autocomplete="off" />
+					<span class="field-label">Lot number (optional)</span>
+					<input type="text" bind:value={lot} class="field mt-1 w-full" autocomplete="off" />
 				</label>
 				<p class="col-span-2 text-xs text-slate-600 dark:text-slate-300">
 					{n > 1 ? `Adds ${n} sealed spools as one entry` : 'Adds one sealed spool'} of this filament{spool.vendor
@@ -203,11 +199,7 @@
 					>
 						Cancel
 					</button>
-					<button
-						type="submit"
-						disabled={saving}
-						class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
-					>
+					<button type="submit" disabled={saving} class="btn-primary">
 						{saving ? 'Adding…' : n > 1 ? `Add ${n} spools` : 'Add spool'}
 					</button>
 				</div>

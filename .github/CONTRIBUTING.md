@@ -88,13 +88,13 @@ Found a security vulnerability? Please don't open an issue: see the [security po
 ## 📏 Code style
 
 - **Formatting is automatic.** `cargo fmt` for Rust and Prettier (`npm run format`) for the frontend. CI checks both.
-- **No warnings.** Clippy runs with `-D warnings` and `svelte-check` with `--fail-on-warnings`. Fix the code rather than silencing a lint.
+- **No warnings.** Clippy runs with `-D warnings`, `svelte-check` with `--fail-on-warnings`, and ESLint is part of `npm run lint`. Fix the code rather than silencing a lint.
 - **SQL lives in `backend/src/repo/`**, written once for all three databases with `db::q(...).bind(...)`. Values are always bound, never pasted into the SQL. Routes stay thin.
 - **Schema changes are new migrations.** Never edit a migration that has been released; add a new file in `backend/migrations/`.
 - **The parser never fails because data is missing.** A new extractor fills only the fields it is sure of, and gets a saved fixture page and a test in `backend/tests/fixtures/`.
 - **Mobile first.** The interface is used next to a printer, on a phone. Check new screens at phone width, with large enough tap targets, and in dark mode.
 - **Colors come from the theme.** Use Tailwind's `orange-*` for the accent and `slate-*` for greys, which every theme redefines, and the names in `frontend/src/app.css` for surfaces and lines (`bg-page`, `bg-card`, `bg-raised`, `ring-line`, `ring-line-strong`, `border-line-soft`), which are right in light and dark without a `dark:` pair. Status colors (green, amber, red) stay as they are in every theme. Look at a new screen in dark mode, in one other theme and with **Workshop mode** on.
 - **Doc comments, briefly.** Say what something does and, where it isn't obvious, why.
-- **Add or update tests** for any change in behavior: unit tests next to the code, API tests in `backend/tests/api.rs`, frontend helpers with Vitest.
+- **Add or update tests** for any change in behavior: unit tests next to the code, API tests in `backend/tests/api.rs`, frontend helpers and components with Vitest (see [How it is tested](../docs/testing.md)).
 - **Update the docs** if you add a setting or change what Rollcall does. The details are in `docs/`; the README only has what a newcomer needs. The wiki is a copy of `docs/`, synced from `main` (from `develop` until the first release), so don't edit it: changes there are overwritten.
 - **Add a line to the changelog** under **Unreleased** in `CHANGELOG.md`, saying what changes for someone using Rollcall.

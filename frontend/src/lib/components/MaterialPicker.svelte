@@ -5,7 +5,7 @@
 	let {
 		value = $bindable(),
 		materials,
-		input,
+		input = 'field mt-1 w-full',
 		ring = '',
 		names = false,
 		disabled = false
@@ -14,7 +14,7 @@
 		value: string;
 		materials: Material[];
 		/** Classes for the select and the text field. */
-		input: string;
+		input?: string;
 		/** Extra classes that mark the field, such as "check this". */
 		ring?: string;
 		/** List materials by display name instead of code. */
@@ -74,7 +74,7 @@
 		/>
 		<button
 			type="button"
-			class="mt-1 shrink-0 rounded px-1 py-2 text-sm font-semibold text-orange-700 dark:text-orange-400"
+			class="mt-1 shrink-0 rounded px-1 py-2 link-action"
 			onclick={backToList}
 			{disabled}
 		>

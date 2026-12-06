@@ -103,14 +103,6 @@
 				!!key.trim() ||
 				removeKey)
 	);
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const button =
-		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 <h2 class="font-semibold">AI</h2>
@@ -152,18 +144,18 @@
 		{#if provider === 'local'}
 			<div class="grid gap-3 sm:grid-cols-2">
 				<label>
-					<span class={label}>Server address</span>
+					<span class="field-label">Server address</span>
 					<input
 						bind:value={url}
 						required
 						inputmode="url"
 						placeholder="http://ollama:11434"
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 				<label>
-					<span class={label}>Model</span>
-					<input bind:value={model} required placeholder="qwen2.5:7b" class={input} />
+					<span class="field-label">Model</span>
+					<input bind:value={model} required placeholder="qwen2.5:7b" class="field mt-1 w-full" />
 				</label>
 			</div>
 			<p class="text-xs text-slate-500 dark:text-slate-400">
@@ -172,15 +164,15 @@
 			</p>
 		{:else if provider === 'claude'}
 			<label class="block sm:w-1/2">
-				<span class={label}>Model</span>
-				<input bind:value={model} placeholder="claude-opus-5-5" class={input} />
+				<span class="field-label">Model</span>
+				<input bind:value={model} placeholder="claude-opus-5-5" class="field mt-1 w-full" />
 			</label>
 		{/if}
 
 		{#if provider !== 'none'}
 			<div class="sm:w-1/2">
 				<label>
-					<span class={label}>
+					<span class="field-label">
 						{provider === 'claude' ? 'Anthropic API key' : 'API key (if the server wants one)'}
 					</span>
 					<input
@@ -195,7 +187,7 @@
 								: provider === 'claude'
 									? 'sk-ant-…'
 									: 'optional'}
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 				{#if keySaved}
@@ -215,12 +207,14 @@
 		{/if}
 
 		<div class="flex flex-wrap gap-2">
-			<button type="submit" disabled={busy || !changed} class={primary}>Save</button>
+			<button type="submit" disabled={busy || !changed} class="btn-primary px-3 py-1.5">
+				Save
+			</button>
 			<button
 				type="button"
 				disabled={busy || changed || saved.provider === 'none'}
 				onclick={test}
-				class={button}
+				class="btn-outline"
 			>
 				{busy ? 'Working…' : 'Test'}
 			</button>

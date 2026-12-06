@@ -24,11 +24,7 @@
 			<span class="font-semibold">Rollcall has been updated.</span>
 			Reload to use the new version.
 		</p>
-		<button
-			type="button"
-			onclick={reloadForUpdate}
-			class="rounded-lg bg-orange-700 px-3 py-1.5 font-semibold text-white hover:bg-orange-800"
-		>
+		<button type="button" onclick={reloadForUpdate} class="btn-primary px-3 py-1.5 text-base">
 			Reload
 		</button>
 	</div>

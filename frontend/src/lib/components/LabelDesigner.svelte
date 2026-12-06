@@ -48,10 +48,6 @@
 		design = { ...design, lines: [...design.lines, { field: 'brand', size: 'md', bold: false }] };
 	}
 
-	const control =
-		'rounded-lg border-0 bg-white px-2 py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const input =
-		'w-full rounded-lg border-0 bg-white px-2 py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const label = 'mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400';
 	const small =
 		'rounded-md px-2 py-1 text-xs font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40 dark:ring-slate-700 dark:hover:bg-slate-800';
@@ -63,7 +59,7 @@
 			<label class={label} for="design-preset">Size</label>
 			<select
 				id="design-preset"
-				class={input}
+				class="field w-full px-2 py-1.5"
 				value={LABEL_SIZES.find(
 					(s) => s.width_mm === design.width_mm && s.height_mm === design.height_mm
 				)?.id ?? ''}
@@ -82,7 +78,7 @@
 				min={WIDTH_MM.min}
 				max={WIDTH_MM.max}
 				step="0.5"
-				class={input}
+				class="field w-full px-2 py-1.5"
 				bind:value={design.width_mm}
 			/>
 		</div>
@@ -95,13 +91,13 @@
 				min={HEIGHT_MM.min}
 				max={HEIGHT_MM.max}
 				step="0.5"
-				class={input}
+				class="field w-full px-2 py-1.5"
 				bind:value={design.height_mm}
 			/>
 		</div>
 		<div>
 			<label class={label} for="design-qr">QR code</label>
-			<select id="design-qr" class={input} bind:value={design.qr}>
+			<select id="design-qr" class="field w-full px-2 py-1.5" bind:value={design.qr}>
 				<option value="left">On the left</option>
 				<option value="right">On the right</option>
 				<option value="none">None</option>
@@ -115,7 +111,7 @@
 			{#each design.lines as line, i (i)}
 				<li class="flex flex-wrap items-center gap-2">
 					<select
-						class="{control} min-w-0 flex-1 basis-40"
+						class="field px-2 py-1.5 min-w-0 flex-1 basis-40"
 						bind:value={line.field}
 						aria-label="Line {i + 1} shows"
 					>
@@ -123,14 +119,14 @@
 					</select>
 					{#if line.field === 'text'}
 						<input
-							class="{control} min-w-0 flex-1 basis-40"
+							class="field px-2 py-1.5 min-w-0 flex-1 basis-40"
 							bind:value={line.text}
 							maxlength="80"
 							placeholder="Text"
 							aria-label="Line {i + 1} text"
 						/>
 					{/if}
-					<select class={control} bind:value={line.size} aria-label="Line {i + 1} size">
+					<select class="field px-2 py-1.5" bind:value={line.size} aria-label="Line {i + 1} size">
 						{#each sizes as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
 					</select>
 					<label class="flex items-center gap-1 text-sm">
@@ -183,7 +179,7 @@
 			<label class={label} for="design-footer">Bottom corner</label>
 			<select
 				id="design-footer"
-				class={input}
+				class="field w-full px-2 py-1.5"
 				value={design.footer ?? ''}
 				onchange={(e) => (design = { ...design, footer: e.currentTarget.value || null })}
 			>

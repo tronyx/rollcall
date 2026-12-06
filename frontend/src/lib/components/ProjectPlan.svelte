@@ -167,13 +167,7 @@
 					class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
 				/>
 			</label>
-			<button
-				type="submit"
-				disabled={busy}
-				class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
-			>
-				Add
-			</button>
+			<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5"> Add </button>
 			<button
 				type="button"
 				class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"

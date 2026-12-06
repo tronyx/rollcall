@@ -148,17 +148,12 @@
 				return { dot: 'bg-slate-400', text: 'Starting…' };
 		}
 	});
-
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 <div class="mb-1 flex items-center justify-between gap-2">
 	<h2 class="font-semibold">Log prints from {printer.name}</h2>
 	{#if connection && !editing}
-		<button type="button" class={link} onclick={startEdit}>Edit</button>
+		<button type="button" class="link-action" onclick={startEdit}>Edit</button>
 	{/if}
 </div>
 
@@ -187,33 +182,33 @@
 				as Rollcall.
 			</p>
 			<label>
-				<span class={label}>IP address *</span>
+				<span class="field-label">IP address *</span>
 				<input
 					type="text"
 					bind:value={form.host}
 					placeholder="192.168.1.50"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>Serial number *</span>
+				<span class="field-label">Serial number *</span>
 				<input
 					type="text"
 					bind:value={form.serial}
 					placeholder="01P00A123456789"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>Access code {keepsSecret ? '' : '*'}</span>
+				<span class="field-label">Access code {keepsSecret ? '' : '*'}</span>
 				<input
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : '12345678'}
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required={!keepsSecret}
 				/>
 			</label>
@@ -225,33 +220,33 @@
 				that uses an API key, leave the user name empty and enter the key as the password.
 			</p>
 			<label>
-				<span class={label}>IP address *</span>
+				<span class="field-label">IP address *</span>
 				<input
 					type="text"
 					bind:value={form.host}
 					placeholder="192.168.1.70"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>User name</span>
+				<span class="field-label">User name</span>
 				<input
 					type="text"
 					autocomplete="off"
 					bind:value={form.username}
 					placeholder="maker"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 				/>
 			</label>
 			<label>
-				<span class={label}>Password {keepsSecret ? '' : '*'}</span>
+				<span class="field-label">Password {keepsSecret ? '' : '*'}</span>
 				<input
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required={!keepsSecret}
 				/>
 			</label>
@@ -264,23 +259,23 @@
 				pick for each tool below; a print it can't work out waits for its grams on the Prints page.
 			</p>
 			<label class="sm:col-span-2">
-				<span class={label}>Address *</span>
+				<span class="field-label">Address *</span>
 				<input
 					type="text"
 					bind:value={form.host}
 					placeholder="octopi.local or 192.168.1.80:5000"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>API key {keepsSecret ? '' : '*'}</span>
+				<span class="field-label">API key {keepsSecret ? '' : '*'}</span>
 				<input
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : ''}
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required={!keepsSecret}
 				/>
 			</label>
@@ -293,23 +288,23 @@
 				<code>trusted_clients</code>.
 			</p>
 			<label class="sm:col-span-2">
-				<span class={label}>Address *</span>
+				<span class="field-label">Address *</span>
 				<input
 					type="text"
 					bind:value={form.host}
 					placeholder="192.168.1.60 or voron.local"
-					class="{input} mt-1"
+					class="field w-full mt-1"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>API key</span>
+				<span class="field-label">API key</span>
 				<input
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : 'Optional'}
-					class="{input} mt-1"
+					class="field w-full mt-1"
 				/>
 			</label>
 		{/if}
@@ -344,11 +339,7 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={busy}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy} class="btn-primary">
 				{connection ? 'Save' : 'Connect'}
 			</button>
 		</div>
@@ -359,7 +350,7 @@
 		network: each print it finishes, or stops partway, comes off the right spool by itself, with no
 		slicer script.
 	</p>
-	<button type="button" class={link} onclick={startEdit}>+ Connect this printer</button>
+	<button type="button" class="link-action" onclick={startEdit}>+ Connect this printer</button>
 {:else}
 	{#if status}
 		<p class="flex items-center gap-2 text-sm" role="status">

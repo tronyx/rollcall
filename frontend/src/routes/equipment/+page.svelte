@@ -1,13 +1,13 @@
 <script lang="ts">
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
-	import { scrollFade } from '#lib/actions/scrollFade.ts';
+	import EquipmentCard from '#lib/components/equipment/EquipmentCard.svelte';
+	import EquipmentFilters from '#lib/components/equipment/EquipmentFilters.svelte';
 	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
+	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
-		Brand,
 		Equipment,
 		EquipmentCategory,
 		EquipmentFilter,
@@ -22,22 +22,14 @@
 	import Modal from '#lib/components/Modal.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import Printers from '#lib/components/Printers.svelte';
-	import WearBadge from '#lib/components/WearBadge.svelte';
 	import WearSection from '#lib/components/WearSection.svelte';
-	import {
-		filterEquipment,
-		fittedByPrinter,
-		kindLabel,
-		makerLine,
-		printerLine,
-		specLine,
-		usedIds
-	} from '#lib/util/equipment.ts';
-	import { acquiredLine } from '#lib/util/format.ts';
+	import { lookups } from '#lib/state/lookups.svelte.ts';
+	import { filterEquipment, fittedByPrinter, usedIds } from '#lib/util/equipment.ts';
 	import { onMount } from 'svelte';
 
 	let items = $state<Equipment[]>([]);
-	let brands = $state<Brand[]>([]);
+	// The shared list: a new brand saved here shows up in it by itself.
+	const brands = $derived(lookups.brands.items);
 	let printers = $state<Printer[]>([]);
 	let connections = $state<Connection[]>([]);
 	let spools = $state<Spool[]>([]);
@@ -75,14 +67,12 @@
 
 	onMount(async () => {
 		try {
-			const [all, b, p, s] = await Promise.all([
+			const [all, p, s] = await Promise.all([
 				api.equipment({ include_retired: true }),
-				api.brands(),
 				api.printers(),
 				api.settings()
 			]);
 			items = all;
-			brands = b;
 			printers = p;
 			currency = s.default_currency;
 			loadWear();
@@ -96,13 +86,23 @@
 
 	async function loadConnections() {
 		try {
-			const [c, sp] = await Promise.all([api.printerConnections(), api.spools()]);
-			connections = c;
-			spools = sp;
+			connections = await api.printerConnections();
 		} catch {
 			// The page works without them.
 		}
 	}
+
+	// The spools are for picking what is in a printer's slots, so they are
+	// read when a printer is picked, not for every visit to the page.
+	let spoolsAsked = false;
+	$effect(() => {
+		if (!selectedPrinter || spoolsAsked) return;
+		spoolsAsked = true;
+		api
+			.spools()
+			.then((sp) => (spools = sp))
+			.catch(() => (spoolsAsked = false));
+	});
 
 	// What connected printers are doing changes by itself: check now and then.
 	onMount(() => {
@@ -176,10 +176,6 @@
 		editing = null;
 		// Going on or coming off a printer starts or ends what is counted.
 		loadWear();
-		// A new brand shows up in the brand filter.
-		if (e.brand_id && !brands.some((b) => b.id === e.brand_id)) {
-			api.brands().then((b) => (brands = b));
-		}
 	}
 
 	// Keeps the card's picture in step with the item's first photo.
@@ -191,17 +187,6 @@
 		items = items.filter((x) => x.id !== id);
 		editing = null;
 	}
-
-	const tabs: { id: EquipmentCategory | ''; label: string; count: keyof typeof counts }[] = [
-		{ id: '', label: 'All', count: 'all' },
-		{ id: 'equipment', label: 'Equipment', count: 'equipment' },
-		{ id: 'accessory', label: 'Accessories', count: 'accessory' }
-	];
-
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
-	const select =
-		'rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 </script>
 
 <svelte:head>
@@ -219,7 +204,7 @@
 </header>
 
 {#if !loading && !error}
-	<section class="{card} mb-6">
+	<section class="card mb-6">
 		<Printers
 			bind:printers
 			bind:selected={filter.printer}
@@ -230,7 +215,7 @@
 		/>
 	</section>
 	{#if selectedPrinter}
-		<section class="{card} mb-6" data-write-all>
+		<section class="card mb-6" data-write-all>
 			<PrinterConnection
 				printer={selectedPrinter}
 				connection={selectedConnection}
@@ -249,69 +234,17 @@
 				? 'Not tied to a printer'
 				: 'Equipment and accessories'}
 		{#if filter.printer}
-			<button
-				type="button"
-				onclick={() => (filter.printer = '')}
-				class="text-sm font-semibold text-orange-700 dark:text-orange-400"
-			>
+			<button type="button" onclick={() => (filter.printer = '')} class="link-action">
 				× Show all
 			</button>
 		{/if}
 	</h2>
-	<button
-		type="button"
-		data-write
-		onclick={() => (editing = 'new')}
-		class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800"
-	>
+	<button type="button" data-write onclick={() => (editing = 'new')} class="btn-primary shadow-sm">
 		{selectedPrinter ? `+ Add for ${selectedPrinter.name}` : '+ Add item'}
 	</button>
 </div>
 
-<div class="mb-4 space-y-3">
-	<div class="scroll-fade-x flex gap-1 p-0.5" role="group" aria-label="Category" use:scrollFade>
-		{#each tabs as t (t.id)}
-			<button
-				type="button"
-				aria-pressed={filter.category === t.id}
-				onclick={() => (filter.category = t.id)}
-				class="rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap {filter.category ===
-				t.id
-					? 'bg-orange-700 text-white'
-					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
-			>
-				{t.label} <span class="tabular-nums">{counts[t.count]}</span>
-			</button>
-		{/each}
-	</div>
-	<div class="flex flex-wrap items-center gap-2">
-		<input
-			type="search"
-			data-shortcut="search"
-			bind:value={filter.q}
-			placeholder="Search name, kind, model, notes…"
-			aria-label="Search equipment"
-			class="{select} min-w-0 basis-full sm:max-w-xs sm:flex-1 sm:basis-auto"
-		/>
-		<select bind:value={filter.brand_id} aria-label="Brand" class={select}>
-			<option value="">All brands</option>
-			{#each brandOptions as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
-		</select>
-		<select bind:value={filter.printer} aria-label="Printer" class={select}>
-			<option value="">All printers</option>
-			{#each printers as p (p.id)}<option value={p.id}>For {p.name}</option>{/each}
-			<option value="none">Not tied to a printer</option>
-		</select>
-		<label class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-			<input
-				type="checkbox"
-				bind:checked={filter.include_retired}
-				class="size-4 accent-orange-600"
-			/>
-			Show retired
-		</label>
-	</div>
-</div>
+<EquipmentFilters bind:filter {counts} brands={brandOptions} {printers} />
 
 {#if error}
 	<Notice kind="error">
@@ -338,74 +271,7 @@
 {:else}
 	<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 		{#each shown as e (e.id)}
-			<li class="{card} {e.retired ? 'opacity-60' : ''}">
-				<div class="flex items-start gap-3">
-					{#if e.photo_url}
-						<img
-							src={serverUrl(e.photo_url)}
-							alt=""
-							loading="lazy"
-							width="56"
-							height="56"
-							class="size-14 shrink-0 rounded-lg object-cover ring-1 ring-slate-200 dark:ring-slate-700"
-						/>
-					{/if}
-					<div class="min-w-0 flex-1">
-						<p class="text-xs font-medium text-slate-500 dark:text-slate-400">
-							{kindLabel(e.kind) ?? (e.category === 'equipment' ? 'Equipment' : 'Accessory')}
-							{#if e.retired}· retired{/if}
-						</p>
-						<h2 class="font-semibold">
-							{e.name}{#if e.quantity !== 1}<span
-									class="ml-1 text-slate-500 dark:text-slate-400 tabular-nums"
-								>
-									×{e.quantity}
-								</span>{/if}
-						</h2>
-						{#if makerLine(e)}
-							<p class="text-sm text-slate-600 dark:text-slate-400">{makerLine(e)}</p>
-						{/if}
-					</div>
-					<button
-						type="button"
-						data-write
-						class="-m-2 shrink-0 rounded p-2 text-sm font-semibold text-orange-700 dark:text-orange-400"
-						aria-label="Edit {e.name}"
-						onclick={() => (editing = e.id)}
-					>
-						Edit
-					</button>
-				</div>
-				<p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-					<span
-						class="inline-flex items-center gap-1 {e.installed
-							? 'font-medium text-slate-700 dark:text-slate-200'
-							: ''}"
-					>
-						<MenuIcon name="printer" class="size-3.5 shrink-0" />{printerLine(e)}
-					</span>
-					{#if specLine(e)}<span>{specLine(e)}</span>{/if}
-					{#if acquiredLine( { acquisition: e.acquisition, purchase_date: e.acquired_on, vendor: e.acquired_from } )}
-						<span>
-							{acquiredLine({
-								acquisition: e.acquisition,
-								purchase_date: e.acquired_on,
-								vendor: e.acquired_from
-							})}
-						</span>
-					{/if}
-					{#if e.price != null}<span>{e.price.toFixed(2)} {e.currency}</span>{/if}
-					{#if e.discounted}<span class="inline-flex items-center gap-1">
-							<MenuIcon name="tag" class="size-3.5 shrink-0" />{e.discount_note ?? 'Discounted'}
-						</span>{/if}
-				</p>
-				{#if wear[e.id] && !e.retired}<WearBadge wear={wear[e.id]} />{/if}
-				{#if e.notes}
-					<p class="mt-2 text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">
-						{e.notes}
-					</p>
-				{/if}
-			</li>
+			<EquipmentCard item={e} wear={wear[e.id]} onedit={(id) => (editing = id)} />
 		{/each}
 	</ul>
 {/if}

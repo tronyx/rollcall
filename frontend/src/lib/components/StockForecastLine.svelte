@@ -1,7 +1,9 @@
 <script lang="ts">
 	// One line under a filament's reorder rule: how long what's left lasts at
 	// the pace it's used, and whether running out puts it on the reorder list.
+	import { onMount } from 'svelte';
 	import { api } from '#lib/api/client.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import type { ReorderOutlook } from '#lib/api/types.ts';
 	import { forecastWords } from '#lib/util/care.ts';
 
@@ -17,14 +19,23 @@
 	let outlook = $state<ReorderOutlook | null>(null);
 	let busy = $state(false);
 
-	$effect(() => {
-		void stamp;
-		void filamentId;
+	function load() {
 		api
 			.reorderOutlook()
 			.then((o) => (outlook = o))
 			.catch(() => {});
+	}
+
+	// What the stamp and the filament are, not the spool they are read from:
+	// the same stock doesn't ask for the forecast again.
+	const shown = $derived(`${filamentId}|${String(stamp)}`);
+	$effect(() => {
+		void shown;
+		load();
 	});
+
+	// The days to look ahead, or a filament skipped, changed somewhere else.
+	onMount(() => onLiveChange(['reorder'], load));
 
 	const mine = $derived(outlook?.filaments.find((f) => f.filament_id === filamentId) ?? null);
 	const soon = $derived(

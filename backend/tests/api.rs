@@ -12114,6 +12114,15 @@ async fn the_mqtt_link_says_when_it_is_there_and_reads_sensors() {
     .await;
     assert_eq!(readings(&alone_id).await.as_array().unwrap().len(), 1);
     assert_eq!(readings(&boxed_id).await.as_array().unwrap().len(), 1);
+    // What each message came to is written down after it is acted on, so
+    // the weigh-in can show a moment before the scale's own line does.
+    until("what the last message came to", || async {
+        let (_, listed) = call(&app, Method::GET, "/mqtt-inputs", None).await;
+        listed["inputs"][0]["last_result"] == "38.4%"
+            && listed["inputs"][1]["last_result"] == "No number in that message."
+            && listed["inputs"][2]["last_result"] == "1012 g on the scale"
+    })
+    .await;
     let (_, listed) = call(&app, Method::GET, "/mqtt-inputs", None).await;
     assert_eq!(listed["broker"], true);
     let result = |i: usize| {

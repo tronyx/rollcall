@@ -129,19 +129,11 @@
 		session.user = null;
 		await goto(resolve('/login'));
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const button =
-		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
 	<h2 class="font-semibold">Your account</h2>
-	<button type="button" class={button} onclick={signOut}>Sign out</button>
+	<button type="button" class="btn-outline" onclick={signOut}>Sign out</button>
 </div>
 <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
 	Signed in as <strong>{session.user?.username}</strong>{session.user?.role === 'member'
@@ -187,28 +179,28 @@
 	<form onsubmit={changePassword} class="space-y-3">
 		<h3 class="text-sm font-semibold">Change your password</h3>
 		<label class="block">
-			<span class={label}>Current password</span>
+			<span class="field-label">Current password</span>
 			<input
 				type="password"
 				bind:value={current}
 				autocomplete="current-password"
 				required
-				class={input}
+				class="field mt-1 w-full"
 			/>
 		</label>
 		<label class="block">
-			<span class={label}>New password</span>
+			<span class="field-label">New password</span>
 			<input
 				type="password"
 				bind:value={next}
 				autocomplete="new-password"
 				required
 				minlength="8"
-				class={input}
+				class="field mt-1 w-full"
 			/>
 		</label>
 		<div class="flex items-center gap-3">
-			<button type="submit" disabled={busy} class={primary}>Change password</button>
+			<button type="submit" disabled={busy} class="btn-primary">Change password</button>
 			{#if pwSaved}<span class="text-sm text-emerald-700 dark:text-emerald-400" role="status">
 					Changed. Other devices are signed out, and your API tokens are revoked.
 				</span>{/if}
@@ -235,7 +227,7 @@
 					>
 						{created.secret}
 					</code>
-					<button type="button" class={button} onclick={copy}>
+					<button type="button" class="btn-outline" onclick={copy}>
 						{copied === 'yes' ? 'Copied' : copied === 'no' ? 'Select it to copy' : 'Copy'}
 					</button>
 				</div>
@@ -267,7 +259,7 @@
 								oncancel={() => (confirmToken = null)}
 							/>
 						{:else}
-							<button type="button" class={button} onclick={() => (confirmToken = t.id)}>
+							<button type="button" class="btn-outline" onclick={() => (confirmToken = t.id)}>
 								Delete
 							</button>
 						{/if}
@@ -277,29 +269,29 @@
 		{/if}
 		<form onsubmit={createToken} class="space-y-2">
 			<label class="block">
-				<span class={label}>Token name</span>
+				<span class="field-label">Token name</span>
 				<input
 					type="text"
 					bind:value={tokenName}
 					placeholder="OrcaSlicer on the desktop"
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 			<div class="grid grid-cols-2 gap-2">
 				<label class="block">
-					<span class={label}>It can</span>
+					<span class="field-label">It can</span>
 					<select
 						value={scope.value}
 						disabled={scopes.length < 2}
 						onchange={(e) => (tokenScope = e.currentTarget.value as TokenScope)}
-						class={input}
+						class="field mt-1 w-full"
 					>
 						{#each scopes as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
 					</select>
 				</label>
 				<label class="block">
-					<span class={label}>It lasts</span>
-					<select bind:value={tokenDays} class={input}>
+					<span class="field-label">It lasts</span>
+					<select bind:value={tokenDays} class="field mt-1 w-full">
 						{#each TOKEN_LIFETIMES as l (l.days)}<option value={l.days}>{l.label}</option>{/each}
 					</select>
 				</label>
@@ -310,7 +302,7 @@
 					? 'After its last day it stops working, and you make a new one.'
 					: 'It works until you delete it or change your password.'}
 			</p>
-			<button type="submit" disabled={busy || !tokenName.trim()} class={primary}>Create</button>
+			<button type="submit" disabled={busy || !tokenName.trim()} class="btn-primary">Create</button>
 		</form>
 	</div>
 </div>

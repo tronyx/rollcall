@@ -274,6 +274,24 @@ async function attempt(
 	}
 }
 
+// Told the topic (the first part of the path, as live updates name it) of
+// each change this tab saves. Live updates leave the sender out, so this is
+// how a cache in this tab hears of its own tab's changes.
+let onSaved: (topic: string, path: string) => void = () => {};
+
+/**
+ * Sets what is called with every change this tab saves: its topic (the
+ * first part of the path, as live updates name it) and the path itself.
+ */
+export function handleSaved(fn: (topic: string, path: string) => void) {
+	onSaved = fn;
+}
+
+/** `/spools/1/weight?x=1` is under the topic `spools`. */
+function topicOf(path: string): string {
+	return path.split(/[/?]/)[1] ?? '';
+}
+
 async function request<T>(
 	method: string,
 	path: string,
@@ -339,7 +357,10 @@ async function answered<T>(
 	// Signed out (or the session expired): back to the login page.
 	if (res.status === 401 && !path.startsWith('/auth/')) onSignedOut();
 	const answer = res.headers;
-	if (res.status === 204) return { data: undefined as T, headers: answer };
+	if (res.status === 204) {
+		if (write) onSaved(topicOf(path), path);
+		return { data: undefined as T, headers: answer };
+	}
 	// The body can stall or break off like the request itself.
 	const text = await res.text().catch(() => null);
 	let data: unknown = null;
@@ -364,6 +385,7 @@ async function answered<T>(
 			data && typeof data === 'object' ? (data as Record<string, unknown>) : null
 		);
 	}
+	if (write) onSaved(topicOf(path), path);
 	if (text === null) throw new ApiError(0, 'network', "Can't reach the Rollcall server.");
 	// A page where data should be (a proxy's sign-in or error page, say) is
 	// not an answer, whatever its status says.

@@ -206,24 +206,20 @@
 	// cut lines on ordinary paper.
 	const pageStyle = $derived(
 		layout === 'printer'
-			? `<style>@page { size: ${design.width_mm}mm ${design.height_mm}mm; margin: 0; }
+			? `<style>@page { size: ${Number(design.width_mm)}mm ${Number(design.height_mm)}mm; margin: 0; }
 				@media print { .label-sheet { display: block; } .label-sheet > :not(:last-child) { break-after: page; } }</style>`
 			: `<style>@page { margin: 10mm; }
 				@media print { .label-sheet .spool-label { outline: 0.2mm dashed #94a3b8; } }</style>`
 	);
 
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
-	const pick =
-		'rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const label = 'mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400';
 </script>
 
 <svelte:head>
 	<title>Labels · Rollcall</title>
-	<!-- The @page rules change with the chosen size and layout. -->
+	<!-- The @page rules change with the chosen size and layout. They are put
+	     together above from fixed text and two numbers, nothing anyone typed. -->
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 	{@html pageStyle}
 </svelte:head>
 
@@ -234,21 +230,21 @@
 			type="button"
 			onclick={() => window.print()}
 			disabled={!chosen.length || !baseOk}
-			class="inline-flex items-center gap-1.5 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50"
+			class="btn-primary inline-flex items-center gap-1.5 shadow-sm"
 		>
 			<MenuIcon name="printer" class="size-4" />Print {chosen.length}
 			{chosen.length === 1 ? 'label' : 'labels'}
 		</button>
 	</header>
 
-	<section class="{card} grid gap-3 sm:grid-cols-3">
+	<section class="card grid gap-3 sm:grid-cols-3">
 		<div>
 			<label class={label} for="label-template">Design</label>
 			<div class="flex gap-2">
 				<select
 					id="label-template"
 					bind:value={templateId}
-					class={input}
+					class="field w-full"
 					disabled={designing}
 					onchange={() => (designing = false)}
 				>
@@ -258,8 +254,10 @@
 					{/each}
 				</select>
 				{#if !designing}
+					<!-- A design is made to be saved, which a view-only account can't. -->
 					<button
 						type="button"
+						data-write
 						onclick={startDesign}
 						class="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
 					>
@@ -271,7 +269,7 @@
 		{#if !template && !designing}
 			<div>
 				<label class={label} for="label-size">Label size</label>
-				<select id="label-size" bind:value={sizeId} class={input}>
+				<select id="label-size" bind:value={sizeId} class="field w-full">
 					{#each LABEL_SIZES as s (s.id)}
 						<option value={s.id}>{s.name}</option>
 					{/each}
@@ -280,7 +278,7 @@
 		{/if}
 		<div>
 			<label class={label} for="label-layout">Print on</label>
-			<select id="label-layout" bind:value={layout} class={input}>
+			<select id="label-layout" bind:value={layout} class="field w-full">
 				<option value="printer">A label printer, one label per page</option>
 				<option value="sheet">Paper, as a sheet to cut out</option>
 			</select>
@@ -291,7 +289,7 @@
 				id="label-base"
 				type="url"
 				bind:value={base}
-				class="{input} font-mono"
+				class="field w-full font-mono"
 				placeholder="http://rollcall.local:8080"
 			/>
 		</div>
@@ -308,7 +306,7 @@
 	</section>
 
 	{#if designing}
-		<section class="{card} space-y-4">
+		<section class="card space-y-4">
 			<div class="flex flex-wrap items-end gap-3">
 				<div class="min-w-48 flex-1">
 					<label class={label} for="design-name">Template name</label>
@@ -317,15 +315,15 @@
 						bind:value={draftName}
 						maxlength="60"
 						placeholder="Like “Small shelf labels”"
-						class={input}
+						class="field w-full"
 					/>
 				</div>
-				<div class="flex flex-wrap gap-2">
+				<div class="flex flex-wrap gap-2" data-write-all>
 					<button
 						type="button"
 						disabled={designBusy || !draftName.trim()}
 						onclick={() => saveDesign(false)}
-						class="rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+						class="btn-primary px-3"
 					>
 						{template ? 'Save' : 'Save template'}
 					</button>
@@ -334,7 +332,7 @@
 							type="button"
 							disabled={designBusy || !draftName.trim()}
 							onclick={() => saveDesign(true)}
-							class="rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+							class="btn-outline py-2"
 						>
 							Save as new
 						</button>
@@ -392,7 +390,7 @@
 		</Notice>
 	{/if}
 
-	<section class={card}>
+	<section class="card">
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h2 class="font-semibold">
 				{chosen.length} of {spools.length}
@@ -414,14 +412,24 @@
 					data-shortcut="search"
 					bind:value={q}
 					placeholder="Filter by color, brand, material…"
-					class="{input} max-w-xs"
+					class="field w-full max-w-xs"
 					aria-label="Filter spools"
 				/>
-				<button type="button" onclick={selectAll} disabled={!inStock.length} class={pick}>
+				<button
+					type="button"
+					onclick={selectAll}
+					disabled={!inStock.length}
+					class="btn-outline py-2"
+				>
 					Select all in stock
 				</button>
 				{#if filtering}
-					<button type="button" onclick={selectShown} disabled={!shown.length} class={pick}>
+					<button
+						type="button"
+						onclick={selectShown}
+						disabled={!shown.length}
+						class="btn-outline py-2"
+					>
 						Select shown ({shown.length})
 					</button>
 				{/if}
@@ -429,7 +437,7 @@
 					type="button"
 					onclick={() => (selected = [])}
 					disabled={!selected.length}
-					class={pick}
+					class="btn-outline py-2"
 				>
 					Select none
 				</button>

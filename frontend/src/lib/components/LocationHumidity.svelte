@@ -87,9 +87,6 @@
 		ok: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100',
 		humid: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-100'
 	};
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const quiet = 'text-xs text-slate-500 dark:text-slate-400';
 </script>
 
@@ -149,11 +146,11 @@
 		class="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-800"
 	>
 		<label class="col-span-2">
-			<span class={label}>When</span>
-			<input type="datetime-local" bind:value={form.at} class={input} required />
+			<span class="field-label">When</span>
+			<input type="datetime-local" bind:value={form.at} class="field mt-1 w-full" required />
 		</label>
 		<label>
-			<span class={label}>Humidity (%) *</span>
+			<span class="field-label">Humidity (%) *</span>
 			<input
 				type="number"
 				inputmode="decimal"
@@ -161,12 +158,12 @@
 				max="100"
 				step="0.1"
 				bind:value={form.pct}
-				class={input}
+				class="field mt-1 w-full"
 				required
 			/>
 		</label>
 		<label>
-			<span class={label}>Temperature (°C)</span>
+			<span class="field-label">Temperature (°C)</span>
 			<input
 				type="number"
 				inputmode="decimal"
@@ -174,19 +171,15 @@
 				max="150"
 				step="0.1"
 				bind:value={form.temp}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 		</label>
 		<label class="col-span-2">
-			<span class={label}>Note</span>
-			<input type="text" bind:value={form.note} class={input} />
+			<span class="field-label">Note</span>
+			<input type="text" bind:value={form.note} class="field mt-1 w-full" />
 		</label>
 		<div class="col-span-2 flex justify-end">
-			<button
-				type="submit"
-				disabled={busy}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy} class="btn-primary">
 				{busy ? 'Saving…' : 'Add reading'}
 			</button>
 		</div>

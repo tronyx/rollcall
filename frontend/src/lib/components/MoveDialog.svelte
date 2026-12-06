@@ -79,13 +79,6 @@
 			busy = false;
 		}
 	}
-
-	const primary =
-		'rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50';
-	const plain =
-		'rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 hover:bg-slate-100 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 </script>
 
 <Modal bind:open title={to ? `${to.name} is full` : 'Move'}>
@@ -131,7 +124,7 @@
 					<div>
 						<button
 							type="button"
-							class="{primary} w-full sm:w-auto"
+							class="btn-primary w-full sm:w-auto"
 							disabled={busy || (!from && !canUnplace)}
 							onclick={() => move({ location_id: to.id, occupants: 'swap' })}
 						>
@@ -155,10 +148,10 @@
 						}}
 					>
 						<label class="min-w-48 flex-1">
-							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+							<span class="field-label">
 								Or move {names} out to
 							</span>
-							<select bind:value={outTo} required class="{input} mt-1">
+							<select bind:value={outTo} required class="field w-full mt-1">
 								<option value="" disabled>Pick a location…</option>
 								{#each elsewhere as { location: l } (l.id)}
 									<option value={l.id}>{locationLabel(l, locations)}{roomNote(l)}</option>
@@ -166,7 +159,13 @@
 								{#if canUnplace}<option value="none">No location</option>{/if}
 							</select>
 						</label>
-						<button type="submit" class={plain} disabled={busy || !outTo}>Move it out</button>
+						<button
+							type="submit"
+							class="btn-outline px-4 py-2 font-semibold hover:bg-slate-100"
+							disabled={busy || !outTo}
+						>
+							Move it out
+						</button>
 					</form>
 				</div>
 			{:else}
@@ -177,7 +176,7 @@
 				<div class="mt-4">
 					<button
 						type="button"
-						class={primary}
+						class="btn-primary"
 						disabled={busy}
 						onclick={() => move({ location_id: to.id })}
 					>
@@ -189,7 +188,11 @@
 					{error}
 				</p>{/if}
 			<div class="mt-4 flex justify-end border-t border-slate-200 pt-3 dark:border-slate-800">
-				<button type="button" class={plain} onclick={() => (open = false)}>
+				<button
+					type="button"
+					class="btn-outline px-4 py-2 font-semibold hover:bg-slate-100"
+					onclick={() => (open = false)}
+				>
 					Cancel, leave it where it is
 				</button>
 			</div>

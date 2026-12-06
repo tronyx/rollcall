@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { HumidityReading } from '#lib/api/types.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import {
 		dateTime,
 		fromLocalInput,
@@ -50,6 +52,27 @@
 		}
 	}
 
+	/** A reading came in somewhere else: shows the newest, keeping the older ones already loaded. */
+	async function refresh() {
+		const id = spoolId;
+		try {
+			const page = await api.humidityPage(id);
+			if (id !== spoolId) return;
+			const oldest = page.items.at(-1)?.measured_at;
+			const have = new Set(page.items.map((r) => r.id));
+			const older =
+				page.next && oldest
+					? readings.filter((r) => !have.has(r.id) && r.measured_at < oldest)
+					: [];
+			readings = [...page.items, ...older];
+			if (!older.length) next = page.next;
+			total = page.total;
+			loaded = true;
+		} catch {
+			// What's shown stays; the next change tries again.
+		}
+	}
+
 	async function loadOlder() {
 		if (!next || loadingOlder) return;
 		loadingOlder = true;
@@ -65,11 +88,18 @@
 		}
 	}
 
+	// The values, not the spool they come from: a spool read again with the
+	// same place doesn't read the readings again.
+	const shownSpool = $derived(spoolId);
+	const shownPlace = $derived(locationId);
 	$effect(() => {
 		// Read again when the spool moves: another place, other readings.
-		void locationId;
-		load(spoolId);
+		void shownPlace;
+		load(shownSpool);
 	});
+
+	// A sensor or another tab added a reading, for the spool or its place.
+	onMount(() => onLiveChange(['spools', 'humidity', 'locations'], refresh));
 
 	function open() {
 		form = { at: toLocalInput(new Date().toISOString()), pct: null, temp: null, note: '' };
@@ -140,23 +170,13 @@
 		ok: 'OK',
 		humid: 'Humid: dry it soon'
 	};
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 <section class={card}>
 	<div class="mb-2 flex items-center justify-between gap-2">
 		<h2 class="font-semibold">Humidity</h2>
 		{#if loaded && !adding && !readonly}
-			<button
-				type="button"
-				class="text-sm font-semibold text-orange-700 dark:text-orange-400"
-				onclick={open}
-			>
-				+ Add reading
-			</button>
+			<button type="button" class="link-action" onclick={open}> + Add reading </button>
 		{/if}
 	</div>
 
@@ -168,11 +188,11 @@
 			class="mb-3 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50"
 		>
 			<label class="col-span-2 sm:col-span-1">
-				<span class={label}>When</span>
-				<input type="datetime-local" bind:value={form.at} class={input} required />
+				<span class="field-label">When</span>
+				<input type="datetime-local" bind:value={form.at} class="field mt-1 w-full" required />
 			</label>
 			<label>
-				<span class={label}>Humidity (%) *</span>
+				<span class="field-label">Humidity (%) *</span>
 				<input
 					type="number"
 					inputmode="decimal"
@@ -180,12 +200,12 @@
 					max="100"
 					step="0.1"
 					bind:value={form.pct}
-					class={input}
+					class="field mt-1 w-full"
 					required
 				/>
 			</label>
 			<label>
-				<span class={label}>Temperature (°C)</span>
+				<span class="field-label">Temperature (°C)</span>
 				<input
 					type="number"
 					inputmode="decimal"
@@ -193,16 +213,16 @@
 					max="150"
 					step="0.1"
 					bind:value={form.temp}
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 			<label class="col-span-2 sm:col-span-1">
-				<span class={label}>Note</span>
+				<span class="field-label">Note</span>
 				<input
 					type="text"
 					bind:value={form.note}
 					placeholder="Dry box, after drying…"
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 			<div class="col-span-2 flex justify-end gap-2">
@@ -213,11 +233,7 @@
 				>
 					Cancel
 				</button>
-				<button
-					type="submit"
-					disabled={saving}
-					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-				>
+				<button type="submit" disabled={saving} class="btn-primary">
 					{saving ? 'Saving…' : 'Save'}
 				</button>
 			</div>
