@@ -265,7 +265,7 @@ services:
 | Setting | What it does |
 | --- | --- |
 | `read_only` | The container's own files can't be changed. Rollcall only writes to its two volumes |
-| `tmpfs` | A `/tmp` in memory, since the rest is read-only. SQLite may put temporary files there |
+| `tmpfs` | A `/tmp` in memory, since the rest is read-only. SQLite may put temporary files there, and the [backup check](docker.md#-checking-that-a-backup-restores) loads each backup into a throwaway database there |
 | `cap_drop`, `cap_add` | Takes every capability away, then gives back the three the start-up uses. Once Rollcall runs as its own user it holds none |
 | `no-new-privileges` | No process in the container can gain privileges, for example through a program that runs as root whoever starts it. Giving root up, which is all the start-up does, still works |
 | `mem_limit` | The most memory the container may use. Each password check takes about 19 MB for a moment, and a print's file from a printer is read into memory, so raise it if Docker stops the container on a very large print (`docker inspect` then shows `OOMKilled`) |

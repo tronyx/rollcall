@@ -608,8 +608,8 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 | **Spool used up** | A spool becomes empty | No |
 | **Drying finished** | A [drying run](#%EF%B8%8F-drying) reached its planned time, or a spool set to **Drying** by hand has been in for its filament's drying time (or its material's) | No |
 | **Nozzle, plate or other item due for replacement** | An item on a printer reached a limit you set for it (see [wear](#-wear-and-when-to-replace)). Told once, until you reset its counters | Yes |
-| **Automatic backup failed** | The scheduled backup failed. Told once, until a backup works again (admins only) | Yes |
-| **Backup made** | A backup was made (admins only) | No |
+| **Automatic backup failed** | A backup couldn't be made, didn't pass its [check](docker.md#-checking-that-a-backup-restores), or couldn't be copied to the [other storage](docker.md#%EF%B8%8F-a-copy-somewhere-else). Told once, until a backup works again (admins only) | Yes |
+| **Backup made** | A backup was made, and passed its check and was copied where those are on (admins only) | No |
 | **Newer Rollcall is out** | The update check found a newer build (admins only) | No |
 
 The channels you already had keep what they were told about, and admins' channels also get **Automatic backup failed**. Tick the rest yourself.
@@ -732,7 +732,7 @@ An admin can also keep models in a folder and **Scan library folder**. Rollcall 
 - A folder without model files of its own, like a folder per designer, holds models: each folder in it is looked at the same way.
 - Folders called `STL`, `3MF`, `Files`, `Parts`, `Plates`, `Supported` and the like are always parts of the model above them.
 
-Scanning again adds new files and drops the ones that are gone. Deleting a scanned model takes it out of Rollcall only, so a scan adds it back unless you move its files.
+A scan runs in the background: the page shows how far it is and what it found, and you can go on working, leave the page or close the tab while it runs. **Cancel** stops it after the model it is reading; what it added so far stays. Scanning again adds new files and drops the ones that are gone. Deleting a scanned model takes it out of Rollcall only, so a scan adds it back unless you move its files.
 
 A model's page shows its files in 3D: drag to turn, pinch or scroll to zoom, and **Show in 3D** on another file to look at that one. Files over 40 MB wait for **Show in 3D**. STEP files download but can't be shown. Each model gets a picture: the one a slicer saved in a 3MF, otherwise one Rollcall draws from its first file. **Use as picture** saves the 3D view as it is, and **Upload a picture** takes a photo of the print.
 
@@ -789,7 +789,7 @@ Select **⚙️ Settings** at the top of the list. The settings page has these p
 - **Materials** (admins only): the materials every account picks from, and what new filaments of each start with. Add one, rename it, or remove one that no filament uses. See [the spool page](#-the-spool-page).
 - **AI** (admins only): the model that helps read product pages. See [the AI step](configuration.md#-the-ai-step).
 - **Email and Home Assistant** (admins only): the mail server for email notifications, and the MQTT broker for [Home Assistant sensors](#-home-assistant-sensors). With **None** as the mail server's security, mail and its password cross the network unencrypted; pick it only for a relay on the same machine or your own network. The page also says whether saved passwords and tokens are [encrypted](configuration.md#-saved-passwords-and-tokens).
-- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, restore or delete. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When the automatic backup fails, the page says why, and admins can be [told](#-notifications). See [Docker](docker.md#-backups).
+- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, check, restore or delete. Each backup is [checked](docker.md#-checking-that-a-backup-restores) after it is made, by restoring it into an empty database on the side, and the list says how that went. **Password protection** [encrypts](docker.md#-password-protected-backups) new backups with a password only you have, and **A copy somewhere else** [copies](docker.md#%EF%B8%8F-a-copy-somewhere-else) each one to S3-compatible storage. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When a backup fails, the page says why, and admins can be [told](#-notifications). See [Docker](docker.md#-backups).
 
 ## 🧩 Custom fields
 
@@ -881,6 +881,33 @@ Rows added or deleted between requests don't make the pages repeat a row or skip
 
 `GET /api/spools` and `GET /api/models` answer with everything when you leave `limit` out, as they always did, up to 5000 rows; past that, `X-Next-Cursor` says there is more. The CSV export is not capped.
 
+### ⏳ Background jobs
+
+Work that takes a while runs in the background as a job: a scan of the library folder (`library_scan`), **Back up now** (`backup`) and a backup check (`backup_check`). The request that starts one answers `202` with the job, and you ask for it again until it has ended:
+
+```json
+{
+  "id": "0193a7c2-…",
+  "kind": "library_scan",
+  "state": "running",
+  "done": 12,
+  "total": 40,
+  "message": "Reading Benchy",
+  "result": null,
+  "error": null,
+  "created_at": "2026-12-05T03:00:00Z",
+  "updated_at": "2026-12-05T03:00:04Z",
+  "finished_at": null
+}
+```
+
+- `state` is `running`, then `done` (with `result`: what the scan found, the new backup, or the check), `failed` (with `error`), `cancelled`, or `interrupted` when Rollcall stopped or restarted while it ran. Nothing is picked up again by itself: start it again.
+- `done` of `total` says how far it is; `total` is 0 while that isn't known yet.
+- An account runs one job of a kind at a time. Starting a second answers `409`.
+- `GET /api/jobs` lists your newest jobs (`?kind=` for one kind; an admin sees everyone's with `?all=true`) and `GET /api/jobs/{id}` reads one. A job is its owner's and admins'; to anyone else it is `404`. Rollcall keeps the last 20 finished jobs of each kind for each account.
+- `POST /api/jobs/{id}/cancel` asks a running job to stop. It stops at the next safe point (a scan after the model it is reading, a backup before the file is in place), so the answer may still say `running`.
+- [Live updates](#-live-updates) carry a `change` with topic `jobs` as a job moves and when it ends, so a page can follow one without asking every second.
+
 The main endpoints are:
 
 | Method and path | What it does |
@@ -926,11 +953,16 @@ The main endpoints are:
 | `GET`, `PUT /api/admin/settings` | Whether registration is open, whether non-admins can use local network addresses, and the megabytes each account may upload (`registration_enabled`, `local_network_for_all`, `storage_quota_mb`, where `null` is no limit; admins only). A `PUT` changes only the ones it names |
 | `GET /api/storage` | The room your photos and uploaded model files take: `used_bytes`, and `quota_bytes` (`null` with no limit). An upload that doesn't fit answers `413` |
 | `GET /api/update` | Whether a newer build is out: `commit`, `channel`, `checking`, `checked_at`, and `newer` with its `commit`, `changes`, `published_at` and `url` (admins only) |
-| `GET`, `POST /api/admin/backups` | List the backups and their schedule, or make one now (admins only) |
-| `PUT /api/admin/backups/settings` | Change the schedule: `enabled`, `interval_hours`, `keep` |
+| `GET`, `POST /api/admin/backups` | List the backups, their schedule and the remote storage (`settings`, `folder`, `backups`, `remote`), or make a backup now (admins only). Each backup has `encrypted` and `check` (`checked_at`, `ok`, `detail`; null when it was never checked). `POST` waits and answers `201` with the new file; `POST /api/admin/backups?background=true` answers `202` with a [job](#-background-jobs) of kind `backup` |
+| `PUT /api/admin/backups/settings` | Change the schedule: `enabled`, `interval_hours`, `keep`, and `check_after` (check each backup after it is made; left out, it stays as it is) |
+| `PUT /api/admin/backups/password` | `{ "password" }` sets the password new backups are encrypted with (at least 8 characters); empty removes it. Never returned: `settings.password_set` says whether there is one |
+| `PUT /api/admin/backups/remote`, `POST /api/admin/backups/remote/test` | The S3-compatible storage backups are copied to: `enabled`, `endpoint`, `region`, `bucket`, `prefix`, `access_key`, `secret_key`, `path_style`. A `secret_key` left out keeps the saved one, and it is never returned (`secret_key_set`). `last_at`, `last_name`, `last_error` and `last_error_at` say how copying went. `test` lists the bucket and answers `{ "backups": n }`, or `400` with what the storage said |
 | `GET`, `DELETE /api/admin/backups/{name}` | Download or delete a backup |
-| `POST /api/admin/backups/{name}/restore` | Replace everything with a saved backup. `409` when its saved secrets were encrypted with another `SECRET_KEY`; `?without_secrets=true` restores without them |
-| `POST /api/admin/restore` | The same, with the backup zip as the request body |
+| `POST /api/admin/backups/{name}/check` | Check that a backup can be restored, without touching anything: `202` with a [job](#-background-jobs) of kind `backup_check`, whose `result` is the check. For a protected backup the saved password doesn't open, send `{ "password" }` |
+| `POST /api/admin/backups/{name}/restore` | Replace everything with a saved backup. `409` when its saved secrets were encrypted with another `SECRET_KEY`; `?without_secrets=true` restores without them. `409` with code `backup_password` when it is protected and the saved password doesn't open it (`wrong` is true when the one you sent didn't either): send the password, percent-encoded, in the `X-Backup-Password` header |
+| `POST /api/admin/restore` | The same, with the backup file (`.zip` or `.zip.enc`) as the request body |
+| `GET /api/jobs`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel` | [Background jobs](#-background-jobs): list yours, read one, or ask a running one to stop |
+| `POST /api/models/scan` | Scan the library folder (admins only): `202` with a [job](#-background-jobs) of kind `library_scan`, whose `result` is `models_added`, `files_added` and `files_removed`. It used to wait and answer `200` with those counts |
 | `GET /api/brands`, `GET /api/materials` | Lookup lists. Each material has `filament_count`, the filaments of every account that use it |
 | `POST /api/materials`; `PUT`, `DELETE /api/materials/{id}` | Add a material by its `code` (the rest is optional and otherwise worked out from the code), change one (its defaults, and its `code` and `family` when sent), or remove one that no filament uses (`409` otherwise). Admins only; anyone adds a material by using a new `material_code` on a filament |
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
