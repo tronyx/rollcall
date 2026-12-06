@@ -51,7 +51,7 @@ npm run lint && npm run check && npm test && npm run build
   - **The API client** (`src/lib/api/client.test.ts`): errors in the server's words, timeouts, retries of slow requests, being signed out, and the view-only notice.
   - **Live updates** (`src/lib/state/live.test.ts`): one connection for all listeners, which topics a listener is told, and connecting again after the connection drops.
   - **The shared lists and the paged spool list** (`src/lib/state/lookups.svelte.test.ts`, `spoolList.test.ts`): what is fetched when, and what a change makes them read again.
-  - **Component tests** render a component in jsdom with `@testing-library/svelte` and press its buttons: the spool picker, quick deduct on a spool card with its "Take the rest" warning, the end of a paged list, the reorder list and the view-only notice. A component test starts with `// @vitest-environment jsdom`; `src/lib/testing/` has a spool to test with and a stand-in for the server.
+  - **Component tests** render a component in jsdom with `@testing-library/svelte` and press its buttons: the spool picker, quick deduct on a spool card with its "Take the rest" warning, the end of a paged list, the reorder list, the view-only notice, the catalog search, the update notice, the About page and the barcode scan dialog (**Add a new spool**, **Add another**). A component test starts with `// @vitest-environment jsdom`; `src/lib/testing/` has a spool to test with and a stand-in for the server.
 - **`npm run build`** is the production build.
 
 ### End to end
@@ -91,6 +91,7 @@ Delete the database file before each run. CI doesn't run this test: it is for ch
 | Docker image | Builds the image on `amd64` and `arm64`, starts it next to PostgreSQL 18 and on its own with SQLite, checks the API, the web interface, saving a spool and the health check, and scans it with Trivy |
 | Native build | Builds the static Linux server for x86_64 and aarch64 and packs the downloads. It installs each one as a systemd service with `install.sh`, then checks the API, the `rollcall` command, an upgrade, and uninstalling. The x86_64 download is also installed in Debian 13, Ubuntu 24.04, Rocky Linux 9 and Oracle Linux 9 containers |
 | Native build (FreeBSD) | In a FreeBSD 14 virtual machine: builds the server, runs the API tests on SQLite, and installs and starts the rc.d service |
+| Still the newest commit | On `develop` and `main` only: whether this run's commit is still the newest on its branch. When a later push has landed, the two publish jobs skip, so an older run that finishes last can't put an older build on the tags |
 | Publish | On `develop` and `main` only: tags the tested images (see [Docker](docker.md)) |
 | Publish the native downloads | On `develop` and `main` only: puts the tested downloads on the `develop-build` or `latest` release (see [Installing without Docker](native-install.md)) |
 

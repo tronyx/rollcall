@@ -107,6 +107,9 @@ rollcall/
 │   │   │   └── ingest.rs        # humidity and scale readings that arrive on MQTT topics
 │   │   ├── secrets.rs           # encrypts saved passwords and tokens with SECRET_KEY (ChaCha20-Poly1305)
 │   │   ├── metrics.rs           # Prometheus text at GET /metrics, behind METRICS_TOKEN
+│   │   ├── update.rs            # the update check: the newest release (and on develop, the newest build) from GitHub, once a day or on request
+│   │   ├── about.rs             # what Settings › About shows: this build, where it runs, the database and the software it's built with
+│   │   ├── model_files.rs       # the model library's files on disk: model file kinds, ZIPs of parts, a 3MF's picture, walking the folder
 │   │   ├── openapi.rs           # the OpenAPI description of the API, made from the handlers; GET /api/openapi.json, `rollcall openapi`
 │   │   ├── routes/              # one module per resource
 │   │   │   ├── mod.rs           # Router assembly (every route with its description), /api prefix, frontend fallback, BASE_PATH
@@ -114,7 +117,7 @@ rollcall/
 │   │   │   ├── filaments.rs     # list/get/edit, POST /filaments/parse-url
 │   │   │   ├── prints.rs        # slicer uploads, assigning spools, slicer presets
 │   │   │   ├── lookups.rs       # brands, materials, locations and sharing, printers
-│   │   │   └── ...              # auth, ai, backups, catalog, custom, equipment, humidity, labels, notifications, photos, projects, settings, stats, tuned
+│   │   │   └── ...              # activity, auth, ai, backups, barcodes, catalog, connections, custom, drying, equipment, humidity, jobs, labels, library, notifications, photos, projects, reorder, settings, stats, tuned, update
 │   │   ├── models/              # FromRow structs + request/response DTOs
 │   │   ├── repo/                # SQL lives here, routes stay thin; the largest are folders of their own
 │   │   │   ├── spools/          # listing.rs (queries, filters, order), change.rs, weight.rs, groups.rs (several in one entry, merging, taking one out)
@@ -157,7 +160,7 @@ rollcall/
 │       │   ├── testing/         # a spool and a stand-in server for the component tests
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
-│       └── routes/              # dashboard (/), spools/[id], prints, labels, equipment, settings, login
+│       └── routes/              # dashboard (/), spools/[id], prints, models, stats, activity, labels, equipment, wall, settings, login
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
 ├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
