@@ -50,6 +50,7 @@ pub const DEFAULT_EVENTS: &[&str] = &[
 
 /// A place notifications go. `token` is never sent back.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = NotificationChannel)]
 pub struct Channel {
     pub id: Uuid,
     #[serde(skip)]

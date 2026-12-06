@@ -74,6 +74,7 @@ pub struct SlicedPlate {
     /// False for a project saved without slicing: its filaments are the ones
     /// it's set to print with, with no grams.
     #[serde(default = "yes")]
+    #[schema(required)]
     pub sliced: bool,
     pub grams: rust_decimal::Decimal,
     /// The slicer's estimate.

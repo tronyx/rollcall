@@ -59,6 +59,7 @@ pub struct Reorder {
 
 /// How long a filament you have been using lasts.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = StockForecast)]
 pub struct Forecast {
     pub filament_id: Uuid,
     pub name: String,
@@ -88,6 +89,7 @@ pub struct MaterialForecast {
 
 /// `GET /api/reorder/outlook`.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = ReorderOutlook)]
 pub struct Outlook {
     /// Filaments running out within this many days are on the reorder list;
     /// 0 lists none by their pace.

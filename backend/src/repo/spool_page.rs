@@ -56,8 +56,8 @@ pub enum Whose {
 /// What `GET /api/spools` takes besides the filters of [`SpoolFilter`].
 #[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct SpoolPaging {
-    /// How many to return, at most [`MAX_PAGE`]. Left out: all of them, up
-    /// to that many.
+    /// How many to return, at most 5000 ([`MAX_PAGE`]). Left out: all of
+    /// them, up to that many.
     pub limit: Option<i64>,
     /// The `X-Next-Cursor` of the page before.
     pub cursor: Option<String>,

@@ -331,6 +331,7 @@ pub struct SpoolBatch {
 }
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[schema(as = BatchChange)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum BatchAction {
     /// To a location, or none.

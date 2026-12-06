@@ -33,6 +33,7 @@ pub enum FieldSource {
 /// The parse result's pre-fill data. Field names match `NewFilament` so the
 /// frontend can spread it straight into the "add spool" form.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+#[schema(as = ParseDraft)]
 pub struct Draft {
     pub title: Option<String>,
     pub brand_name: Option<String>,

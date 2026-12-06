@@ -92,6 +92,7 @@ pub struct AmsUnit {
 
 /// Something the printer says is wrong with it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, utoipa::ToSchema)]
+#[schema(as = PrinterFault)]
 pub struct Fault {
     /// The printer's own code, like `HMS_0700_2000_0002_0001` or `0700_8006`.
     pub code: String,
@@ -101,6 +102,7 @@ pub struct Fault {
 
 /// What the printer is doing, as last heard.
 #[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+#[schema(as = PrinterLive)]
 pub struct Live {
     pub state: LinkState,
     /// Why it's offline, in plain words.

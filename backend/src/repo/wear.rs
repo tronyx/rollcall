@@ -20,6 +20,7 @@ const MAX_GRAMS: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
 
 /// One stay of an item on a printer.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = WearPeriod)]
 pub struct Period {
     #[serde(skip)]
     pub equipment_id: Uuid,

@@ -171,6 +171,12 @@ fn build() -> Value {
             "ApiErrorDetail",
             <ApiErrorDetail as utoipa::PartialSchema>::schema(),
         ),
+        // What a job's `result` holds once a scan of the library folder
+        // is done. No operation answers with it directly.
+        (
+            "LibraryScan",
+            <crate::models::LibraryScan as utoipa::PartialSchema>::schema(),
+        ),
     ] {
         schemas.insert(
             name.into(),
@@ -178,9 +184,15 @@ fn build() -> Value {
         );
     }
     answers_always_carry_their_fields(&paths, &mut schemas);
+    let mut paths = Value::Object(paths);
+    let mut schemas = Value::Object(schemas);
+    plain_names(&mut paths);
+    plain_names(&mut schemas);
 
     let tags: BTreeSet<&str> = paths
-        .values()
+        .as_object()
+        .into_iter()
+        .flat_map(|paths| paths.values())
         .flat_map(|item| METHODS.iter().filter_map(|m| item.get(*m)))
         .filter_map(|op| op.pointer("/tags/0").and_then(Value::as_str))
         .collect();
@@ -300,6 +312,25 @@ fn finish(op: &mut Value, method: &str, open: bool) {
     }
 }
 
+/// Descriptions come from the code's doc comments, where a name in
+/// ``[`brackets`]`` is a link. Here it is only a name.
+fn plain_names(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, v) in map.iter_mut() {
+                match v {
+                    Value::String(text) if key == "description" && text.contains("[`") => {
+                        *text = text.replace("[`", "`").replace("`]", "`");
+                    }
+                    other => plain_names(other),
+                }
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(plain_names),
+        _ => {}
+    }
+}
+
 /// The schemas reachable from `from`, by `$ref`.
 fn reach(from: &Value, schemas: &Map<String, Value>, seen: &mut BTreeSet<String>) {
     match from {
@@ -393,9 +424,30 @@ fn answers_always_carry_their_fields(paths: &Map<String, Value>, schemas: &mut M
         }
     }
     for name in sent.difference(&received) {
-        if let Some(schema) = schemas.get_mut(name) {
-            always_there(schema);
+        let Some(mut schema) = schemas.get(name).cloned() else {
+            continue;
+        };
+        // A type that is also sent in requests, flattened into this
+        // answer: the answer gets its own copy of those fields, so they
+        // can be marked without touching what a request may leave out.
+        for part in schema
+            .get_mut("allOf")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            let flattened = part
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|r| r.strip_prefix("#/components/schemas/"))
+                .filter(|n| received.contains(*n))
+                .and_then(|n| schemas.get(n));
+            if let Some(flattened) = flattened {
+                *part = flattened.clone();
+            }
         }
+        always_there(&mut schema);
+        schemas.insert(name.clone(), schema);
     }
 }
 

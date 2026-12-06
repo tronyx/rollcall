@@ -311,6 +311,7 @@ async fn create_token(
     delete,
     path = "/account/tokens/{id}",
     summary = "Delete an API token",
+    description = "A view-only account may do this too, when signed in with its password.",
     responses((status = 204)),
 )]
 async fn delete_token(

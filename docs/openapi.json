@@ -173,7 +173,7 @@
       "AiTest": {
         "properties": {
           "draft": {
-            "$ref": "#/components/schemas/Draft",
+            "$ref": "#/components/schemas/ParseDraft",
             "description": "What the model read from a short sample."
           }
         },
@@ -421,6 +421,31 @@
         ],
         "type": "object"
       },
+      "BackupCheck": {
+        "description": "How the last check of a backup went.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "What was read back, or what is wrong with it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checked_at",
+          "detail",
+          "ok"
+        ],
+        "type": "object"
+      },
       "BackupCheckBody": {
         "description": "`POST /api/admin/backups/{name}/check`, with `{\"password\": ...}` for a\nprotected backup made with another password than the saved one.",
         "properties": {
@@ -439,7 +464,7 @@
           "check": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Check",
+                "$ref": "#/components/schemas/BackupCheck",
                 "description": "How its last check went; None when it was never checked."
               },
               {
@@ -486,7 +511,7 @@
             "type": "string"
           },
           "remote": {
-            "$ref": "#/components/schemas/RemoteSettings",
+            "$ref": "#/components/schemas/BackupRemote",
             "description": "Where backups are copied to, and how the last copy went."
           },
           "settings": {
@@ -514,6 +539,94 @@
         },
         "type": "object"
       },
+      "BackupRemote": {
+        "description": "The remote storage as the page shows it. The secret key never leaves\nthe server: `secret_key_set` says whether one is saved.",
+        "properties": {
+          "access_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bucket": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_at": {
+            "description": "The last copy that worked: when, and which backup.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error": {
+            "description": "Why copying has been failing, and since when; None once one works.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path_style": {
+            "description": "`https://endpoint/bucket/key` rather than `https://bucket.endpoint/key`.",
+            "type": "boolean"
+          },
+          "prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_key_set": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "access_key",
+          "bucket",
+          "enabled",
+          "endpoint",
+          "last_at",
+          "last_error",
+          "last_error_at",
+          "last_name",
+          "path_style",
+          "prefix",
+          "region",
+          "secret_key_set"
+        ],
+        "type": "object"
+      },
       "BackupRemoteTest": {
         "properties": {
           "backups": {
@@ -531,7 +644,7 @@
         "description": "How often Rollcall backs up by itself, and how many backups it keeps.",
         "properties": {
           "check_after": {
-            "description": "Check each backup after it is made ([`check`]). Left out of a save,\nit stays as it is.",
+            "description": "Check each backup after it is made (`check`). Left out of a save,\nit stays as it is.",
             "type": [
               "boolean",
               "null"
@@ -573,7 +686,7 @@
             ]
           },
           "password_set": {
-            "description": "Whether a backup password is saved, so backups are encrypted. The\npassword itself is never given back; [`set_password`] changes it.",
+            "description": "Whether a backup password is saved, so backups are encrypted. The\npassword itself is never given back; `set_password` changes it.",
             "readOnly": true,
             "type": "boolean"
           }
@@ -585,7 +698,7 @@
         ],
         "type": "object"
       },
-      "BatchAction": {
+      "BatchChange": {
         "oneOf": [
           {
             "description": "To a location, or none.",
@@ -766,6 +879,171 @@
         ],
         "type": "object"
       },
+      "CatalogEntry": {
+        "description": "One color of one filament, with the spool sizes it comes in.",
+        "properties": {
+          "bed_temp_max_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "bed_temp_min_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "brand_name": {
+            "type": "string"
+          },
+          "color_hex": {
+            "description": "The first color, or the only one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "color_hexes": {
+            "description": "Every color in order, for a filament of several.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "color_name": {
+            "type": "string"
+          },
+          "density_g_cm3": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "discontinued": {
+            "type": "boolean"
+          },
+          "drying_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "drying_time_min": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "finish": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Finish",
+                "description": "How it looks printed: what the source says, else what the name does."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "description": "The source's id for this color (SpoolmanDB's start with `spoolmandb:`).",
+            "type": "string"
+          },
+          "material_code": {
+            "type": "string"
+          },
+          "multi_color": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MultiColor",
+                "description": "How several colors are carried, when the source says or the name does."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nozzle_temp_max_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "nozzle_temp_min_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "print_speed_max_mm_s": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "print_speed_min_mm_s": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogSize"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/CatalogSource"
+          },
+          "td_value": {
+            "description": "HueForge transmission distance, in mm.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bed_temp_max_c",
+          "bed_temp_min_c",
+          "brand_name",
+          "color_hex",
+          "color_hexes",
+          "color_name",
+          "density_g_cm3",
+          "discontinued",
+          "drying_temp_c",
+          "drying_time_min",
+          "finish",
+          "id",
+          "material_code",
+          "multi_color",
+          "nozzle_temp_max_c",
+          "nozzle_temp_min_c",
+          "print_speed_max_mm_s",
+          "print_speed_min_mm_s",
+          "product_name",
+          "sizes",
+          "source",
+          "td_value"
+        ],
+        "type": "object"
+      },
       "CatalogResults": {
         "description": "What `GET /api/catalog` answers.",
         "properties": {
@@ -775,21 +1053,21 @@
           },
           "results": {
             "items": {
-              "$ref": "#/components/schemas/Entry"
+              "$ref": "#/components/schemas/CatalogEntry"
             },
             "type": "array"
           },
           "sources": {
             "description": "Every source that loaded, in order.",
             "items": {
-              "$ref": "#/components/schemas/Status"
+              "$ref": "#/components/schemas/CatalogStatus"
             },
             "type": "array"
           },
           "status": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Status",
+                "$ref": "#/components/schemas/CatalogStatus",
                 "description": "The first source that loaded."
               },
               {
@@ -806,6 +1084,90 @@
         ],
         "type": "object"
       },
+      "CatalogSize": {
+        "properties": {
+          "diameter_mm": {
+            "format": "double",
+            "type": "number"
+          },
+          "discontinued": {
+            "type": "boolean"
+          },
+          "tare_g": {
+            "description": "The empty spool's weight, when known.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "weight_g": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "diameter_mm",
+          "discontinued",
+          "tare_g",
+          "weight_g"
+        ],
+        "type": "object"
+      },
+      "CatalogSource": {
+        "description": "Where an entry comes from.",
+        "enum": [
+          "ofd",
+          "spoolmandb"
+        ],
+        "type": "string"
+      },
+      "CatalogStatus": {
+        "properties": {
+          "entries": {
+            "description": "The number of colors.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "fetched_at": {
+            "description": "When this copy was downloaded.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "generated_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "\"Open Filament Database\" or \"SpoolmanDB\".",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/CatalogSource"
+          },
+          "version": {
+            "description": "The catalog's own version, like `2026.11.28`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries",
+          "fetched_at",
+          "generated_at",
+          "name",
+          "source",
+          "version"
+        ],
+        "type": "object"
+      },
       "ChangePassword": {
         "properties": {
           "current_password": {
@@ -818,118 +1180,6 @@
         "required": [
           "current_password",
           "new_password"
-        ],
-        "type": "object"
-      },
-      "Channel": {
-        "description": "A place notifications go. `token` is never sent back.",
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "events": {
-            "description": "The other events it's told (`EVENTS`).",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "kind": {
-            "description": "`ntfy`, `webhook`, `email` or `home_assistant`.",
-            "type": "string"
-          },
-          "last_error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last_sent_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "type": "string"
-          },
-          "on_drying_due": {
-            "type": "boolean"
-          },
-          "on_low_stock": {
-            "type": "boolean"
-          },
-          "on_print_pending": {
-            "type": "boolean"
-          },
-          "target": {
-            "description": "Email: the address. Home Assistant: the notify service, like\n`mobile_app_pixel`. Webhook: `hmac` to sign the body with the token\ninstead of sending it.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "token_set": {
-            "description": "A token is saved.",
-            "type": "boolean"
-          },
-          "url": {
-            "description": "ntfy: the topic's address. Webhook: where to POST. Home Assistant:\nits address, like http://homeassistant.local:8123.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "created_at",
-          "enabled",
-          "events",
-          "id",
-          "kind",
-          "last_error",
-          "last_sent_at",
-          "name",
-          "on_drying_due",
-          "on_low_stock",
-          "on_print_pending",
-          "target",
-          "token_set",
-          "url"
-        ],
-        "type": "object"
-      },
-      "Check": {
-        "description": "How the last check of a backup went.",
-        "properties": {
-          "checked_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "detail": {
-            "description": "What was read back, or what is wrong with it.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "ok": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "checked_at",
-          "detail",
-          "ok"
         ],
         "type": "object"
       },
@@ -1182,170 +1432,6 @@
         ],
         "type": "object"
       },
-      "Draft": {
-        "description": "The parse result's pre-fill data. Field names match `NewFilament` so the\nfrontend can spread it straight into the \"add spool\" form.",
-        "properties": {
-          "bed_temp_max_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "bed_temp_min_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "brand_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "color_hex": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "color_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "currency": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "diameter_mm": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "drying_temp_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "drying_time_min": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "finish": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Finish",
-                "description": "How it looks printed, guessed from the names once everything else\nis read. No extractor fills it, so it is never \"missing\"."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "image_url": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "material_code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "nominal_weight_g": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "nozzle_temp_max_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "nozzle_temp_min_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "price": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "print_speed_max_mm_s": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "print_speed_min_mm_s": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "product_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "bed_temp_max_c",
-          "bed_temp_min_c",
-          "brand_name",
-          "color_hex",
-          "color_name",
-          "currency",
-          "diameter_mm",
-          "drying_temp_c",
-          "drying_time_min",
-          "finish",
-          "image_url",
-          "material_code",
-          "nominal_weight_g",
-          "nozzle_temp_max_c",
-          "nozzle_temp_min_c",
-          "price",
-          "print_speed_max_mm_s",
-          "print_speed_min_mm_s",
-          "product_name",
-          "title"
-        ],
-        "type": "object"
-      },
       "DryingSession": {
         "description": "One spool's stay in the dryer.",
         "properties": {
@@ -1491,171 +1577,6 @@
           "files",
           "sha256",
           "size_bytes"
-        ],
-        "type": "object"
-      },
-      "Entry": {
-        "description": "One color of one filament, with the spool sizes it comes in.",
-        "properties": {
-          "bed_temp_max_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "bed_temp_min_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "brand_name": {
-            "type": "string"
-          },
-          "color_hex": {
-            "description": "The first color, or the only one.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "color_hexes": {
-            "description": "Every color in order, for a filament of several.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "color_name": {
-            "type": "string"
-          },
-          "density_g_cm3": {
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "discontinued": {
-            "type": "boolean"
-          },
-          "drying_temp_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "drying_time_min": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "finish": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Finish",
-                "description": "How it looks printed: what the source says, else what the name does."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "id": {
-            "description": "The source's id for this color (SpoolmanDB's start with `spoolmandb:`).",
-            "type": "string"
-          },
-          "material_code": {
-            "type": "string"
-          },
-          "multi_color": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/MultiColor",
-                "description": "How several colors are carried, when the source says or the name does."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "nozzle_temp_max_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "nozzle_temp_min_c": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "print_speed_max_mm_s": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "print_speed_min_mm_s": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "product_name": {
-            "type": "string"
-          },
-          "sizes": {
-            "items": {
-              "$ref": "#/components/schemas/Size"
-            },
-            "type": "array"
-          },
-          "source": {
-            "$ref": "#/components/schemas/Source"
-          },
-          "td_value": {
-            "description": "HueForge transmission distance, in mm.",
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "bed_temp_max_c",
-          "bed_temp_min_c",
-          "brand_name",
-          "color_hex",
-          "color_hexes",
-          "color_name",
-          "density_g_cm3",
-          "discontinued",
-          "drying_temp_c",
-          "drying_time_min",
-          "finish",
-          "id",
-          "material_code",
-          "multi_color",
-          "nozzle_temp_max_c",
-          "nozzle_temp_min_c",
-          "print_speed_max_mm_s",
-          "print_speed_min_mm_s",
-          "product_name",
-          "sizes",
-          "source",
-          "td_value"
         ],
         "type": "object"
       },
@@ -1845,24 +1766,6 @@
         ],
         "type": "object"
       },
-      "Fault": {
-        "description": "Something the printer says is wrong with it.",
-        "properties": {
-          "code": {
-            "description": "The printer's own code, like `HMS_0700_2000_0002_0001` or `0700_8006`.",
-            "type": "string"
-          },
-          "text": {
-            "description": "What is known about it, in plain words.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "text"
-        ],
-        "type": "object"
-      },
       "FavoriteSpool": {
         "properties": {
           "favorite": {
@@ -1904,7 +1807,93 @@
       "Filament": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/FilamentSpecs"
+            "description": "Manufacturer-recommended print specs. Shared by the filament row, the\ncreate request and the URL parser output so the shapes always match.",
+            "properties": {
+              "bed_temp_max_c": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "bed_temp_min_c": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "density_g_cm3": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "drying_temp_c": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "drying_time_min": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "nozzle_temp_max_c": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "nozzle_temp_min_c": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "print_speed_max_mm_s": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "print_speed_min_mm_s": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "td_value": {
+                "description": "HueForge transmission distance (mm).",
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "bed_temp_max_c",
+              "bed_temp_min_c",
+              "density_g_cm3",
+              "drying_temp_c",
+              "drying_time_min",
+              "nozzle_temp_max_c",
+              "nozzle_temp_min_c",
+              "print_speed_max_mm_s",
+              "print_speed_min_mm_s",
+              "td_value"
+            ],
+            "type": "object"
           },
           {
             "properties": {
@@ -2168,60 +2157,6 @@
           "carbon"
         ],
         "type": "string"
-      },
-      "Forecast": {
-        "description": "How long a filament you have been using lasts.",
-        "properties": {
-          "color_hex": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "days_left": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "filament_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "grams_left": {
-            "format": "double",
-            "type": "number"
-          },
-          "grams_per_day": {
-            "format": "double",
-            "type": "number"
-          },
-          "material_code": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "skipped": {
-            "description": "Not suggested by its pace: you said you don't buy it again.",
-            "type": "boolean"
-          },
-          "spools_left": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "color_hex",
-          "days_left",
-          "filament_id",
-          "grams_left",
-          "grams_per_day",
-          "material_code",
-          "name",
-          "skipped",
-          "spools_left"
-        ],
-        "type": "object"
       },
       "Health": {
         "description": "What `GET /api/health` answers.",
@@ -2733,6 +2668,37 @@
         ],
         "description": "One model with its files, parent and parts."
       },
+      "LibraryScan": {
+        "description": "What a scan of the library folder found.",
+        "properties": {
+          "files_added": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files_removed": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "models_added": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "problems": {
+            "description": "Files it couldn't read, with why.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "models_added",
+          "files_added",
+          "files_removed",
+          "problems"
+        ],
+        "type": "object"
+      },
       "LinkBarcode": {
         "properties": {
           "filament_id": {
@@ -2791,83 +2757,6 @@
           "id",
           "material_code",
           "product_name"
-        ],
-        "type": "object"
-      },
-      "Live": {
-        "description": "What the printer is doing, as last heard.",
-        "properties": {
-          "ams": {
-            "description": "The printer's AMS units, where it has them.",
-            "items": {
-              "$ref": "#/components/schemas/AmsUnit"
-            },
-            "type": "array"
-          },
-          "faults": {
-            "description": "What the printer reports as wrong right now. Each is told once\nthrough the `printer_error` notification.",
-            "items": {
-              "$ref": "#/components/schemas/Fault"
-            },
-            "type": "array"
-          },
-          "job": {
-            "description": "The print it's on or last ran.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last_seen_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "message": {
-            "description": "Why it's offline, in plain words.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "print_state": {
-            "description": "The printer's own state, like `RUNNING` or `FINISH`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "progress": {
-            "description": "Percent done, while printing.",
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "state": {
-            "$ref": "#/components/schemas/LinkState"
-          },
-          "trays": {
-            "items": {
-              "$ref": "#/components/schemas/Tray"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "ams",
-          "faults",
-          "job",
-          "last_seen_at",
-          "message",
-          "print_state",
-          "progress",
-          "state",
-          "trays"
         ],
         "type": "object"
       },
@@ -3590,7 +3479,7 @@
                 ]
               },
               "color_hexes": {
-                "description": "Every color in order, up to [`MAX_COLORS`]. When sent it wins over\nthe two above, which become its first two. Left out, the two above\nare the colors (and a filament being changed keeps its further ones\nwhile it still has a second).",
+                "description": "Every color in order, up to `MAX_COLORS`. When sent it wins over\nthe two above, which become its first two. Left out, the two above\nare the colors (and a filament being changed keeps its further ones\nwhile it still has a second).",
                 "items": {
                   "type": "string"
                 },
@@ -4019,6 +3908,93 @@
         ],
         "type": "object"
       },
+      "NotificationChannel": {
+        "description": "A place notifications go. `token` is never sent back.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "description": "The other events it's told (`EVENTS`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`ntfy`, `webhook`, `email` or `home_assistant`.",
+            "type": "string"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_sent_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "on_drying_due": {
+            "type": "boolean"
+          },
+          "on_low_stock": {
+            "type": "boolean"
+          },
+          "on_print_pending": {
+            "type": "boolean"
+          },
+          "target": {
+            "description": "Email: the address. Home Assistant: the notify service, like\n`mobile_app_pixel`. Webhook: `hmac` to sign the body with the token\ninstead of sending it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_set": {
+            "description": "A token is saved.",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "ntfy: the topic's address. Webhook: where to POST. Home Assistant:\nits address, like http://homeassistant.local:8123.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "created_at",
+          "enabled",
+          "events",
+          "id",
+          "kind",
+          "last_error",
+          "last_sent_at",
+          "name",
+          "on_drying_due",
+          "on_low_stock",
+          "on_print_pending",
+          "target",
+          "token_set",
+          "url"
+        ],
+        "type": "object"
+      },
       "Occupants": {
         "description": "What happens to the spools in a location another spool moves into.",
         "enum": [
@@ -4161,32 +4137,167 @@
         ],
         "type": "object"
       },
-      "Outlook": {
-        "description": "`GET /api/reorder/outlook`.",
+      "ParseDraft": {
+        "description": "The parse result's pre-fill data. Field names match `NewFilament` so the\nfrontend can spread it straight into the \"add spool\" form.",
         "properties": {
-          "days_ahead": {
-            "description": "Filaments running out within this many days are on the reorder list;\n0 lists none by their pace.",
+          "bed_temp_max_c": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
-          "filaments": {
-            "description": "Soonest used up first.",
-            "items": {
-              "$ref": "#/components/schemas/Forecast"
-            },
-            "type": "array"
+          "bed_temp_min_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
-          "materials": {
-            "items": {
-              "$ref": "#/components/schemas/MaterialForecast"
-            },
-            "type": "array"
+          "brand_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "color_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "diameter_mm": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "drying_temp_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "drying_time_min": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "finish": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Finish",
+                "description": "How it looks printed, guessed from the names once everything else\nis read. No extractor fills it, so it is never \"missing\"."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "material_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nominal_weight_g": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "nozzle_temp_max_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "nozzle_temp_min_c": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "price": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "print_speed_max_mm_s": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "print_speed_min_mm_s": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "days_ahead",
-          "filaments",
-          "materials"
+          "bed_temp_max_c",
+          "bed_temp_min_c",
+          "brand_name",
+          "color_hex",
+          "color_name",
+          "currency",
+          "diameter_mm",
+          "drying_temp_c",
+          "drying_time_min",
+          "finish",
+          "image_url",
+          "material_code",
+          "nominal_weight_g",
+          "nozzle_temp_max_c",
+          "nozzle_temp_min_c",
+          "price",
+          "print_speed_max_mm_s",
+          "print_speed_min_mm_s",
+          "product_name",
+          "title"
         ],
         "type": "object"
       },
@@ -4201,7 +4312,7 @@
             "type": "boolean"
           },
           "draft": {
-            "$ref": "#/components/schemas/Draft"
+            "$ref": "#/components/schemas/ParseDraft"
           },
           "fetched": {
             "description": "The page was downloaded (even if it turned out to be a bot wall).",
@@ -4260,37 +4371,6 @@
         },
         "required": [
           "url"
-        ],
-        "type": "object"
-      },
-      "Period": {
-        "description": "One stay of an item on a printer.",
-        "properties": {
-          "installed_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "printer_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "printer_name": {
-            "type": "string"
-          },
-          "removed_at": {
-            "description": "None while it's still on.",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "installed_at",
-          "printer_id",
-          "printer_name",
-          "removed_at"
         ],
         "type": "object"
       },
@@ -4906,7 +4986,7 @@
             "$ref": "#/components/schemas/ConnectionKind"
           },
           "live": {
-            "$ref": "#/components/schemas/Live"
+            "$ref": "#/components/schemas/PrinterLive"
           },
           "printer_id": {
             "format": "uuid",
@@ -4942,6 +5022,101 @@
           "serial",
           "slots",
           "username"
+        ],
+        "type": "object"
+      },
+      "PrinterFault": {
+        "description": "Something the printer says is wrong with it.",
+        "properties": {
+          "code": {
+            "description": "The printer's own code, like `HMS_0700_2000_0002_0001` or `0700_8006`.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What is known about it, in plain words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PrinterLive": {
+        "description": "What the printer is doing, as last heard.",
+        "properties": {
+          "ams": {
+            "description": "The printer's AMS units, where it has them.",
+            "items": {
+              "$ref": "#/components/schemas/AmsUnit"
+            },
+            "type": "array"
+          },
+          "faults": {
+            "description": "What the printer reports as wrong right now. Each is told once\nthrough the `printer_error` notification.",
+            "items": {
+              "$ref": "#/components/schemas/PrinterFault"
+            },
+            "type": "array"
+          },
+          "job": {
+            "description": "The print it's on or last ran.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "Why it's offline, in plain words.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "print_state": {
+            "description": "The printer's own state, like `RUNNING` or `FINISH`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress": {
+            "description": "Percent done, while printing.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/LinkState"
+          },
+          "trays": {
+            "items": {
+              "$ref": "#/components/schemas/Tray"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ams",
+          "faults",
+          "job",
+          "last_seen_at",
+          "message",
+          "print_state",
+          "progress",
+          "state",
+          "trays"
         ],
         "type": "object"
       },
@@ -5046,94 +5221,6 @@
         ],
         "type": "object"
       },
-      "RemoteSettings": {
-        "description": "The remote storage as the page shows it. The secret key never leaves\nthe server: `secret_key_set` says whether one is saved.",
-        "properties": {
-          "access_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "bucket": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "endpoint": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last_at": {
-            "description": "The last copy that worked: when, and which backup.",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last_error": {
-            "description": "Why copying has been failing, and since when; None once one works.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last_error_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "path_style": {
-            "description": "`https://endpoint/bucket/key` rather than `https://bucket.endpoint/key`.",
-            "type": "boolean"
-          },
-          "prefix": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "region": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "secret_key_set": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "access_key",
-          "bucket",
-          "enabled",
-          "endpoint",
-          "last_at",
-          "last_error",
-          "last_error_at",
-          "last_name",
-          "path_style",
-          "prefix",
-          "region",
-          "secret_key_set"
-        ],
-        "type": "object"
-      },
       "Reorder": {
         "description": "A filament to buy again.",
         "properties": {
@@ -5218,6 +5305,35 @@
           "reorder_below",
           "spool_id",
           "spools_left"
+        ],
+        "type": "object"
+      },
+      "ReorderOutlook": {
+        "description": "`GET /api/reorder/outlook`.",
+        "properties": {
+          "days_ahead": {
+            "description": "Filaments running out within this many days are on the reorder list;\n0 lists none by their pace.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "filaments": {
+            "description": "Soonest used up first.",
+            "items": {
+              "$ref": "#/components/schemas/StockForecast"
+            },
+            "type": "array"
+          },
+          "materials": {
+            "items": {
+              "$ref": "#/components/schemas/MaterialForecast"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "days_ahead",
+          "filaments",
+          "materials"
         ],
         "type": "object"
       },
@@ -5333,6 +5449,54 @@
         "required": [
           "provider"
         ],
+        "type": "object"
+      },
+      "SaveBackupRemote": {
+        "description": "`PUT /api/admin/backups/remote`. A secret key left out keeps the saved\none; empty removes it.",
+        "properties": {
+          "access_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bucket": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path_style": {
+            "type": "boolean"
+          },
+          "prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "SaveChannel": {
@@ -5756,54 +5920,6 @@
         ],
         "type": "object"
       },
-      "SaveRemote": {
-        "description": "`PUT /api/admin/backups/remote`. A secret key left out keeps the saved\none; empty removes it.",
-        "properties": {
-          "access_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "bucket": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "endpoint": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "path_style": {
-            "type": "boolean"
-          },
-          "prefix": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "region": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "secret_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
       "SaveTunedSettings": {
         "description": "`PUT /api/filaments/{id}/tuned`: creates or replaces the settings for\n`printer_id` (or for any printer, when it's null) and\n`nozzle_diameter_mm` (or for any nozzle size, when it's null or left out).",
         "properties": {
@@ -6148,36 +6264,6 @@
         ],
         "type": "object"
       },
-      "Size": {
-        "properties": {
-          "diameter_mm": {
-            "format": "double",
-            "type": "number"
-          },
-          "discontinued": {
-            "type": "boolean"
-          },
-          "tare_g": {
-            "description": "The empty spool's weight, when known.",
-            "format": "double",
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "weight_g": {
-            "format": "double",
-            "type": "number"
-          }
-        },
-        "required": [
-          "diameter_mm",
-          "discontinued",
-          "tare_g",
-          "weight_g"
-        ],
-        "type": "object"
-      },
       "SlicedFilament": {
         "properties": {
           "color_hex": {
@@ -6239,7 +6325,8 @@
           "filaments",
           "grams",
           "plate",
-          "seconds"
+          "seconds",
+          "sliced"
         ],
         "type": "object"
       },
@@ -6264,14 +6351,6 @@
         ],
         "type": "object"
       },
-      "Source": {
-        "description": "Where an entry comes from.",
-        "enum": [
-          "ofd",
-          "spoolmandb"
-        ],
-        "type": "string"
-      },
       "SpecSource": {
         "enum": [
           "manual",
@@ -6283,7 +6362,7 @@
       "SpoolBatch": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/BatchAction"
+            "$ref": "#/components/schemas/BatchChange"
           },
           {
             "properties": {
@@ -6785,49 +6864,57 @@
         ],
         "type": "object"
       },
-      "Status": {
+      "StockForecast": {
+        "description": "How long a filament you have been using lasts.",
         "properties": {
-          "entries": {
-            "description": "The number of colors.",
-            "minimum": 0,
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days_left": {
+            "format": "int64",
             "type": "integer"
           },
-          "fetched_at": {
-            "description": "When this copy was downloaded.",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "generated_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "\"Open Filament Database\" or \"SpoolmanDB\".",
+          "filament_id": {
+            "format": "uuid",
             "type": "string"
           },
-          "source": {
-            "$ref": "#/components/schemas/Source"
+          "grams_left": {
+            "format": "double",
+            "type": "number"
           },
-          "version": {
-            "description": "The catalog's own version, like `2026.11.28`.",
-            "type": [
-              "string",
-              "null"
-            ]
+          "grams_per_day": {
+            "format": "double",
+            "type": "number"
+          },
+          "material_code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Not suggested by its pace: you said you don't buy it again.",
+            "type": "boolean"
+          },
+          "spools_left": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
-          "entries",
-          "fetched_at",
-          "generated_at",
+          "color_hex",
+          "days_left",
+          "filament_id",
+          "grams_left",
+          "grams_per_day",
+          "material_code",
           "name",
-          "source",
-          "version"
+          "skipped",
+          "spools_left"
         ],
         "type": "object"
       },
@@ -7810,7 +7897,7 @@
           "periods": {
             "description": "Every stay on a printer, oldest first.",
             "items": {
-              "$ref": "#/components/schemas/Period"
+              "$ref": "#/components/schemas/WearPeriod"
             },
             "type": "array"
           },
@@ -7862,6 +7949,37 @@
           "replace_after_g",
           "replace_after_hours",
           "reset_at"
+        ],
+        "type": "object"
+      },
+      "WearPeriod": {
+        "description": "One stay of an item on a printer.",
+        "properties": {
+          "installed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "printer_name": {
+            "type": "string"
+          },
+          "removed_at": {
+            "description": "None while it's still on.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "installed_at",
+          "printer_id",
+          "printer_name",
+          "removed_at"
         ],
         "type": "object"
       },
@@ -8154,6 +8272,7 @@
     },
     "/api/account/tokens/{id}": {
       "delete": {
+        "description": "A view-only account may do this too, when signed in with its password.",
         "operationId": "accounts_delete_token",
         "parameters": [
           {
@@ -8522,7 +8641,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SaveRemote"
+                "$ref": "#/components/schemas/SaveBackupRemote"
               }
             }
           },
@@ -8533,7 +8652,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RemoteSettings"
+                  "$ref": "#/components/schemas/BackupRemote"
                 }
               }
             },
@@ -12911,7 +13030,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/Channel"
+                    "$ref": "#/components/schemas/NotificationChannel"
                   },
                   "type": "array"
                 }
@@ -12957,7 +13076,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Channel"
+                  "$ref": "#/components/schemas/NotificationChannel"
                 }
               }
             },
@@ -13052,7 +13171,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Channel"
+                  "$ref": "#/components/schemas/NotificationChannel"
                 }
               }
             },
@@ -13100,7 +13219,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Channel"
+                  "$ref": "#/components/schemas/NotificationChannel"
                 }
               }
             },
@@ -15091,7 +15210,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Outlook"
+                  "$ref": "#/components/schemas/ReorderOutlook"
                 }
               }
             },
@@ -15777,7 +15896,7 @@
             }
           },
           {
-            "description": "How many to return, at most [`MAX_PAGE`]. Left out: all of them, up\nto that many.",
+            "description": "How many to return, at most 5000 (`MAX_PAGE`). Left out: all of\nthem, up to that many.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -16418,7 +16537,7 @@
             }
           },
           {
-            "description": "How many to return, at most [`MAX_PAGE`]. Left out: all of them, up\nto that many.",
+            "description": "How many to return, at most 5000 (`MAX_PAGE`). Left out: all of\nthem, up to that many.",
             "in": "query",
             "name": "limit",
             "required": false,
