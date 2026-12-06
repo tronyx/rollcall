@@ -26,6 +26,8 @@ A small release: an About page, adding spools by barcode, and dependency updates
 
 - The spool list in **Log print** (and the other spool pickers) was cut off by the dialog after two spools. It now floats over the page, opens upward when there's more room above, and shows up to about ten spools.
 
+- Two changes merged a few seconds apart could leave the older build on `:develop`, because the older run finished publishing last. A run now publishes images and downloads only while its commit is still the newest on the branch.
+
 ### Changed
 
 - The README's opening says what Rollcall does now: printers, prints, models and more, not just spools.

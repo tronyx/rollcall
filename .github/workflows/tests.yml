@@ -576,6 +576,37 @@ jobs:
           path: dist/${{ env.NAME }}.tar.gz
           if-no-files-found: error
 
+  # Whether this run's commit is still the newest on its branch. Two quick
+  # pushes run side by side, and the older one can finish last: publishing
+  # it then would put the older build back on "develop" (or "latest").
+  # When the branch has moved on, the newer run publishes instead.
+  newest:
+    name: Still the newest commit
+    needs: [lint, backend, frontend, docker]
+    if: >-
+      github.repository == 'tronyx/rollcall'
+      && github.event_name != 'pull_request'
+      && (github.ref_name == 'main' || github.ref_name == 'develop')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.check.outputs.current }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          ahead=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$BRANCH" --jq .ahead_by)
+          if [ "$ahead" -gt 0 ]; then
+            echo "::notice::$BRANCH has $ahead newer commit(s); their run publishes instead."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # Publishes the tested images to Docker Hub and the GitHub Container
   # Registry, once every other job has passed: main as "latest" and as its
   # version (backend/Cargo.toml's, such as "0.1.0"), develop as "develop",
@@ -588,9 +619,10 @@ jobs:
   # personal access token with Read & Write access.
   publish:
     name: Publish the Docker image
-    needs: [lint, backend, frontend, docker]
+    needs: [lint, backend, frontend, docker, newest]
     if: >-
-      github.repository == 'tronyx/rollcall'
+      needs.newest.outputs.current == 'true'
+      && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
       && (github.ref_name == 'main' || github.ref_name == 'develop')
     runs-on: ubuntu-latest
@@ -668,9 +700,10 @@ jobs:
   # left alone after that. A 0.x version is marked as a prerelease (beta).
   native-release:
     name: Publish the native downloads
-    needs: [lint, backend, frontend, docker, native, native-freebsd]
+    needs: [lint, backend, frontend, docker, native, native-freebsd, newest]
     if: >-
-      github.repository == 'tronyx/rollcall'
+      needs.newest.outputs.current == 'true'
+      && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
       && (github.ref_name == 'main' || github.ref_name == 'develop')
     runs-on: ubuntu-latest
