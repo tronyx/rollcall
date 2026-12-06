@@ -2,7 +2,7 @@
 	// The spools on the dashboard, as cards or as rows, with the next page
 	// loaded as the end of the list comes near.
 	import type { Spool } from '#lib/api/types.ts';
-	import Notice from '#lib/components/Notice.svelte';
+	import LoadMore from '#lib/components/LoadMore.svelte';
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
 	import SpoolRow from '#lib/components/SpoolRow.svelte';
 	import type { SpoolList } from '#lib/state/spoolList.svelte.ts';
@@ -51,19 +51,6 @@
 		}
 		return out;
 	});
-
-	/** Loads the next page when the end of the list comes near the screen. */
-	function nearEnd(node: HTMLElement) {
-		if (typeof IntersectionObserver === 'undefined') return;
-		const io = new IntersectionObserver(
-			(entries) => {
-				if (entries.some((e) => e.isIntersecting) && !list.moreError) list.more();
-			},
-			{ rootMargin: '600px' }
-		);
-		io.observe(node);
-		return { destroy: () => io.disconnect() };
-	}
 </script>
 
 <div class="space-y-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-0">
@@ -123,28 +110,14 @@
 		</section>
 	{/each}
 	{#if list.next}
-		<!-- More to load: it comes by itself near the end of the list, and
-		     the button is there for when it doesn't. -->
-		<div class="flex flex-col items-center gap-2 py-2 text-sm" aria-live="polite">
-			{#if list.moreError}
-				<Notice kind="error">{list.moreError}</Notice>
-			{/if}
-			<p class="text-slate-600 dark:text-slate-400">
-				Showing {list.spools.length.toLocaleString()}{list.total !== null
-					? ` of ${list.total.toLocaleString()}`
-					: ''} spools
-			</p>
-			<button
-				type="button"
-				onclick={() => list.more()}
-				disabled={list.loadingMore}
-				class="rounded-lg px-4 py-2 font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
-			>
-				{list.loadingMore ? 'Loading…' : 'Load more'}
-			</button>
-			{#key list.spools.length}
-				<div use:nearEnd aria-hidden="true"></div>
-			{/key}
-		</div>
+		<LoadMore
+			class="py-2"
+			shown={list.spools.length}
+			total={list.total}
+			noun="spools"
+			loading={list.loadingMore}
+			error={list.moreError}
+			onmore={() => list.more()}
+		/>
 	{/if}
 </div>

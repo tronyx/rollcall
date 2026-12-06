@@ -86,7 +86,7 @@ describe('the offline page', () => {
 
 describe('static files', () => {
 	it('are all used by something', () => {
-		const prints = readFileSync(at('../routes/prints/+page.svelte'), 'utf8');
+		const prints = readFileSync(at('./components/prints/SlicerScriptHelp.svelte'), 'utf8');
 		const nav = readFileSync(at('./components/AppNav.svelte'), 'utf8');
 		const readme = readFileSync(at('../../../README.md'), 'utf8');
 		const users = [html, offline, JSON.stringify(manifest), prints, nav, readme].join('\n');
