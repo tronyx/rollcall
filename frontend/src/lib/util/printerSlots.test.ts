@@ -78,6 +78,8 @@ describe('what the printer is doing', () => {
 		job: null,
 		progress: null,
 		trays: [],
+		ams: [],
+		faults: [],
 		last_seen_at: null,
 		...over
 	});

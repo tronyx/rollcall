@@ -4,6 +4,558 @@
  */
 
 export interface paths {
+    "/api/account/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change your own password
+         * @description A view-only account may do this too, when signed in with its password (not with a token).
+         */
+        put: operations["accounts_change_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your API tokens */
+        get: operations["accounts_tokens"];
+        put?: never;
+        /**
+         * Make an API token
+         * @description A view-only account may do this too, when signed in with its password: its tokens only read.
+         */
+        post: operations["accounts_create_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an API token
+         * @description A view-only account may do this too, when signed in with its password.
+         */
+        delete: operations["accounts_delete_token"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who changed what, newest first */
+        get: operations["activity_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The AI step for reading product pages and order emails */
+        get: operations["ai_show"];
+        /** Change the AI step */
+        put: operations["ai_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the chosen model to read a short sample */
+        post: operations["ai_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Backups: the files, the schedule and the remote storage */
+        get: operations["backups_overview"];
+        put?: never;
+        /** Make a backup now */
+        post: operations["backups_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or remove the password new backups are protected with */
+        put: operations["backups_set_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/remote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the remote storage backups are copied to */
+        put: operations["backups_save_remote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/remote/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try the saved remote storage */
+        post: operations["backups_test_remote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the backup schedule */
+        put: operations["backups_update_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a backup */
+        get: operations["backups_download"];
+        put?: never;
+        post?: never;
+        /** Delete a backup */
+        delete: operations["backups_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{name}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check that a backup can be restored */
+        post: operations["backups_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{name}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a backup from the list */
+        post: operations["backups_restore_saved"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The MQTT broker and Home Assistant settings */
+        get: operations["notifications_integrations"];
+        /** Change the MQTT broker and Home Assistant settings */
+        put: operations["notifications_save_integrations"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a backup you upload */
+        post: operations["backups_restore_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Server settings */
+        get: operations["accounts_admin_settings"];
+        /** Change server settings */
+        put: operations["accounts_update_admin_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in */
+        post: operations["signing_in_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out */
+        post: operations["signing_in_logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an account and sign in
+         * @description The first account becomes the admin. After that it works only while registration is on. Limited per address.
+         */
+        post: operations["signing_in_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is signed in, and what the sign-in page should offer */
+        get: operations["signing_in_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/barcodes/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a scanned code is */
+        get: operations["barcodes_lookup"];
+        /** Link a code to one of your filaments */
+        put: operations["barcodes_link"];
+        post?: never;
+        /** Forget a code */
+        delete: operations["barcodes_unlink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/brands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every brand */
+        get: operations["brands_and_materials_brands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search the community filament catalog */
+        get: operations["catalog_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your custom fields */
+        get: operations["custom_fields_list"];
+        put?: never;
+        /** Add a custom field */
+        post: operations["custom_fields_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/custom-fields/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a custom field */
+        put: operations["custom_fields_update"];
+        post?: never;
+        /** Delete a custom field */
+        delete: operations["custom_fields_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/equipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your equipment and accessories */
+        get: operations["equipment_list"];
+        put?: never;
+        /** Add a piece of equipment */
+        post: operations["equipment_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/equipment/wear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How much use each installed item has had, and whether it is past its limit */
+        get: operations["equipment_wear_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/equipment/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One piece of equipment */
+        get: operations["equipment_show"];
+        /** Change a piece of equipment */
+        put: operations["equipment_update"];
+        post?: never;
+        /** Delete a piece of equipment */
+        delete: operations["equipment_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/equipment/{id}/wear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set an item's "replace after" limits and when it was installed */
+        put: operations["equipment_wear_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/equipment/{id}/wear/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the wear counters again after replacing an item */
+        post: operations["equipment_wear_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -14,6 +566,109 @@ export interface paths {
         /** Live updates, as server-sent events */
         get: operations["live_updates_stream"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filaments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your filaments */
+        get: operations["filaments_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filaments/hueforge.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your filaments as a HueForge filament library */
+        get: operations["filaments_hueforge_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filaments/parse-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read a filament's details from a product page */
+        post: operations["filaments_parse_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filaments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One filament */
+        get: operations["filaments_show"];
+        /** Change a filament */
+        put: operations["filaments_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filaments/{id}/barcodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The codes linked to a filament */
+        get: operations["barcodes_of_filament"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/filaments/{id}/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say how many spools of a filament to keep */
+        put: operations["filaments_set_reorder"];
         post?: never;
         delete?: never;
         options?: never;
@@ -56,6 +711,668 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/humidity/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a humidity reading */
+        delete: operations["humidity_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your newest background jobs */
+        get: operations["jobs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One background job */
+        get: operations["jobs_one"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask a running job to stop */
+        post: operations["jobs_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/label-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your label templates */
+        get: operations["label_templates_list"];
+        put?: never;
+        /** Add a label template */
+        post: operations["label_templates_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/label-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a label template */
+        put: operations["label_templates_update"];
+        post?: never;
+        /** Delete a label template */
+        delete: operations["label_templates_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your locations, and the ones shared with you */
+        get: operations["locations_locations"];
+        put?: never;
+        /** Add a location */
+        post: operations["locations_create_location"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add several locations at once */
+        post: operations["locations_create_locations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/humidity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest reading and the trend of each location that has one */
+        get: operations["humidity_by_location"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Share every location you own with an account */
+        put: operations["locations_share_all"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/shares/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop sharing all your locations with an account */
+        delete: operations["locations_unshare_all"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a location */
+        put: operations["locations_update_location"];
+        post?: never;
+        /** Delete a location */
+        delete: operations["locations_delete_location"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/{id}/humidity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A location's humidity readings, newest first */
+        get: operations["humidity_list_for_location"];
+        put?: never;
+        /** Add a humidity reading for a location */
+        post: operations["humidity_add_for_location"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who a location is shared with */
+        get: operations["locations_shares"];
+        /** Share a location with an account */
+        put: operations["locations_share"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/{id}/shares/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop sharing a location with an account */
+        delete: operations["locations_unshare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/materials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every material, with its defaults */
+        get: operations["brands_and_materials_materials"];
+        put?: never;
+        /** Add a material */
+        post: operations["brands_and_materials_create_material"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/materials/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a material's defaults */
+        put: operations["brands_and_materials_update_material"];
+        post?: never;
+        /** Delete a material no filament uses */
+        delete: operations["brands_and_materials_delete_material"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The MCP server, for AI assistants
+         * @description Every MCP call is a POST, so a `read` token and a view-only account get through here too; the tools that change something refuse them.
+         */
+        post: operations["mcp_handle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your MCP server settings */
+        get: operations["mcp_show_settings"];
+        /** Change your MCP server settings */
+        put: operations["mcp_save_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one file of a model */
+        delete: operations["models_remove_file"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-files/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One model file */
+        get: operations["models_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-files/{id}/open-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a short-lived link a slicer can open a model file with */
+        post: operations["models_open_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your model library */
+        get: operations["models_list"];
+        put?: never;
+        /**
+         * Add a model from uploaded files
+         * @description `duplicates` says what to do when you already have a model with a file
+         *     of the same contents or the same name: `keep` (the default) adds the new
+         *     one anyway, `ask` answers `409` with the models it repeats and a free
+         *     name, and `replace` (with `replace` set to a model's id) puts the new
+         *     files in place of that model's files instead.
+         */
+        post: operations["models_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tag, move or delete several models */
+        post: operations["models_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files that are in your library more than once */
+        get: operations["models_duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tags, file kinds and sources in your library, for filters */
+        get: operations["models_facets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the library folder into your library */
+        post: operations["models_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One model, with its files and prints */
+        get: operations["models_show"];
+        /** Change a model */
+        put: operations["models_update"];
+        post?: never;
+        /** Delete a model and its files */
+        delete: operations["models_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All of a model's files in one ZIP */
+        get: operations["models_download_all"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add files to a model */
+        post: operations["models_add_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/{id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A model's picture */
+        get: operations["models_thumbnail"];
+        /** Set a model's picture */
+        put: operations["models_set_thumbnail"];
+        post?: never;
+        /** Remove a model's picture */
+        delete: operations["models_clear_thumbnail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mqtt-inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The MQTT topics Rollcall listens to for sensors and scales */
+        get: operations["notifications_inputs"];
+        put?: never;
+        /** Listen to an MQTT topic for a humidity sensor or a scale */
+        post: operations["notifications_add_input"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mqtt-inputs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop listening to an MQTT topic */
+        delete: operations["notifications_remove_input"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your notification channels */
+        get: operations["notifications_list"];
+        put?: never;
+        /** Add a notification channel */
+        post: operations["notifications_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/channels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a notification channel */
+        put: operations["notifications_update"];
+        post?: never;
+        /** Delete a notification channel */
+        delete: operations["notifications_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/channels/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test message to a channel
+         * @description 503 with the reason when it doesn't arrive.
+         */
+        post: operations["notifications_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/open/{token}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A model file, by a link from `open-link`
+         * @description The token in the address is the sign-in, for a few minutes.
+         */
+        get: operations["models_opened"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/openapi.json": {
         parameters: {
             query?: never;
@@ -65,6 +1382,964 @@ export interface paths {
         };
         /** This description of the API */
         get: operations["status_openapi_json"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find the filament in a pasted order email */
+        post: operations["filaments_parse_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The photos of a spool, a filament or a piece of equipment */
+        get: operations["photos_list"];
+        put?: never;
+        /** Add a photo */
+        post: operations["photos_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/photos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One photo */
+        get: operations["photos_show"];
+        put?: never;
+        post?: never;
+        /** Delete a photo */
+        delete: operations["photos_remove"];
+        options?: never;
+        head?: never;
+        /** Change a photo's caption */
+        patch: operations["photos_caption"];
+        trace?: never;
+    };
+    "/api/photos/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The picture itself */
+        get: operations["photos_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printer-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your printers' connections, with what each printer is doing now */
+        get: operations["printer_connections_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your printers */
+        get: operations["printers_printers"];
+        put?: never;
+        /** Add a printer */
+        post: operations["printers_create_printer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a printer */
+        put: operations["printers_update_printer"];
+        post?: never;
+        /** Delete a printer */
+        delete: operations["printers_delete_printer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set up or change a printer's connection */
+        put: operations["printer_connections_save"];
+        post?: never;
+        /** Remove a printer's connection */
+        delete: operations["printer_connections_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/printers/{id}/slots/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say which spool is in a printer slot */
+        put: operations["printer_connections_set_slot"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your prints, newest first */
+        get: operations["prints_list"];
+        put?: never;
+        /** Add a print from a sliced file */
+        post: operations["prints_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/by-hand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Log a print without a sliced file */
+        post: operations["prints_by_hand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One print */
+        get: operations["prints_show"];
+        /** Set a print's project, and whether it failed */
+        put: operations["prints_update"];
+        post?: never;
+        /** Delete a print and put its filament back */
+        delete: operations["prints_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}/again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Log the same print once more */
+        post: operations["prints_again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say which model a print was */
+        put: operations["models_set_print_model"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}/printed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a waiting print as printed */
+        post: operations["prints_printed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a filament to a print */
+        post: operations["prints_add_slot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}/slots/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose the spool for one of a print's filaments, and log it */
+        put: operations["prints_assign"];
+        post?: never;
+        /** Take a filament off a print */
+        delete: operations["prints_remove_slot"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prints/{id}/slots/{slot}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo one of a print's filaments: the weight goes back on the spool */
+        post: operations["prints_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your projects */
+        get: operations["projects_list"];
+        put?: never;
+        /** Add a project */
+        post: operations["projects_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One project */
+        get: operations["projects_show"];
+        /** Change a project */
+        put: operations["projects_update"];
+        post?: never;
+        /** Delete a project */
+        delete: operations["projects_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}/filaments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a project plans to use, against what is in stock */
+        get: operations["projects_planned"];
+        /** Replace a project's planned filaments */
+        put: operations["projects_set_planned"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your filaments with fewer spools left than you keep */
+        get: operations["filaments_reorder_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reorder/outlook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How long your filaments and materials last at the pace you use them */
+        get: operations["reorder_outlook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reorder/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say how many days before a filament runs out it goes on the reorder list */
+        put: operations["reorder_save_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reorder/skip/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Stop (or start again) suggesting a filament that is about to run out */
+        put: operations["reorder_skip"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reusable-spools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reusable spools, for refills */
+        get: operations["reusable_spools_reusable_spools"];
+        put?: never;
+        /** Add a reusable spool */
+        post: operations["reusable_spools_create_reusable_spool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reusable-spools/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a reusable spool */
+        put: operations["reusable_spools_update_reusable_spool"];
+        post?: never;
+        /** Delete a reusable spool */
+        delete: operations["reusable_spools_delete_reusable_spool"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your settings */
+        get: operations["settings_show"];
+        /** Change your settings */
+        put: operations["settings_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/slicer-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The slicer profiles linked to your filaments */
+        get: operations["slicer_profiles_profiles"];
+        /** Link a slicer profile to a filament */
+        put: operations["slicer_profiles_save_profile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/slicer-profiles/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a slicer profile */
+        delete: operations["slicer_profiles_delete_profile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spool-weights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Empty weights of regular spools by brand */
+        get: operations["reusable_spools_spool_weights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your spools and the ones shared with you */
+        get: operations["spools_list"];
+        put?: never;
+        /** Add a spool */
+        post: operations["spools_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move, change the status of, star or delete several spools */
+        post: operations["spools_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/drying": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your spools that are drying now */
+        get: operations["drying_running"];
+        put?: never;
+        /** Start drying one or more spools */
+        post: operations["drying_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/drying/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a finished drying session out of the history */
+        delete: operations["drying_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/drying/{id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a spool out of the dryer now */
+        post: operations["drying_end"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your spools as CSV */
+        get: operations["spools_export_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add spools from a CSV file */
+        post: operations["spools_import_csv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/scale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A scale's reading for the spool whose tag it read */
+        post: operations["spools_scale_reading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counts over every spool the same filters match */
+        get: operations["spools_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One spool */
+        get: operations["spools_show"];
+        /** Change a spool */
+        put: operations["spools_update"];
+        post?: never;
+        /** Delete a spool */
+        delete: operations["spools_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/custom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a spool's custom field values */
+        put: operations["custom_fields_set_values"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/drying": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A spool's drying history, and what its filament says about drying it */
+        get: operations["drying_for_spool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your other entries of the same filament and spool size */
+        get: operations["spools_duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Star a spool, or take its star off */
+        put: operations["spools_favorite"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/humidity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A spool's humidity readings, newest first */
+        get: operations["humidity_list"];
+        put?: never;
+        /** Add a humidity reading for a spool */
+        post: operations["humidity_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fold other entries of the same filament into this one */
+        post: operations["spools_merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put a spool in a location */
+        post: operations["spools_move_to"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/printer-tag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget the printer RFID tag linked to a spool */
+        delete: operations["spools_unlink_printer_tag"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take one spool out of an entry into its own */
+        post: operations["spools_split"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/weight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change a spool's weight: used some, weighed it, or a correction */
+        post: operations["spools_adjust_weight"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/weight-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A spool's weight history */
+        get: operations["spools_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What you have: totals by material, brand and location */
+        get: operations["statistics_inventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What you used: filament and cost over time */
+        get: operations["statistics_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The room your photos and uploaded model files take */
+        get: operations["settings_storage_use"];
         put?: never;
         post?: never;
         delete?: never;
@@ -107,10 +2382,151 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every account */
+        get: operations["accounts_users"];
+        put?: never;
+        /** Add an account */
+        post: operations["accounts_add_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change an account's role */
+        put: operations["accounts_update_user"];
+        post?: never;
+        /** Delete an account and everything in it */
+        delete: operations["accounts_delete_user"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set an account's password */
+        put: operations["accounts_reset_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description What the signed-in account may do with a spool or location.
+         * @enum {string}
+         */
+        Access: "view" | "edit" | "owner";
+        /**
+         * @description How a spool (or a piece of equipment) was acquired.
+         * @enum {string}
+         */
+        AcquisitionKind: "bought" | "gift" | "other";
+        /** @description An entry in the feed. */
+        Activity: {
+            action: string;
+            /** @description Who did it; None for a printer, or an account that's gone. */
+            actor_username: string | null;
+            /** @description True when you did it. */
+            by_me: boolean;
+            /** Format: date-time */
+            created_at: string;
+            detail: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The inventory's owner, when it isn't yours (a shared location). */
+            owner_username: string | null;
+            /** Format: uuid */
+            print_id: string | null;
+            /**
+             * Format: uuid
+             * @description The spool, while it still exists.
+             */
+            spool_id: string | null;
+            subject: string;
+        };
+        AdminSettings: {
+            /**
+             * @description Whether non-admins may point notifications and printer connections
+             *     at local network addresses. Admins always can.
+             */
+            local_network_for_all: boolean;
+            registration_enabled: boolean;
+            /**
+             * Format: int32
+             * @description The megabytes of photos and model files each account may upload.
+             *     Null means no limit.
+             */
+            storage_quota_mb: number | null;
+        };
+        /** @description `GET /api/admin/ai`. The API key itself is never sent back. */
+        AiSettings: {
+            /** @description A key is saved (for Claude, or the local server). */
+            api_key_set: boolean;
+            /** @description `ANTHROPIC_API_KEY` is set, so Claude works without a key here. */
+            environment_key: boolean;
+            /** @description True when nothing was picked in Settings and `ANTHROPIC_API_KEY` decides. */
+            from_environment: boolean;
+            model: string | null;
+            /** @description `none`, `local` or `claude`: what's in use now. */
+            provider: string;
+            /** @description The local server's address. */
+            url: string | null;
+        };
+        AiTest: {
+            /** @description What the model read from a short sample. */
+            draft: components["schemas"]["ParseDraft"];
+        };
+        /** @description One AMS unit and the air in it, as the printer reports it. */
+        AmsUnit: {
+            /**
+             * Format: int32
+             * @description The humidity as Bambu Studio and Bambu Handy show it: 1 (dry) to
+             *     5 (wet).
+             */
+            humidity_level: number | null;
+            /**
+             * Format: int32
+             * @description Relative humidity in percent, when the unit measures it.
+             */
+            humidity_pct: number | null;
+            /** @description "AMS 1" or "AMS HT 1". */
+            label: string;
+            /** Format: double */
+            temperature_c: number | null;
+            /**
+             * Format: int32
+             * @description The unit's number, from 0; 128 and up for an AMS HT.
+             */
+            unit: number;
+        };
         /** @description The body of every error: `{"error":{"code":...,"message":...}}`. */
         ApiError: {
             error: components["schemas"]["ApiErrorDetail"];
@@ -127,12 +2543,1215 @@ export interface components {
             /** @description What went wrong, in words for a person. */
             message: string;
         };
+        ApiToken: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description Past `expires_at`: it is refused until it is replaced. */
+            expired: boolean;
+            /**
+             * Format: date-time
+             * @description When it stops working. Null means never.
+             */
+            expires_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description To the nearest few minutes.
+             */
+            last_used_at: string | null;
+            name: string;
+            scope: components["schemas"]["TokenScope"];
+        };
+        /** @description Your own settings. */
+        AppSettings: {
+            default_currency: string;
+            /**
+             * Format: double
+             * @description What a kWh costs, in `default_currency`; None leaves power out of costs.
+             */
+            electricity_rate?: number | null;
+            /**
+             * Format: double
+             * @description A spool's humidity reading over this, in percent, is told through
+             *     your notifications; None tells none.
+             */
+            humidity_alert_pct?: number | null;
+            /** Format: double */
+            low_stock_threshold_g: number;
+            /**
+             * Format: double
+             * @description The grams the two quick-deduct buttons take (10 and 50 to start
+             *     with). Always set in an answer; left out of an update, they stay.
+             */
+            quick_deduct_1_g?: number | null;
+            /** Format: double */
+            quick_deduct_2_g?: number | null;
+        };
+        /** @description `PUT /api/prints/{id}/slots/{slot}`: take it from a spool, or skip it. */
+        AssignSlot: {
+            /**
+             * @description `false`: refuse, with the code `would_empty`, when the spool holds
+             *     less than the slot's grams. Left out or `true`: take what's there.
+             */
+            allow_empty?: boolean | null;
+            /**
+             * Format: double
+             * @description The grams it used, for a slot that doesn't have them yet (or to
+             *     correct a pending one). Alone, it only sets them.
+             */
+            grams?: number | null;
+            /**
+             * @description Remember the slot's slicer preset as this spool's filament, so the
+             *     next print with it is logged by itself. Defaults to true.
+             */
+            remember?: boolean | null;
+            skip?: boolean;
+            /** Format: uuid */
+            spool_id?: string | null;
+        };
+        /** @description What the login page needs before anyone is signed in. */
+        AuthStatus: {
+            registration_enabled: boolean;
+            /** @description No accounts yet: the next registration creates the admin. */
+            setup_needed: boolean;
+            user: components["schemas"]["User"] | null;
+        };
+        /** @description How the last check of a backup went. */
+        BackupCheck: {
+            /** Format: date-time */
+            checked_at: string;
+            /** @description What was read back, or what is wrong with it. */
+            detail: string | null;
+            ok: boolean;
+        };
+        /**
+         * @description `POST /api/admin/backups/{name}/check`, with `{"password": ...}` for a
+         *     protected backup made with another password than the saved one.
+         */
+        BackupCheckBody: {
+            password?: string | null;
+        };
+        /** @description A backup file in `BACKUP_DIR`. */
+        BackupFile: {
+            check: components["schemas"]["BackupCheck"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Protected with the backup password: restoring it needs that. */
+            encrypted: boolean;
+            name: string;
+            /** Format: int64 */
+            size_bytes: number;
+        };
+        BackupOverview: {
+            backups: components["schemas"]["BackupFile"][];
+            /** @description `BACKUP_DIR`, so the admin knows where the files are. */
+            folder: string;
+            /** @description Where backups are copied to, and how the last copy went. */
+            remote: components["schemas"]["BackupRemote"];
+            settings: components["schemas"]["BackupSettings"];
+        };
+        /** @description `PUT /api/admin/backups/password`. Not `Debug`: it is never logged. */
+        BackupPassword: {
+            /** @description The new password; empty or left out removes it. */
+            password?: string | null;
+        };
+        /**
+         * @description The remote storage as the page shows it. The secret key never leaves
+         *     the server: `secret_key_set` says whether one is saved.
+         */
+        BackupRemote: {
+            access_key: string | null;
+            bucket: string | null;
+            enabled: boolean;
+            endpoint: string | null;
+            /**
+             * Format: date-time
+             * @description The last copy that worked: when, and which backup.
+             */
+            last_at: string | null;
+            /** @description Why copying has been failing, and since when; None once one works. */
+            last_error: string | null;
+            /** Format: date-time */
+            last_error_at: string | null;
+            last_name: string | null;
+            /** @description `https://endpoint/bucket/key` rather than `https://bucket.endpoint/key`. */
+            path_style: boolean;
+            prefix: string | null;
+            region: string | null;
+            secret_key_set: boolean;
+        };
+        BackupRemoteTest: {
+            /** @description How many backups are there now. */
+            backups: number;
+        };
+        /** @description How often Rollcall backs up by itself, and how many backups it keeps. */
+        BackupSettings: {
+            /**
+             * @description Check each backup after it is made (`check`). Left out of a save,
+             *     it stays as it is.
+             */
+            check_after?: boolean | null;
+            enabled: boolean;
+            /** Format: int32 */
+            interval_hours: number;
+            /** Format: int32 */
+            keep: number;
+            /** Format: date-time */
+            readonly last_backup_at?: string | null;
+            /**
+             * @description Why the automatic backup has been failing, and since when; None
+             *     once one works.
+             */
+            readonly last_error?: string | null;
+            /** Format: date-time */
+            readonly last_error_at?: string | null;
+            /**
+             * @description Whether a backup password is saved, so backups are encrypted. The
+             *     password itself is never given back; `set_password` changes it.
+             */
+            readonly password_set?: boolean;
+        };
+        BatchChange: {
+            /** @enum {string} */
+            action: "move";
+            /** Format: uuid */
+            location_id?: string | null;
+        } | {
+            /** @enum {string} */
+            action: "status";
+            status: components["schemas"]["SpoolStatus"];
+        } | {
+            /** @enum {string} */
+            action: "favorite";
+            favorite: boolean;
+        } | {
+            /** @enum {string} */
+            action: "delete";
+        };
+        BatchFailure: {
+            error: string;
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description What a batch did: how many spools changed, and why any didn't. */
+        BatchResult: {
+            changed: number;
+            failed: components["schemas"]["BatchFailure"][];
+        };
+        Brand: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            website: string | null;
+        };
+        /** @description One filament of a print logged by hand: the spool and the grams it gave. */
+        ByHandFilament: {
+            /** Format: double */
+            grams: number;
+            /** Format: uuid */
+            spool_id: string;
+        };
+        /**
+         * @description `POST /api/prints/by-hand`: a print logged without a slicer's file, of
+         *     one filament or several.
+         */
+        ByHandPrint: {
+            /**
+             * @description As for `POST /api/spools/{id}/weight`: `false` refuses, with the code
+             *     `would_empty` and the `spool_id` it is about, when a spool holds less
+             *     than its grams.
+             */
+            allow_empty?: boolean | null;
+            filaments: components["schemas"]["ByHandFilament"][];
+            name?: string | null;
+        };
+        /** @description One color of one filament, with the spool sizes it comes in. */
+        CatalogEntry: {
+            /** Format: int32 */
+            bed_temp_max_c: number | null;
+            /** Format: int32 */
+            bed_temp_min_c: number | null;
+            brand_name: string;
+            /** @description The first color, or the only one. */
+            color_hex: string | null;
+            /** @description Every color in order, for a filament of several. */
+            color_hexes: string[];
+            color_name: string;
+            /** Format: double */
+            density_g_cm3: number | null;
+            discontinued: boolean;
+            /** Format: int32 */
+            drying_temp_c: number | null;
+            /** Format: int32 */
+            drying_time_min: number | null;
+            finish: components["schemas"]["Finish"] | null;
+            /** @description The source's id for this color (SpoolmanDB's start with `spoolmandb:`). */
+            id: string;
+            material_code: string;
+            multi_color: components["schemas"]["MultiColor"] | null;
+            /** Format: int32 */
+            nozzle_temp_max_c: number | null;
+            /** Format: int32 */
+            nozzle_temp_min_c: number | null;
+            /** Format: int32 */
+            print_speed_max_mm_s: number | null;
+            /** Format: int32 */
+            print_speed_min_mm_s: number | null;
+            product_name: string;
+            sizes: components["schemas"]["CatalogSize"][];
+            source: components["schemas"]["CatalogSource"];
+            /**
+             * Format: double
+             * @description HueForge transmission distance, in mm.
+             */
+            td_value: number | null;
+        };
+        /** @description What `GET /api/catalog` answers. */
+        CatalogResults: {
+            /**
+             * @description False when the catalog is turned off (`CATALOG_URLS` and
+             *     `SPOOLMANDB_URLS` are both `off`): there is nothing to search, and
+             *     the other fields are empty.
+             */
+            enabled: boolean;
+            results: components["schemas"]["CatalogEntry"][];
+            /** @description Every source that loaded, in order. */
+            sources: components["schemas"]["CatalogStatus"][];
+            status: components["schemas"]["CatalogStatus"] | null;
+        };
+        CatalogSize: {
+            /** Format: double */
+            diameter_mm: number;
+            discontinued: boolean;
+            /**
+             * Format: double
+             * @description The empty spool's weight, when known.
+             */
+            tare_g: number | null;
+            /** Format: double */
+            weight_g: number;
+        };
+        /**
+         * @description Where an entry comes from.
+         * @enum {string}
+         */
+        CatalogSource: "ofd" | "spoolmandb";
+        CatalogStatus: {
+            /** @description The number of colors. */
+            entries: number;
+            /**
+             * Format: date-time
+             * @description When this copy was downloaded.
+             */
+            fetched_at: string | null;
+            generated_at: string | null;
+            /** @description "Open Filament Database" or "SpoolmanDB". */
+            name: string;
+            source: components["schemas"]["CatalogSource"];
+            /** @description The catalog's own version, like `2026.11.28`. */
+            version: string | null;
+        };
+        ChangePassword: {
+            current_password: string;
+            new_password: string;
+        };
+        /**
+         * @description How Rollcall reaches a printer.
+         * @enum {string}
+         */
+        ConnectionKind: "bambu" | "moonraker" | "prusalink" | "octoprint";
+        /** @description `POST /api/account/tokens`. */
+        CreateApiToken: {
+            /**
+             * Format: int64
+             * @description How many days the token works for. Left out, it doesn't expire.
+             */
+            expires_in_days?: number | null;
+            name: string;
+            scope?: components["schemas"]["TokenScope"] | null;
+        };
+        /**
+         * @description `POST /api/spools`. Give either `filament_id` (existing product) or
+         *     `filament` (inline new product, e.g. from the URL parser).
+         */
+        CreateSpool: {
+            /** @description Bought (the default), a gift, or another way. */
+            acquisition?: components["schemas"]["AcquisitionKind"];
+            currency?: string | null;
+            /** @description What the discount was. Ignored unless `discounted`. */
+            discount_note?: string | null;
+            discounted?: boolean;
+            filament?: components["schemas"]["NewFilament"] | null;
+            /** Format: uuid */
+            filament_id?: string | null;
+            /**
+             * Format: double
+             * @description Net weight when full, across all `spool_count` spools.
+             */
+            initial_weight_g: number;
+            /** @description A refill: filament without a spool of its own. */
+            is_refill?: boolean;
+            label_code?: string | null;
+            /** Format: uuid */
+            location_id?: string | null;
+            lot_number?: string | null;
+            notes?: string | null;
+            /** Format: date */
+            purchase_date?: string | null;
+            /** Format: double */
+            purchase_price?: number | null;
+            /**
+             * Format: double
+             * @description What's left across all the spools. Defaults to `initial_weight_g`.
+             */
+            remaining_weight_g?: number | null;
+            /**
+             * Format: int32
+             * @description How many spools of it you have (1 to 999).
+             */
+            spool_count?: number;
+            status?: components["schemas"]["SpoolStatus"];
+            /** Format: double */
+            tare_weight_g?: number | null;
+            vendor?: string | null;
+        };
+        Credentials: {
+            password: string;
+            username: string;
+        };
+        /** @description A field an account adds to its spools. */
+        CustomField: {
+            /** @description The choices, for kind `choice`. */
+            choices: string[];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["FieldKind"];
+            name: string;
+            /** Format: int32 */
+            sort_order: number;
+        };
+        /** @description One of the owner's fields on a spool, with the spool's value. */
+        CustomValue: {
+            choices: string[];
+            /** Format: uuid */
+            field_id: string;
+            kind: components["schemas"]["FieldKind"];
+            name: string;
+            value: string | null;
+        };
+        /** @description One spool's stay in the dryer. */
+        DryingSession: {
+            /**
+             * Format: uuid
+             * @description The same for the spools that went in together.
+             */
+            batch_id: string;
+            /** Format: uuid */
+            dryer_id: string | null;
+            dryer_name: string | null;
+            /**
+             * Format: date-time
+             * @description None while it's drying.
+             */
+            ended_at: string | null;
+            /** @description `timer` when the planned time ran out, `hand` when someone ended it. */
+            ended_by: string | null;
+            /**
+             * Format: date-time
+             * @description When the planned time is up. Computed.
+             */
+            ends_at: string | null;
+            /** Format: uuid */
+            id: string;
+            note: string | null;
+            /**
+             * Format: int32
+             * @description How long it was meant to dry; None for until someone ends it.
+             */
+            planned_min: number | null;
+            /** Format: uuid */
+            spool_id: string;
+            /** @description "Bambu Lab PETG HF · Black (A-12)". */
+            spool_name: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: int32 */
+            temperature_c: number | null;
+        };
+        DuplicateFile: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            model_id: string;
+            model_name: string;
+            original_name: string;
+        };
+        /** @description Files with the same contents, in one or more models. */
+        DuplicateFiles: {
+            files: components["schemas"]["DuplicateFile"][];
+            sha256: string;
+            /** Format: int64 */
+            size_bytes: number;
+        };
+        /** @description A piece of equipment or an accessory, with its brand and printer names. */
+        Equipment: {
+            acquired_from: string | null;
+            /** Format: date */
+            acquired_on: string | null;
+            acquisition: components["schemas"]["AcquisitionKind"];
+            /** Format: uuid */
+            brand_id: string | null;
+            brand_name: string | null;
+            category: components["schemas"]["EquipmentCategory"];
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            discount_note: string | null;
+            discounted: boolean;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description With a `printer_id`: on that printer now (true), or kept for it as a
+             *     spare or an alternative (false). Always false without a printer.
+             */
+            installed: boolean;
+            kind: string | null;
+            model: string | null;
+            name: string;
+            notes: string | null;
+            /**
+             * Format: double
+             * @description A nozzle's (or hotend's) diameter.
+             */
+            nozzle_diameter_mm: number | null;
+            /** @description The first photo, for the card: `/api/photos/{id}/file`. */
+            photo_url: string | null;
+            /** @description A build plate's surface, like "Textured PEI". */
+            plate_surface: string | null;
+            /** Format: double */
+            price: number | null;
+            /** Format: uuid */
+            printer_id: string | null;
+            printer_name: string | null;
+            /** Format: int32 */
+            quantity: number;
+            retired: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @enum {string} */
+        EquipmentCategory: "equipment" | "accessory";
+        FacetCount: {
+            /** Format: int64 */
+            count: number;
+            name: string;
+        };
+        FavoriteSpool: {
+            favorite: boolean;
+        };
+        /**
+         * @description The type of a custom field's values.
+         * @enum {string}
+         */
+        FieldKind: "text" | "number" | "boolean" | "choice" | "date";
+        /**
+         * @description Where a field value came from, highest confidence first.
+         * @enum {string}
+         */
+        FieldSource: "shopify_json" | "json_ld" | "site_adapter" | "spec_table" | "meta_tags" | "title" | "page_text" | "llm" | "url" | "derived";
+        /** @description A filament product joined with its brand and material names. */
+        Filament: {
+            /** Format: int32 */
+            bed_temp_max_c: number | null;
+            /** Format: int32 */
+            bed_temp_min_c: number | null;
+            /** Format: double */
+            density_g_cm3: number | null;
+            /** Format: int32 */
+            drying_temp_c: number | null;
+            /** Format: int32 */
+            drying_time_min: number | null;
+            /** Format: int32 */
+            nozzle_temp_max_c: number | null;
+            /** Format: int32 */
+            nozzle_temp_min_c: number | null;
+            /** Format: int32 */
+            print_speed_max_mm_s: number | null;
+            /** Format: int32 */
+            print_speed_min_mm_s: number | null;
+            /**
+             * Format: double
+             * @description HueForge transmission distance (mm).
+             */
+            td_value: number | null;
+        } & {
+            /** Format: uuid */
+            brand_id: string;
+            brand_name: string;
+            /** @description The first color, or the only one. */
+            color_hex: string | null;
+            /** @description The second color of a filament with several. */
+            color_hex_secondary: string | null;
+            /** @description Every color in order, the two above included. Computed. */
+            color_hexes: string[];
+            color_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: double */
+            diameter_mm: number;
+            finish: components["schemas"]["Finish"] | null;
+            /** Format: uuid */
+            id: string;
+            image_url: string | null;
+            /** @description Abrasive (needs a hardened nozzle); `None` means as its material is. */
+            is_abrasive: boolean | null;
+            material_code: string;
+            /** Format: uuid */
+            material_id: string;
+            multi_color: components["schemas"]["MultiColor"] | null;
+            /** Format: double */
+            nominal_weight_g: number | null;
+            product_name: string | null;
+            /**
+             * Format: int32
+             * @description Keep at least this many spools: below it, it's time to reorder.
+             */
+            reorder_below: number | null;
+            /** Format: date-time */
+            scraped_at: string | null;
+            source_url: string | null;
+            spec_source: components["schemas"]["SpecSource"];
+            /** Format: double */
+            typical_tare_g: number | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description Manufacturer-recommended print specs. Shared by the filament row, the
+         *     create request and the URL parser output so the shapes always match.
+         */
+        FilamentSpecs: {
+            /** Format: int32 */
+            bed_temp_max_c?: number | null;
+            /** Format: int32 */
+            bed_temp_min_c?: number | null;
+            /** Format: double */
+            density_g_cm3?: number | null;
+            /** Format: int32 */
+            drying_temp_c?: number | null;
+            /** Format: int32 */
+            drying_time_min?: number | null;
+            /** Format: int32 */
+            nozzle_temp_max_c?: number | null;
+            /** Format: int32 */
+            nozzle_temp_min_c?: number | null;
+            /** Format: int32 */
+            print_speed_max_mm_s?: number | null;
+            /** Format: int32 */
+            print_speed_min_mm_s?: number | null;
+            /**
+             * Format: double
+             * @description HueForge transmission distance (mm).
+             */
+            td_value?: number | null;
+        };
+        /**
+         * Format: binary
+         * @description A file as it is: a picture, a model file, a backup, a CSV.
+         */
+        File: string;
+        /**
+         * @description How a filament looks once printed, which the swatch draws. A filament
+         *     without one (`None`) is drawn plain.
+         * @enum {string}
+         */
+        Finish: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
         /** @description What `GET /api/health` answers. */
         Health: {
             /** @description Only when the database isn't answering. */
             error?: components["schemas"]["ApiErrorDetail"];
             /** @description `ok` or `unavailable`. */
             status: string;
+        };
+        /**
+         * @description One hygrometer reading: for a spool, or for a location (a dry box, an
+         *     AMS, a shelf) and so for the spools kept there. One of `spool_id` and
+         *     `location_id` is set.
+         */
+        HumidityReading: {
+            /** Format: double */
+            humidity_pct: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            location_id: string | null;
+            /** @description The location's name, for a reading that belongs to one. */
+            location_name: string | null;
+            /** Format: date-time */
+            measured_at: string;
+            note: string | null;
+            /** Format: uuid */
+            spool_id: string | null;
+            /** Format: double */
+            temperature_c: number | null;
+        };
+        /**
+         * @description `GET /api/admin/integrations`: the mail server and MQTT broker, without
+         *     their passwords.
+         */
+        Integrations: {
+            mqtt_ca: string | null;
+            mqtt_enabled: boolean;
+            mqtt_host: string | null;
+            mqtt_password_set: boolean;
+            /** Format: int32 */
+            mqtt_port: number | null;
+            mqtt_prefix: string;
+            /** @description The broker connection now: `off`, `connecting`, `connected`, or the error. */
+            mqtt_status: string;
+            /** @description `off`, `on` or `insecure`. */
+            mqtt_tls: string;
+            mqtt_username: string | null;
+            /** @description Saved secrets are encrypted in the database (`SECRET_KEY` is set). */
+            secrets_encrypted: boolean;
+            /** @description Saved secrets no key here reads: `SECRET_KEY` is missing or changed. */
+            secrets_unreadable: number;
+            smtp_from: string | null;
+            smtp_host: string | null;
+            smtp_password_set: boolean;
+            /** Format: int32 */
+            smtp_port: number | null;
+            /** @description `starttls`, `tls` or `none`. */
+            smtp_security: string;
+            smtp_username: string | null;
+        };
+        InventoryStats: {
+            /** Format: int64 */
+            low_stock_count: number;
+            /** Format: double */
+            low_stock_threshold_g: number;
+            /** Format: double */
+            remaining_kg: number;
+            /**
+             * Format: double
+             * @description Of `remaining_kg`, what is on those spools.
+             */
+            shared_remaining_kg: number;
+            /**
+             * Format: int64
+             * @description Of `spools_in_stock`, the ones that are someone else's, in a
+             *     location shared with you. The rest are yours.
+             */
+            shared_spools_in_stock: number;
+            /** Format: int64 */
+            spools_active: number;
+            /** Format: int64 */
+            spools_drying: number;
+            /** Format: int64 */
+            spools_empty: number;
+            /** Format: int64 */
+            spools_in_stock: number;
+            /** Format: int64 */
+            spools_sealed: number;
+        };
+        /** @description A background job, as the API gives it. */
+        Job: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description How far along it is; `total` is 0 while that isn't known.
+             */
+            done: number;
+            /** @description Why it failed. */
+            error: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description What it does: `library_scan`, `backup` or `backup_check`. */
+            kind: string;
+            /** @description What it's doing now. */
+            message: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            /** @description What it made, once it's done. */
+            result: unknown;
+            /**
+             * @description `running`, `done`, `failed`, `cancelled`, or `interrupted` (Rollcall
+             *     stopped while it ran).
+             */
+            state: string;
+            /** Format: int64 */
+            total: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description An empty spool weight from the built-in spoolz list (public domain, from
+         *     github.com/jtrmal/spoolz), offered as a suggestion for regular spools.
+         */
+        KnownSpool: {
+            name: string;
+            /** Format: double */
+            weight_g: number;
+        };
+        /**
+         * @description A label design an account saved. The web interface owns the design's
+         *     shape; the server checks only that it's a small JSON object.
+         */
+        LabelTemplate: {
+            design: unknown;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description A model in your library: one or more printable files and what you know
+         *     about them.
+         */
+        LibraryModel: {
+            /** Format: date-time */
+            created_at: string;
+            designer: string | null;
+            /** Format: int64 */
+            file_count: number;
+            /** @description The file formats it has, like `["3mf", "stl"]`. */
+            formats: string[];
+            /** Format: uuid */
+            id: string;
+            /** @description Where it came from in the library folder, for models a scan added. */
+            library_path: string | null;
+            license: string | null;
+            name: string;
+            notes: string | null;
+            /** Format: uuid */
+            parent_id: string | null;
+            /**
+             * Format: int64
+             * @description Prints logged for it.
+             */
+            print_count: number;
+            /** Format: int64 */
+            size_bytes: number;
+            source_url: string | null;
+            tags: string[];
+            /** @description `/api/models/{id}/thumbnail?v=...` when it has one. */
+            thumbnail_url: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description One model with its files, parent and parts. */
+        LibraryModelDetail: components["schemas"]["LibraryModel"] & {
+            children: components["schemas"]["LibraryModel"][];
+            files: components["schemas"]["ModelFile"][];
+            parent_name: string | null;
+        };
+        /** @description What a scan of the library folder found. */
+        LibraryScan: {
+            files_added: number;
+            files_removed: number;
+            models_added: number;
+            /** @description Files it couldn't read, with why. */
+            problems: string[];
+        };
+        LinkBarcode: {
+            /** Format: uuid */
+            filament_id: string;
+        };
+        /**
+         * @description Whether Rollcall is connected to the printer right now.
+         * @enum {string}
+         */
+        LinkState: "off" | "connecting" | "online" | "offline";
+        /** @description The filament a code is linked to, for showing it. */
+        LinkedFilament: {
+            brand_name: string;
+            color_hex: string | null;
+            color_name: string;
+            /** Format: uuid */
+            id: string;
+            material_code: string;
+            product_name: string | null;
+        };
+        Location: {
+            /** @description `owner` for your own locations, else what its owner shared with you. */
+            access: components["schemas"]["Access"];
+            /**
+             * Format: int32
+             * @description How many spools fit, if you said.
+             */
+            capacity: number | null;
+            description: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["LocationKind"];
+            name: string;
+            /** @description The owner's username, for a location shared with you. */
+            owner_username: string | null;
+            /**
+             * Format: uuid
+             * @description The location this one sits in, such as the shelf a dry box is on.
+             */
+            parent_id: string | null;
+            /**
+             * Format: int64
+             * @description How many accounts you shared it with (your own locations only).
+             */
+            share_count: number;
+            /** Format: int32 */
+            sort_order: number;
+            /**
+             * Format: int32
+             * @description Spools in it now (not counting the locations inside it), each roll
+             *     counted, leaving out empty and archived ones.
+             */
+            spools_here: number;
+        };
+        /** @description How humid a location is: `GET /api/locations/humidity`. */
+        LocationHumidity: {
+            /**
+             * Format: double
+             * @description The newest reading.
+             */
+            humidity_pct: number;
+            /** Format: uuid */
+            location_id: string;
+            /** Format: date-time */
+            measured_at: string;
+            /** Format: double */
+            temperature_c: number | null;
+            /** @description The last readings' humidity, oldest first, for a trend line. */
+            trend: number[];
+        };
+        /** @enum {string} */
+        LocationKind: "dry_box" | "ams_slot" | "printer" | "dryer" | "shelf" | "other";
+        /** @description An account a location is shared with. */
+        LocationShare: {
+            access: components["schemas"]["ShareAccess"];
+            /** Format: uuid */
+            user_id: string;
+            username: string;
+        };
+        Material: {
+            code: string;
+            /** Format: int32 */
+            default_bed_temp_max_c: number | null;
+            /** Format: int32 */
+            default_bed_temp_min_c: number | null;
+            /** Format: int32 */
+            default_drying_temp_c: number | null;
+            /** Format: int32 */
+            default_drying_time_min: number | null;
+            /** Format: int32 */
+            default_nozzle_temp_max_c: number | null;
+            /** Format: int32 */
+            default_nozzle_temp_min_c: number | null;
+            /** Format: double */
+            density_g_cm3: number | null;
+            display_name: string;
+            /**
+             * Format: int32
+             * @description Days an opened spool stays dry enough; `None`: no drying reminder.
+             */
+            dry_after_days: number | null;
+            family: string;
+            /**
+             * Format: int64
+             * @description How many filaments, of every account, are of this material. One in
+             *     use can't be removed.
+             */
+            filament_count: number;
+            /** Format: uuid */
+            id: string;
+            is_abrasive: boolean;
+        };
+        /**
+         * @description `PUT /api/materials/{id}` (admins): its name, and the defaults new
+         *     filaments start from. `code` and `family` change only when sent.
+         */
+        MaterialDefaults: {
+            code?: string | null;
+            /** Format: int32 */
+            default_bed_temp_max_c?: number | null;
+            /** Format: int32 */
+            default_bed_temp_min_c?: number | null;
+            /** Format: int32 */
+            default_drying_temp_c?: number | null;
+            /** Format: int32 */
+            default_drying_time_min?: number | null;
+            /** Format: int32 */
+            default_nozzle_temp_max_c?: number | null;
+            /** Format: int32 */
+            default_nozzle_temp_min_c?: number | null;
+            /** Format: double */
+            density_g_cm3?: number | null;
+            display_name: string;
+            /** Format: int32 */
+            dry_after_days?: number | null;
+            family?: string | null;
+            is_abrasive?: boolean;
+        };
+        /**
+         * @description How long everything of one material lasts, all colours and brands
+         *     together: what to go by when you rarely buy the same filament twice.
+         */
+        MaterialForecast: {
+            /** Format: int64 */
+            days_left: number;
+            /** @description It runs out within the days you asked to be warned ahead. */
+            due: boolean;
+            /** @description Filaments of it with something left. */
+            filaments: number;
+            /** Format: double */
+            grams_left: number;
+            /** Format: double */
+            grams_per_day: number;
+            material_code: string;
+        };
+        McpSettings: {
+            /** @description Assistants may change things, not just look. */
+            write: boolean;
+        };
+        MergeSpools: {
+            spool_ids: string[];
+        };
+        /** @description `POST /api/models/batch`: one change to many models. */
+        ModelBatch: {
+            add_tags?: string[];
+            delete?: boolean;
+            /** @description Set (an empty string clears it); left out, unchanged. */
+            designer?: string | null;
+            ids: string[];
+            license?: string | null;
+            remove_tags?: string[];
+        };
+        ModelBatchDone: {
+            changed: number;
+        };
+        /** @description The tags, designers and licenses in your library, for the filters. */
+        ModelFacets: {
+            designers: components["schemas"]["FacetCount"][];
+            licenses: components["schemas"]["FacetCount"][];
+            tags: components["schemas"]["FacetCount"][];
+        };
+        ModelFile: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description `stl`, `3mf`, `obj`, `step` or `stp`. */
+            format: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            model_id: string;
+            original_name: string;
+            /** @description What a sliced 3MF says each plate takes; empty for the rest. */
+            plates: components["schemas"]["SlicedPlate"][];
+            sha256: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** @description `upload` or `library`. */
+            source: string;
+            /** @description `/api/model-files/{id}/file`. */
+            url: string;
+        };
+        /**
+         * @description `POST /api/spools/{id}/move`: puts a spool in a location (or none) and,
+         *     in the same step, says what happens to the spools already there.
+         */
+        MoveSpool: {
+            /** Format: uuid */
+            location_id?: string | null;
+            /** @description What the spools already in `location_id` do. `leave` by default. */
+            occupants?: components["schemas"]["Occupants"];
+            /**
+             * Format: uuid
+             * @description With `occupants: "move"`: where they go; left out, to no location.
+             */
+            occupants_to?: string | null;
+        };
+        /**
+         * @description What a move did: the spool where it is now, and the spools that made
+         *     room for it, where they are now.
+         */
+        MovedSpools: {
+            moved_out: components["schemas"]["SpoolView"][];
+            spool: components["schemas"]["SpoolView"];
+        };
+        MqttInput: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description `humidity` or `scale`. */
+            kind: string;
+            /** @description What came of the last message: the reading, or why it wasn't used. */
+            last_result: string | null;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            /** Format: uuid */
+            location_id: string | null;
+            /** Format: uuid */
+            spool_id: string | null;
+            /** @description The spool or location, in words. */
+            target: string | null;
+            topic: string;
+        };
+        /**
+         * @description `GET /api/mqtt-inputs`: the MQTT topics your sensors are read from,
+         *     and whether the server has a broker to read them on.
+         */
+        MqttInputs: {
+            /** @description The admin has turned the MQTT broker on (Email and Home Assistant). */
+            broker: boolean;
+            inputs: components["schemas"]["MqttInput"][];
+        };
+        /**
+         * @description How a filament of several colors carries them.
+         * @enum {string}
+         */
+        MultiColor: "coextruded" | "gradient";
+        /** @description A new token, with its secret. The secret is only ever returned here. */
+        NewApiToken: components["schemas"]["ApiToken"] & {
+            secret: string;
+        };
+        /**
+         * @description Inline filament definition used when adding a spool of a product that is
+         *     not in the catalog yet. Brand and material are matched case-insensitively
+         *     and created if missing (a material by its code, e.g. "PETG" or "PCTG").
+         */
+        NewFilament: components["schemas"]["FilamentSpecs"] & {
+            brand_name: string;
+            color_hex?: string | null;
+            color_hex_secondary?: string | null;
+            /**
+             * @description Every color in order, up to `MAX_COLORS`. When sent it wins over
+             *     the two above, which become its first two. Left out, the two above
+             *     are the colors (and a filament being changed keeps its further ones
+             *     while it still has a second).
+             */
+            color_hexes?: string[] | null;
+            color_name: string;
+            /** Format: double */
+            diameter_mm?: number;
+            finish?: components["schemas"]["Finish"] | null;
+            image_url?: string | null;
+            /** @description Abrasive (needs a hardened nozzle); leave out to go by the material. */
+            is_abrasive?: boolean | null;
+            material_code: string;
+            multi_color?: components["schemas"]["MultiColor"] | null;
+            /** Format: double */
+            nominal_weight_g?: number | null;
+            product_name?: string | null;
+            /** @description Raw parser output, stored for later re-mapping. */
+            scrape_raw?: unknown;
+            source_url?: string | null;
+            spec_source?: components["schemas"]["SpecSource"];
+            /** Format: double */
+            typical_tare_g?: number | null;
+        };
+        /**
+         * @description `POST /api/spools/{id}/humidity` and `POST /api/locations/{id}/humidity`.
+         *     `measured_at` defaults to now.
+         */
+        NewHumidityReading: {
+            /** Format: double */
+            humidity_pct: number;
+            /** Format: date-time */
+            measured_at?: string | null;
+            note?: string | null;
+            /** Format: double */
+            temperature_c?: number | null;
+        };
+        NewLocation: {
+            /** Format: int32 */
+            capacity?: number | null;
+            description?: string | null;
+            kind?: components["schemas"]["LocationKind"];
+            name: string;
+            /** Format: uuid */
+            parent_id?: string | null;
+            /** Format: int32 */
+            sort_order?: number;
+        };
+        /**
+         * @description `POST /api/locations/batch`: `count` locations named "{name} {n}",
+         *     numbered from `start` (1 by default), each one alike otherwise.
+         */
+        NewLocations: components["schemas"]["NewLocation"] & {
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            start?: number | null;
+        };
+        /**
+         * @description `POST /api/materials` (admins): a material by its code, like `PCTG`.
+         *     What is left out is worked out from the code: its family, whether it is
+         *     abrasive, and the defaults of the material its family is named after.
+         */
+        NewMaterial: {
+            code: string;
+            /** Format: int32 */
+            default_bed_temp_max_c?: number | null;
+            /** Format: int32 */
+            default_bed_temp_min_c?: number | null;
+            /** Format: int32 */
+            default_drying_temp_c?: number | null;
+            /** Format: int32 */
+            default_drying_time_min?: number | null;
+            /** Format: int32 */
+            default_nozzle_temp_max_c?: number | null;
+            /** Format: int32 */
+            default_nozzle_temp_min_c?: number | null;
+            /** Format: double */
+            density_g_cm3?: number | null;
+            display_name?: string | null;
+            /** Format: int32 */
+            dry_after_days?: number | null;
+            family?: string | null;
+            is_abrasive?: boolean | null;
+        };
+        /** @description `POST /api/printers` and `PUT /api/printers/{id}`. */
+        NewPrinter: {
+            /**
+             * @description The nozzles of tools 1 and up. Left out, they stay as they are; a
+             *     list, even an empty one, replaces them.
+             */
+            extra_nozzles?: components["schemas"]["ToolNozzle"][] | null;
+            hardened_nozzle?: boolean;
+            /** @description Making one printer the default clears it on the others. */
+            is_default?: boolean;
+            model?: string | null;
+            name: string;
+            notes?: string | null;
+            /** Format: double */
+            nozzle_diameter_mm?: number;
+            /** Format: int32 */
+            power_w?: number | null;
+        };
+        /** @description `POST /api/projects` and `PUT /api/projects/{id}`. */
+        NewProject: {
+            archived?: boolean;
+            name: string;
+            notes?: string | null;
+        };
+        /** @description `POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins). */
+        NewReusableSpool: {
+            name: string;
+            /** Format: double */
+            weight_g: number;
+        };
+        /**
+         * @description `POST /api/users`: an account an admin adds. A member unless `role`
+         *     says otherwise.
+         */
+        NewUser: {
+            password: string;
+            role?: components["schemas"]["Role"] | null;
+            username: string;
         };
         Newer: {
             /**
@@ -146,6 +3765,694 @@ export interface components {
             published_at: string | null;
             /** @description The changes on GitHub. */
             url: string;
+        };
+        /** @description A place notifications go. `token` is never sent back. */
+        NotificationChannel: {
+            /** Format: date-time */
+            created_at: string;
+            enabled: boolean;
+            /** @description The other events it's told (`EVENTS`). */
+            events: string[];
+            /** Format: uuid */
+            id: string;
+            /** @description `ntfy`, `webhook`, `email` or `home_assistant`. */
+            kind: string;
+            last_error: string | null;
+            /** Format: date-time */
+            last_sent_at: string | null;
+            name: string;
+            on_drying_due: boolean;
+            on_low_stock: boolean;
+            on_print_pending: boolean;
+            /**
+             * @description Email: the address. Home Assistant: the notify service, like
+             *     `mobile_app_pixel`. Webhook: `hmac` to sign the body with the token
+             *     instead of sending it.
+             */
+            target: string | null;
+            /** @description A token is saved. */
+            token_set: boolean;
+            /**
+             * @description ntfy: the topic's address. Webhook: where to POST. Home Assistant:
+             *     its address, like http://homeassistant.local:8123.
+             */
+            url: string | null;
+        };
+        /**
+         * @description What happens to the spools in a location another spool moves into.
+         * @enum {string}
+         */
+        Occupants: "leave" | "swap" | "move";
+        /**
+         * @description `POST /api/model-files/{id}/open-link`: where a slicer can fetch the
+         *     file without signing in, for a few minutes.
+         */
+        OpenLink: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @description `/api/open/{token}/{file name}`. */
+            url: string;
+        };
+        /** @description One filament in an order. */
+        OrderItem: {
+            brand_name: string | null;
+            color_hex: string | null;
+            color_name: string | null;
+            currency: string | null;
+            /** Format: double */
+            diameter_mm: number | null;
+            finish: components["schemas"]["Finish"] | null;
+            /** @description The line it was read from, to check it against. */
+            line: string;
+            material_code: string;
+            /**
+             * Format: int32
+             * @description Spools: the quantity times any pack size.
+             */
+            quantity: number;
+            /**
+             * Format: double
+             * @description What one spool cost, when a price is found.
+             */
+            unit_price: number | null;
+            /**
+             * Format: double
+             * @description One spool's filament weight.
+             */
+            weight_g: number | null;
+        };
+        OrderItems: {
+            items: components["schemas"]["OrderItem"][];
+        };
+        OrderText: {
+            text: string;
+        };
+        /**
+         * @description The parse result's pre-fill data. Field names match `NewFilament` so the
+         *     frontend can spread it straight into the "add spool" form.
+         */
+        ParseDraft: {
+            /** Format: int32 */
+            bed_temp_max_c: number | null;
+            /** Format: int32 */
+            bed_temp_min_c: number | null;
+            brand_name: string | null;
+            color_hex: string | null;
+            color_name: string | null;
+            currency: string | null;
+            /** Format: double */
+            diameter_mm: number | null;
+            /** Format: int32 */
+            drying_temp_c: number | null;
+            /** Format: int32 */
+            drying_time_min: number | null;
+            finish: components["schemas"]["Finish"] | null;
+            image_url: string | null;
+            material_code: string | null;
+            /** Format: double */
+            nominal_weight_g: number | null;
+            /** Format: int32 */
+            nozzle_temp_max_c: number | null;
+            /** Format: int32 */
+            nozzle_temp_min_c: number | null;
+            /** Format: double */
+            price: number | null;
+            /** Format: int32 */
+            print_speed_max_mm_s: number | null;
+            /** Format: int32 */
+            print_speed_min_mm_s: number | null;
+            product_name: string | null;
+            title: string | null;
+        };
+        ParseResult: {
+            /** @description The site served a captcha / access-denied page. */
+            blocked: boolean;
+            /** @description True when brand, material, color and nozzle/bed temps were all found. */
+            complete: boolean;
+            draft: components["schemas"]["ParseDraft"];
+            /** @description The page was downloaded (even if it turned out to be a bot wall). */
+            fetched: boolean;
+            final_url: string | null;
+            missing: string[];
+            /** @description Which extractor supplied each field. */
+            sources: {
+                [key: string]: components["schemas"]["FieldSource"];
+            };
+            url: string;
+            warnings: string[];
+        };
+        ParseUrlRequest: {
+            url: string;
+        };
+        /** @description A photo you uploaded. Exactly one of the three owner ids is set. */
+        Photo: {
+            caption: string | null;
+            content_type: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            equipment_id: string | null;
+            /** Format: uuid */
+            filament_id: string | null;
+            /** Format: uuid */
+            id: string;
+            original_name: string | null;
+            /** Format: int32 */
+            size_bytes: number;
+            /** Format: uuid */
+            spool_id: string | null;
+            /** @description Where the image is served: `/api/photos/{id}/file`. */
+            url: string;
+        };
+        PhotoCaption: {
+            caption?: string | null;
+        };
+        /** @description One line of `PUT /api/projects/{id}/filaments`. */
+        PlanFilament: {
+            /** Format: uuid */
+            filament_id: string;
+            /** Format: double */
+            grams: number;
+        };
+        /** @description Filament a project is planned to need, against what's in stock. */
+        PlannedFilament: {
+            brand_name: string;
+            color_hex: string | null;
+            color_name: string;
+            /** Format: uuid */
+            filament_id: string;
+            /**
+             * Format: double
+             * @description Planned grams.
+             */
+            grams: number;
+            /**
+             * Format: double
+             * @description Left on your spools of it that aren't used up.
+             */
+            in_stock_g: number;
+            material_code: string;
+            product_name: string | null;
+            /**
+             * Format: double
+             * @description Grams more than you have for what's still to print; zero when you have enough.
+             */
+            short_g: number;
+            /**
+             * Format: double
+             * @description Taken from its spools by the project's prints so far.
+             */
+            used_g: number;
+        };
+        /** @description A print logged from the slicer or a connected printer, with the filament slots it used. */
+        Print: {
+            /**
+             * @description Sliced but not printed yet: it takes no filament until a connected
+             *     printer reports it or it's marked printed, and goes after 7 days.
+             */
+            awaiting_print: boolean;
+            /**
+             * Format: date-time
+             * @description When the record was made: the slice uploaded, or the print logged.
+             */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description How long it ran (or the slicer's estimate), in seconds.
+             */
+            duration_s: number | null;
+            /**
+             * Format: date-time
+             * @description When it finished, or was marked printed. None while it waits to be
+             *     printed. Prints are listed, and counted into months, by this.
+             */
+            finished_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The model from the library it printed, if any.
+             */
+            model_id: string | null;
+            model_name: string | null;
+            name: string;
+            outcome: components["schemas"]["PrintOutcome"];
+            /**
+             * Format: double
+             * @description What that time cost in electricity, in `power_currency`; None
+             *     without a time, the printer's watts, or a rate in Settings.
+             */
+            power_cost: number | null;
+            power_currency: string | null;
+            /**
+             * Format: double
+             * @description The energy it took, in Wh, at the watts its printer drew when it
+             *     was logged. None without a time or the printer's watts.
+             */
+            power_wh: number | null;
+            /**
+             * Format: uuid
+             * @description The connected printer that reported it; None for a slicer upload.
+             */
+            printer_id: string | null;
+            printer_name: string | null;
+            printer_preset: string | null;
+            /**
+             * Format: uuid
+             * @description The project it was for, if any.
+             */
+            project_id: string | null;
+            project_name: string | null;
+            slicer: string | null;
+            slots: components["schemas"]["PrintSlot"][];
+            /**
+             * Format: date-time
+             * @description When it started printing, if a connected printer was seen running it.
+             */
+            started_at: string | null;
+        };
+        /**
+         * @description How a print went. A failed print still used its filament.
+         * @enum {string}
+         */
+        PrintOutcome: "success" | "failed";
+        /** @description One filament a print used, and the spool it was taken from. */
+        PrintSlot: {
+            color_hex: string | null;
+            /**
+             * Format: double
+             * @description What the slot's grams cost when they were taken, in `currency`, at
+             *     the spool's price then. None for a spool without a price.
+             */
+            cost: number | null;
+            currency: string | null;
+            /**
+             * Format: double
+             * @description The grams the printer's own count suggests while `grams` isn't
+             *     known: the percent an AMS says the spool lost over the print. An
+             *     estimate to show and confirm; nothing is taken off a spool by it.
+             */
+            estimated_grams: number | null;
+            /**
+             * Format: uuid
+             * @description The filament it was taken from, while that filament exists.
+             */
+            filament_id: string | null;
+            filament_type: string | null;
+            /**
+             * Format: double
+             * @description None for a print a printer reported whose file couldn't be read,
+             *     until you enter it.
+             */
+            grams: number | null;
+            /**
+             * Format: int32
+             * @description For a print a printer reported without its grams: the printer's
+             *     slot this filament came from (see `Tray::slot`), and what a person
+             *     calls it, like "AMS 2 · slot 3".
+             */
+            printer_slot: number | null;
+            printer_slot_label: string | null;
+            /**
+             * Format: uuid
+             * @description The Rollcall filament this slicer preset is known to be, if any.
+             */
+            profile_filament_id: string | null;
+            profile_name: string | null;
+            /** Format: int32 */
+            slot: number;
+            spool: components["schemas"]["PrintSpool"] | null;
+            /** Format: uuid */
+            spool_id: string | null;
+            status: components["schemas"]["PrintSlotStatus"];
+            used: components["schemas"]["UsedFilament"] | null;
+            /** Format: int64 */
+            weight_event_id: number | null;
+        };
+        /** @enum {string} */
+        PrintSlotStatus: "pending" | "logged" | "skipped";
+        PrintSpool: {
+            brand_name: string;
+            color_hex: string | null;
+            color_name: string;
+            /**
+             * Format: double
+             * @description What the slot's grams cost when they were taken; `None` without a
+             *     price. The same as the slot's own `cost`.
+             */
+            cost: number | null;
+            currency: string;
+            label_code: string | null;
+            material_code: string;
+            product_name: string | null;
+            /** Format: double */
+            remaining_weight_g: number;
+        };
+        Printer: {
+            /**
+             * @description The nozzles of the tools after the first, on a printer with more
+             *     than one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.
+             */
+            extra_nozzles: components["schemas"]["ToolNozzle"][];
+            /** @description Hardened steel (or similar) nozzle, fit for abrasive filament. */
+            hardened_nozzle: boolean;
+            /** Format: uuid */
+            id: string;
+            is_default: boolean;
+            model: string | null;
+            name: string;
+            notes: string | null;
+            /** Format: double */
+            nozzle_diameter_mm: number;
+            /**
+             * Format: int32
+             * @description What it draws while printing, in watts, for the power a print costs.
+             */
+            power_w: number | null;
+        };
+        /** @description `GET /api/printer-connections`. The secret is never sent back. */
+        PrinterConnection: {
+            enabled: boolean;
+            has_secret: boolean;
+            host: string;
+            kind: components["schemas"]["ConnectionKind"];
+            live: components["schemas"]["PrinterLive"];
+            /** Format: uuid */
+            printer_id: string;
+            serial: string | null;
+            /** @description The spool in each of the printer's slots. */
+            slots: components["schemas"]["PrinterSlot"][];
+            username: string | null;
+        };
+        /** @description Something the printer says is wrong with it. */
+        PrinterFault: {
+            /** @description The printer's own code, like `HMS_0700_2000_0002_0001` or `0700_8006`. */
+            code: string;
+            /** @description What is known about it, in plain words. */
+            text: string;
+        };
+        /** @description What the printer is doing, as last heard. */
+        PrinterLive: {
+            /** @description The printer's AMS units, where it has them. */
+            ams: components["schemas"]["AmsUnit"][];
+            /**
+             * @description What the printer reports as wrong right now. Each is told once
+             *     through the `printer_error` notification.
+             */
+            faults: components["schemas"]["PrinterFault"][];
+            /** @description The print it's on or last ran. */
+            job: string | null;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            /** @description Why it's offline, in plain words. */
+            message: string | null;
+            /** @description The printer's own state, like `RUNNING` or `FINISH`. */
+            print_state: string | null;
+            /**
+             * Format: int32
+             * @description Percent done, while printing.
+             */
+            progress: number | null;
+            state: components["schemas"]["LinkState"];
+            trays: components["schemas"]["Tray"][];
+        };
+        /** @description The spool in one of a printer's slots. */
+        PrinterSlot: {
+            /** Format: int32 */
+            slot: number;
+            /** Format: uuid */
+            spool_id: string;
+        };
+        /** @description A group of prints, to see what one thing took and cost. */
+        Project: {
+            archived: boolean;
+            /** @description What that filament cost, by currency; spools without a price add nothing. */
+            costs: {
+                [key: string]: number;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            failed_count: number;
+            /**
+             * Format: double
+             * @description Filament taken from spools for its prints.
+             */
+            grams: number;
+            /**
+             * Format: double
+             * @description Hours its prints ran, of those with a known time.
+             */
+            hours: number;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            notes: string | null;
+            /**
+             * Format: double
+             * @description What they cost in electricity, in `power_currency`.
+             */
+            power_cost: number | null;
+            power_currency: string | null;
+            /** Format: int64 */
+            print_count: number;
+        };
+        /** @description A filament to buy again. */
+        Reorder: {
+            color_hex: string | null;
+            /**
+             * Format: int64
+             * @description Days until it's used up at that pace.
+             */
+            days_left: number | null;
+            /** Format: uuid */
+            filament_id: string;
+            /**
+             * Format: double
+             * @description Grams left on the spools not used up.
+             */
+            grams_left: number;
+            /**
+             * Format: double
+             * @description The pace, when it was used in the last 30 days.
+             */
+            grams_per_day: number | null;
+            /** @description "Bambu Lab PLA Black". */
+            name: string;
+            /**
+             * @description The same in words: "1 of 2 spools left", "about 9 days left at 32 g
+             *     a day".
+             */
+            reason: string;
+            /**
+             * @description Why it's here: `count` (fewer spools than you keep), `days` (runs
+             *     out soon at the pace it's used), or both.
+             */
+            reasons: string[];
+            /**
+             * Format: int32
+             * @description Keep at least this many; None when it's here only for running out.
+             */
+            reorder_below: number | null;
+            /**
+             * Format: uuid
+             * @description One of its spools, for opening its page; None when none are left.
+             */
+            spool_id: string | null;
+            /**
+             * Format: int32
+             * @description Spools not used up yet, counting a started one.
+             */
+            spools_left: number;
+        };
+        /** @description `GET /api/reorder/outlook`. */
+        ReorderOutlook: {
+            /**
+             * Format: int32
+             * @description Filaments running out within this many days are on the reorder list;
+             *     0 lists none by their pace.
+             */
+            days_ahead: number;
+            /** @description Soonest used up first. */
+            filaments: components["schemas"]["StockForecast"][];
+            materials: components["schemas"]["MaterialForecast"][];
+        };
+        /**
+         * @description How many days before a filament runs out it goes on the reorder list;
+         *     0 for never.
+         */
+        ReorderSettings: {
+            /** Format: int32 */
+            days_ahead: number;
+        };
+        ReorderSkip: {
+            skip: boolean;
+        };
+        /** @description What a restore put back. */
+        Restored: {
+            /** Format: date-time */
+            created_at: string;
+            photos: number;
+            spools: number;
+            users: number;
+        };
+        /** @description A reusable spool a refill goes on, and what it weighs empty. */
+        ReusableSpool: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: double */
+            weight_g: number;
+        };
+        /**
+         * @description What an account may do.
+         * @enum {string}
+         */
+        Role: "admin" | "member" | "viewer";
+        /** @description `PUT /api/admin/ai`. */
+        SaveAiSettings: {
+            /** @description A new key. Left out keeps the saved one; empty removes it. */
+            api_key?: string | null;
+            model?: string | null;
+            provider: string;
+            url?: string | null;
+        };
+        /**
+         * @description `PUT /api/admin/backups/remote`. A secret key left out keeps the saved
+         *     one; empty removes it.
+         */
+        SaveBackupRemote: {
+            access_key?: string | null;
+            bucket?: string | null;
+            enabled?: boolean;
+            endpoint?: string | null;
+            path_style?: boolean;
+            prefix?: string | null;
+            region?: string | null;
+            secret_key?: string | null;
+        };
+        /** @description `POST` and `PUT /api/notifications/channels`. */
+        SaveChannel: {
+            enabled?: boolean;
+            /**
+             * @description The other events (`EVENTS`). Left out, a new channel gets
+             *     `DEFAULT_EVENTS` and a saved one keeps its own.
+             */
+            events?: string[] | null;
+            kind: string;
+            name: string;
+            on_drying_due?: boolean;
+            on_low_stock?: boolean;
+            on_print_pending?: boolean;
+            target?: string | null;
+            /** @description A new token. Left out keeps the saved one; empty removes it. */
+            token?: string | null;
+            url?: string | null;
+        };
+        /** @description `PUT /api/printers/{id}/connection`. */
+        SaveConnection: {
+            enabled?: boolean;
+            host: string;
+            kind: components["schemas"]["ConnectionKind"];
+            /**
+             * @description The access code, password or API key. Leave it out to keep the one
+             *     saved before.
+             */
+            secret?: string | null;
+            serial?: string | null;
+            username?: string | null;
+        };
+        /**
+         * @description `POST /api/custom-fields` and `PUT /api/custom-fields/:id`. The kind
+         *     can't change once a field exists.
+         */
+        SaveCustomField: {
+            choices?: string[];
+            kind?: components["schemas"]["FieldKind"] | null;
+            name: string;
+            /** Format: int32 */
+            sort_order?: number;
+        };
+        /**
+         * @description `POST /api/equipment` and `PUT /api/equipment/{id}`. The brand is given by
+         *     name and created if it's new, like a filament's.
+         */
+        SaveEquipment: {
+            acquired_from?: string | null;
+            /** Format: date */
+            acquired_on?: string | null;
+            acquisition?: components["schemas"]["AcquisitionKind"];
+            brand_name?: string | null;
+            category: components["schemas"]["EquipmentCategory"];
+            /** @description Defaults to the instance's default currency. */
+            currency?: string | null;
+            discount_note?: string | null;
+            discounted?: boolean;
+            /** @description On the printer now, rather than a spare for it. Needs `printer_id`. */
+            installed?: boolean;
+            kind?: string | null;
+            model?: string | null;
+            name: string;
+            notes?: string | null;
+            /** Format: double */
+            nozzle_diameter_mm?: number | null;
+            plate_surface?: string | null;
+            /** Format: double */
+            price?: number | null;
+            /** Format: uuid */
+            printer_id?: string | null;
+            /** Format: int32 */
+            quantity?: number;
+            retired?: boolean;
+        };
+        /**
+         * @description `PUT /api/admin/integrations`. A password left out keeps the saved one;
+         *     empty removes it.
+         */
+        SaveIntegrations: {
+            /** @description Left out, it stays; empty removes it. */
+            mqtt_ca?: string | null;
+            mqtt_enabled?: boolean;
+            mqtt_host?: string | null;
+            mqtt_password?: string | null;
+            /** Format: int32 */
+            mqtt_port?: number | null;
+            mqtt_prefix?: string | null;
+            /** @description Left out, it stays as it is. */
+            mqtt_tls?: string | null;
+            mqtt_username?: string | null;
+            smtp_from?: string | null;
+            smtp_host?: string | null;
+            smtp_password?: string | null;
+            /** Format: int32 */
+            smtp_port?: number | null;
+            smtp_security?: string | null;
+            smtp_username?: string | null;
+        };
+        /** @description `POST /api/label-templates` and `PUT /api/label-templates/:id`. */
+        SaveLabelTemplate: {
+            design: unknown;
+            name: string;
+        };
+        /** @description `PUT /api/models/{id}`: everything you can change about a model. */
+        SaveModel: {
+            designer?: string | null;
+            license?: string | null;
+            name: string;
+            notes?: string | null;
+            /** Format: uuid */
+            parent_id?: string | null;
+            source_url?: string | null;
+            tags?: string[];
+        };
+        /** @description `POST /api/mqtt-inputs`. */
+        SaveMqttInput: {
+            kind: string;
+            /** Format: uuid */
+            location_id?: string | null;
+            /** @description The spool: its id or label code. */
+            spool?: string | null;
+            topic: string;
         };
         /**
          * @description `PUT /api/filaments/{id}/tuned`: creates or replaces the settings for
@@ -184,6 +4491,412 @@ export interface components {
             retraction_speed_mm_s?: number | null;
             /** @description Marks the settings as tested. Keeps the first date it was set; false clears it. */
             verified?: boolean;
+        };
+        /** @description `PUT /api/equipment/{id}/wear`. */
+        SaveWear: {
+            /**
+             * Format: date-time
+             * @description Since when it has been on its printer, to correct what Rollcall
+             *     assumed. Only for an item that's on a printer now.
+             */
+            installed_since?: string | null;
+            /** Format: double */
+            replace_after_abrasive_g?: number | null;
+            /** Format: double */
+            replace_after_g?: number | null;
+            /** Format: double */
+            replace_after_hours?: number | null;
+        };
+        /** @description What the scale sends. */
+        ScaleReading: {
+            /**
+             * @description What the tag holds: the spool's id (an OpenSpool tag's `rollcall_id`,
+             *     or the whole OpenSpool JSON), its page address (a link tag), or its
+             *     label code.
+             */
+            spool?: string | null;
+            /**
+             * @description The tag's serial number. Sent with `spool` once, it's remembered, so
+             *     a reader that sees only serial numbers finds the spool after that.
+             */
+            tag_uid?: string | null;
+            /**
+             * Format: double
+             * @description The scale's reading, spool and all, in grams.
+             */
+            weight_g: number;
+        };
+        ScaleResult: {
+            /**
+             * @description False when the reading was within a gram of what Rollcall had, so
+             *     nothing was logged.
+             */
+            changed: boolean;
+            spool: components["schemas"]["SpoolView"];
+        };
+        /** @description `GET /api/barcodes/{code}`: what a scanned code is. */
+        ScanResult: {
+            code: string;
+            filament: components["schemas"]["LinkedFilament"] | null;
+            /**
+             * Format: uuid
+             * @description A spool you can see whose label code is this.
+             */
+            spool_id: string | null;
+            /** @description Your spools of that filament that aren't used up, fullest first. */
+            spools: components["schemas"]["SpoolView"][];
+        };
+        SetPassword: {
+            password: string;
+        };
+        SetPrintModel: {
+            /** Format: uuid */
+            model_id?: string | null;
+        };
+        SetReorder: {
+            /**
+             * Format: int32
+             * @description Keep at least this many spools; null turns the alert off.
+             */
+            reorder_below?: number | null;
+        };
+        /** @description `PUT /api/printers/{id}/slots/{slot}`: `null` empties the slot. */
+        SetSlot: {
+            /** Format: uuid */
+            spool_id?: string | null;
+        };
+        /**
+         * @description What another account may do in a shared location.
+         * @enum {string}
+         */
+        ShareAccess: "view" | "edit";
+        /**
+         * @description `PUT /api/locations/shares`: share every location you own with an
+         *     account at once.
+         */
+        ShareAllLocations: {
+            access?: components["schemas"]["ShareAccess"] | null;
+            username: string;
+        };
+        /** @description `PUT /api/locations/{id}/shares`: share with an account by username. */
+        ShareLocation: {
+            access: components["schemas"]["ShareAccess"];
+            username: string;
+        };
+        /** @description What sharing every location changed. */
+        SharedAll: {
+            /**
+             * Format: int64
+             * @description How many of your locations the account can now see.
+             */
+            locations: number;
+        };
+        SlicedFilament: {
+            color_hex: string | null;
+            filament_type: string | null;
+            /** Format: double */
+            grams: number;
+        };
+        /**
+         * @description One plate of a 3MF: what slicing it says it takes, or for one never
+         *     sliced, the filaments it's set to print with.
+         */
+        SlicedPlate: {
+            filaments: components["schemas"]["SlicedFilament"][];
+            /** Format: double */
+            grams: number;
+            /** Format: int32 */
+            plate: number;
+            /**
+             * Format: int64
+             * @description The slicer's estimate.
+             */
+            seconds: number | null;
+            /**
+             * @description False for a project saved without slicing: its filaments are the ones
+             *     it's set to print with, with no grams.
+             */
+            sliced: boolean;
+        };
+        /** @description `PUT /api/slicer-profiles`: this slicer preset is this filament. */
+        SlicerProfile: {
+            /**
+             * @description The color, as `#RRGGBB`, this preset is the filament in; empty for
+             *     any color. Set when you pick a spool for a print; a preset exported
+             *     from Rollcall is for any color.
+             */
+            color_hex?: string;
+            /** Format: uuid */
+            filament_id: string;
+            name: string;
+        };
+        /** @enum {string} */
+        SpecSource: "manual" | "scraped" | "llm";
+        /** @description `POST /api/spools/batch`: one change to several spools. */
+        SpoolBatch: components["schemas"]["BatchChange"] & {
+            ids: string[];
+        };
+        /** @description `GET /api/spools/{id}/drying`. */
+        SpoolDrying: {
+            /** @description Newest first; the first is the one running, if one is. */
+            sessions: components["schemas"]["DryingSession"][];
+            suggested: components["schemas"]["Suggested"];
+        };
+        /** @enum {string} */
+        SpoolStatus: "sealed" | "active" | "drying" | "empty" | "archived";
+        /**
+         * @description `GET /api/spools/summary`: counts over every spool the filters match,
+         *     for showing beside a list that is only partly loaded.
+         */
+        SpoolSummary: {
+            /** @description The color families that have a spool, in color-wheel order. */
+            hues: string[];
+            /**
+             * Format: int64
+             * @description Before those three narrow it, as the counts below are: yours, the
+             *     ones shared with you, and the ones due for drying.
+             */
+            mine: number;
+            /** Format: int64 */
+            needs_drying: number;
+            /** Format: int64 */
+            shared: number;
+            /**
+             * Format: int64
+             * @description Spools the list would show, with `hue`, `needs_drying` and `owner`
+             *     applied.
+             */
+            total: number;
+        };
+        /**
+         * @description One spool as shown in the inventory list: spool fields plus the joined
+         *     filament, brand, material and location names needed for cards and filters.
+         */
+        SpoolView: {
+            /** @description What you may do with it: `owner`, or `edit` / `view` in a shared location. */
+            access: string;
+            acquisition: components["schemas"]["AcquisitionKind"];
+            /** Format: uuid */
+            brand_id: string;
+            brand_name: string;
+            color_hex: string | null;
+            color_hex_secondary: string | null;
+            /** @description Every color of the filament in order, the two above included. Computed. */
+            color_hexes: string[];
+            color_name: string;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            /** @description The owner's custom fields, each with this spool's value or null. */
+            custom: components["schemas"]["CustomValue"][];
+            /** Format: double */
+            diameter_mm: number;
+            discount_note: string | null;
+            discounted: boolean;
+            /**
+             * Format: date-time
+             * @description When an open spool is due for drying: its material's days after it
+             *     was last dried or opened. `None` for sealed or used-up spools, and
+             *     materials without a drying reminder. Computed.
+             */
+            dry_by: string | null;
+            /** Format: date-time */
+            emptied_at: string | null;
+            /** @description Starred, to find it quickly. */
+            favorite: boolean;
+            /** Format: uuid */
+            filament_id: string;
+            finish: components["schemas"]["Finish"] | null;
+            /** Format: uuid */
+            id: string;
+            image_url: string | null;
+            /** Format: double */
+            initial_weight_g: number;
+            /** @description Abrasive filament: the filament's own flag, else its material's. */
+            is_abrasive: boolean;
+            is_low_stock: boolean;
+            /** @description A refill: filament without a spool of its own. */
+            is_refill: boolean;
+            label_code: string | null;
+            /** Format: date-time */
+            last_dried_at: string | null;
+            /** Format: uuid */
+            location_id: string | null;
+            location_kind: components["schemas"]["LocationKind"] | null;
+            location_name: string | null;
+            lot_number: string | null;
+            material_code: string;
+            /** Format: uuid */
+            material_id: string;
+            multi_color: components["schemas"]["MultiColor"] | null;
+            /** @description `dry_by` has passed. Computed. */
+            needs_drying: boolean;
+            notes: string | null;
+            /** Format: date-time */
+            opened_at: string | null;
+            /** @description The owner's username, when the spool isn't yours. */
+            owner_username: string | null;
+            /**
+             * @description The RFID tag a printer reads on the spool, linked by itself the
+             *     first time it's in a slot (a Bambu Lab spool's tray UUID).
+             */
+            printer_tag: string | null;
+            product_name: string | null;
+            /** Format: date */
+            purchase_date: string | null;
+            /** Format: double */
+            purchase_price: number | null;
+            /**
+             * Format: double
+             * @description Metres of filament left, from the density and diameter. Computed.
+             */
+            remaining_length_m: number | null;
+            /**
+             * Format: double
+             * @description Computed after loading (`repo::spools`).
+             */
+            remaining_pct: number;
+            /** Format: double */
+            remaining_weight_g: number;
+            /**
+             * Format: int32
+             * @description How many spools this entry tracks. `initial_weight_g` and
+             *     `remaining_weight_g` are totals across all of them.
+             */
+            spool_count: number;
+            /**
+             * Format: double
+             * @description One spool's net weight: `initial_weight_g / spool_count`. Computed.
+             */
+            spool_weight_g: number;
+            /**
+             * Format: int32
+             * @description Spools not used up yet, counting a started one. Computed after loading.
+             */
+            spools_left: number;
+            status: components["schemas"]["SpoolStatus"];
+            /** Format: double */
+            tare_weight_g: number | null;
+            /**
+             * Format: double
+             * @description HueForge transmission distance (mm), which says how see-through it is.
+             */
+            td_value: number | null;
+            /** Format: date-time */
+            updated_at: string;
+            vendor: string | null;
+        };
+        SpoolsImported: {
+            created: number;
+        };
+        /** @description `POST /api/drying`. */
+        StartDrying: {
+            /**
+             * Format: uuid
+             * @description A dryer from your equipment.
+             */
+            dryer_id?: string | null;
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description Left out, each spool's filament says (or its material); a spool
+             *     whose filament has no drying time dries until someone ends it.
+             */
+            planned_min?: number | null;
+            spool_ids: string[];
+            /**
+             * Format: int32
+             * @description Left out, each spool's filament says (or its material).
+             */
+            temperature_c?: number | null;
+        };
+        /** @description How long a filament you have been using lasts. */
+        StockForecast: {
+            color_hex: string | null;
+            /** Format: int64 */
+            days_left: number;
+            /** Format: uuid */
+            filament_id: string;
+            /** Format: double */
+            grams_left: number;
+            /** Format: double */
+            grams_per_day: number;
+            material_code: string;
+            name: string;
+            /** @description Not suggested by its pace: you said you don't buy it again. */
+            skipped: boolean;
+            /** Format: int32 */
+            spools_left: number;
+        };
+        /** @description `GET /api/storage`: what your uploads take, and the limit if there is one. */
+        StorageUse: {
+            /** Format: int64 */
+            quota_bytes: number | null;
+            /** Format: int64 */
+            used_bytes: number;
+        };
+        /** @description What a spool's filament says about drying it. */
+        Suggested: {
+            /** Format: int32 */
+            planned_min: number | null;
+            /** Format: int32 */
+            temperature_c: number | null;
+        };
+        /**
+         * @description What an API token may do. It never does more than its account's role
+         *     allows: a viewer's token only reads, whatever its scope.
+         * @enum {string}
+         */
+        TokenScope: "read" | "write" | "full";
+        /** @description The nozzle on one of a printer's tools. */
+        ToolNozzle: {
+            /** Format: double */
+            diameter_mm: number;
+            /**
+             * Format: int32
+             * @description The tool's index: T1 is 1. Tool 0 is the printer's own nozzle.
+             */
+            tool: number;
+        };
+        /** @description One of the printer's filament slots, as the printer reports it. */
+        Tray: {
+            /** @description `#RRGGBB`. */
+            color_hex: string | null;
+            filament_type: string | null;
+            /** @description "AMS 1 · slot 2", "AMS HT 1", "External spool" or "Tool T1". */
+            label: string;
+            /** @description The printer's name for the filament, like "PLA Basic". */
+            name: string | null;
+            /**
+             * Format: int32
+             * @description The slot's place in its unit, from 0.
+             */
+            position: number | null;
+            /**
+             * Format: int32
+             * @description How much filament the AMS says is left on the spool, in percent,
+             *     when it knows (a spool with a Bambu Lab tag, or one it measured).
+             */
+            remain_pct: number | null;
+            /**
+             * Format: int32
+             * @description The slot's number, as `PUT /api/printers/{id}/slots/{slot}` takes
+             *     it. On a Bambu Lab printer it is `unit * 4 + position` for the AMS
+             *     units, 128 and up for an AMS HT, and 254 and 255 for external spools;
+             *     on the others it is the tool's index.
+             */
+            slot: number;
+            /**
+             * @description The RFID tag the printer read on the spool (a Bambu Lab spool's
+             *     tray UUID), when there is one.
+             */
+            tag: string | null;
+            /**
+             * Format: int32
+             * @description The AMS unit the slot is in, from 0, where the printer reports
+             *     units. None for an external spool and for a tool.
+             */
+            unit: number | null;
         };
         /**
          * @description Your tested settings for a filament, on one printer or (with no
@@ -234,6 +4947,66 @@ export interface components {
             /** Format: date-time */
             verified_at: string | null;
         };
+        /** @description `PUT /api/admin/settings`: the settings to change; the rest stay. */
+        UpdateAdminSettings: {
+            local_network_for_all?: boolean | null;
+            registration_enabled?: boolean | null;
+            /**
+             * Format: int32
+             * @description Left out, it stays; null takes the limit away.
+             */
+            storage_quota_mb?: number | null;
+        };
+        /** @description `PUT /api/prints/{id}`: what it was for and how it went. */
+        UpdatePrint: {
+            /**
+             * Format: int32
+             * @description How long it ran. Left out, it stays; null clears it.
+             */
+            duration_s?: number | null;
+            outcome: components["schemas"]["PrintOutcome"];
+            /** Format: uuid */
+            project_id?: string | null;
+        };
+        /**
+         * @description `PUT /api/spools/:id`. Replaces the editable fields. Remaining weight is
+         *     changed only through the weight endpoint so every change is logged.
+         */
+        UpdateSpool: {
+            /** @description Bought (the default), a gift, or another way. */
+            acquisition?: components["schemas"]["AcquisitionKind"];
+            currency: string;
+            /** @description What the discount was. Ignored unless `discounted`. */
+            discount_note?: string | null;
+            discounted?: boolean;
+            /** Format: uuid */
+            filament_id: string;
+            /** Format: double */
+            initial_weight_g: number;
+            /** @description A refill: filament without a spool of its own. */
+            is_refill?: boolean;
+            label_code?: string | null;
+            /** Format: date-time */
+            last_dried_at?: string | null;
+            /** Format: uuid */
+            location_id?: string | null;
+            lot_number?: string | null;
+            notes?: string | null;
+            /** Format: date */
+            purchase_date?: string | null;
+            /** Format: double */
+            purchase_price?: number | null;
+            /**
+             * Format: int32
+             * @description Changing it adds or takes off whole spools of filament, logged as a
+             *     correction.
+             */
+            spool_count?: number;
+            status: components["schemas"]["SpoolStatus"];
+            /** Format: double */
+            tare_weight_g?: number | null;
+            vendor?: string | null;
+        };
         /** @description What an admin sees about updates. */
         UpdateStatus: {
             /** @description `main` (releases) or `develop` (previews). */
@@ -249,6 +5022,279 @@ export interface components {
             commit: string | null;
             newer: components["schemas"]["Newer"] | null;
         };
+        /**
+         * @description `PUT /api/users/{id}`: the account's role. Older clients send
+         *     `is_admin` instead: true makes an admin, false takes admin away (and
+         *     leaves a viewer a viewer).
+         */
+        UpdateUser: {
+            is_admin?: boolean | null;
+            role?: components["schemas"]["Role"] | null;
+        };
+        /** @description The body of a `409` from `POST /api/models` with `duplicates=ask`. */
+        UploadConflict: {
+            duplicates: components["schemas"]["UploadDuplicate"][];
+            name: string;
+            /** @description A free name for keeping both, like `Benchy (2)`. */
+            suggested_name: string;
+        };
+        /**
+         * @description The 409 of `POST /api/models` with `duplicates=ask`, for the API's
+         *     description.
+         */
+        UploadConflictAnswer: {
+            duplicate: components["schemas"]["UploadConflict"];
+            error: components["schemas"]["ApiErrorDetail"];
+        };
+        /** @description A model of yours that an upload would repeat. */
+        UploadDuplicate: {
+            /** @description Its files with the same contents. */
+            files: string[];
+            /** Format: uuid */
+            id: string;
+            /** @description It has files from the library folder, which an upload can't replace. */
+            in_library_folder: boolean;
+            name: string;
+            /** @description It has a file with the same contents as one uploaded. */
+            same_file: boolean;
+            /** @description It has the name the new model would get. */
+            same_name: boolean;
+        };
+        UsageGroup: {
+            costs: {
+                [key: string]: number;
+            };
+            /**
+             * Format: double
+             * @description Grams its prints took.
+             */
+            grams: number;
+            /** Format: uuid */
+            id: string | null;
+            name: string;
+            other_costs: {
+                [key: string]: number;
+            };
+            /**
+             * Format: double
+             * @description Used other than by a logged print; always 0 for printers and projects.
+             */
+            other_grams: number;
+            /** Format: int64 */
+            prints: number;
+        };
+        UsageMonth: {
+            costs: {
+                [key: string]: number;
+            };
+            /** Format: double */
+            failed_grams: number;
+            /** Format: double */
+            grams: number;
+            /** @description "2026-11". */
+            month: string;
+            other_costs: {
+                [key: string]: number;
+            };
+            /**
+             * Format: double
+             * @description Used other than by a logged print: see `UsageTotals::other_grams`.
+             */
+            other_grams: number;
+            /** Format: int64 */
+            prints: number;
+        };
+        /**
+         * @description `GET /api/stats/usage`: what your prints took from your spools, and what
+         *     left them some other way (`other_grams`: weigh-ins, quick deducts, "set
+         *     remaining", a scale). The two are kept apart, so nothing counts twice.
+         *     Every amount is as it was when the filament was taken: a spool deleted,
+         *     or a price changed, since then changes nothing here.
+         */
+        UsageStats: {
+            by_brand: components["schemas"]["UsageGroup"][];
+            /** @description Most grams first. */
+            by_material: components["schemas"]["UsageGroup"][];
+            by_printer: components["schemas"]["UsageGroup"][];
+            /** @description One per month from the first in range to now, oldest first. */
+            months: components["schemas"]["UsageMonth"][];
+            top_projects: components["schemas"]["UsageGroup"][];
+            totals: components["schemas"]["UsageTotals"];
+        };
+        UsageTotals: {
+            costs: {
+                [key: string]: number;
+            };
+            failed_costs: {
+                [key: string]: number;
+            };
+            /**
+             * Format: double
+             * @description Grams that went into failed prints.
+             */
+            failed_grams: number;
+            /** Format: int64 */
+            failed_prints: number;
+            /** Format: double */
+            grams: number;
+            /**
+             * Format: double
+             * @description Hours printed, of the prints with a known time.
+             */
+            hours: number;
+            other_costs: {
+                [key: string]: number;
+            };
+            /**
+             * Format: double
+             * @description Grams that left spools other than by a logged print. For each spool
+             *     and month it is what its weigh-ins, quick deducts and corrections
+             *     took, less what they put back, and never less than nothing.
+             */
+            other_grams: number;
+            /**
+             * Format: int64
+             * @description Prints with a slot that still needs a spool picked: their grams
+             *     aren't counted until one is.
+             */
+            pending_prints: number;
+            /**
+             * Format: double
+             * @description What those hours cost in electricity, in `power_currency`; None
+             *     without a rate in Settings or watts on the printers.
+             */
+            power_cost: number | null;
+            power_currency: string | null;
+            /** Format: int64 */
+            prints: number;
+        };
+        /** @description What a slot's filament was when it was taken from its spool. */
+        UsedFilament: {
+            brand_name: string;
+            color_hex: string | null;
+            color_name: string;
+            material_code: string;
+        };
+        /**
+         * @description An account. Each has its own inventory, and sees what others share
+         *     with it; its role says what it may do.
+         */
+        User: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Whether the role is `admin`: what older API clients read. */
+            is_admin: boolean;
+            role: components["schemas"]["Role"];
+            username: string;
+        };
+        /** @description What an item has been through, and whether it's due. */
+        Wear: {
+            /**
+             * Format: double
+             * @description Of `grams`, what was abrasive filament.
+             */
+            abrasive_grams: number;
+            /** @description A limit is reached. */
+            due: boolean;
+            /** @description Which, in words: "212 of 200 h". */
+            due_reason: string | null;
+            /** Format: uuid */
+            equipment_id: string;
+            /** Format: double */
+            grams: number;
+            /** Format: double */
+            hours: number;
+            /**
+             * Format: date-time
+             * @description Since when it has been on the printer it's on now.
+             */
+            installed_since: string | null;
+            /** @description Every stay on a printer, oldest first. */
+            periods: components["schemas"]["WearPeriod"][];
+            /** Format: int64 */
+            prints: number;
+            /** Format: double */
+            replace_after_abrasive_g: number | null;
+            /** Format: double */
+            replace_after_g: number | null;
+            /** Format: double */
+            replace_after_hours: number | null;
+            /**
+             * Format: date-time
+             * @description The counters start here: when it was last replaced.
+             */
+            reset_at: string | null;
+        };
+        /** @description One stay of an item on a printer. */
+        WearPeriod: {
+            /** Format: date-time */
+            installed_at: string;
+            /** Format: uuid */
+            printer_id: string;
+            printer_name: string;
+            /**
+             * Format: date-time
+             * @description None while it's still on.
+             */
+            removed_at: string | null;
+        };
+        /**
+         * @description `POST /api/spools/:id/weight`.
+         *
+         *     * `print`, `quick_adjust`, `correction`: send `delta_g` (negative = used).
+         *     * `weigh_in`: send `gross_reading_g` (scale reading incl. spool); the spool
+         *       must have a tare weight.
+         */
+        WeightAdjustment: {
+            /**
+             * @description Whether this may use the spool up. Left out (a script, a scale, an
+             *     older app), a deduction of more than is left takes what's there, as
+             *     it always has. `false` asks first: such a deduction, or a weigh-in
+             *     at or under the empty spool's weight, is refused with the code
+             *     `would_empty` and changes nothing. `true` says the person was asked
+             *     and meant it.
+             */
+            allow_empty?: boolean | null;
+            /** Format: double */
+            delta_g?: number | null;
+            /** Format: double */
+            gross_reading_g?: number | null;
+            kind: components["schemas"]["WeightEventKind"];
+            note?: string | null;
+            print_name?: string | null;
+            /**
+             * Format: int64
+             * @description For a `correction` that undoes an event: that event's id. Undoing a
+             *     print's event puts the print back too.
+             */
+            undoes?: number | null;
+        };
+        /** @description Result of a weight change: the updated spool and the logged event. */
+        WeightChange: {
+            event: components["schemas"]["WeightEvent"];
+            spool: components["schemas"]["SpoolView"];
+        };
+        WeightEvent: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: double */
+            delta_g: number;
+            /** Format: double */
+            gross_reading_g: number | null;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["WeightEventKind"];
+            note: string | null;
+            print_name: string | null;
+            /** Format: uuid */
+            spool_id: string;
+            /** Format: double */
+            weight_after_g: number;
+        };
+        /** @enum {string} */
+        WeightEventKind: "initial" | "print" | "quick_adjust" | "weigh_in" | "correction";
     };
     responses: {
         /** @description Anything that went wrong, with the HTTP status saying what kind. */
@@ -268,6 +5314,1072 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    accounts_change_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePassword"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_tokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiToken"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_create_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateApiToken"];
+            };
+        };
+        responses: {
+            /** @description The token. Its secret is shown this once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewApiToken"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_delete_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    activity_list: {
+        parameters: {
+            query?: {
+                /** @description An entry's id: return the ones before it. */
+                before?: string;
+                /** @description Only this spool's entries. */
+                spool_id?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    ai_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    ai_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAiSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    ai_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTest"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupOverview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_create: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Answer at once with a background job (`202`) instead of waiting
+                 *     for the backup (`201`).
+                 */
+                background?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup that was made. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupFile"];
+                };
+            };
+            /** @description With `background=true`: the job that is making it. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_set_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupPassword"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_save_remote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveBackupRemote"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRemote"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_test_remote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRemoteTest"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_update_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup file: a ZIP, or an encrypted file when it is password-protected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: the password of a protected backup made with another password than the saved one. */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BackupCheckBody"] | null;
+            };
+        };
+        responses: {
+            /** @description Started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_restore_saved: {
+        parameters: {
+            query?: {
+                without_secrets?: boolean;
+            };
+            header?: {
+                /** @description The password of a protected backup, percent-encoded. */
+                "X-Backup-Password"?: string;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restored"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_integrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integrations"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_save_integrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveIntegrations"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integrations"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    backups_restore_upload: {
+        parameters: {
+            query?: {
+                without_secrets?: boolean;
+            };
+            header?: {
+                /** @description The password of a protected backup, percent-encoded. */
+                "X-Backup-Password"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The backup file, as it was downloaded. At most 4 GB. */
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["File"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restored"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_admin_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_update_admin_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAdminSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    signing_in_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Credentials"];
+            };
+        };
+        responses: {
+            /** @description The account, signed in: the answer sets the session cookie. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Too many tries. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    signing_in_logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out; the session cookie is cleared. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    signing_in_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Credentials"];
+            };
+        };
+        responses: {
+            /** @description The new account, signed in: the answer sets the session cookie. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    signing_in_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    barcodes_lookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    barcodes_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkBarcode"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    barcodes_unlink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    brands_and_materials_brands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Brand"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    catalog_search: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogResults"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    custom_fields_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    custom_fields_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveCustomField"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    custom_fields_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveCustomField"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    custom_fields_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_list: {
+        parameters: {
+            query?: {
+                category?: "equipment" | "accessory";
+                brand_id?: string;
+                /** @description A printer's id, or `none` for items not tied to a printer. */
+                printer?: string;
+                /** @description Free text over name, kind, model, brand and notes. */
+                q?: string;
+                /** @description Include retired items. Off by default. */
+                include_retired?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Equipment"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEquipment"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Equipment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_wear_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Wear"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Equipment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEquipment"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Equipment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_wear_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveWear"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Wear"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    equipment_wear_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Wear"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     live_updates_stream: {
         parameters: {
             query?: never;
@@ -284,6 +6396,173 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Filament"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_hueforge_csv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV. `X-Skipped` says how many filaments without a color or a TD were left out. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_parse_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParseUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Filament"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFilament"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Filament"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    barcodes_of_filament: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_set_reorder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetReorder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Filament"];
                 };
             };
             default: components["responses"]["Error"];
@@ -369,6 +6648,1346 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    humidity_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    jobs_list: {
+        parameters: {
+            query?: {
+                /** @description For an admin: every account's jobs, not only their own. */
+                all?: boolean;
+                /** @description Only this kind. */
+                kind?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    jobs_one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    jobs_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    label_templates_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelTemplate"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    label_templates_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLabelTemplate"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelTemplate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    label_templates_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLabelTemplate"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelTemplate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    label_templates_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_locations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_create_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLocation"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_create_locations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLocations"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    humidity_by_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationHumidity"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_share_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareAllLocations"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedAll"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_unshare_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_update_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewLocation"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_delete_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    humidity_list_for_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HumidityReading"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    humidity_add_for_location: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewHumidityReading"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HumidityReading"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_shares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationShare"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareLocation"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationShare"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_unshare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    brands_and_materials_materials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Material"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    brands_and_materials_create_material: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMaterial"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Material"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    brands_and_materials_update_material: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaterialDefaults"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Material"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    brands_and_materials_delete_material: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mcp_handle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A JSON-RPC 2.0 request or notification, as the Model Context Protocol defines it. */
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The JSON-RPC answer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description A notification was taken; there is nothing to answer. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mcp_show_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    mcp_save_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_remove_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_file: {
+        parameters: {
+            query?: {
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, for the 3D view or (with `download=true`) to save. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_open_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_list: {
+        parameters: {
+            query?: {
+                q?: string;
+                tag?: string;
+                designer?: string;
+                license?: string;
+                format?: string;
+                /** @description Only the parts of this model. */
+                parent_id?: string;
+                /** @description `name` (default), `newest`, `oldest` or `size`. */
+                sort?: string;
+                /** @description How many to return, at most 5000. Left out: all, up to that many. */
+                limit?: number;
+                /** @description The `X-Next-Cursor` of the page before. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    /** @description The `cursor` for the next page. Absent on the last page. */
+                    "X-Next-Cursor"?: string;
+                    /** @description How many there are in all, where the list counts them. */
+                    "X-Total-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryModel"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One or more `file` fields (STL, 3MF, OBJ, STEP, or a ZIP of them) and an optional `name`. At most 4 GB in all. */
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * @description What to do when you already have it: `keep` both (the default),
+                     *     `ask` (a 409 that says what it repeats) or `replace`.
+                     */
+                    duplicates?: string | null;
+                    /** @description One or more files: STL, 3MF, OBJ, STEP, or a ZIP of them. */
+                    file: string[];
+                    /** @description The new model's name. Left out, it comes from the first file. */
+                    name?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description With `duplicates=replace`, the id of the model whose files these replace.
+                     */
+                    replace?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description With `duplicates=replace`: the model whose files were replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryModelDetail"];
+                };
+            };
+            /** @description The new model. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryModelDetail"];
+                };
+            };
+            /** @description With `duplicates=ask`, when you already have it: the error, and what it repeats under `duplicate`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadConflictAnswer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelBatch"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelBatchDone"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_duplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateFiles"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_facets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelFacets"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryModelDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveModel"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryModel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_download_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A ZIP file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_add_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description One or more `file` fields. At most 4 GB in all. */
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * @description What to do when you already have it: `keep` both (the default),
+                     *     `ask` (a 409 that says what it repeats) or `replace`.
+                     */
+                    duplicates?: string | null;
+                    /** @description One or more files: STL, 3MF, OBJ, STEP, or a ZIP of them. */
+                    file: string[];
+                    /** @description The new model's name. Left out, it comes from the first file. */
+                    name?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description With `duplicates=replace`, the id of the model whose files these replace.
+                     */
+                    replace?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryModelDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_thumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_set_thumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description A PNG, JPEG or WebP picture. At most 8 MB. */
+        requestBody: {
+            content: {
+                "image/*": components["schemas"]["File"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryModel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_clear_thumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_inputs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MqttInputs"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_add_input: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMqttInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MqttInput"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_remove_input: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveChannel"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveChannel"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_opened: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     status_openapi_json: {
         parameters: {
             query?: never;
@@ -385,6 +8004,2018 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_parse_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderText"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderItems"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    photos_list: {
+        parameters: {
+            query?: {
+                spool_id?: string;
+                filament_id?: string;
+                equipment_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Photo"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    photos_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One of `spool_id`, `filament_id` or `equipment_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. */
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    caption?: string | null;
+                    /** Format: uuid */
+                    equipment_id?: string | null;
+                    /** Format: uuid */
+                    filament_id?: string | null;
+                    /**
+                     * Format: binary
+                     * @description The picture: JPEG, PNG, WebP, GIF or AVIF, at most 20 MB.
+                     */
+                    file: string;
+                    /** Format: uuid */
+                    spool_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Photo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    photos_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Photo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    photos_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    photos_caption: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoCaption"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Photo"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    photos_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. It never changes, so it may be cached for good. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_connections_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrinterConnection"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printers_printers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Printer"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printers_create_printer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPrinter"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Printer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printers_update_printer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPrinter"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Printer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printers_delete_printer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_connections_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveConnection"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrinterConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_connections_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    printer_connections_set_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSlot"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrinterSlot"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_list: {
+        parameters: {
+            query?: {
+                /** @description Only prints with a slot that still needs a spool. */
+                pending?: boolean;
+                /** @description Only the prints of this project. */
+                project_id?: string;
+                /** @description Only the prints of this model. */
+                model_id?: string;
+                /**
+                 * @description How many to return: 50 unless given, at most 500. For the ones
+                 *     after those, send the answer's `X-Next-Cursor` back as `cursor`.
+                 */
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    /** @description The `cursor` for the next page. Absent on the last page. */
+                    "X-Next-Cursor"?: string;
+                    /** @description How many there are in all, where the list counts them. */
+                    "X-Total-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_create: {
+        parameters: {
+            query?: {
+                /** @description The file name the slicer saves; the extension is dropped. */
+                name?: string;
+                /** @description Log it as printed now, rather than waiting for the printer. */
+                printed?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description G-code (or just its comment lines), or a sliced 3MF. At most 256 MB. */
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["File"];
+            };
+        };
+        responses: {
+            /** @description The same upload came moments ago: that print. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            /** @description The new print. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_by_hand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ByHandPrint"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePrint"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_again: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_set_print_model: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPrintModel"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_printed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_add_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_assign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignSlot"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_remove_slot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    prints_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                slot: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Print"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    projects_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    projects_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProject"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    projects_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    projects_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProject"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    projects_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    projects_planned: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedFilament"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    projects_set_planned: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanFilament"][];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedFilament"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    filaments_reorder_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reorder"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reorder_outlook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReorderOutlook"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reorder_save_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReorderSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reorder_skip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderSkip"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reusable_spools_reusable_spools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReusableSpool"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reusable_spools_create_reusable_spool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReusableSpool"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReusableSpool"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reusable_spools_update_reusable_spool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReusableSpool"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReusableSpool"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reusable_spools_delete_reusable_spool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    settings_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    slicer_profiles_profiles: {
+        parameters: {
+            query?: {
+                filament_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlicerProfile"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    slicer_profiles_save_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlicerProfile"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlicerProfile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    slicer_profiles_delete_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reusable_spools_spool_weights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnownSpool"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_list: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Free text: every word must be in the brand, material, color, product,
+                 *     label code, lot number, notes or location, in any order.
+                 */
+                q?: string;
+                /** @description Material code, e.g. `PETG`. Matches the exact code. */
+                material?: string;
+                /** @description Matches either the material code or its family (`PLA` also finds `PLA-SILK`). */
+                material_family?: string;
+                brand_id?: string;
+                /** @description Only spools of this filament. */
+                filament_id?: string;
+                /** @description In this location, or in a location inside it. */
+                location_id?: string;
+                status?: "sealed" | "active" | "drying" | "empty" | "archived";
+                /** @description Substring match on color name. */
+                color?: string;
+                low_stock?: boolean;
+                /** @description Include empty and archived spools. Off by default. */
+                include_empty?: boolean;
+                /** @description Only starred spools. */
+                favorite?: boolean;
+                /** @description Only filaments with this finish, e.g. `silk`. */
+                finish?: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
+                /**
+                 * @description How many to return, at most 5000 (`MAX_PAGE`). Left out: all of
+                 *     them, up to that many.
+                 */
+                limit?: number;
+                /** @description The `X-Next-Cursor` of the page before. */
+                cursor?: string;
+                sort?: "default" | "remaining" | "recent" | "color";
+                /**
+                 * @description Only spools whose color is in this family: `red`, `orange`, `yellow`,
+                 *     `green`, `blue`, `purple`, `pink`, `brown`, `black`, `grey`, `white`.
+                 */
+                hue?: string;
+                /** @description Only open spools that are due for drying. */
+                needs_drying?: boolean;
+                /** @description `mine` or `shared`; left out, both. */
+                owner?: "all" | "mine" | "shared";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    /** @description The `cursor` for the next page. Absent on the last page. */
+                    "X-Next-Cursor"?: string;
+                    /** @description How many there are in all, where the list counts them. */
+                    "X-Total-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSpool"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpoolBatch"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    drying_running: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryingSession"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    drying_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartDrying"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryingSession"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    drying_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    drying_end: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryingSession"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_export_csv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file, one row per spool. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_import_csv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The CSV file, as `export.csv` writes it. At most 10 MB. */
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolsImported"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_scale_reading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleReading"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScaleResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_summary: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Free text: every word must be in the brand, material, color, product,
+                 *     label code, lot number, notes or location, in any order.
+                 */
+                q?: string;
+                /** @description Material code, e.g. `PETG`. Matches the exact code. */
+                material?: string;
+                /** @description Matches either the material code or its family (`PLA` also finds `PLA-SILK`). */
+                material_family?: string;
+                brand_id?: string;
+                /** @description Only spools of this filament. */
+                filament_id?: string;
+                /** @description In this location, or in a location inside it. */
+                location_id?: string;
+                status?: "sealed" | "active" | "drying" | "empty" | "archived";
+                /** @description Substring match on color name. */
+                color?: string;
+                low_stock?: boolean;
+                /** @description Include empty and archived spools. Off by default. */
+                include_empty?: boolean;
+                /** @description Only starred spools. */
+                favorite?: boolean;
+                /** @description Only filaments with this finish, e.g. `silk`. */
+                finish?: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
+                /**
+                 * @description How many to return, at most 5000 (`MAX_PAGE`). Left out: all of
+                 *     them, up to that many.
+                 */
+                limit?: number;
+                /** @description The `X-Next-Cursor` of the page before. */
+                cursor?: string;
+                sort?: "default" | "remaining" | "recent" | "color";
+                /**
+                 * @description Only spools whose color is in this family: `red`, `orange`, `yellow`,
+                 *     `green`, `blue`, `purple`, `pink`, `brown`, `black`, `grey`, `white`.
+                 */
+                hue?: string;
+                /** @description Only open spools that are due for drying. */
+                needs_drying?: boolean;
+                /** @description `mine` or `shared`; left out, both. */
+                owner?: "all" | "mine" | "shared";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    /** @description The `cursor` for the next page. Absent on the last page. */
+                    "X-Next-Cursor"?: string;
+                    /** @description How many there are in all, where the list counts them. */
+                    "X-Total-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSpool"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    custom_fields_set_values: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `{"<field id>": value or null}`. Fields left out keep their values. */
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    drying_for_spool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolDrying"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_duplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_favorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FavoriteSpool"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    humidity_list: {
+        parameters: {
+            query?: {
+                /** @description How many to return: 200 unless given, at most 1000. */
+                limit?: number;
+                /** @description The `X-Next-Cursor` of the page before. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    /** @description The `cursor` for the next page. Absent on the last page. */
+                    "X-Next-Cursor"?: string;
+                    /** @description How many there are in all, where the list counts them. */
+                    "X-Total-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HumidityReading"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    humidity_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewHumidityReading"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HumidityReading"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_merge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeSpools"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_move_to: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveSpool"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedSpools"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_unlink_printer_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_adjust_weight: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WeightAdjustment"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightChange"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_history: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightEvent"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    statistics_inventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryStats"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    statistics_usage: {
+        parameters: {
+            query?: {
+                /** @description How many months back, this one included. Default 12, at most 120. */
+                months?: number;
+                /**
+                 * @description The minutes your clock is ahead of UTC (behind is negative), so a
+                 *     month starts at your midnight: `-300` for UTC-5, `60` for UTC+1.
+                 *     A browser's is `-new Date().getTimezoneOffset()`. Default 0, UTC.
+                 */
+                tz?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageStats"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    settings_storage_use: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageUse"];
                 };
             };
             default: components["responses"]["Error"];
@@ -428,6 +10059,125 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UpdateStatus"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_users: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_add_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewUser"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_update_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUser"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_delete_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_reset_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPassword"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

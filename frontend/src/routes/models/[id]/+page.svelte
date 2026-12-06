@@ -129,7 +129,7 @@
 			]);
 			printers = ps;
 			if (settings) {
-				ratePerKwh = settings.electricity_rate;
+				ratePerKwh = settings.electricity_rate ?? null;
 				currency = settings.default_currency;
 			}
 			error = null;
