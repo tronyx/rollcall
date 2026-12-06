@@ -66,6 +66,11 @@ rollcall/
 │   │   ├── catalog.rs           # the Open Filament Database and SpoolmanDB: download, cache, merged in-memory search
 │   │   ├── backup.rs            # backups: every table and photo in a zip, restorable on any database
 │   │   ├── backup/
+│   │   │   ├── tables.rs        # every table and column a backup holds, and what it leaves out on purpose
+│   │   │   ├── values.rs        # a value to JSON and back, for each kind of column
+│   │   │   ├── make.rs          # making a backup: reads the tables as of one moment, writes the zip; listing and pruning
+│   │   │   ├── restore.rs       # restoring: unlocks and reads a backup, checks it in full, puts rows and files back
+│   │   │   ├── schedule.rs      # the backup settings, the schedule, and what happens after a backup is written
 │   │   │   ├── check.rs         # the restore check: reads a backup back and restores it into a throwaway SQLite database
 │   │   │   ├── crypt.rs         # password-protected backups: Argon2id, ChaCha20-Poly1305 in chunks, readable in place
 │   │   │   └── remote.rs        # copies backups to S3-compatible storage (AWS Signature V4 over reqwest, no SDK)
