@@ -57,6 +57,8 @@ Under **Settings › Your account**, **API tokens** makes a token for a script, 
 
 Under **Settings › Appearance**, pick a color theme and whether Rollcall is light, dark, or follows your device. Besides Rollcall's own orange, there are themes in the colors of Bambu Lab, Prusa, Snapmaker, Elegoo, Creality and Anycubic, each in light and dark. The choice is kept in the browser, so your phone and your computer can each have their own.
 
+![Settings › Appearance: light, dark or match device, the seven themes, and workshop mode](images/appearance.png)
+
 Dark mode uses neutral greys with a hint of the theme's color, in three steps: the page, the cards on it, and fields and other raised things on a card. Lines around cards, buttons and fields are strong enough to see in a dim room.
 
 Messages such as **prints need a spool picked**, errors and confirmations take a tint of the theme's color, and an icon says which kind each one is, in the same shape and color in every theme: an amber triangle for a warning, a red octagon with an × for an error, a green circle with a check mark when something worked, and a circle with an *i*, in the theme's color, for information.
@@ -128,6 +130,8 @@ Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. 
 
 For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Bambu Lab's reusable spool at 255 g (with its cardboard core), Marswork's at 203 g and Sunlu's at 180 g. These are typical weights; a maker can change its spools, so weigh one of yours and correct the entry if it differs.
 
+![Settings › Reusable spools, with the Bambu Lab, Marswork and Sunlu spools and their empty weights](images/reusable-spools.png)
+
 For a regular spool, Rollcall suggests the empty weights other people measured for that brand's spools, under **Empty spool weight (g)**. Tap one to fill it in. The weights come from [spoolz](https://github.com/jtrmal/spoolz), a public domain list built into Rollcall; weighing one of your own empty spools is still the surest.
 
 **Lot number** keeps the batch printed on the box or spool, so you can tell two batches of one color apart. Labels and search show it.
@@ -168,6 +172,8 @@ How soon is "soon" is yours to set: **Warn me this many days ahead**, under **Se
 For a filament you don't want to buy again, select **Not this one** on its line (or **Don't suggest** in the settings, or on the spool page next to **Reorder**). It stays off the list for running out, and still shows when you set a count for it. **Suggest again** puts it back.
 
 With a [notification](#-notifications) channel that's told about low stock, you hear about each filament once when it gets on the list, and not again until you've restocked it and it runs low once more.
+
+![A Discord message from Rollcall: time to reorder HATCHBOX PLA True Black, about 14 days left at 37.7 g a day](images/notify-discord.png)
 
 ### 🔁 Duplicates
 
@@ -425,7 +431,7 @@ Prints you log by hand with **Log print** on a spool's card or page show on the 
 
 Select **Prints** in the bar at the top to see them.
 
-![The prints page](images/prints.png)
+![The Prints page with prints two connected Bambu Lab printers logged, each filament taken from a spool with its cost](images/prints.png)
 
 ### 🔌 Straight from a Bambu Lab printer
 
@@ -602,7 +608,7 @@ A project shows **Planned filament** when you pick it. **+ Plan a filament** add
 
 The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. A month is the month on the clock of the device you look from, and a print counts in the month it finished, not the month it was sliced. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
 
-![The Stats page: prints, filament used and costs, and filament by month](images/stats.png)
+![The Stats page: prints, filament used and costs, filament by month, and grams by material, brand and printer](images/stats.png)
 
 Costs are what each print cost when it was logged (see [what Rollcall does with a print](#what-rollcall-does-with-a-print) and [power costs](#-power-costs)), so a price or rate you change today doesn't rewrite last year's numbers, and a spool you delete stays in them.
 
@@ -693,6 +699,8 @@ The star on a spool's card or page marks the spools you use most, and **Starred 
 
 The **Activity** page (on a phone, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
 
+![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)
+
 ## 🧰 Printers and equipment
 
 Select **Printers** in the bar at the top for your printers and everything else besides filament.
@@ -755,8 +763,6 @@ A scan runs in the background: the page shows how far it is and what it found, a
 
 A model's page shows its files in 3D: drag to turn, pinch or scroll to zoom, and **Show in 3D** on another file to look at that one. Files over 40 MB wait for **Show in 3D**. STEP files download but can't be shown. Each model gets a picture: the one a slicer saved in a 3MF, otherwise one Rollcall draws from its first file. **Use as picture** saves the 3D view as it is, and **Upload a picture** takes a photo of the print.
 
-![A model's page, showing its file in 3D](images/model-page.png)
-
 A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials. One never sliced says **Not sliced** with its plates and materials.
 
 **What it takes** on a model's page lists each filament it needs, by material and color, with the grams, and whether you have it:
@@ -767,6 +773,8 @@ A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what ea
 - The cost comes from that spool's price per gram. When no spool of that color has a price, it's **≈** your average price for that material. Spools without a price leave their filament out.
 - Below the list: the filament's grams and cost, the **Electricity** it takes (kWh over the slicer's time, or the print's, at your printer's watts and rate per kWh), and the **Total**. **Power for printer** picks whose watts to use when you have more than one. The grams and time come from the file, which was sliced for one printer; slice it for another and add that 3MF to compare.
 - Without a sliced 3MF or a print, it says what to add. **Open in Bambu Studio** and **Open in OrcaSlicer** hand a file to the slicer on this computer through a link that works for 15 minutes, so the slicer can fetch it without signing in.
+
+![A model's page: its file in 3D, What it takes with the spool for each color, and what its last print cost in filament and electricity](images/model-page.png)
 
 Prints are linked to a model by name: a print called `Benchy_plate_1` from the slicer or a printer goes with the model, or the model file, called Benchy, when only one matches. Pick a model for any print on the Prints page. The model's page then says how many times it was printed and lists its prints, and **Surprise me** on the Models page opens a random model from the list when you can't decide what to print.
 

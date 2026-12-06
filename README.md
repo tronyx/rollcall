@@ -79,6 +79,14 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 - **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, and keyboard shortcuts (`?` lists them).
 - **Updates**: admins are told when a newer release or preview is out, and **Settings › About Rollcall** shows the version, build, Docker tags and the software it is built with.
 
+### A look around
+
+| Prints logged straight from the printers | What a model takes, and whether you have it |
+| :---: | :---: |
+| ![Prints logged by two connected printers, each filament taken from a spool](docs/images/prints.png) | ![A model's page with its 3D view and what it takes to print](docs/images/model-page.png) |
+| **Stats by month, material, brand and printer** | **Activity: who printed with or changed what** |
+| ![The Stats page](docs/images/stats.png) | ![The Activity page](docs/images/activity.png) |
+
 ## 🚀 Quick start
 
 ### 🐳 With Docker
