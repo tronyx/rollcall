@@ -76,6 +76,10 @@ The printer card on **Printers and equipment** says why:
 - **Couldn't find the filament used by "…" in the printer's copy of it**: Rollcall couldn't find or read the print's file on the printer. It looks for the path the printer reports, then a file named like the print in `cache/`, the root and the folders in the root, then the newest print file. The log line before it, `no print file for …`, lists what each folder holds; include it if you [open an issue](https://github.com/tronyx/rollcall/issues/new/choose).
 - **A print from the printer has a needs grams tag on the Prints page**: the printer has no copy of the print's file Rollcall can read (common on printers without an SD card, and for prints started on the screen or from MakerWorld). The print is logged with the slots and spools it used; enter its grams on the Prints page to take them off the spool. The printer's card doesn't show a message for this.
 - **A print isn't on the Prints page**: look in the log for lines about that printer, such as `grep printer data/logs/rollcall.*.log`. Rollcall logs a print it saw start; one that started while Rollcall was stopped is left out.
+- **A needs grams print has no estimate**: the estimate comes from the percent the AMS counts for a spool with a Bambu Lab RFID tag. There is none for a spool without a tag, for the external spool holder, when the spool was swapped during the print, or when the print used less than one percent of the spool (10 g of a 1 kg spool). Enter the grams from the slicer instead.
+- **The estimate looks wrong**: the AMS counts in whole percent and can be off by a few, more so on a spool it has only just read. Correct the number before you choose **Take**; Rollcall never takes an estimate by itself.
+- **No humidity readings from the AMS**: Rollcall adds them only when the AMS reports its humidity in percent, and only to spools picked for that unit's slots under **Spools in the printer**. Older AMS firmware reports a level from 1 to 5 alone, which shows on the printer's card but isn't recorded.
+- **A problem shows on the card that the printer no longer shows**: Rollcall shows what the printer last reported. Clear the message on the printer's screen; the card follows with the printer's next report.
 
 ## 🔌 A Klipper printer won't connect
 
@@ -85,6 +89,8 @@ The printer card on **Printers and equipment** says why:
 - **Can't reach Moonraker**: check the address and port. Moonraker listens on 7125; if only port 80 is open, add `:80` to the address. Rollcall's server must reach the printer on your network.
 - **Print history is off**: add a `[history]` section to `moonraker.conf` and restart Moonraker.
 - **Couldn't find the filament used**: the slicer didn't write the grams into the G-code. OrcaSlicer, PrusaSlicer and SuperSlicer write them by default; other slicers may not.
+- **Prints show up late, or the card lags a few seconds behind**: Rollcall couldn't open Moonraker's WebSocket and is asking every few seconds instead. Prints are still logged. If Rollcall reaches Moonraker through a reverse proxy, let it pass WebSocket upgrades on `/websocket`, or use Moonraker's own port, 7125.
+- **The `rollcall_set_spool` macro does nothing**: it needs the WebSocket (see above), and Klipper must be running when Rollcall connects. Klipper's log says `Remote method 'rollcall_set_spool' not registered` when Rollcall isn't connected as an agent, for example because another program already holds that place. When the macro names a label code no spool of yours has, the printer's card says so.
 
 ## 🔌 A Prusa printer won't connect
 
@@ -94,6 +100,15 @@ The printer card on **Printers and equipment** says why:
 - **Can't reach the printer**: check that PrusaLink is turned on, that the IP address is right, and that Rollcall's server is on the same network.
 - **PrusaLink is too old**: Rollcall uses PrusaLink's `/api/v1` API. Update the printer's firmware, or PrusaLink on a Raspberry Pi.
 - **Couldn't find the filament used**: the print file doesn't say how much filament it needs. Slice it with PrusaSlicer.
+
+## 🔌 OctoPrint won't connect
+
+The printer card on **Printers and equipment** says why:
+
+- **Refused the API key**: make a new key under **Settings › Application Keys** in OctoPrint and save it on the card. A key from a user who can't see the printer's state doesn't work.
+- **Can't reach OctoPrint** or **answers, but not like OctoPrint**: check the address and the port. OctoPi answers on port 80; OctoPrint started by itself listens on 5000, so use an address like `192.168.1.80:5000`.
+- **Every print waits with a needs grams tag**: Rollcall turns OctoPrint's filament length into grams with the spool picked for each tool. Pick a spool for every tool the print uses under **Spools in the printer**, and check that its filament has a density. Prints from the printer's SD card, and files OctoPrint hasn't finished analysing, have no length at all.
+- **The card says OctoPrint has no printer**: OctoPrint runs but has no serial connection to the printer. Choose **Connect** in OctoPrint.
 
 ## 📦 "That doesn't fit in the storage this server gives each account"
 
@@ -126,6 +141,14 @@ The backup was made on a server with another `SECRET_KEY`. Set that key and rest
 ## 📨 The MQTT broker won't connect with encryption on
 
 The status next to the switch under **Settings › Email and Home Assistant** gives the reason. A certificate error means the broker's certificate isn't from a public authority: paste the authority that signed it under **Certificate authority**, and use the host name the certificate was made for. Check the port too: brokers usually listen for TLS on 8883 and without it on 1883.
+
+## 📱 Rollcall can't be installed as an app
+
+**Settings › Appearance** says why under **Install as an app**. The usual reason is plain HTTP: browsers install apps, and run the part that keeps the app's files, only on HTTPS pages (and `localhost`). Put Rollcall behind a [reverse proxy](reverse-proxy.md) with HTTPS and open it at that address. A certificate the browser doesn't trust, such as a self-signed one you clicked through, counts as not secure for this.
+
+If the browser has no install button, look in its menu for **Install app** or **Add to Home screen**; on an iPhone or iPad it's under **Share**. If a sign-in page of your proxy sits in front of Rollcall, sign in there first: the browser fetches `manifest.webmanifest` and `service-worker.js` from Rollcall's address, and both must come back from Rollcall and not as the proxy's sign-in page.
+
+The installed app keeps only Rollcall's own files, never your data. To clear them, remove the app, or clear the site's data in the browser; Rollcall fetches them again the next time it's opened.
 
 ## 🔄 Pages don't update by themselves
 

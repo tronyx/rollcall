@@ -11,6 +11,7 @@ use axum::{
     body::{Body, HttpBody},
     extract::{Path, Query, State},
     http::StatusCode,
+    response::Response,
     routing::{get, post, put},
 };
 use http_body_util::BodyExt;
@@ -169,12 +170,17 @@ async fn by_hand(
     Ok((StatusCode::CREATED, Json(print)))
 }
 
+/// `GET /api/prints`: newest first, a page at a time. The answer is the
+/// array it always was; `X-Next-Cursor` says there are older ones, and
+/// `X-Total-Count` how many match in all.
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
     Query(f): Query<PrintFilter>,
-) -> AppResult<Json<Vec<Print>>> {
-    Ok(Json(prints::list(&s.pool, me.id, &f).await?))
+    Query(at): Query<super::paged::Cursor>,
+) -> AppResult<Response> {
+    let page = prints::page(&s.pool, me.id, &f, at.cursor.as_deref()).await?;
+    Ok(super::paged::paged(page))
 }
 
 async fn show(

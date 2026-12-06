@@ -75,6 +75,7 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("printer_connections", "job_key"),
     ("printer_connections", "job_logged"),
     ("printer_connections", "job_started_at"),
+    ("printer_connections", "job_trays"),
 ];
 
 /// The tables a backup holds, parents before children. Sessions are left
@@ -90,6 +91,7 @@ pub const TABLES: &[Table] = &[
             ("is_admin", Kind::Bool),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("role", Kind::Text),
         ],
     },
     Table {
@@ -101,6 +103,8 @@ pub const TABLES: &[Table] = &[
             ("token_hash", Kind::Bytes),
             ("created_at", Kind::Time),
             ("last_used_at", Kind::Time),
+            ("scope", Kind::Text),
+            ("expires_at", Kind::Time),
         ],
     },
     Table {
@@ -186,6 +190,7 @@ pub const TABLES: &[Table] = &[
             ("humidity_alert_pct", Kind::Dec),
             ("quick_deduct_1_g", Kind::Dec),
             ("quick_deduct_2_g", Kind::Dec),
+            ("reorder_days_ahead", Kind::I32),
         ],
     },
     Table {
@@ -267,6 +272,10 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "reorder_skips",
+        columns: &[("filament_id", Kind::Uuid), ("created_at", Kind::Time)],
+    },
+    Table {
         name: "filament_barcodes",
         columns: &[
             ("owner_id", Kind::Uuid),
@@ -297,6 +306,7 @@ pub const TABLES: &[Table] = &[
             ("verified_at", Kind::Time),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("nozzle_diameter_mm", Kind::Dec),
         ],
     },
     Table {
@@ -383,6 +393,7 @@ pub const TABLES: &[Table] = &[
         columns: &[
             ("id", Kind::Uuid),
             ("spool_id", Kind::Uuid),
+            ("location_id", Kind::Uuid),
             ("measured_at", Kind::Time),
             ("humidity_pct", Kind::Dec),
             ("temperature_c", Kind::Dec),
@@ -416,6 +427,36 @@ pub const TABLES: &[Table] = &[
             ("nozzle_diameter_mm", Kind::Dec),
             ("plate_surface", Kind::Text),
             ("installed", Kind::Bool),
+            ("replace_after_hours", Kind::Dec),
+            ("replace_after_g", Kind::Dec),
+            ("replace_after_abrasive_g", Kind::Dec),
+            ("wear_reset_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "equipment_installs",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("equipment_id", Kind::Uuid),
+            ("printer_id", Kind::Uuid),
+            ("installed_at", Kind::Time),
+            ("removed_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "drying_sessions",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("spool_id", Kind::Uuid),
+            ("batch_id", Kind::Uuid),
+            ("dryer_id", Kind::Uuid),
+            ("temperature_c", Kind::I16),
+            ("planned_min", Kind::I32),
+            ("started_at", Kind::Time),
+            ("ended_at", Kind::Time),
+            ("ended_by", Kind::Text),
+            ("note", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
     Table {
@@ -499,6 +540,11 @@ pub const TABLES: &[Table] = &[
             ("awaiting_print", Kind::Bool),
             ("started_at", Kind::Time),
             ("finished_at", Kind::Time),
+            ("power_w", Kind::I32),
+            ("power_rate", Kind::Dec),
+            ("power_wh", Kind::Dec),
+            ("power_cost", Kind::Dec),
+            ("power_currency", Kind::Text),
         ],
     },
     Table {
@@ -513,6 +559,35 @@ pub const TABLES: &[Table] = &[
             ("status", Kind::Text),
             ("spool_id", Kind::Uuid),
             ("weight_event_id", Kind::I64),
+            ("filament_id", Kind::Uuid),
+            ("brand_name", Kind::Text),
+            ("material_code", Kind::Text),
+            ("color_name", Kind::Text),
+            ("spool_color_hex", Kind::Text),
+            ("cost", Kind::Dec),
+            ("currency", Kind::Text),
+            ("printer_slot", Kind::I16),
+            ("printer_slot_label", Kind::Text),
+            ("estimated_grams", Kind::Dec),
+        ],
+    },
+    Table {
+        name: "other_use",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("spool_id", Kind::Uuid),
+            ("weight_event_id", Kind::I64),
+            ("filament_id", Kind::Uuid),
+            ("kind", Kind::Text),
+            ("grams", Kind::Dec),
+            ("cost", Kind::Dec),
+            ("currency", Kind::Text),
+            ("brand_name", Kind::Text),
+            ("material_code", Kind::Text),
+            ("color_name", Kind::Text),
+            ("color_hex", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
     Table {
@@ -555,6 +630,14 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("slot", Kind::I16),
             ("spool_id", Kind::Uuid),
+        ],
+    },
+    Table {
+        name: "printer_nozzles",
+        columns: &[
+            ("printer_id", Kind::Uuid),
+            ("tool", Kind::I16),
+            ("diameter_mm", Kind::Dec),
         ],
     },
     // Where notifications go, but not the token.
@@ -1089,6 +1172,10 @@ pub async fn restore_with(
     if let Err(e) = crate::repo::library::remove_orphan_files(db, uploads).await {
         tracing::warn!("restore: could not clean up old model files: {e}");
     }
+    // A backup from before costs were kept with each print has none.
+    if let Err(e) = crate::repo::snapshots::backfill(db).await {
+        tracing::warn!("restore: could not record costs for older history: {e}");
+    }
     let count = |t: &str| data.tables.get(t).map_or(0, Vec::len);
     let restored = Restored {
         created_at: data.created_at,
@@ -1299,6 +1386,28 @@ async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
         ))
         .await?;
     }
+    settle_roles(tx, rows).await?;
+    Ok(())
+}
+
+/// A backup from before accounts had roles says only who is an admin, and
+/// its accounts would all come back as members: its admins get their role
+/// from `is_admin`, and everyone else is a member. Either way `is_admin`
+/// then says what the role says, as it does everywhere else. (API tokens
+/// from such a backup come back with full access, as they had.)
+async fn settle_roles(tx: &mut Tx, rows: &Rows) -> Result<()> {
+    let has_roles = rows
+        .iter()
+        .any(|(t, cols, _)| t.name == "users" && cols.contains(&"role"));
+    if !has_roles {
+        tx.run(q("UPDATE users SET role = 'admin' WHERE is_admin"))
+            .await
+            .context("giving the backup's admins their role")?;
+    }
+    tx.run(q("UPDATE users SET is_admin = $1 WHERE role = 'admin'").bind(true))
+        .await?;
+    tx.run(q("UPDATE users SET is_admin = $1 WHERE role <> 'admin'").bind(false))
+        .await?;
     Ok(())
 }
 

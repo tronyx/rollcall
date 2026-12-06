@@ -73,11 +73,17 @@ rollcall/
 │   │   ├── gcode.rs             # reads each filament's grams from a slicer's G-code comments
 │   │   ├── materials.rs         # material codes: how one is written, and the family and defaults a new one starts with
 │   │   ├── connect/             # printer connections: one background task per printer
-│   │   │   ├── mod.rs           # starts and restarts them, logs a print when it ends
-│   │   │   ├── bambu.rs         # Bambu Lab: follows the MQTT reports, finds each filament's AMS slot
-│   │   │   ├── moonraker.rs     # Klipper: polls Moonraker's state and print history
+│   │   │   ├── mod.rs           # the registry: starts, restarts and stops them
+│   │   │   ├── supervisor.rs    # keeps a connection up: one loop for every kind, with backoff and jitter
+│   │   │   ├── follow_*.rs      # one per kind: what a session with that printer does
+│   │   │   ├── log.rs           # logs a print when it ends, shared by every kind
+│   │   │   ├── bambu.rs         # Bambu Lab: follows the MQTT reports, finds each filament's AMS slot, reads the AMS and faults
+│   │   │   ├── moonraker.rs     # Klipper: Moonraker's state and print history over HTTP
+│   │   │   ├── moonraker_ws.rs  # Klipper: the same over Moonraker's WebSocket (JSON-RPC), tried first
+│   │   │   ├── ws.rs            # a small WebSocket client (RFC 6455, text frames)
 │   │   │   ├── prusalink.rs     # Prusa: polls PrusaLink's state and job, with Digest sign-in
-│   │   │   ├── http.rs          # shared by both: addresses, errors, reading G-code and binary G-code
+│   │   │   ├── octoprint.rs     # OctoPrint: polls its job and printer state, grams from its file analysis
+│   │   │   ├── http.rs          # shared by those: addresses, errors, reading G-code and binary G-code
 │   │   │   ├── mqtt.rs, ftps.rs # small MQTT 3.1.1 and implicit-FTPS clients
 │   │   │   ├── threemf.rs       # reads the grams per filament from a print's 3MF
 │   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
@@ -114,12 +120,16 @@ rollcall/
 ├── frontend/
 │   ├── package.json             # #lib/* subpath import for src/lib
 │   ├── vite.config.ts           # SvelteKit options (adapter-static), /api proxy in dev
+│   ├── static/                  # icons, manifest.webmanifest and offline.html for the installed app
 │   └── src/
-│       ├── app.css              # Tailwind
+│       ├── app.css              # Tailwind, the themes, dark mode and workshop mode
+│       ├── app.html             # applies the saved theme before the page paints
+│       ├── service-worker/      # keeps the app's own files; never the API or pages
 │       ├── lib/
 │       │   ├── api/             # typed fetch client + types mirroring backend DTOs
 │       │   ├── components/      # SpoolCard, AddSpoolModal, DuplicateMerge, LabelDesigner, the settings sections, ...
-│       │   ├── state/           # live updates
+│       │   ├── state/           # live updates, installing as an app
+│       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
 │       └── routes/              # dashboard (/), spools/[id], prints, labels, equipment, settings, login
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
@@ -143,12 +153,15 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **A filament's colors** are `color_hex` and `color_hex_secondary` for the first two, and `extra_color_hexes` (comma-separated) for the rest; the API gives them as one list, `color_hexes`. `finish` and `multi_color` are text values kept by a `CHECK`. One component, `ColorSwatch.svelte`, draws them everywhere, with the finishes in `app.css` (`.swatch`).
 - **Weights are net grams** (`NUMERIC(8,1)`; SQLite keeps them as numbers without a fixed scale). Tare is stored per spool so a scale weigh-in can be converted: `remaining = gross - tare`.
 - **Several spools in one entry.** `spools.spool_count` says how many rolls a row stands for; `initial_weight_g` and `remaining_weight_g` are totals across them, so the `remaining <= initial × 1.1` check still holds. The API adds `spool_weight_g` (one roll) and `spools_left`. A weigh-in measures the roll in use and adds the unopened ones as full. `is_refill` marks filament sold without a spool.
+- **History is kept as it was.** A print slot records what it took when it took it (`print_slots.filament_id`, `brand_name`, `material_code`, `color_name`, `spool_color_hex`, `cost`, `currency`), and a print records its energy and power cost (`prints.power_w`, `power_rate`, `power_wh`, `power_cost`, `power_currency`), all written by `repo::snapshots`. Undo clears a slot's values; changing a print's time reprices it from the watts and rate kept with it. A value that was missing (no price, no rate, no watts) is filled the first time it can be and then stays, which is also how rows from before these columns get theirs: `snapshots::backfill` runs at startup and after a restore and only touches rows that have nothing. Stats, project totals and the Prints page read these columns and sum them in SQL, unrounded; only the total is rounded.
+- **Other use.** A weight change that isn't a print or a spool's first weight (`quick_adjust`, `weigh_in`, `correction`) also writes a row to `other_use` with its signed grams, cost and the filament as it was. `spool_id` and `weight_event_id` are plain values there, not foreign keys, so the row outlives its spool. `repo::stats` nets them per spool and month and counts what is above zero, so a print's undo (a positive correction) or a weigh-in that confirms a print doesn't count as use.
+- **Long lists are paged** (`repo::page`, `routes::paged`). The body stays an array and the `X-Next-Cursor` and `X-Total-Count` headers carry the rest. Prints and humidity readings page in SQL on `(time, id)`. Spools and models are filtered in SQL, then a narrow row per match is sorted in Rust (color family, color order and "due for drying" have no portable SQL), and full rows are read only for the page; the cursor names the last row sent and what came before it, so a deleted row doesn't break the next page.
 - **Duplicates** are your other entries with the same filament, refill flag and roll size (`repo::spools::duplicates`). `merge_spools` adds them into one row in a transaction, moves their photos, humidity readings, prints and missing custom values, logs one correction, and deletes them.
 - **Weight log** (`spool_weight_events`) records every deduction or weigh-in, written in the same transaction as the update to `spools.remaining_weight_g`.
 - **Tuned overrides** (`tuned_settings`) are per filament per printer, with an optional "any printer" row. The spool page shows a tuned value next to the manufacturer value it overrides.
 - **Photos** (`photos`) belong to exactly one spool, filament, or piece of equipment (a `CHECK` on PostgreSQL and SQLite; the app checks it on MySQL, which won't put a `CHECK` on columns whose foreign keys cascade) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.
 - **Prints** (`prints`, `print_slots`) are what a slicer upload used, per filament slot. A logged slot points at the weight event that took its grams, so undo can give back exactly that. `slicer_profiles` maps a slicer preset name and color (`color_hex`, `''` for any color) to a filament; `repo::prints::match_spool` prefers the preset in the print's color. The G-code parser is `backend/src/gcode.rs`.
-- **Accounts** (`users`, `sessions`, `api_tokens`; `0007_accounts.sql`). Passwords are Argon2id hashes. A browser session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and an API token is sent as `Authorization: Bearer`; the database keeps only the SHA-256 of either. `auth::require_user` guards every API route but `/health` and `/auth/*`. `app_settings.registration_enabled` decides whether anyone but the first account can register. Changes that could remove the last admin first write the single `app_settings` row, so they run one at a time.
+- **Accounts** (`users`, `sessions`, `api_tokens`; `0007_accounts.sql`). Passwords are Argon2id hashes. A browser session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and an API token is sent as `Authorization: Bearer`; the database keeps only the SHA-256 of either. `auth::require_user` guards every API route but `/health` and `/auth/*`. It is also the one place roles and token scopes are enforced (`0055_roles_token_scopes.sql`): `users.role` is `admin`, `member` or `viewer`, `api_tokens.scope` is `read`, `write` or `full`, and the two together are a request's `auth::Rights`. A request that isn't `GET`, `HEAD` or `OPTIONS` from a viewer or a `read` token gets a 403 there, apart from a short list (a signed-in viewer's own password and tokens, and `POST /mcp`, where the MCP server refuses the tools that write). Handlers see the account as the role the request acts as, so an admin's `read` or `write` token is a member to them, and the `Admin` extractor lets only an admin's session or `full` token through. `users.is_admin` stays, always equal to `role = 'admin'`, for older backups and API clients. `app_settings.registration_enabled` decides whether anyone but the first account can register. Changes that could remove the last admin first write the single `app_settings` row, so they run one at a time.
 - **Per-account inventory** (`0008_per_account_inventory.sql`). `locations`, `printers`, `filaments`, `spools`, `equipment`, `prints`, and `slicer_profiles` have an `owner_id`; their unique names and codes are unique per owner. Rows from before accounts get the first admin, or, on an install with no account yet, are adopted by the first account (`repo::accounts::adopt_unowned`). Per-account settings are in `user_settings`; `app_settings` holds the defaults for new accounts. `location_shares` gives another account `view` or `edit` access to a location's spools, and `repo::spool_access` builds the SQL that gives `owner`, `edit`, `view`, or NULL for a spool. Every query filters by the signed-in account; repo functions take `me`.
 - **Keys are UUIDv7**, made by the app (`db::new_id`), so new rows sort by creation time and index inserts stay local. They're `UUID` on PostgreSQL and 16 bytes (`BLOB`, `BINARY(16)`) on the others.
 - **A print's times.** `prints.created_at` is when the row was made (the upload, the slice) and never moves. `finished_at` is when it was printed: set when a slice is confirmed, a printer reports the job, or a print is logged as printed, and null while a slice waits. `started_at` is the finish less the time the printer measured, so only printer-reported prints have one. Lists, the 10-minute duplicate window, power costs and the usage months go by `coalesce(finished_at, created_at)` (`repo::prints::PRINTED_AT`). Usage months are months on the reader's clock: the page sends its offset from UTC as `tz`.

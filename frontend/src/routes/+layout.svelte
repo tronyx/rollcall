@@ -5,16 +5,19 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, handleSignedOut } from '#lib/api/client.ts';
-	import { session } from '#lib/state/session.svelte.ts';
+	import { session, viewOnly } from '#lib/state/session.svelte.ts';
+	import ViewOnlyNotice from '#lib/components/ViewOnlyNotice.svelte';
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
 	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
+	import AppUpdate from '#lib/components/AppUpdate.svelte';
 	import ScanListener from '#lib/components/ScanListener.svelte';
 	import ScanDialog from '#lib/components/ScanDialog.svelte';
 	import SlowNotice from '#lib/components/SlowNotice.svelte';
 	import { loadPrefs } from '#lib/state/prefs.svelte.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { apply, followDevice, savedMode, savedTheme } from '#lib/theme.ts';
+	import { watchInstall } from '#lib/state/install.svelte.ts';
 	import { onMount } from 'svelte';
 
 	let { children } = $props();
@@ -26,6 +29,12 @@
 		if (!session.user) return;
 		loadPrefs();
 		return onLiveChange(['settings'], loadPrefs);
+	});
+
+	// A view-only account: the stylesheet hides what changes things (every
+	// `data-write` control and "+ Add" button) from this one attribute.
+	$effect(() => {
+		document.documentElement.toggleAttribute('data-view-only', viewOnly());
 	});
 
 	let checked = $state(false);
@@ -47,6 +56,10 @@
 		return followDevice();
 	});
 
+	// Whether Rollcall can be installed as an app here, and whether the
+	// server has been updated since this page loaded.
+	onMount(watchInstall);
+
 	onMount(async () => {
 		handleSignedOut(toLogin);
 		try {
@@ -61,6 +74,7 @@
 </script>
 
 <SlowNotice />
+<ViewOnlyNotice />
 <div
 	class={wall
 		? 'min-h-dvh'
@@ -72,6 +86,7 @@
 		</Notice>
 	{:else if checked && (session.user || onLogin)}
 		{#if !onLogin && !wall}<AppNav />{/if}
+		{#if !onLogin && !wall}<AppUpdate />{/if}
 		{#if !onLogin && !wall && session.user?.is_admin}<UpdateNotice />{/if}
 		{#if !onLogin}<ShortcutHelp />{/if}
 		{#if !onLogin && !wall}<ScanListener /><ScanDialog />{/if}

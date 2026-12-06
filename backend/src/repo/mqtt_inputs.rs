@@ -1,6 +1,6 @@
 //! Sensors read over the MQTT broker: a topic whose messages become
-//! humidity readings (for a spool, or every open spool in a location) or a
-//! scale's weight for a spool.
+//! humidity readings (for a spool, or for a location and so the spools
+//! kept there) or a scale's weight for a spool.
 
 use crate::{
     db::{Db, new_id, now, q},
@@ -182,19 +182,4 @@ pub async fn heard(pool: &Db, id: Uuid, result: &str) -> AppResult<()> {
     )
     .await?;
     Ok(())
-}
-
-/// The owner's spools in a location that a reading there is about: the
-/// ones not used up or put away.
-pub async fn spools_in(pool: &Db, owner: Uuid, location: Uuid) -> AppResult<Vec<Uuid>> {
-    Ok(pool
-        .column(
-            q(
-                "SELECT id FROM spools WHERE owner_id = $1 AND location_id = $2 \
-               AND status NOT IN ('empty', 'archived') ORDER BY id",
-            )
-            .bind(owner)
-            .bind(location),
-        )
-        .await?)
 }

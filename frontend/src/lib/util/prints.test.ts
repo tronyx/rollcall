@@ -3,6 +3,7 @@ import type { Print, PrintSlot, Spool } from '../api/types';
 import {
 	colorDistance,
 	gcodeSummary,
+	printCost,
 	printTotal,
 	sortByName,
 	spoolChoices,
@@ -174,8 +175,9 @@ describe('printTotal', () => {
 			power_cost: power,
 			power_currency: power == null ? null : currency,
 			slots: [
-				{ status: 'logged', spool: { cost: 1.2, currency: 'USD' } },
-				{ status: 'logged', spool: { cost: 0.31, currency: 'USD' } }
+				{ status: 'logged', cost: 1.2, currency: 'USD' },
+				// Its spool was deleted: what it cost is kept on the slot.
+				{ status: 'logged', cost: 0.31, currency: 'USD', spool: null }
 			]
 		}) as unknown as Print;
 
@@ -186,6 +188,57 @@ describe('printTotal', () => {
 	it('needs both, in one currency', () => {
 		expect(printTotal(print(null))).toBeNull();
 		expect(printTotal(print(0.18, 'EUR'))).toBeNull();
+	});
+});
+
+describe('printCost', () => {
+	const print = (slots: object[]) => ({ slots }) as unknown as Print;
+
+	it('adds what each slot cost when it was taken, spool or no spool', () => {
+		expect(
+			printCost(
+				print([
+					{ status: 'logged', cost: 2, currency: 'USD', spool: { cost: 9, currency: 'USD' } },
+					{ status: 'logged', cost: 0.5, currency: 'USD', spool: null }
+				])
+			)
+		).toEqual({ amount: 2.5, currency: 'USD', partial: false });
+	});
+
+	it('says when some filament has no cost, and leaves skipped slots out', () => {
+		expect(
+			printCost(
+				print([
+					{ status: 'logged', cost: 1, currency: 'EUR' },
+					{ status: 'logged', cost: null, currency: null },
+					{ status: 'skipped', cost: null, currency: null }
+				])
+			)
+		).toEqual({ amount: 1, currency: 'EUR', partial: true });
+	});
+
+	it('is nothing without a cost, or across currencies', () => {
+		expect(printCost(print([{ status: 'pending', cost: null, currency: null }]))).toBeNull();
+		expect(
+			printCost(
+				print([
+					{ status: 'logged', cost: 1, currency: 'EUR' },
+					{ status: 'logged', cost: 1, currency: 'USD' }
+				])
+			)
+		).toBeNull();
+	});
+
+	it('rounds the sum, not the parts', () => {
+		expect(
+			printCost(
+				print([
+					{ status: 'logged', cost: 0.004, currency: 'USD' },
+					{ status: 'logged', cost: 0.004, currency: 'USD' },
+					{ status: 'logged', cost: 0.004, currency: 'USD' }
+				])
+			)
+		).toEqual({ amount: 0.01, currency: 'USD', partial: false });
 	});
 });
 

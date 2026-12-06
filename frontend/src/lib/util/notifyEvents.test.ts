@@ -21,7 +21,8 @@ describe('notification events', () => {
 			'print_failed',
 			'printer_offline',
 			'printer_error',
-			'humidity_high'
+			'humidity_high',
+			'maintenance_due'
 		]);
 		expect(defaultEvents(true)).toContain('backup_failed');
 		expect(defaultEvents(true)).not.toContain('print_finished');

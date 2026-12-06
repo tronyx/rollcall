@@ -4,9 +4,10 @@ use crate::{
     gcode::SlicedPrint,
     models::{
         AssignSlot, ByHandPrint, Measured, Print, PrintFilter, PrintOutcome, PrintSlot,
-        PrintSlotStatus, PrintSpool, SlicerProfile, SpoolStatus, WeightAdjustment, WeightEventKind,
+        PrintSlotStatus, PrintSpool, SlicerProfile, SpoolStatus, UsedFilament, WeightAdjustment,
+        WeightEventKind,
     },
-    repo::spools,
+    repo::{page::Page, spools},
 };
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -220,6 +221,7 @@ pub async fn printed(
         "Logged from the slicer"
     };
     log_known_slots(pool, me, id, spools, note).await?;
+    price_power(pool, id).await?;
     let print = get(pool, me, id).await?;
     let from = match (&print.printer_name, printer) {
         (Some(n), Some(_)) => format!("from {n}"),
@@ -421,6 +423,7 @@ async fn insert(
 
     if !awaiting {
         log_known_slots(pool, me, id, spools, note).await?;
+        price_power(pool, id).await?;
     }
     super::library::link_print(pool, me, id, name).await?;
     Ok((get(pool, me, id).await?, true))
@@ -478,6 +481,13 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
     )
     .await?;
     get(pool, me, new.id).await
+}
+
+/// Prices a print's electricity as it is logged, at the watts and rate of
+/// that moment: see [`super::snapshots`].
+async fn price_power(pool: &Db, id: Uuid) -> AppResult<()> {
+    super::snapshots::fill_power(pool, super::snapshots::Prints::One(id)).await?;
+    Ok(())
 }
 
 /// When a print was printed, for putting prints in order and telling
@@ -720,13 +730,8 @@ async fn log_slot(
         },
     )
     .await?;
-    tx.run(
-        q("UPDATE print_slots SET weight_event_id = $3 WHERE print_id = $1 AND slot = $2")
-            .bind(print_id)
-            .bind(slot)
-            .bind(event.id),
-    )
-    .await?;
+    // What the filament is and costs now stays with the slot.
+    super::snapshots::slot_taken(&mut tx, print_id, slot, spool_id, grams, event.id).await?;
     tx.commit().await?;
     Ok(spools::WeightChange {
         spool: spools::get_spool(pool, me, spool_id).await?,
@@ -863,6 +868,12 @@ pub struct UsedTray {
     pub spool_id: Option<Uuid>,
     pub filament_type: Option<String>,
     pub color_hex: Option<String>,
+    /// The printer's slot it is, and what a person calls it.
+    pub printer_slot: Option<i16>,
+    pub label: Option<String>,
+    /// The grams the printer's own count suggests (an AMS's percent left),
+    /// shown for the person to confirm; never taken off a spool by itself.
+    pub estimated_grams: Option<Decimal>,
 }
 
 /// Logs a print a connected printer finished whose file couldn't be read:
@@ -952,22 +963,78 @@ pub async fn create_needing_grams(
     for (i, t) in trays.iter().enumerate() {
         tx.run(
             q(r#"
-            INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, spool_id)
-            VALUES ($1, $2, NULL, $3, $4, $5)
+            INSERT INTO print_slots (print_id, slot, grams, filament_type, color_hex, spool_id,
+                                     printer_slot, printer_slot_label, estimated_grams)
+            VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8)
             "#)
             .bind(id)
             .bind(i as i16 + 1)
             .bind(&t.filament_type)
             .bind(&t.color_hex)
-            .bind(t.spool_id),
+            .bind(t.spool_id)
+            .bind(t.printer_slot)
+            .bind(&t.label)
+            .bind(t.estimated_grams.filter(|g| *g > Decimal::ZERO)),
         )
         .await?;
     }
     tx.commit().await?;
+    price_power(pool, id).await?;
     super::library::link_print(pool, me, id, name).await?;
     let print = get(pool, me, id).await?;
     super::activity::print(pool, me, None, &print, "from the printer; needs its grams").await;
     Ok(Some(print))
+}
+
+/// Sets the grams a printer's own count suggests for the filaments of a
+/// print it reported that still wait for theirs: `estimates` is by the
+/// printer's slot. For a count that only settles a moment after the print
+/// ended. Returns whether anything changed.
+pub async fn estimate(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+    estimates: &std::collections::BTreeMap<i16, Decimal>,
+) -> AppResult<bool> {
+    let fingerprint = format!("printer:{printer_id}:{job}");
+    let Some(print): Option<Uuid> = pool
+        .scalar_opt(
+            q("SELECT id FROM prints WHERE owner_id = $1 AND fingerprint = $2")
+                .bind(me)
+                .bind(&fingerprint),
+        )
+        .await?
+    else {
+        return Ok(false);
+    };
+    let waiting: Vec<(i16, OptDec)> = pool
+        .all(
+            q("SELECT printer_slot, estimated_grams FROM print_slots \
+               WHERE print_id = $1 AND printer_slot IS NOT NULL AND grams IS NULL")
+            .bind(print),
+        )
+        .await?;
+    let mut changed = false;
+    for (slot, was) in waiting {
+        let was: Option<Decimal> = was.into();
+        let Some(grams) = estimates.get(&slot).filter(|g| **g > Decimal::ZERO) else {
+            continue;
+        };
+        if was == Some(*grams) {
+            continue;
+        }
+        pool.run(
+            q("UPDATE print_slots SET estimated_grams = $3 \
+               WHERE print_id = $1 AND printer_slot = $2 AND grams IS NULL")
+            .bind(print)
+            .bind(slot)
+            .bind(*grams),
+        )
+        .await?;
+        changed = true;
+    }
+    Ok(changed)
 }
 
 /// Puts a slot back to pending, adding its grams back to the spool if they
@@ -1013,11 +1080,15 @@ async fn undo_slot(
     // grams are back already and this one must not add them again.
     let released = tx
         .run(
-            q(r#"
-            UPDATE print_slots SET status = 'pending', spool_id = NULL, weight_event_id = NULL
+            q(format!(
+                r#"
+            UPDATE print_slots SET status = 'pending', spool_id = NULL, weight_event_id = NULL,
+                   {clear}
             WHERE print_id = $1 AND slot = $2 AND status = $3
               AND coalesce(weight_event_id, 0) = $4
-            "#)
+            "#,
+                clear = super::snapshots::CLEAR_SLOT
+            ))
             .bind(print_id)
             .bind(slot)
             .bind(row.status.as_str())
@@ -1228,13 +1299,7 @@ pub async fn log_several_by_hand(pool: &Db, me: Uuid, body: &ByHandPrint) -> App
         )
         .await
         .map_err(|e| which_spool(e, spool_id))?;
-        tx.run(
-            q("UPDATE print_slots SET weight_event_id = $3 WHERE print_id = $1 AND slot = $2")
-                .bind(id)
-                .bind(slot)
-                .bind(event.id),
-        )
-        .await?;
+        super::snapshots::slot_taken(&mut tx, id, slot, spool_id, grams, event.id).await?;
     }
     tx.commit().await?;
     get(pool, me, id).await
@@ -1407,22 +1472,77 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
 }
 
 pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
-    let mut found = load(pool, me, Some(id), false, None, None, 1).await?;
+    let mut found = load(
+        pool,
+        me,
+        &Which {
+            id: Some(id),
+            ..Which::default()
+        },
+        1,
+    )
+    .await?;
     found.pop().ok_or(AppError::NotFound("print"))
 }
 
+/// The most prints one page returns.
+pub const MAX_PAGE: i64 = 500;
+/// How many a page holds when the request doesn't say.
+pub const DEFAULT_PAGE: i64 = 50;
+
+/// The newest prints first, without a cursor: for callers inside Rollcall
+/// that want only the first page.
 pub async fn list(pool: &Db, me: Uuid, f: &PrintFilter) -> AppResult<Vec<Print>> {
+    Ok(page(pool, me, f, None).await?.items)
+}
+
+/// `GET /api/prints`: a page of your prints, newest first, with the cursor
+/// for the next one and how many match in all. The order is when each was
+/// printed, then its id, so a cursor is the two of the last print shown.
+pub async fn page(
+    pool: &Db,
+    me: Uuid,
+    f: &PrintFilter,
+    cursor: Option<&str>,
+) -> AppResult<Page<Print>> {
     drop_old_slices(pool, me).await?;
-    load(
-        pool,
-        me,
-        None,
-        f.pending,
-        f.project_id,
-        f.model_id,
-        f.limit.unwrap_or(50).clamp(1, 500),
-    )
-    .await
+    let limit = super::page::size(f.limit, DEFAULT_PAGE, MAX_PAGE);
+    let after = match cursor.filter(|c| !c.trim().is_empty()) {
+        Some(c) => Some(super::page::parse_time_id(c)?),
+        None => None,
+    };
+    let which = Which {
+        id: None,
+        pending: f.pending,
+        project: f.project_id,
+        model: f.model_id,
+        after,
+    };
+    // One more than the page, to learn whether another follows.
+    let mut items = load(pool, me, &which, limit + 1).await?;
+    let more = super::page::cut(&mut items, limit);
+    let next_cursor = match (more, items.last()) {
+        (true, Some(last)) => Some(super::page::time_id(
+            last.finished_at.unwrap_or(last.created_at),
+            last.id,
+        )),
+        _ => None,
+    };
+    let total: i64 = pool
+        .scalar(
+            q(format!("SELECT count(*) FROM prints p WHERE {WHICH}"))
+                .bind(None::<Uuid>)
+                .bind(which.pending)
+                .bind(me)
+                .bind(which.project)
+                .bind(which.model),
+        )
+        .await?;
+    Ok(Page {
+        items,
+        next_cursor,
+        total: Some(total),
+    })
 }
 
 #[derive(sqlx::FromRow)]
@@ -1442,7 +1562,11 @@ struct PrintRow {
     model_name: Option<String>,
     outcome: PrintOutcome,
     duration_s: Option<i32>,
-    power_w: Option<i32>,
+    #[sqlx(try_from = "OptDec")]
+    power_wh: Option<Decimal>,
+    #[sqlx(try_from = "OptDec")]
+    power_cost: Option<Decimal>,
+    power_currency: Option<String>,
     awaiting_print: bool,
 }
 
@@ -1458,6 +1582,10 @@ struct SlotJoin {
     status: PrintSlotStatus,
     spool_id: Option<Uuid>,
     weight_event_id: Option<i64>,
+    printer_slot: Option<i16>,
+    printer_slot_label: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    estimated_grams: Option<Decimal>,
     profile_filament_id: Option<Uuid>,
     label_code: Option<String>,
     brand_name: Option<String>,
@@ -1467,22 +1595,42 @@ struct SlotJoin {
     spool_color_hex: Option<String>,
     #[sqlx(try_from = "OptDec")]
     remaining_weight_g: Option<Decimal>,
+    spool_currency: Option<String>,
+    // What the filament was and cost when it was taken.
+    used_filament_id: Option<Uuid>,
+    used_brand: Option<String>,
+    used_material: Option<String>,
+    used_color: Option<String>,
+    used_hex: Option<String>,
     #[sqlx(try_from = "OptDec")]
-    initial_weight_g: Option<Decimal>,
-    #[sqlx(try_from = "OptDec")]
-    purchase_price: Option<Decimal>,
+    cost: Option<Decimal>,
     currency: Option<String>,
 }
 
-async fn load(
-    pool: &Db,
-    me: Uuid,
+/// Which prints [`load`] reads.
+#[derive(Default)]
+struct Which {
     id: Option<Uuid>,
     pending: bool,
     project: Option<Uuid>,
     model: Option<Uuid>,
-    limit: i64,
-) -> AppResult<Vec<Print>> {
+    /// Only prints after this one in the list's order: printed before
+    /// this time, or at it with a smaller id.
+    after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
+}
+
+/// The filter of [`Which`], for the `prints` table as `p`: `$1` the id,
+/// `$2` pending, `$3` the owner, `$4` the project, `$5` the model.
+const WHICH: &str = r#"
+        p.owner_id = $3 AND ($1 IS NULL OR p.id = $1)
+          AND ($4 IS NULL OR p.project_id = $4)
+          AND ($5 IS NULL OR p.model_id = $5)
+          AND (NOT $2 OR (NOT p.awaiting_print
+                          AND EXISTS (SELECT 1 FROM print_slots ps
+                                      WHERE ps.print_id = p.id AND ps.status = 'pending')))
+"#;
+
+async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<Print>> {
     let prints: Vec<PrintRow> = pool
         .all(
             q(format!(
@@ -1490,27 +1638,26 @@ async fn load(
         SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.started_at,
                p.finished_at, p.printer_id,
                pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
-               md.name AS model_name, p.outcome, p.duration_s, pr.power_w, p.awaiting_print
+               md.name AS model_name, p.outcome, p.duration_s, p.power_wh, p.power_cost,
+               p.power_currency, p.awaiting_print
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
         LEFT JOIN projects pj ON pj.id = p.project_id
         LEFT JOIN models md ON md.id = p.model_id
-        WHERE p.owner_id = $4 AND ($1 IS NULL OR p.id = $1)
-          AND ($5 IS NULL OR p.project_id = $5)
-          AND ($6 IS NULL OR p.model_id = $6)
-          AND (NOT $2 OR (NOT p.awaiting_print
-                          AND EXISTS (SELECT 1 FROM print_slots ps
-                                      WHERE ps.print_id = p.id AND ps.status = 'pending')))
+        WHERE {WHICH}
+          AND ($6 IS NULL OR {PRINTED_AT} < $6 OR ({PRINTED_AT} = $6 AND p.id < $7))
         ORDER BY {PRINTED_AT} DESC, p.id DESC
-        LIMIT $3
+        LIMIT $8
         "#
             ))
-            .bind(id)
-            .bind(pending)
-            .bind(limit)
+            .bind(which.id)
+            .bind(which.pending)
             .bind(me)
-            .bind(project)
-            .bind(model),
+            .bind(which.project)
+            .bind(which.model)
+            .bind(which.after.map(|a| a.0))
+            .bind(which.after.map(|a| a.1))
+            .bind(limit),
         )
         .await?;
     if prints.is_empty() {
@@ -1521,10 +1668,14 @@ async fn load(
         r#"
         SELECT ps.print_id, ps.slot, ps.grams, ps.profile_name, ps.filament_type, ps.color_hex,
                ps.status, ps.spool_id, ps.weight_event_id,
+               ps.printer_slot, ps.printer_slot_label, ps.estimated_grams,
                COALESCE(spc.filament_id, spa.filament_id) AS profile_filament_id,
                s.label_code, b.name AS brand_name, m.code AS material_code,
                f.product_name, f.color_name, f.color_hex AS spool_color_hex,
-               s.remaining_weight_g, s.initial_weight_g, s.purchase_price, s.currency
+               s.remaining_weight_g, s.currency AS spool_currency,
+               ps.filament_id AS used_filament_id, ps.brand_name AS used_brand,
+               ps.material_code AS used_material, ps.color_name AS used_color,
+               ps.spool_color_hex AS used_hex, ps.cost, ps.currency
         FROM print_slots ps
         LEFT JOIN slicer_profiles spc ON spc.name = ps.profile_name AND spc.owner_id = $1
                                      AND spc.color_hex <> '' AND spc.color_hex = ps.color_hex
@@ -1544,10 +1695,45 @@ async fn load(
         query = query.bind(p.id);
     }
     let rows: Vec<SlotJoin> = pool.all(query).await?;
-    let rate = super::power::rate(pool, me).await?;
-    let slots: Vec<PrintSlot> = rows
-        .into_iter()
-        .map(|r| PrintSlot {
+    let mut slots: HashMap<Uuid, Vec<PrintSlot>> = HashMap::new();
+    for r in rows {
+        // To the cent for showing; totals add the kept amounts up first.
+        let cost = r.cost.map(|c| c.round_dp(2));
+        let currency = r.currency.map(|c| c.trim().to_string());
+        let spool = match (
+            r.brand_name,
+            r.material_code,
+            r.color_name,
+            r.remaining_weight_g,
+        ) {
+            (Some(brand_name), Some(material_code), Some(color_name), Some(remaining)) => {
+                Some(PrintSpool {
+                    label_code: r.label_code,
+                    brand_name,
+                    material_code,
+                    product_name: r.product_name,
+                    color_name,
+                    color_hex: r.spool_color_hex,
+                    remaining_weight_g: remaining,
+                    cost,
+                    currency: currency
+                        .clone()
+                        .or(r.spool_currency.map(|c| c.trim().to_string()))
+                        .unwrap_or_else(|| "USD".into()),
+                })
+            }
+            _ => None,
+        };
+        let used = match (r.used_brand, r.used_material, r.used_color) {
+            (Some(brand_name), Some(material_code), Some(color_name)) => Some(UsedFilament {
+                brand_name,
+                material_code,
+                color_name,
+                color_hex: r.used_hex,
+            }),
+            _ => None,
+        };
+        slots.entry(r.print_id).or_default().push(PrintSlot {
             print_id: r.print_id,
             slot: r.slot,
             grams: r.grams,
@@ -1557,40 +1743,21 @@ async fn load(
             status: r.status,
             spool_id: r.spool_id,
             weight_event_id: r.weight_event_id,
+            printer_slot: r.printer_slot,
+            printer_slot_label: r.printer_slot_label,
+            estimated_grams: r.estimated_grams,
             profile_filament_id: r.profile_filament_id,
-            spool: match (
-                r.brand_name,
-                r.material_code,
-                r.color_name,
-                r.remaining_weight_g,
-            ) {
-                (Some(brand_name), Some(material_code), Some(color_name), Some(remaining)) => {
-                    Some(PrintSpool {
-                        label_code: r.label_code,
-                        brand_name,
-                        material_code,
-                        product_name: r.product_name,
-                        color_name,
-                        color_hex: r.spool_color_hex,
-                        remaining_weight_g: remaining,
-                        cost: r
-                            .grams
-                            .and_then(|g| cost(g, r.purchase_price, r.initial_weight_g)),
-                        currency: r.currency.unwrap_or_else(|| "USD".into()),
-                    })
-                }
-                _ => None,
-            },
-        })
-        .collect();
+            spool,
+            filament_id: r.used_filament_id,
+            used,
+            cost,
+            currency,
+        });
+    }
     Ok(prints
         .into_iter()
         .map(|p| Print {
-            slots: slots
-                .iter()
-                .filter(|s| s.print_id == p.id)
-                .cloned()
-                .collect(),
+            slots: slots.remove(&p.id).unwrap_or_default(),
             id: p.id,
             name: p.name,
             slicer: p.slicer,
@@ -1607,20 +1774,14 @@ async fn load(
             model_name: p.model_name,
             outcome: p.outcome,
             duration_s: p.duration_s,
-            power_cost: rate.cost(p.duration_s, p.power_w),
-            power_currency: rate
-                .cost(p.duration_s, p.power_w)
-                .map(|_| rate.currency.clone()),
+            power_cost: p.power_cost.map(|c| c.round_dp(2)),
+            power_currency: p
+                .power_cost
+                .and(p.power_currency)
+                .map(|c| c.trim().to_string()),
+            power_wh: p.power_wh.map(|w| w.round_dp(1)),
         })
         .collect())
-}
-
-/// The price of `grams` from a spool's price for its whole weight, to the cent.
-fn cost(grams: Decimal, price: Option<Decimal>, weight: Option<Decimal>) -> Option<Decimal> {
-    match (price, weight) {
-        (Some(p), Some(w)) if w > Decimal::ZERO => Some((p * grams / w).round_dp(2)),
-        _ => None,
-    }
 }
 
 /// Records that a slicer preset is this filament (on export from Rollcall).
@@ -1688,8 +1849,6 @@ mod tests {
         assert!(!super::temp_name("..."));
     }
 
-    use rust_decimal_macros::dec;
-
     #[test]
     fn same_color() {
         use super::same_color;
@@ -1699,15 +1858,5 @@ mod tests {
         assert!(!same_color("#00AE42", "#3F8E43"));
         assert!(!same_color("#000000", "#3E3E3E"));
         assert!(!same_color("#000000", ""));
-    }
-
-    #[test]
-    fn slot_cost() {
-        assert_eq!(
-            super::cost(dec!(50), Some(dec!(20)), Some(dec!(1000))),
-            Some(dec!(1.00))
-        );
-        assert_eq!(super::cost(dec!(50), None, Some(dec!(1000))), None);
-        assert_eq!(super::cost(dec!(50), Some(dec!(20)), Some(dec!(0))), None);
     }
 }

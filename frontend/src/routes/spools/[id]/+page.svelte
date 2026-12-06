@@ -33,11 +33,14 @@
 	import DuplicateMerge from '#lib/components/DuplicateMerge.svelte';
 	import { shareImage, spoolCard } from '#lib/util/shareCard.ts';
 	import FavoriteButton from '#lib/components/FavoriteButton.svelte';
+	import { canEdit as mayEdit, canWrite, ownsAndWrites } from '#lib/state/session.svelte.ts';
 	import FilamentEditForm from '#lib/components/FilamentEditForm.svelte';
 	import { finishLabel } from '#lib/util/finish.ts';
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
+	import DryingSection from '#lib/components/DryingSection.svelte';
+	import StockForecastLine from '#lib/components/StockForecastLine.svelte';
 	import NfcWriteButton from '#lib/components/NfcWriteButton.svelte';
 	import NfcMoveButton from '#lib/components/NfcMoveButton.svelte';
 	import { openSpoolTag } from '#lib/util/openspool.ts';
@@ -84,8 +87,9 @@
 	// No spool at this address: deleted, or a link that was never one.
 	let notFound = $state(false);
 
-	const canEdit = $derived(spool?.access !== 'view');
-	const isOwner = $derived(spool?.access === 'owner');
+	// Both are false for a view-only account, whatever was shared with it.
+	const canEdit = $derived(mayEdit(spool));
+	const isOwner = $derived(ownsAndWrites(spool));
 	let editing = $state<'spool' | 'filament' | null>(null);
 	let busy = $state(false);
 	let actionError = $state<string | null>(null);
@@ -415,6 +419,13 @@
 		load(result.spool.id, true);
 	}
 
+	/** Drying started or ended. One spool of a sealed entry of several dries as its own entry. */
+	async function dryingChanged(spoolId: string) {
+		if (spool && spoolId !== spool.id) {
+			await goto(resolve('/spools/[id]', { id: spoolId }) + '?split=1');
+		} else if (spool) await load(spool.id, true);
+	}
+
 	async function quickSave(changes: Parameters<typeof spoolUpdate>[1]) {
 		if (!spool) return false;
 		busy = true;
@@ -554,7 +565,7 @@
 			asking = null;
 			return;
 		}
-		if (typing(e) || !spool || spool.access === 'view' || editing) return;
+		if (typing(e) || !spool || !canEdit || editing) return;
 		if (moveOpen || refillOpen || severalOpen) return;
 		const m = ({ w: 'weigh', p: 'print', r: 'set' } as const)[e.key as 'w' | 'p' | 'r'];
 		if (m) {
@@ -655,9 +666,9 @@
 									{spool.location_name}
 								</span>{/if}
 							{#if spool.owner_username}<span>
-									{spool.owner_username}'s spool{spool.access === 'view'
-										? ', shared with you to view'
-										: ', shared with you to edit'}
+									{spool.owner_username}'s spool{canEdit
+										? ', shared with you to edit'
+										: ', shared with you to view'}
 								</span>{/if}
 							{#if spool.label_code}<span class="font-mono">#{spool.label_code}</span>{/if}
 						</p>
@@ -758,7 +769,12 @@
 						</button>
 					{/if}
 				</div>
-				{#if !canEdit}
+				{#if !canWrite()}
+					<!-- A view-only account: nothing to ask the owner for. -->
+					<Notice kind="info" class="mt-4">
+						View only. Your account can look at this spool, and can't change it.
+					</Notice>
+				{:else if !canEdit}
 					<!-- No buttons here: say why, instead of leaving a gap. -->
 					<Notice kind="info" class="mt-4">
 						View only. {spool.owner_username ?? 'Its owner'} shared this spool with you to look at, so
@@ -1043,7 +1059,19 @@
 
 			<CustomFieldsSection bind:spool card="{card} max-lg:order-2" readonly={!canEdit} />
 
-			<HumiditySection spoolId={spool.id} card="{card} max-lg:order-2" readonly={!canEdit} />
+			<HumiditySection
+				spoolId={spool.id}
+				locationId={spool.location_id}
+				card="{card} max-lg:order-2"
+				readonly={!canEdit}
+			/>
+
+			<DryingSection
+				{spool}
+				card="{card} max-lg:order-2"
+				readonly={!canEdit}
+				onchanged={dryingChanged}
+			/>
 
 			<PhotosSection
 				owner={{ spool_id: spool.id }}
@@ -1335,6 +1363,7 @@
 												: ''}
 										</p>
 									{/if}
+									<StockForecastLine filamentId={filament.id} stamp={spool.remaining_weight_g} />
 								</dd>
 							{/if}
 							{#if filament.source_url}

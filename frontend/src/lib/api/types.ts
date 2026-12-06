@@ -128,6 +128,38 @@ export interface SpoolFilter {
 	finish?: Finish;
 	/** Custom field filters, by field id. */
 	fields?: Record<string, string>;
+	/** Only spools of this filament. */
+	filament_id?: string;
+}
+
+/**
+ * What `GET /api/spools` takes besides the filters, for a list the server
+ * sorts and gives in pages.
+ */
+export interface SpoolQuery extends SpoolFilter {
+	/** How many to return, at most 5000. Left out: all of them. */
+	limit?: number;
+	/** The `X-Next-Cursor` of the page before. */
+	cursor?: string;
+	sort?: 'default' | 'remaining' | 'recent' | 'color';
+	/** Only spools whose color is in this family, such as `red` or `grey`. */
+	hue?: string;
+	/** Only open spools that are due for drying. */
+	needs_drying?: boolean;
+	/** Only yours, or only the ones shared with you. */
+	owner?: 'mine' | 'shared';
+}
+
+/** `GET /api/spools/summary`: counts over every spool the filters match. */
+export interface SpoolSummary {
+	/** Spools the list would show, with `hue`, `needs_drying` and `owner` applied. */
+	total: number;
+	/** Before those three narrow it, as the counts below are. */
+	mine: number;
+	shared: number;
+	needs_drying: number;
+	/** The color families that have a spool. */
+	hues: string[];
 }
 
 export interface FilamentSpecs {
@@ -488,20 +520,43 @@ export interface Printer {
 	hardened_nozzle: boolean;
 	/** What it draws while printing, in watts. */
 	power_w: number | null;
+	/**
+	 * The nozzles of the tools after the first, on a printer with more than
+	 * one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.
+	 */
+	extra_nozzles: ToolNozzle[];
 }
 
-export type NewPrinter = Omit<Printer, 'id'>;
+/** The nozzle on one of a printer's tools: T1 is tool 1. */
+export interface ToolNozzle {
+	tool: number;
+	diameter_mm: number;
+}
+
+/** `extra_nozzles` left out stay as they are; a list replaces them. */
+export type NewPrinter = Omit<Printer, 'id' | 'extra_nozzles'> & { extra_nozzles?: ToolNozzle[] };
 
 /** How Rollcall reaches a printer. */
-export type ConnectionKind = 'bambu' | 'moonraker' | 'prusalink';
+export type ConnectionKind = 'bambu' | 'moonraker' | 'prusalink' | 'octoprint';
 
 export type LinkState = 'off' | 'connecting' | 'online' | 'offline';
 
 /** One of the printer's filament slots, as the printer reports it. */
 export interface Tray {
+	/**
+	 * The slot's number. On a Bambu Lab printer it is `unit * 4 + position`
+	 * for the AMS units, 128 and up for an AMS HT, 254 and 255 for external
+	 * spools; on the others it is the tool's index.
+	 */
 	slot: number;
-	/** "AMS 1 slot 2", "AMS HT 1", "External spool" or "Tool T1". */
+	/** "AMS 1 · slot 2", "AMS HT 1", "External spool" or "Tool T1". */
 	label: string;
+	/** The AMS unit the slot is in, from 0, where the printer reports units. */
+	unit?: number | null;
+	/** The slot's place in its unit, from 0. */
+	position?: number | null;
+	/** Percent of the spool the AMS says is left, when it knows. */
+	remain_pct?: number | null;
 	filament_type: string | null;
 	color_hex: string | null;
 	name: string | null;
@@ -518,7 +573,31 @@ export interface PrinterLive {
 	job: string | null;
 	progress: number | null;
 	trays: Tray[];
+	/** The printer's AMS units and the air in them, where it has them. */
+	ams?: AmsUnit[];
+	/** What the printer reports as wrong right now. */
+	faults?: PrinterFault[];
 	last_seen_at: string | null;
+}
+
+/** One AMS unit, as the printer reports it. */
+export interface AmsUnit {
+	/** From 0; 128 and up for an AMS HT. */
+	unit: number;
+	/** "AMS 1" or "AMS HT 1". */
+	label: string;
+	/** Relative humidity in percent, when the unit measures it. */
+	humidity_pct: number | null;
+	/** As Bambu Studio shows it: 1 (dry) to 5 (wet). */
+	humidity_level: number | null;
+	temperature_c: number | null;
+}
+
+/** Something the printer says is wrong with it. */
+export interface PrinterFault {
+	/** The printer's own code, like `HMS_0700_2000_0002_0001`. */
+	code: string;
+	text: string;
 }
 
 export interface PrinterSlot {
@@ -570,6 +649,8 @@ export interface TunedSettings extends TunedValues {
 	/** Null for the settings that apply to any printer. */
 	printer_id: string | null;
 	printer_name: string | null;
+	/** The nozzle size these were dialed in with; null for any size. */
+	nozzle_diameter_mm: number | null;
 	notes: string | null;
 	verified_at: string | null;
 	updated_at: string;
@@ -577,6 +658,8 @@ export interface TunedSettings extends TunedValues {
 
 export interface SaveTunedSettings extends TunedValues {
 	printer_id: string | null;
+	/** Null or left out for any nozzle size. */
+	nozzle_diameter_mm?: number | null;
 	notes: string | null;
 	verified: boolean;
 }
@@ -633,9 +716,13 @@ export interface ParseResult {
 	warnings: string[];
 }
 
+/** A reading for a spool, or for a location and so the spools kept there. */
 export interface HumidityReading {
 	id: string;
-	spool_id: string;
+	spool_id: string | null;
+	location_id: string | null;
+	/** The location's name, for a reading that belongs to one. */
+	location_name: string | null;
 	measured_at: string;
 	humidity_pct: number;
 	temperature_c: number | null;
@@ -768,6 +855,8 @@ export interface Print {
 	/** What that time cost in electricity, in `power_currency`. */
 	power_cost: number | null;
 	power_currency: string | null;
+	/** The energy it took, in Wh, at the watts its printer drew when it was logged. */
+	power_wh: number | null;
 	slots: PrintSlot[];
 }
 
@@ -833,9 +922,23 @@ export interface UsageStats {
 		/** Electricity for those hours, in `power_currency`. */
 		power_cost: number | null;
 		power_currency: string | null;
+		/**
+		 * Grams that left spools other than by a logged print: weigh-ins, quick
+		 * deducts, "set remaining" and scale readings, less what prints took.
+		 */
+		other_grams: number;
+		other_costs: Costs;
 	};
 	/** Oldest first; "2026-11". */
-	months: { month: string; prints: number; grams: number; failed_grams: number; costs: Costs }[];
+	months: {
+		month: string;
+		prints: number;
+		grams: number;
+		failed_grams: number;
+		costs: Costs;
+		other_grams: number;
+		other_costs: Costs;
+	}[];
 	by_material: UsageGroup[];
 	by_brand: UsageGroup[];
 	by_printer: UsageGroup[];
@@ -848,6 +951,9 @@ export interface UsageGroup {
 	prints: number;
 	grams: number;
 	costs: Costs;
+	/** Used other than by a logged print; always 0 for printers and projects. */
+	other_grams: number;
+	other_costs: Costs;
 }
 
 /** One filament a print used, and the spool it came from. */
@@ -863,8 +969,33 @@ export interface PrintSlot {
 	status: PrintSlotStatus;
 	spool_id: string | null;
 	weight_event_id: number | null;
+	/** The printer's slot it came from, for a print a printer reported without grams. */
+	printer_slot?: number | null;
+	/** What a person calls that slot, like "AMS 2 · slot 3". */
+	printer_slot_label?: string | null;
+	/**
+	 * The grams the printer's own count suggests while `grams` isn't known
+	 * (the percent an AMS says the spool lost). To show and confirm.
+	 */
+	estimated_grams?: number | null;
 	/** The Rollcall filament this preset is known to be. */
 	profile_filament_id: string | null;
+	/** The filament it was taken from, while that filament exists. */
+	filament_id: string | null;
+	/**
+	 * What the filament was when it was taken, kept as it was then: it stays
+	 * after the spool is deleted or the filament renamed.
+	 */
+	used: {
+		brand_name: string;
+		material_code: string;
+		color_name: string;
+		color_hex: string | null;
+	} | null;
+	/** What the slot's grams cost when they were taken, in `currency`; null without a price. */
+	cost: number | null;
+	currency: string | null;
+	/** The spool as it is now; null once it is deleted. */
 	spool: {
 		label_code: string | null;
 		brand_name: string;
@@ -897,11 +1028,21 @@ export interface SlicerProfile {
 	filament_id: string;
 }
 
+/** What an account may do: everything, its own inventory, or look only. */
+export type Role = 'admin' | 'member' | 'viewer';
+
 export interface User {
 	id: string;
 	username: string;
+	role: Role;
+	/** Whether the role is `admin`. */
 	is_admin: boolean;
 	created_at: string;
+}
+
+/** An account an admin adds. A member unless `role` says otherwise. */
+export interface NewUser extends Credentials {
+	role?: Role;
 }
 
 export interface AuthStatus {
@@ -916,11 +1057,30 @@ export interface Credentials {
 	password: string;
 }
 
+/**
+ * What an API token may do: look only, what a member can do, or whatever
+ * its account can. It never does more than its account's role allows.
+ */
+export type TokenScope = 'read' | 'write' | 'full';
+
 export interface ApiToken {
 	id: string;
 	name: string;
+	scope: TokenScope;
 	created_at: string;
 	last_used_at: string | null;
+	/** When it stops working; null for never. */
+	expires_at: string | null;
+	/** Past `expires_at`: it is refused until it is replaced. */
+	expired: boolean;
+}
+
+export interface CreateApiToken {
+	name: string;
+	/** `write` when left out. */
+	scope?: TokenScope;
+	/** How many days it works for; left out, it doesn't expire. */
+	expires_in_days?: number;
 }
 
 /** A new token with its secret, which is only shown once. */
@@ -1089,6 +1249,7 @@ export type NotificationEvent =
 	| 'humidity_high'
 	| 'spool_emptied'
 	| 'drying_finished'
+	| 'maintenance_due'
 	| 'backup_failed'
 	| 'backup_ok'
 	| 'update_available';
@@ -1196,15 +1357,133 @@ export interface SaveMqttInput {
 	location_id?: string | null;
 }
 
-/** A filament with fewer spools left than you keep. */
+/** A filament to buy again: fewer spools left than you keep, or used up soon. */
 export interface Reorder {
 	filament_id: string;
 	name: string;
 	color_hex: string | null;
 	spools_left: number;
-	reorder_below: number;
+	/** Null when it's on the list only for running out. */
+	reorder_below: number | null;
 	/** One of its spools, for opening its page. */
 	spool_id: string | null;
+	/** `count`: fewer spools than you keep. `days`: runs out soon at the pace it's used. */
+	reasons: ('count' | 'days')[];
+	/** The same in words: "1 of 2 spools left", "about 9 days left at 32 g a day". */
+	reason: string;
+	grams_left: number;
+	grams_per_day: number | null;
+	days_left: number | null;
+}
+
+/** How long a filament you have been using lasts. */
+export interface StockForecast {
+	filament_id: string;
+	name: string;
+	material_code: string;
+	color_hex: string | null;
+	spools_left: number;
+	grams_left: number;
+	grams_per_day: number;
+	days_left: number;
+	/** You said not to suggest it when it runs out. */
+	skipped: boolean;
+}
+
+/** How long everything of one material lasts, all colours and brands together. */
+export interface MaterialForecast {
+	material_code: string;
+	filaments: number;
+	grams_left: number;
+	grams_per_day: number;
+	days_left: number;
+	due: boolean;
+}
+
+export interface ReorderOutlook {
+	/** Filaments running out within this many days are on the reorder list; 0 lists none by their pace. */
+	days_ahead: number;
+	filaments: StockForecast[];
+	materials: MaterialForecast[];
+}
+
+/** How humid a location is: its newest reading and the ones before it. */
+export interface LocationHumidity {
+	location_id: string;
+	humidity_pct: number;
+	temperature_c: number | null;
+	measured_at: string;
+	/** Oldest first. */
+	trend: number[];
+}
+
+/** One stay of an item on a printer. */
+export interface WearPeriod {
+	printer_id: string;
+	printer_name: string;
+	installed_at: string;
+	removed_at: string | null;
+}
+
+/** What an item has been through while it was on a printer. */
+export interface Wear {
+	equipment_id: string;
+	installed_since: string | null;
+	/** The counters start here: when it was last replaced. */
+	reset_at: string | null;
+	prints: number;
+	hours: number;
+	grams: number;
+	abrasive_grams: number;
+	replace_after_hours: number | null;
+	replace_after_g: number | null;
+	replace_after_abrasive_g: number | null;
+	due: boolean;
+	due_reason: string | null;
+	periods: WearPeriod[];
+}
+
+export interface SaveWear {
+	replace_after_hours: number | null;
+	replace_after_g: number | null;
+	replace_after_abrasive_g: number | null;
+	/** Since when it has been on its printer; left out, the date stays. */
+	installed_since?: string | null;
+}
+
+/** One spool's stay in the dryer. */
+export interface DryingSession {
+	id: string;
+	spool_id: string;
+	spool_name: string;
+	/** The same for spools that went in together. */
+	batch_id: string;
+	dryer_id: string | null;
+	dryer_name: string | null;
+	temperature_c: number | null;
+	planned_min: number | null;
+	started_at: string;
+	ended_at: string | null;
+	/** `timer` when the planned time ran out, `hand` when someone ended it. */
+	ended_by: 'timer' | 'hand' | null;
+	note: string | null;
+	/** When the planned time is up. */
+	ends_at: string | null;
+}
+
+export interface StartDrying {
+	spool_ids: string[];
+	/** Left out, each spool's filament says. */
+	temperature_c?: number | null;
+	planned_min?: number | null;
+	dryer_id?: string | null;
+	note?: string | null;
+}
+
+export interface SpoolDrying {
+	sessions: DryingSession[];
+	/** What the spool's filament (or its material) says about drying it. */
+	suggested: { temperature_c: number | null; planned_min: number | null };
 }
 
 /** Whether a newer Rollcall build is out (admins only). */

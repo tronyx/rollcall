@@ -19,6 +19,7 @@
 	import Notice from './Notice.svelte';
 	import ConfirmInline from './ConfirmInline.svelte';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import { canEdit, canWrite } from '#lib/state/session.svelte.ts';
 	import { checkDeduct, maxDeduct, quickLabel } from '#lib/util/deduct.ts';
 
 	let {
@@ -272,7 +273,7 @@
 			{/if}
 		</div>
 		<!-- A star is the owner's (or an editor's) to give: not offered to look-only. -->
-		{#if !selecting && spool.access !== 'view'}
+		{#if !selecting && canEdit(spool)}
 			<FavoriteButton {spool} {onChanged} class="-mt-1 -mr-1" />
 		{/if}
 	</header>
@@ -411,6 +412,8 @@
 				Cancel
 			</button>
 		</form>
+	{:else if !canWrite()}
+		<!-- A view-only account: the bar already says so, so the card stays quiet. -->
 	{:else if spool.access === 'view'}
 		<!-- Nothing to press: say why, instead of leaving a gap. -->
 		<p class="text-xs text-slate-600 dark:text-slate-400">
@@ -421,7 +424,7 @@
 			type="button"
 			onclick={() => onBuyAgain(spool)}
 			aria-label="{spool.is_refill ? 'Refill' : 'Buy again'}: {spool.color_name}"
-			class="{btn} relative z-10 bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
+			class="{btn} relative z-10 btn-strong"
 		>
 			{spool.is_refill ? 'Refill' : 'Buy again'}
 		</button>
@@ -453,7 +456,7 @@
 				disabled={!canDeduct}
 				onclick={() => (logOpen = true)}
 				aria-label="Log a print from {spool.color_name}"
-				class="{btn} flex-[1.4] !px-2 whitespace-nowrap bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
+				class="{btn} flex-[1.4] !px-2 whitespace-nowrap btn-strong"
 			>
 				Log print
 			</button>

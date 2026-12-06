@@ -1,7 +1,8 @@
 <script lang="ts">
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { NewPrinter, Printer } from '#lib/api/types.ts';
+	import type { NewPrinter, Printer, ToolNozzle } from '#lib/api/types.ts';
 
 	let {
 		printers = $bindable(),
@@ -35,6 +36,8 @@
 	});
 	let editingId = $state<string | null>(null);
 	let form = $state<NewPrinter>(empty());
+	/** The nozzles of the tools after the first, while editing. */
+	let nozzles = $state<ToolNozzle[]>([]);
 	let confirmId = $state<string | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -42,12 +45,14 @@
 	function startAdd() {
 		form = empty();
 		form.is_default = printers.length === 0;
+		nozzles = [];
 		editingId = 'new';
 		error = null;
 	}
 
 	function startEdit(p: Printer) {
 		form = { ...p, model: p.model ?? '', notes: p.notes ?? '' };
+		nozzles = (p.extra_nozzles ?? []).map((n) => ({ ...n }));
 		editingId = p.id;
 		error = null;
 	}
@@ -64,7 +69,10 @@
 			is_default: form.is_default,
 			notes: form.notes?.trim() || null,
 			hardened_nozzle: form.hardened_nozzle,
-			power_w: Number(form.power_w) > 0 ? Math.round(Number(form.power_w)) : null
+			power_w: Number(form.power_w) > 0 ? Math.round(Number(form.power_w)) : null,
+			extra_nozzles: nozzles
+				.map((n) => ({ tool: n.tool, diameter_mm: Number(n.diameter_mm) }))
+				.filter((n) => n.diameter_mm > 0)
 		};
 		try {
 			const added = editingId === 'new' ? await api.createPrinter(body) : null;
@@ -103,6 +111,10 @@
 		}
 	}
 
+	/** "0.4", or "0.4 + 0.6" on a printer with a nozzle for each tool. */
+	const nozzlesOf = (p: Printer) =>
+		[p.nozzle_diameter_mm, ...(p.extra_nozzles ?? []).map((n) => n.diameter_mm)].join(' + ');
+
 	const input =
 		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
@@ -125,7 +137,7 @@
 			/>
 		</label>
 		<label>
-			<span class={label}>Nozzle (mm)</span>
+			<span class={label}>{nozzles.length > 0 ? 'Nozzle of tool T0 (mm)' : 'Nozzle (mm)'}</span>
 			<input
 				type="number"
 				inputmode="decimal"
@@ -151,6 +163,7 @@
 			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-orange-600" />
 			Default printer
 		</label>
+		<ToolNozzles bind:nozzles />
 		<label class="col-span-2 flex items-center gap-2 text-sm">
 			<input type="checkbox" bind:checked={form.hardened_nozzle} class="size-4 accent-orange-600" />
 			Hardened nozzle (fit for abrasive filament like CF or GF)
@@ -253,9 +266,11 @@
 							{/if}
 						</p>
 						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
-							{p.model ? `${p.model} · ` : ''}{p.nozzle_diameter_mm} mm{p.hardened_nozzle
+							{p.model ? `${p.model} · ` : ''}{nozzlesOf(p)} mm{p.hardened_nozzle
 								? ' hardened'
-								: ''} nozzle{p.power_w ? ` · ${p.power_w} W` : ''} · {itemCounts[p.id] ?? 0}
+								: ''}
+							{p.extra_nozzles?.length ? 'nozzles' : 'nozzle'}{p.power_w ? ` · ${p.power_w} W` : ''} ·
+							{itemCounts[p.id] ?? 0}
 							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
 						</p>
 						{#if fitted[p.id]?.length}
@@ -274,6 +289,7 @@
 					{:else}
 						<button
 							type="button"
+							data-write
 							class="{link} rounded px-2 py-2"
 							aria-label="Edit {p.name}"
 							onclick={() => startEdit(p)}
@@ -282,6 +298,7 @@
 						</button>
 						<button
 							type="button"
+							data-write
 							class="rounded px-2 py-2 text-sm text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
 							aria-label="Delete {p.name}"
 							onclick={() => (confirmId = p.id)}

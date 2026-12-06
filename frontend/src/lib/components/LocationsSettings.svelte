@@ -1,18 +1,32 @@
 <script lang="ts">
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import NfcLocationWrite from '#lib/components/NfcLocationWrite.svelte';
+	import LocationHumidity from '#lib/components/LocationHumidity.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Location,
+		LocationHumidity as LatestHumidity,
 		LocationKind,
 		LocationShare,
 		NewLocation,
 		ShareAccess
 	} from '#lib/api/types.ts';
-	import { session } from '#lib/state/session.svelte.ts';
+	import { canWrite, session } from '#lib/state/session.svelte.ts';
+	import ShareAllLocations from '#lib/components/ShareAllLocations.svelte';
 	import { inTreeOrder, withInsides } from '#lib/util/locations.ts';
 
 	let { locations = $bindable() }: { locations: Location[] } = $props();
+
+	// The newest humidity reading of each location that has one.
+	let humidity = $state<Record<string, LatestHumidity>>({});
+	async function loadHumidity() {
+		try {
+			humidity = Object.fromEntries((await api.locationsHumidity()).map((h) => [h.location_id, h]));
+		} catch {
+			// The list works without the readings.
+		}
+	}
+	loadHumidity();
 
 	const kinds: { value: LocationKind; label: string }[] = [
 		{ value: 'dry_box', label: 'Dry box' },
@@ -104,7 +118,8 @@
 	let shareName = $state('');
 	let shareAccess = $state<ShareAccess>('view');
 
-	const accessLabel = (a: string) => (a === 'edit' ? 'Can edit and add' : 'Can view');
+	// A view-only account only ever views, whatever was shared with it.
+	const accessLabel = (a: string) => (a === 'edit' && canWrite() ? 'Can edit and add' : 'Can view');
 
 	function setCount(id: string, n: number) {
 		locations = locations.map((l) => (l.id === id ? { ...l, share_count: n } : l));
@@ -360,6 +375,7 @@
 								? ` · ${l.description}`
 								: ''}
 						</p>
+						<LocationHumidity location={l} latest={humidity[l.id]} onchanged={loadHumidity} />
 					</div>
 					{#if confirmId === l.id}
 						<ConfirmInline
@@ -448,6 +464,13 @@
 		</li>
 	{/each}
 </ul>
+<ShareAllLocations
+	count={own.length}
+	onchange={async () => {
+		sharingId = null;
+		locations = await api.locations();
+	}}
+/>
 {#if shared.length}
 	<h3 class="mt-4 mb-1 text-sm font-semibold">Shared with you</h3>
 	<ul class="divide-y divide-slate-100 dark:divide-slate-800">

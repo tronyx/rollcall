@@ -5,9 +5,9 @@
 //! scan found stay where they are in the library folder, and only their
 //! path is kept.
 
-use super::contains_pattern;
+use super::{contains_pattern, page::Page};
 use crate::{
-    db::{Db, Tx, ilike, now, q},
+    db::{Db, Dec, Tx, ilike, now, q},
     error::{AppError, AppResult},
     model_files,
     models::{
@@ -17,6 +17,7 @@ use crate::{
     },
 };
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
@@ -49,11 +50,14 @@ struct ModelRow {
 const MODEL_COLUMNS: &str = "m.id, m.name, m.designer, m.source_url, m.license, m.notes, \
     m.parent_id, m.library_path, m.thumbnail, m.created_at, m.updated_at";
 
+/// A model's files of one format, counted and sized by the database.
 #[derive(sqlx::FromRow)]
 struct FileStat {
     model_id: Uuid,
-    size_bytes: i64,
     format: String,
+    files: i64,
+    #[sqlx(try_from = "Dec")]
+    bytes: Decimal,
 }
 
 #[derive(sqlx::FromRow)]
@@ -75,53 +79,68 @@ pub struct NewFile {
     pub sha256: String,
 }
 
-/// Fills in counts, sizes, formats and tags for these rows.
+/// `$2, $3, ...` for `n` ids bound after one other value.
+fn id_marks(n: usize) -> String {
+    (0..n)
+        .map(|i| format!("${}", i + 2))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Fills in counts, sizes, formats and tags for these rows: read for these
+/// models only, and added up by the database.
 async fn finish(pool: &Db, me: Uuid, rows: Vec<ModelRow>) -> AppResult<Vec<LibraryModel>> {
-    if rows.is_empty() {
-        return Ok(Vec::new());
-    }
-    let stats: Vec<FileStat> = pool
-        .all(
-            q(
-                "SELECT f.model_id, f.size_bytes, f.format FROM model_files f \
-               JOIN models m ON m.id = f.model_id WHERE m.owner_id = $1",
-            )
-            .bind(me),
-        )
-        .await?;
-    let tags: Vec<TagRow> = pool
-        .all(
-            q("SELECT t.model_id, t.tag FROM model_tags t \
-               JOIN models m ON m.id = t.model_id WHERE m.owner_id = $1 ORDER BY t.tag")
-            .bind(me),
-        )
-        .await?;
     let mut sizes: HashMap<Uuid, (i64, i64, Vec<String>)> = HashMap::new();
-    for s in stats {
-        let e = sizes.entry(s.model_id).or_default();
-        e.0 += 1;
-        e.1 += s.size_bytes;
-        if !e.2.contains(&s.format) {
-            e.2.push(s.format);
-        }
-    }
+    let mut printed: HashMap<Uuid, i64> = HashMap::new();
+    let mut tag_map: HashMap<Uuid, Vec<String>> = HashMap::new();
     #[derive(sqlx::FromRow)]
     struct PrintCount {
         model_id: Uuid,
         n: i64,
     }
-    let printed: Vec<PrintCount> = pool
-        .all(
-            q("SELECT model_id, count(*) AS n FROM prints \
-               WHERE owner_id = $1 AND model_id IS NOT NULL AND NOT awaiting_print \
-               GROUP BY model_id")
-            .bind(me),
-        )
-        .await?;
-    let printed: HashMap<Uuid, i64> = printed.into_iter().map(|p| (p.model_id, p.n)).collect();
-    let mut tag_map: HashMap<Uuid, Vec<String>> = HashMap::new();
-    for t in tags {
-        tag_map.entry(t.model_id).or_default().push(t.tag);
+    // A few hundred at a time keeps each statement's values well within
+    // what every database takes.
+    for chunk in rows.chunks(500) {
+        let marks = id_marks(chunk.len());
+        let with_ids = |sql: String| {
+            let mut query = q(sql).bind(me);
+            for r in chunk {
+                query = query.bind(r.id);
+            }
+            query
+        };
+        let stats: Vec<FileStat> = pool
+            .all(with_ids(format!(
+                "SELECT f.model_id, f.format, count(*) AS files, sum(f.size_bytes) AS bytes \
+                 FROM model_files f JOIN models m ON m.id = f.model_id \
+                 WHERE m.owner_id = $1 AND f.model_id IN ({marks}) \
+                 GROUP BY f.model_id, f.format"
+            )))
+            .await?;
+        for s in stats {
+            let e = sizes.entry(s.model_id).or_default();
+            e.0 += s.files;
+            e.1 += i64::try_from(s.bytes.trunc()).unwrap_or(i64::MAX);
+            e.2.push(s.format);
+        }
+        let tags: Vec<TagRow> = pool
+            .all(with_ids(format!(
+                "SELECT t.model_id, t.tag FROM model_tags t \
+                 JOIN models m ON m.id = t.model_id \
+                 WHERE m.owner_id = $1 AND t.model_id IN ({marks}) ORDER BY t.tag"
+            )))
+            .await?;
+        for t in tags {
+            tag_map.entry(t.model_id).or_default().push(t.tag);
+        }
+        let counts: Vec<PrintCount> = pool
+            .all(with_ids(format!(
+                "SELECT model_id, count(*) AS n FROM prints \
+                 WHERE owner_id = $1 AND model_id IN ({marks}) AND NOT awaiting_print \
+                 GROUP BY model_id"
+            )))
+            .await?;
+        printed.extend(counts.into_iter().map(|p| (p.model_id, p.n)));
     }
     Ok(rows
         .into_iter()
@@ -153,8 +172,22 @@ async fn finish(pool: &Db, me: Uuid, rows: Vec<ModelRow>) -> AppResult<Vec<Libra
         .collect())
 }
 
-/// Your models, filtered and sorted.
-pub async fn list(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<LibraryModel>> {
+/// The most models one answer holds, and how many it holds when the
+/// request gives no `limit`.
+pub const MAX_PAGE: i64 = 5000;
+
+/// One matching model, as little of it as putting them in order needs.
+#[derive(sqlx::FromRow)]
+struct ModelKey {
+    id: Uuid,
+    name: String,
+    created_at: DateTime<Utc>,
+    #[sqlx(try_from = "Dec")]
+    size_bytes: Decimal,
+}
+
+/// The ids of your models that match, sorted.
+async fn matching(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Uuid>> {
     let pattern = f.q.as_deref().and_then(contains_pattern);
     let tag = f.tag.as_deref().and_then(clean_tag);
     let designer = trim_opt(f.designer.clone()).map(|d| d.to_lowercase());
@@ -162,7 +195,10 @@ pub async fn list(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Library
     let format = trim_opt(f.format.clone()).map(|d| d.to_lowercase());
     let sql = format!(
         r#"
-        SELECT {MODEL_COLUMNS} FROM models m
+        SELECT m.id, m.name, m.created_at,
+               coalesce((SELECT sum(sf.size_bytes) FROM model_files sf
+                         WHERE sf.model_id = m.id), 0) AS size_bytes
+        FROM models m
         WHERE m.owner_id = $1
           AND ($2 IS NULL
                OR {name_like}
@@ -185,7 +221,7 @@ pub async fn list(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Library
         tag_like = ilike("t.tag", "$2"),
         file_like = ilike("mf.original_name", "$2"),
     );
-    let rows: Vec<ModelRow> = pool
+    let mut keys: Vec<ModelKey> = pool
         .all(
             q(sql)
                 .bind(me)
@@ -197,19 +233,68 @@ pub async fn list(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Library
                 .bind(f.parent_id),
         )
         .await?;
-    let mut out = finish(pool, me, rows).await?;
+    // Sorted here, so names sort the same on every database.
     match f.sort.as_deref().unwrap_or("name") {
-        "newest" => out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id))),
-        "oldest" => out.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id))),
-        "size" => out.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.id.cmp(&b.id))),
-        _ => out.sort_by(|a, b| {
-            a.name
-                .to_lowercase()
-                .cmp(&b.name.to_lowercase())
-                .then(a.id.cmp(&b.id))
-        }),
+        "newest" => keys.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id))),
+        "oldest" => keys.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id))),
+        "size" => keys.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes).then(a.id.cmp(&b.id))),
+        _ => keys.sort_by_cached_key(|k| (k.name.to_lowercase(), k.id)),
     }
-    Ok(out)
+    Ok(keys.into_iter().map(|k| k.id).collect())
+}
+
+/// These models of yours, as the list shows them, in the order of `ids`.
+async fn by_ids(pool: &Db, me: Uuid, ids: &[Uuid]) -> AppResult<Vec<LibraryModel>> {
+    let mut rows: Vec<ModelRow> = Vec::with_capacity(ids.len());
+    for chunk in ids.chunks(500) {
+        let mut query = q(format!(
+            "SELECT {MODEL_COLUMNS} FROM models m WHERE m.owner_id = $1 AND m.id IN ({})",
+            id_marks(chunk.len())
+        ))
+        .bind(me);
+        for id in chunk {
+            query = query.bind(*id);
+        }
+        rows.extend(pool.all::<ModelRow>(query).await?);
+    }
+    let mut found: HashMap<Uuid, LibraryModel> = finish(pool, me, rows)
+        .await?
+        .into_iter()
+        .map(|m| (m.id, m))
+        .collect();
+    Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
+}
+
+/// `GET /api/models`: a page of your models, filtered and sorted. Only the
+/// page's own models are read in full; which ones they are comes from a
+/// narrow read of the matching ones. A cursor names the model the last
+/// page ended on.
+pub async fn page(
+    pool: &Db,
+    me: Uuid,
+    f: &ModelFilter,
+    limit: Option<i64>,
+    cursor: Option<&str>,
+) -> AppResult<Page<LibraryModel>> {
+    let limit = super::page::size(limit, MAX_PAGE, MAX_PAGE) as usize;
+    let ids = matching(pool, me, f).await?;
+    let start = super::page::start_after(cursor, ids.iter().copied())?;
+    let end = (start + limit).min(ids.len());
+    let items = by_ids(pool, me, &ids[start..end]).await?;
+    let next_cursor = match ids[start..end].last() {
+        Some(last) if end < ids.len() => Some(super::page::after_id(*last, end)),
+        _ => None,
+    };
+    Ok(Page {
+        items,
+        next_cursor,
+        total: Some(ids.len() as i64),
+    })
+}
+
+/// Your models, filtered and sorted: the first [`MAX_PAGE`] of them.
+pub async fn list(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<LibraryModel>> {
+    Ok(page(pool, me, f, None, None).await?.items)
 }
 
 async fn row(pool: &Db, me: Uuid, id: Uuid) -> AppResult<ModelRow> {

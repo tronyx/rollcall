@@ -201,6 +201,9 @@ pub async fn save(
             .bind(installed),
     )
     .await?;
+    // Wear counts while it's on a printer: note when it goes on and comes off.
+    let on = input.printer_id.filter(|_| installed && !input.retired);
+    super::wear::sync_install(&mut tx, saved, on, now()).await?;
     tx.commit().await?;
     get(pool, me, saved).await
 }

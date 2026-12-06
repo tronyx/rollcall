@@ -21,9 +21,9 @@ use crate::{
     events::Events,
     models::{LinkState, PrintFilter, PrintOutcome, SpoolFilter, SpoolStatus, SpoolView},
     repo::{
-        connections,
+        connections, drying, humidity,
         notifications::{self, Channel, ServerRow},
-        prints, reorder, spools,
+        prints, reorder, spools, wear,
     },
 };
 use chrono::{DateTime, Utc};
@@ -87,6 +87,10 @@ const TOPICS: &[&str] = &[
     "filaments",
     "locations",
     "notifications",
+    // A wear limit, an item going on or off a printer, the days to be
+    // warned ahead of a filament running out.
+    "equipment",
+    "reorder",
     // Backups, made by hand (`/api/admin/backups`) or by the schedule.
     "admin",
     "backups",
@@ -107,6 +111,7 @@ pub enum Event {
     HumidityHigh,
     SpoolEmptied,
     DryingFinished,
+    MaintenanceDue,
     BackupFailed,
     BackupOk,
     UpdateAvailable,
@@ -129,6 +134,7 @@ impl Event {
         Self::HumidityHigh,
         Self::SpoolEmptied,
         Self::DryingFinished,
+        Self::MaintenanceDue,
         Self::BackupFailed,
         Self::BackupOk,
         Self::UpdateAvailable,
@@ -150,6 +156,7 @@ impl Event {
             Self::HumidityHigh => "humidity_high",
             Self::SpoolEmptied => "spool_emptied",
             Self::DryingFinished => "drying_finished",
+            Self::MaintenanceDue => "maintenance_due",
             Self::BackupFailed => "backup_failed",
             Self::BackupOk => "backup_ok",
             Self::UpdateAvailable => "update_available",
@@ -178,6 +185,7 @@ impl Event {
             Self::Reorder => "shopping_cart",
             Self::PrintPending | Self::PrintNeedsGrams => "receipt",
             Self::DryingDue => "droplet",
+            Self::MaintenanceDue => "wrench",
             Self::PrintFinished | Self::BackupOk | Self::DryingFinished => "white_check_mark",
             Self::PrintFailed | Self::BackupFailed => "x",
             Self::PrinterOffline => "electric_plug",
@@ -193,7 +201,7 @@ impl Event {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Item {
     /// What `id` is the id of: `spool`, `filament`, `print`, `printer`,
-    /// `backup` or `update`.
+    /// `location`, `equipment`, `backup` or `update`.
     pub kind: &'static str,
     /// None for a backup or an update.
     pub id: Option<Uuid>,
@@ -494,6 +502,7 @@ impl Notifier {
                 away.is_some(),
                 away.is_some_and(|a| a >= self.grace()),
                 error_state(&live),
+                (live.state == LinkState::Online).then_some(&live.faults),
             )
                 .hash(looks.entry(r.owner_id).or_default());
         }
@@ -564,19 +573,35 @@ impl Notifier {
         }
         self.humidity(owner, &mine, told, &mut now).await?;
         self.drying(owner, &mine, &mut now).await?;
-        for r in reorder::list(&self.pool, owner).await? {
+        // A drying session whose time ran out: the spool is out of the
+        // Drying status by then, so it's told as something that happened.
+        for d in drying::timed_out(&self.pool, owner, since).await? {
+            let detail = d.plan().map(|plan| format!("{plan} are up"));
+            now.put(
+                format!("dried:{}", d.id),
+                Event::DryingFinished,
+                item("spool", d.spool_id, d.spool_name, detail),
+            );
+        }
+        // A filament that was told stays told until it's restocked, so a
+        // pace that wavers around the days ahead is one message.
+        let reordered: HashSet<Uuid> = told
+            .iter()
+            .filter_map(|k| k.strip_prefix("reorder:")?.parse().ok())
+            .collect();
+        for r in reorder::to_tell(&self.pool, owner, &reordered).await? {
             now.put(
                 format!("reorder:{}", r.filament_id),
                 Event::Reorder,
-                item(
-                    "filament",
-                    r.filament_id,
-                    r.name,
-                    Some(format!(
-                        "{} of {} spools left",
-                        r.spools_left, r.reorder_below
-                    )),
-                ),
+                item("filament", r.filament_id, r.name, Some(r.reason)),
+            );
+        }
+        // Past its "replace after" limit, until its counters are reset.
+        for w in wear::due(&self.pool, owner).await? {
+            now.put(
+                format!("wear:{}", w.equipment_id),
+                Event::MaintenanceDue,
+                item("equipment", w.equipment_id, w.name, w.due_reason),
             );
         }
         let waiting = prints::list(
@@ -705,6 +730,48 @@ impl Notifier {
                 );
             }
         }
+        // A reading for a location goes for the spools kept there, and in
+        // the locations inside it that have no newer reading of their own:
+        // one thing to tell for the place, not one for each spool.
+        let places =
+            humidity::latest_by_location(&self.pool, owner, crate::db::now() - RECENT).await?;
+        if places.is_empty() {
+            return Ok(());
+        }
+        let parents = humidity::parents(&self.pool, owner).await?;
+        let mut held: HashMap<Uuid, u32> = HashMap::new();
+        for s in mine {
+            if matches!(s.status, SpoolStatus::Empty | SpoolStatus::Archived) {
+                continue;
+            }
+            let measured = s.location_id.and_then(|at| {
+                humidity::chain(&parents, at)
+                    .into_iter()
+                    .find(|place| places.contains_key(place))
+            });
+            if let Some(place) = measured {
+                *held.entry(place).or_default() += s.spools_left.max(1);
+            }
+        }
+        for (place, (name, pct)) in places {
+            // An empty box may be as humid as it likes.
+            let Some(n) = held.get(&place) else {
+                continue;
+            };
+            let key = format!("humid:loc:{place}");
+            if pct > limit || (told.contains(&key) && pct > limit - HUMIDITY_SLACK) {
+                let detail = format!(
+                    "{}%, with {n} spool{}",
+                    pct.normalize(),
+                    if *n == 1 { "" } else { "s" }
+                );
+                now.put(
+                    key,
+                    Event::HumidityHigh,
+                    item("location", place, name, Some(detail)),
+                );
+            }
+        }
         Ok(())
     }
 
@@ -720,7 +787,13 @@ impl Notifier {
                 .into_iter()
                 .collect();
         let mut kept: HashSet<String> = HashSet::new();
-        for s in mine.iter().filter(|s| s.status == SpoolStatus::Drying) {
+        // A spool in a drying session is done when the session says: that
+        // ends it and is told from there (`drying::timed_out`).
+        let in_session = drying::running_spools(&self.pool, owner).await?;
+        for s in mine
+            .iter()
+            .filter(|s| s.status == SpoolStatus::Drying && !in_session.contains(&s.id))
+        {
             let Some(min) = minutes.get(&s.id) else {
                 continue;
             };
@@ -811,8 +884,23 @@ impl Notifier {
                 now.put(
                     format!("perr:{}:{state}", r.printer_id),
                     Event::PrinterError,
-                    item("printer", r.printer_id, name, Some(detail)),
+                    item("printer", r.printer_id, name.as_str(), Some(detail)),
                 );
+            }
+            // What the printer itself says is wrong (a Bambu Lab printer's
+            // HMS messages and print errors), each told once, by its code.
+            if live.state == LinkState::Online {
+                for fault in &live.faults {
+                    let detail = match live.job.as_deref().filter(|j| !j.is_empty()) {
+                        Some(job) => format!("{} (on {job})", fault.text),
+                        None => fault.text.clone(),
+                    };
+                    now.put(
+                        format!("perr:{}:{}", r.printer_id, fault.code),
+                        Event::PrinterError,
+                        item("printer", r.printer_id, name.as_str(), Some(detail)),
+                    );
+                }
             }
         }
         Ok(())
@@ -1302,10 +1390,11 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             "/equipment",
         ),
         Event::HumidityHigh => (
-            if one {
-                "Humidity is high for a spool".to_string()
-            } else {
-                format!("Humidity is high for {n} spools")
+            match (one, items.iter().any(|i| i.kind == "location")) {
+                (true, false) => "Humidity is high for a spool".to_string(),
+                (false, false) => format!("Humidity is high for {n} spools"),
+                (true, true) => "Humidity is high in a location".to_string(),
+                (false, true) => format!("Humidity is high in {n} places"),
             },
             "/",
         ),
@@ -1325,6 +1414,14 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             },
             "/",
         ),
+        Event::MaintenanceDue => (
+            if one {
+                "An item is due for replacement".to_string()
+            } else {
+                format!("{n} items are due for replacement")
+            },
+            "/equipment",
+        ),
         Event::BackupFailed => (
             "The automatic backup failed".to_string(),
             "/settings#backups",
@@ -1341,8 +1438,25 @@ pub fn message(event: Event, items: Vec<Item>) -> Message {
             | Event::HumidityHigh
             | Event::SpoolEmptied
             | Event::DryingFinished,
-            [Item { id: Some(id), .. }],
+            [
+                Item {
+                    kind: "spool",
+                    id: Some(id),
+                    ..
+                },
+            ],
         ) => format!("/spools/{id}"),
+        // One location: the spools kept there.
+        (
+            Event::HumidityHigh,
+            [
+                Item {
+                    kind: "location",
+                    id: Some(id),
+                    ..
+                },
+            ],
+        ) => format!("/?location_id={id}"),
         _ => path.to_string(),
     };
     Message {

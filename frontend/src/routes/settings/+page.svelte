@@ -17,8 +17,9 @@
 	import ReusableSpoolsSettings from '#lib/components/ReusableSpoolsSettings.svelte';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
-	import { session } from '#lib/state/session.svelte.ts';
+	import { session, viewOnly } from '#lib/state/session.svelte.ts';
 	import MqttSensorsSettings from '#lib/components/MqttSensorsSettings.svelte';
+	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
 	import { onMount } from 'svelte';
 
 	let settings = $state<AppSettings | null>(null);
@@ -100,8 +101,14 @@
 		{ id: 'ai', label: 'AI', icon: 'sparkle' },
 		{ id: 'integrations', label: 'Email and Home Assistant', icon: 'mail' }
 	];
+	// A view-only account gets the sections it can use: the rest only change
+	// things, which it can't. In Locations it sees what is shared with it.
+	const FOR_VIEWERS = ['appearance', 'locations', 'account', 'assistants'];
 	const groups = $derived([
-		{ title: 'Your settings', items: mine },
+		{
+			title: 'Your settings',
+			items: viewOnly() ? mine.filter((s) => FOR_VIEWERS.includes(s.id)) : mine
+		},
 		...(session.user?.is_admin ? [{ title: 'Server', items: server }] : [])
 	]);
 	const all = $derived(groups.flatMap((g) => g.items));
@@ -109,7 +116,7 @@
 	let active = $state('general');
 	function fromHash() {
 		const id = decodeURIComponent(location.hash.slice(1));
-		active = all.some((s) => s.id === id) ? id : 'general';
+		active = all.some((s) => s.id === id) ? id : (all[0]?.id ?? 'general');
 	}
 	onMount(() => {
 		fromHash();
@@ -125,7 +132,7 @@
 		location.hash = id;
 		window.scrollTo({ top: 0 });
 	}
-	const current = $derived(all.find((s) => s.id === active) ?? mine[0]);
+	const current = $derived(all.find((s) => s.id === active) ?? all[0] ?? mine[0]);
 </script>
 
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
@@ -289,19 +296,20 @@
 					<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
 						The currency is used for new spools that don't name one, and for electricity. With a
 						rate per kWh and each printer's watts (on the Printers page), prints show what they cost
-						in power. With a humidity limit, a spool whose reading goes over it is told through your
-						notifications; leave it empty for none. The quick deduct buttons are the two amounts on
-						every spool, such as −10g and −50g: set them to what your prints usually take. They are
-						yours alone.
+						in power. With a humidity limit, a spool or place whose reading goes over it is told
+						through your notifications; leave it empty for none. The quick deduct buttons are the
+						two amounts on every spool, such as −10g and −50g: set them to what your prints usually
+						take. They are yours alone.
 					</p>
 					{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
 							{error}
 						</p>{/if}
 				</section>
+				<section class="{card} mt-4" data-write-all><ReorderSettings /></section>
 			{:else if active === 'appearance'}
 				<section class={card}><AppearanceSettings /></section>
 			{:else if active === 'locations'}
-				<section class={card}><LocationsSettings bind:locations /></section>
+				<section class={card} data-write-all><LocationsSettings bind:locations /></section>
 			{:else if active === 'account'}
 				<section class={card}><AccountSettings /></section>
 			{:else if active === 'notifications'}

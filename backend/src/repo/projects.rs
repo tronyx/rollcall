@@ -1,15 +1,10 @@
 //! Projects: your own groups of prints, with what each took and cost.
 
-use super::{
-    power,
-    stats::{UsedSlot, add_cost, used_slots},
-};
+use super::power::{self, Power};
 use crate::{
-    db::{Db, new_id, now, q},
+    db::{Db, Dec, OptDec, new_id, now, q},
     error::{AppError, AppResult},
-    models::{
-        NewProject, PlanFilament, PlannedFilament, PrintOutcome, Project, SpoolFilter, SpoolStatus,
-    },
+    models::{NewProject, PlanFilament, PlannedFilament, PrintOutcome, Project},
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -46,9 +41,7 @@ pub async fn list(pool: &Db, me: Uuid) -> AppResult<Vec<Project>> {
             .bind(me),
         )
         .await?;
-    let used = used_slots(pool, me, None).await?;
-    let power = power_by_project(pool, me).await?;
-    Ok(with_usage(rows, &used, &power))
+    with_usage(pool, me, rows, None).await
 }
 
 pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Project> {
@@ -60,69 +53,90 @@ pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Project> {
         )
         .await?
         .ok_or(AppError::NotFound("project"))?;
-    let used = used_slots(pool, me, None).await?;
-    let power = power_by_project(pool, me).await?;
-    Ok(with_usage(vec![row], &used, &power).remove(0))
+    Ok(with_usage(pool, me, vec![row], Some(id)).await?.remove(0))
 }
 
-/// Seconds and electricity cost by project, with the currency.
-struct ProjectPower {
-    seconds: HashMap<Uuid, i64>,
-    costs: HashMap<Uuid, Decimal>,
-    currency: String,
+/// Filament a project's prints took, in one currency.
+#[derive(sqlx::FromRow)]
+struct FilamentSum {
+    project_id: Uuid,
+    currency: Option<String>,
+    #[sqlx(try_from = "Dec")]
+    grams: Decimal,
+    #[sqlx(try_from = "OptDec")]
+    cost: Option<Decimal>,
 }
 
-async fn power_by_project(pool: &Db, me: Uuid) -> AppResult<ProjectPower> {
-    let rate = power::rate(pool, me).await?;
-    let mut out = ProjectPower {
-        seconds: HashMap::new(),
-        costs: HashMap::new(),
-        currency: rate.currency.clone(),
-    };
-    for p in power::prints(pool, me, &rate, None).await? {
-        let Some(pid) = p.project_id else { continue };
-        *out.seconds.entry(pid).or_default() += p.seconds;
-        if let Some(c) = p.cost {
-            *out.costs.entry(pid).or_default() += c;
-        }
-    }
-    Ok(out)
-}
-
-fn with_usage(rows: Vec<ProjectRow>, used: &[UsedSlot], power: &ProjectPower) -> Vec<Project> {
+/// Adds what the projects' prints took and cost: added up in the database
+/// from what each print kept when it was logged (see [`super::snapshots`]),
+/// for `only` that project or for all of yours.
+async fn with_usage(
+    pool: &Db,
+    me: Uuid,
+    rows: Vec<ProjectRow>,
+    only: Option<Uuid>,
+) -> AppResult<Vec<Project>> {
+    let sums: Vec<FilamentSum> = pool
+        .all(
+            q(r#"
+        SELECT p.project_id, ps.currency, sum(ps.grams) AS grams, sum(ps.cost) AS cost
+        FROM prints p
+        JOIN print_slots ps ON ps.print_id = p.id AND ps.status = 'logged'
+        WHERE p.owner_id = $1 AND p.project_id IS NOT NULL
+          AND ($2 IS NULL OR p.project_id = $2)
+        GROUP BY p.project_id, ps.currency
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?;
     let mut grams: HashMap<Uuid, Decimal> = HashMap::new();
     let mut costs: HashMap<Uuid, BTreeMap<String, Decimal>> = HashMap::new();
-    for s in used {
-        let Some(pid) = s.project_id else { continue };
-        *grams.entry(pid).or_default() += s.grams;
-        add_cost(costs.entry(pid).or_default(), s);
+    for s in sums {
+        *grams.entry(s.project_id).or_default() += s.grams;
+        if let Some(cost) = s.cost {
+            let currency = s
+                .currency
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .unwrap_or("USD")
+                .to_string();
+            *costs
+                .entry(s.project_id)
+                .or_default()
+                .entry(currency)
+                .or_default() += cost;
+        }
     }
-    rows.into_iter()
-        .map(|r| Project {
-            grams: grams.get(&r.id).copied().unwrap_or_default().round_dp(1),
-            costs: costs
-                .remove(&r.id)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(c, v)| (c, v.round_dp(2)))
-                .collect(),
-            hours: (Decimal::from(power.seconds.get(&r.id).copied().unwrap_or_default())
-                / Decimal::from(3600))
-            .round_dp(1),
-            power_cost: power.costs.get(&r.id).copied(),
-            power_currency: power
-                .costs
-                .contains_key(&r.id)
-                .then(|| power.currency.clone()),
-            id: r.id,
-            name: r.name,
-            notes: r.notes,
-            archived: r.archived,
-            created_at: r.created_at,
-            print_count: r.print_count,
-            failed_count: r.failed_count,
+    let mut power = power::by_project(pool, me, None, only).await?;
+    let currency = power::currency(pool, me).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let power: Power = power.remove(&Some(r.id)).unwrap_or_default();
+            let power_cost = power.cost(&currency);
+            Project {
+                grams: grams.get(&r.id).copied().unwrap_or_default().round_dp(1),
+                costs: costs
+                    .remove(&r.id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(c, v)| (c, v.round_dp(2)))
+                    .collect(),
+                hours: power.hours(),
+                power_cost: power_cost.as_ref().map(|c| c.0),
+                power_currency: power_cost.map(|c| c.1),
+                id: r.id,
+                name: r.name,
+                notes: r.notes,
+                archived: r.archived,
+                created_at: r.created_at,
+                print_count: r.print_count,
+                failed_count: r.failed_count,
+            }
         })
-        .collect()
+        .collect())
 }
 
 fn clean(input: &NewProject) -> AppResult<(String, Option<String>)> {
@@ -260,12 +274,19 @@ pub async fn set_print(
     )
     .await?;
     if let Some(d) = duration_s {
+        let before: Option<i32> = pool
+            .scalar(q("SELECT duration_s FROM prints WHERE id = $1").bind(print_id))
+            .await?;
         pool.run(
             q("UPDATE prints SET duration_s = $1 WHERE id = $2")
                 .bind(d)
                 .bind(print_id),
         )
         .await?;
+        // A different time took different energy; the same one keeps its cost.
+        if before != d {
+            super::snapshots::reprice_power(pool, print_id).await?;
+        }
     }
     Ok(())
 }
@@ -313,29 +334,38 @@ pub async fn planned(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Vec<PlannedFila
     if rows.is_empty() {
         return Ok(Vec::new());
     }
+    // By the filament each slot was taken from, kept on the slot: a spool
+    // deleted since still counts toward the plan.
     let used: Vec<UsedRow> = pool
         .all(
             q(r#"
-        SELECT s.filament_id, ps.grams
+        SELECT ps.filament_id, sum(ps.grams) AS grams
         FROM prints p
         JOIN print_slots ps ON ps.print_id = p.id AND ps.status = 'logged'
-        JOIN spools s       ON s.id = ps.spool_id
-        WHERE p.owner_id = $1 AND p.project_id = $2
+        WHERE p.owner_id = $1 AND p.project_id = $2 AND ps.filament_id IS NOT NULL
+        GROUP BY ps.filament_id
         "#)
             .bind(me)
             .bind(id),
         )
         .await?;
-    let mut used_g: HashMap<Uuid, Decimal> = HashMap::new();
-    for u in used {
-        *used_g.entry(u.filament_id).or_default() += u.grams;
-    }
-    let mut stock: HashMap<Uuid, Decimal> = HashMap::new();
-    for s in super::spools::list_spools(pool, me, &SpoolFilter::default()).await? {
-        if s.owner_id == me && !matches!(s.status, SpoolStatus::Empty | SpoolStatus::Archived) {
-            *stock.entry(s.filament_id).or_default() += s.remaining_weight_g;
-        }
-    }
+    let used_g: HashMap<Uuid, Decimal> =
+        used.into_iter().map(|u| (u.filament_id, u.grams)).collect();
+    let in_stock: Vec<UsedRow> = pool
+        .all(
+            q(r#"
+        SELECT s.filament_id, sum(s.remaining_weight_g) AS grams
+        FROM spools s
+        WHERE s.owner_id = $1 AND s.status NOT IN ('empty', 'archived')
+        GROUP BY s.filament_id
+        "#)
+            .bind(me),
+        )
+        .await?;
+    let stock: HashMap<Uuid, Decimal> = in_stock
+        .into_iter()
+        .map(|u| (u.filament_id, u.grams))
+        .collect();
     Ok(rows
         .into_iter()
         .map(|r| {

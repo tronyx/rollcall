@@ -12,9 +12,16 @@
 
 	let {
 		spoolId,
+		locationId = null,
 		card,
 		readonly = false
-	}: { spoolId: string; card: string; readonly?: boolean } = $props();
+	}: {
+		spoolId: string;
+		/** Where the spool is kept: the readings of that place count for it too. */
+		locationId?: string | null;
+		card: string;
+		readonly?: boolean;
+	} = $props();
 
 	let readings = $state<HumidityReading[]>([]);
 	let loaded = $state(false);
@@ -23,19 +30,44 @@
 	let saving = $state(false);
 	let form = $state({ at: '', pct: null as number | null, temp: null as number | null, note: '' });
 	let showAll = $state(false);
+	// The newest readings come first; a spool on a sensor can have thousands,
+	// so the older ones are loaded only when asked for.
+	let next = $state<string | null>(null);
+	let total = $state<number | null>(null);
+	let loadingOlder = $state(false);
 
 	async function load(id: string) {
 		loaded = false;
 		error = null;
 		try {
-			readings = await api.humidity(id);
+			const page = await api.humidityPage(id);
+			readings = page.items;
+			next = page.next;
+			total = page.total;
 			loaded = true;
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load humidity readings.';
 		}
 	}
 
+	async function loadOlder() {
+		if (!next || loadingOlder) return;
+		loadingOlder = true;
+		try {
+			const page = await api.humidityPage(spoolId, next);
+			const have = new Set(readings.map((r) => r.id));
+			readings = [...readings, ...page.items.filter((r) => !have.has(r.id))];
+			next = page.next;
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not load older readings.';
+		} finally {
+			loadingOlder = false;
+		}
+	}
+
 	$effect(() => {
+		// Read again when the spool moves: another place, other readings.
+		void locationId;
 		load(spoolId);
 	});
 
@@ -58,6 +90,7 @@
 				note: form.note.trim() || null
 			});
 			readings = [r, ...readings].sort((a, b) => b.measured_at.localeCompare(a.measured_at));
+			if (total !== null) total += 1;
 			adding = false;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the reading.';
@@ -73,6 +106,7 @@
 		try {
 			await api.deleteHumidity(r.id);
 			readings = readings.filter((x) => x.id !== r.id);
+			if (total !== null) total -= 1;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete the reading.';
 		}
@@ -196,7 +230,7 @@
 		<p class="text-sm text-slate-600 dark:text-slate-400">
 			{readonly
 				? 'No humidity readings.'
-				: "Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying."}
+				: "Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying. A reading for the place it's kept in shows here too."}
 		</p>
 	{:else if latest}
 		<div class="flex items-center gap-3">
@@ -226,7 +260,11 @@
 				</svg>
 			{/if}
 		</div>
-		<p class="text-xs text-slate-500 dark:text-slate-400">{dateTime(latest.measured_at)}</p>
+		<p class="text-xs text-slate-500 dark:text-slate-400">
+			{dateTime(latest.measured_at)}{latest.location_name
+				? ` · measured in ${latest.location_name}`
+				: ''}
+		</p>
 		<ul class="mt-3 divide-y divide-slate-100 text-sm dark:divide-slate-800">
 			{#each shown as r (r.id)}
 				<li class="flex items-center justify-between gap-2 py-1.5">
@@ -238,12 +276,15 @@
 							</span>
 						{/if}
 						<span class="block truncate text-xs text-slate-500 dark:text-slate-400">
-							{dateTime(r.measured_at)}{r.note ? ` · ${r.note}` : ''}
+							{dateTime(r.measured_at)}{r.location_name ? ` · in ${r.location_name}` : ''}{r.note
+								? ` · ${r.note}`
+								: ''}
 						</span>
 					</span>
-					{#if !readonly && confirmId === r.id}
+					<!-- A reading of the place is the place's: it's removed there, not from one spool. -->
+					{#if !readonly && r.spool_id && confirmId === r.id}
 						<ConfirmInline onconfirm={() => remove(r)} oncancel={() => (confirmId = null)} />
-					{:else if !readonly}
+					{:else if !readonly && r.spool_id}
 						<button
 							type="button"
 							class="shrink-0 rounded px-2 py-1 text-xs font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
@@ -262,7 +303,17 @@
 				class="mt-1 text-sm font-medium text-orange-700 dark:text-orange-400"
 				onclick={() => (showAll = !showAll)}
 			>
-				{showAll ? 'Show fewer' : `Show all ${readings.length}`}
+				{showAll ? 'Show fewer' : `Show all ${total ?? readings.length}`}
+			</button>
+		{/if}
+		{#if showAll && next}
+			<button
+				type="button"
+				class="mt-1 ml-3 text-sm font-medium text-orange-700 disabled:opacity-50 dark:text-orange-400"
+				disabled={loadingOlder}
+				onclick={loadOlder}
+			>
+				{loadingOlder ? 'Loading…' : 'Load older readings'}
 			</button>
 		{/if}
 	{/if}

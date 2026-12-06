@@ -769,6 +769,80 @@ pub async fn unshare(pool: &Db, me: Uuid, id: Uuid, user: Uuid) -> AppResult<()>
     Ok(())
 }
 
+/// Shares every location you own with an account at once, or changes its
+/// access to all of them: how a view-only account gets to see a whole
+/// inventory. Locations you add later aren't shared by this, and spools
+/// with no location stay yours alone. Returns how many locations it covers.
+pub async fn share_all(
+    pool: &Db,
+    me: Uuid,
+    input: crate::models::ShareAllLocations,
+) -> AppResult<crate::models::SharedAll> {
+    let username = input.username.trim();
+    let user: Uuid = pool
+        .scalar_opt(q("SELECT id FROM users WHERE lower(username) = lower($1)").bind(username))
+        .await?
+        .ok_or_else(|| AppError::BadRequest(format!("There's no account called {username}.")))?;
+    if user == me {
+        return Err(AppError::BadRequest("That's your own account.".into()));
+    }
+    let access = input.access.unwrap_or(crate::models::ShareAccess::View);
+    let mut tx = pool.begin().await?;
+    let mine: Vec<Uuid> = tx
+        .column(q("SELECT id FROM locations WHERE owner_id = $1").bind(me))
+        .await?;
+    if mine.is_empty() {
+        return Err(AppError::BadRequest(
+            "You have no locations to share yet. Add one, and put your spools in it.".into(),
+        ));
+    }
+    let sql = upsert(
+        tx.backend(),
+        "INSERT INTO location_shares (location_id, user_id, access, created_at) \
+         VALUES ($1, $2, $3, $4)",
+        "location_id, user_id",
+        &["access"],
+    );
+    let at = now();
+    for id in &mine {
+        tx.run(q(sql.clone()).bind(*id).bind(user).bind(access).bind(at))
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(crate::models::SharedAll {
+        locations: mine.len() as i64,
+    })
+}
+
+/// Stops sharing every location you own with an account, named by its id
+/// or its username.
+pub async fn unshare_all(pool: &Db, me: Uuid, user: &str) -> AppResult<()> {
+    let user: Uuid = match user.parse() {
+        Ok(id) => id,
+        Err(_) => pool
+            .scalar_opt(
+                q("SELECT id FROM users WHERE lower(username) = lower($1)").bind(user.trim()),
+            )
+            .await?
+            .ok_or(AppError::NotFound("share"))?,
+    };
+    let n = pool
+        .run(
+            q(r#"
+        DELETE FROM location_shares
+        WHERE user_id = $1
+          AND location_id IN (SELECT l.id FROM locations l WHERE l.owner_id = $2)
+        "#)
+            .bind(user)
+            .bind(me),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("share"));
+    }
+    Ok(())
+}
+
 // -----------------------------------------------------------------------------
 // Reusable spools
 // -----------------------------------------------------------------------------

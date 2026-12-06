@@ -2,11 +2,14 @@
 //! an AI assistant can look at your inventory: spools, prints, usage and
 //! printers. Changing anything (logging a print, setting what's left,
 //! picking a print's spool) needs **Allow changes** in Settings, which is
-//! off until you turn it on. It signs in like the API, with a token.
+//! off until you turn it on. It signs in like the API, with a token, and
+//! does no more than the token may: a `read` token's assistant, or a
+//! view-only account's, is never offered the tools that change things and
+//! is refused if it calls one, whatever the setting says.
 
 use crate::{
     AppState,
-    auth::CurrentUser,
+    auth::{CurrentUser, Rights},
     error::{AppError, AppResult},
     events::{Change, audience},
     models::{
@@ -85,6 +88,7 @@ fn fail(id: Value, code: i32, message: &str) -> Response {
 async fn handle(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
+    rights: Rights,
     _headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
@@ -118,13 +122,17 @@ async fn handle(
         }
         "ping" => reply(id, json!({})),
         "tools/list" => {
-            let write = settings::mcp_write(&s.pool, me.id).await.unwrap_or(false);
+            // The tools that change things are listed only when this
+            // request could use them: a view-only account or a read-only
+            // token never can, whatever the setting says.
+            let write =
+                rights.can_write() && settings::mcp_write(&s.pool, me.id).await.unwrap_or(false);
             reply(id, json!({ "tools": tools(write) }))
         }
         "tools/call" => {
             let name = req.params["name"].as_str().unwrap_or("").to_string();
             let args = req.params.get("arguments").cloned().unwrap_or(json!({}));
-            let result = call(&s, me.id, &name, &args).await;
+            let result = call(&s, me.id, rights, &name, &args).await;
             match result {
                 Ok(v) => reply(
                     id,
@@ -213,7 +221,7 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "usage_stats",
             "Filament usage",
-            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste. Months are UTC months unless utc_offset_minutes says where the person's clock is.",
+            "What prints used over the last months: totals, by month, material, brand, printer and project, with cost and failed-print waste. Costs are what each print cost when it was logged. other_grams and other_costs are filament that left spools without a logged print (weigh-ins, quick deducts, new remaining weights), counted apart from grams and costs. Months are UTC months unless utc_offset_minutes says where the person's clock is.",
             json!({
                 "months": { "type": "integer", "minimum": 1, "maximum": 120, "default": 12 },
                 "utc_offset_minutes": { "type": "integer", "minimum": -840, "maximum": 840, "default": 0, "description": "Minutes the person's clock is ahead of UTC (behind is negative), so months start at their midnight" }
@@ -235,7 +243,7 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "list_printers",
             "List printers",
-            "Printers, whether each is connected and printing, and the spool in each of its filament slots.",
+            "Printers, whether each is connected and printing, what a printer reports as wrong with it (faults), the nozzles of a printer with more than one tool (extra_nozzles), and the spool in each of its filament slots, with the slot's name (like \"AMS 2 · slot 3\") and the percent the AMS says is left where the printer reports them.",
             json!({}),
             &[],
             true,
@@ -243,7 +251,15 @@ fn tools(write: bool) -> Vec<Value> {
         tool(
             "list_locations",
             "List locations",
-            "Where spools are kept: dry boxes, shelves, AMS units and so on.",
+            "Where spools are kept: dry boxes, shelves, AMS units and so on, with the newest humidity reading of the ones that have a hygrometer.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "reorder_list",
+            "What to reorder",
+            "The shopping list: filaments with fewer spools left than the person keeps, and filaments that run out soon at the pace they are used (grams a day from the last 30 and 90 days), each with the reason. Also how many days every filament and material in use will last.",
             json!({}),
             &[],
             true,
@@ -346,8 +362,19 @@ async fn announce(s: &AppState, me: Uuid, topic: &str) {
     }
 }
 
-async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value, Problem> {
+async fn call(
+    s: &AppState,
+    me: Uuid,
+    rights: Rights,
+    name: &str,
+    args: &Value,
+) -> Result<Value, Problem> {
     let writes = ["log_print", "set_remaining", "pick_print_spool"];
+    // Every MCP call is a POST, so the check on reading and writing that
+    // other requests get by their method is made here, by the tool.
+    if writes.contains(&name) && !rights.can_write() {
+        return Err(rights.refusal().into());
+    }
     if writes.contains(&name) && !settings::mcp_write(&s.pool, me).await? {
         return Err(Problem::Tool(
             "Changes are off for AI assistants. The account can allow them under Settings › AI assistants.".into(),
@@ -470,9 +497,17 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                 };
                 let loaded: Vec<Value> = slots
                     .iter()
-                    .map(
-                        |sl| json!({ "slot": sl.slot, "spool": held.get(&sl.spool_id).map(brief) }),
-                    )
+                    .map(|sl| {
+                        let tray = live
+                            .as_ref()
+                            .and_then(|l| l.trays.iter().find(|t| t.slot == sl.slot));
+                        json!({
+                            "slot": sl.slot,
+                            "label": tray.map(|t| t.label.clone()),
+                            "remain_pct": tray.and_then(|t| t.remain_pct),
+                            "spool": held.get(&sl.spool_id).map(brief),
+                        })
+                    })
                     .collect();
                 out.push(json!({
                     "id": p.id,
@@ -480,6 +515,8 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
                     "model": p.model,
                     "nozzle_diameter_mm": p.nozzle_diameter_mm,
                     "hardened_nozzle": p.hardened_nozzle,
+                    "extra_nozzles": p.extra_nozzles,
+                    "faults": live.as_ref().map(|l| l.faults.clone()).unwrap_or_default(),
                     "connected": live.as_ref().map(|l| l.state),
                     "print_state": live.as_ref().and_then(|l| l.print_state.clone()),
                     "job": live.as_ref().and_then(|l| l.job.clone()),
@@ -490,7 +527,19 @@ async fn call(s: &AppState, me: Uuid, name: &str, args: &Value) -> Result<Value,
             json!({ "printers": out })
         }
         "list_locations" => {
-            json!({ "locations": lookups::list_locations(pool, me).await? })
+            json!({
+                "locations": lookups::list_locations(pool, me).await?,
+                "humidity": crate::repo::humidity::by_location(pool, me).await?,
+            })
+        }
+        "reorder_list" => {
+            let outlook = crate::repo::reorder::outlook(pool, me).await?;
+            json!({
+                "to_reorder": crate::repo::reorder::list(pool, me).await?,
+                "warn_days_ahead": outlook.days_ahead,
+                "filaments_in_use": outlook.filaments,
+                "materials_in_use": outlook.materials,
+            })
         }
         "log_print" => {
             let id = spool_arg(s, me, args).await?;

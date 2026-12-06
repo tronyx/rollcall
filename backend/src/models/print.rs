@@ -38,6 +38,9 @@ pub struct Print {
     /// without a time, the printer's watts, or a rate in Settings.
     pub power_cost: Option<Decimal>,
     pub power_currency: Option<String>,
+    /// The energy it took, in Wh, at the watts its printer drew when it
+    /// was logged. None without a time or the printer's watts.
+    pub power_wh: Option<Decimal>,
     pub slots: Vec<PrintSlot>,
 }
 
@@ -105,10 +108,38 @@ pub struct PrintSlot {
     pub status: PrintSlotStatus,
     pub spool_id: Option<Uuid>,
     pub weight_event_id: Option<i64>,
+    /// For a print a printer reported without its grams: the printer's
+    /// slot this filament came from (see `Tray::slot`), and what a person
+    /// calls it, like "AMS 2 · slot 3".
+    pub printer_slot: Option<i16>,
+    pub printer_slot_label: Option<String>,
+    /// The grams the printer's own count suggests while `grams` isn't
+    /// known: the percent an AMS says the spool lost over the print. An
+    /// estimate to show and confirm; nothing is taken off a spool by it.
+    pub estimated_grams: Option<Decimal>,
     /// The Rollcall filament this slicer preset is known to be, if any.
     pub profile_filament_id: Option<Uuid>,
-    /// The spool, for showing it without another request.
+    /// The spool, for showing it without another request. None once the
+    /// spool is deleted: `used` still says what it was.
     pub spool: Option<PrintSpool>,
+    /// The filament it was taken from, while that filament exists.
+    pub filament_id: Option<Uuid>,
+    /// What the filament was when it was taken, kept as it was then: it
+    /// stays after the spool and the filament are deleted or renamed.
+    pub used: Option<UsedFilament>,
+    /// What the slot's grams cost when they were taken, in `currency`, at
+    /// the spool's price then. None for a spool without a price.
+    pub cost: Option<Decimal>,
+    pub currency: Option<String>,
+}
+
+/// What a slot's filament was when it was taken from its spool.
+#[derive(Debug, Clone, Serialize)]
+pub struct UsedFilament {
+    pub brand_name: String,
+    pub material_code: String,
+    pub color_name: String,
+    pub color_hex: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -120,8 +151,8 @@ pub struct PrintSpool {
     pub color_name: String,
     pub color_hex: Option<String>,
     pub remaining_weight_g: Decimal,
-    /// What the slot's grams cost, from the spool's purchase price; `None`
-    /// without a price.
+    /// What the slot's grams cost when they were taken; `None` without a
+    /// price. The same as the slot's own `cost`.
     pub cost: Option<Decimal>,
     pub currency: String,
 }
@@ -136,6 +167,8 @@ pub struct PrintFilter {
     pub project_id: Option<Uuid>,
     /// Only the prints of this model.
     pub model_id: Option<Uuid>,
+    /// How many to return: 50 unless given, at most 500. For the ones
+    /// after those, send the answer's `X-Next-Cursor` back as `cursor`.
     pub limit: Option<i64>,
 }
 

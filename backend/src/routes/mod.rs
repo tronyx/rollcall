@@ -27,6 +27,7 @@ mod barcodes;
 mod catalog;
 mod connections;
 mod custom;
+mod drying;
 mod equipment;
 mod filaments;
 mod humidity;
@@ -34,9 +35,11 @@ mod labels;
 mod library;
 mod lookups;
 mod notifications;
+mod paged;
 mod photos;
 mod prints;
 mod projects;
+mod reorder;
 mod settings;
 mod spools;
 mod stats;
@@ -106,6 +109,8 @@ pub fn api_at(state: AppState, site: Site) -> Router {
         .merge(tuned::routes())
         .merge(update::routes())
         .merge(humidity::routes())
+        .merge(drying::routes())
+        .merge(reorder::routes())
         .merge(equipment::routes())
         .merge(photos::routes())
         .merge(prints::routes())
@@ -369,7 +374,8 @@ pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
         Some(origin) => CorsLayer::new()
             .allow_origin(origin)
             .allow_methods(AnyOrigin)
-            .allow_headers(AnyOrigin),
+            .allow_headers(AnyOrigin)
+            .expose_headers([paged::NEXT_CURSOR, paged::TOTAL_COUNT]),
         None => CorsLayer::new(),
     };
 

@@ -16,9 +16,12 @@ import type {
 	CatalogSearch,
 	SaveLabelTemplate,
 	ApiToken,
+	CreateApiToken,
 	AuthStatus,
 	Credentials,
 	NewApiToken,
+	NewUser,
+	Role,
 	User,
 	AppSettings,
 	Brand,
@@ -75,6 +78,8 @@ import type {
 	SaveTunedSettings,
 	Spool,
 	SpoolFilter,
+	SpoolQuery,
+	SpoolSummary,
 	TunedSettings,
 	UpdateFilament,
 	UpdateSpool,
@@ -91,7 +96,14 @@ import type {
 	ModelFacets,
 	DuplicateFiles,
 	ModelBatch,
-	LibraryScan
+	LibraryScan,
+	DryingSession,
+	LocationHumidity,
+	ReorderOutlook,
+	SaveWear,
+	SpoolDrying,
+	StartDrying,
+	Wear
 } from './types';
 
 /** The base path Rollcall is served under: empty, or like `/rollcall`. */
@@ -261,6 +273,39 @@ async function request<T>(
 	body?: unknown,
 	opts: RequestOptions = {}
 ): Promise<T> {
+	return (await answered<T>(method, path, body, opts)).data;
+}
+
+/** One page of a long list. */
+export interface Page<T> {
+	items: T[];
+	/** Pass as `cursor` for the page after this one; null on the last page. */
+	next: string | null;
+	/** How many rows match in all, when the server says. */
+	total: number | null;
+}
+
+/**
+ * A list the server gives in pages. The answer is the same array as without
+ * paging; where the next page starts and how many rows there are in all come
+ * in the `X-Next-Cursor` and `X-Total-Count` headers.
+ */
+async function paged<T>(path: string, opts?: RequestOptions): Promise<Page<T>> {
+	const { data, headers } = await answered<T[]>('GET', path, undefined, opts);
+	const total = Number(headers.get('x-total-count') ?? NaN);
+	return {
+		items: data,
+		next: headers.get('x-next-cursor'),
+		total: Number.isFinite(total) ? total : null
+	};
+}
+
+async function answered<T>(
+	method: string,
+	path: string,
+	body?: unknown,
+	opts: RequestOptions = {}
+): Promise<{ data: T; headers: Headers }> {
 	// FormData and Blob bodies carry their own content type.
 	const form = body instanceof FormData || body instanceof Blob;
 	const headers: Record<string, string> = { 'x-rollcall-client': CLIENT_ID };
@@ -286,7 +331,8 @@ async function request<T>(
 	}
 	// Signed out (or the session expired): back to the login page.
 	if (res.status === 401 && !path.startsWith('/auth/')) onSignedOut();
-	if (res.status === 204) return undefined as T;
+	const answer = res.headers;
+	if (res.status === 204) return { data: undefined as T, headers: answer };
 	// The body can stall or break off like the request itself.
 	const text = await res.text().catch(() => null);
 	let data: unknown = null;
@@ -301,6 +347,9 @@ async function request<T>(
 	}
 	if (!res.ok) {
 		const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+		// A view-only account tried to change something: said once, by the
+		// layout, however the page that asked shows its own errors.
+		if (res.status === 403 && err?.code === VIEW_ONLY_CODE) onViewOnly();
 		throw new ApiError(
 			res.status,
 			err?.code ?? 'unknown',
@@ -318,7 +367,7 @@ async function request<T>(
 			"The answer didn't come from Rollcall. Something between this device and the server, such as a proxy or a sign-in page, may be in the way."
 		);
 	}
-	return (text ? data : undefined) as T;
+	return { data: (text ? data : undefined) as T, headers: answer };
 }
 
 /** What `latestOnly` answers for a call that a newer one replaced. */
@@ -350,6 +399,16 @@ export function latestOnly() {
 }
 
 let onSignedOut = () => {};
+
+/** The error code the server refuses a view-only account's changes with. */
+export const VIEW_ONLY_CODE = 'view_only';
+
+let onViewOnly = () => {};
+
+/** Sets what happens when the server refuses a change because the account is view only. */
+export function handleViewOnly(fn: () => void) {
+	onViewOnly = fn;
+}
 
 /** Sets what happens when the server says the session is gone. */
 export function handleSignedOut(fn: () => void) {
@@ -385,11 +444,11 @@ export const api = {
 	changePassword: (current_password: string, new_password: string) =>
 		request<void>('PUT', '/account/password', { current_password, new_password }),
 	tokens: () => request<ApiToken[]>('GET', '/account/tokens'),
-	createToken: (name: string) => request<NewApiToken>('POST', '/account/tokens', { name }),
+	createToken: (body: CreateApiToken) => request<NewApiToken>('POST', '/account/tokens', body),
 	deleteToken: (id: string) => request<void>('DELETE', `/account/tokens/${id}`),
 	users: () => request<User[]>('GET', '/users'),
-	addUser: (body: Credentials) => request<User>('POST', '/users', body),
-	setAdmin: (id: string, is_admin: boolean) => request<User>('PUT', `/users/${id}`, { is_admin }),
+	addUser: (body: NewUser) => request<User>('POST', '/users', body),
+	setRole: (id: string, role: Role) => request<User>('PUT', `/users/${id}`, { role }),
 	resetPassword: (id: string, password: string) =>
 		request<void>('PUT', `/users/${id}/password`, { password }),
 	deleteUser: (id: string) => request<void>('DELETE', `/users/${id}`),
@@ -425,6 +484,17 @@ export const api = {
 	stats: () => request<InventoryStats>('GET', '/stats'),
 	spools: (filter: SpoolFilter = {}, opts?: RequestOptions) =>
 		request<Spool[]>('GET', `/spools${toQuery(filter)}`, undefined, opts),
+	/** One page of spools, filtered and sorted by the server. */
+	spoolsPage: (query: SpoolQuery, opts?: RequestOptions) =>
+		paged<Spool>(`/spools${toQuery(query)}`, opts),
+	/** Counts over every spool the query matches, for beside a partly loaded list. */
+	spoolSummary: (query: SpoolQuery = {}, opts?: RequestOptions) =>
+		request<SpoolSummary>(
+			'GET',
+			`/spools/summary${toQuery({ ...query, limit: undefined, cursor: undefined })}`,
+			undefined,
+			opts
+		),
 	spool: (id: string, opts?: RequestOptions) =>
 		request<Spool>('GET', `/spools/${id}`, undefined, opts),
 	createSpool: (body: CreateSpool) => request<Spool>('POST', '/spools', body),
@@ -529,6 +599,12 @@ export const api = {
 		request<LocationShare[]>('PUT', `/locations/${id}/shares`, { username, access }),
 	unshareLocation: (id: string, userId: string) =>
 		request<void>('DELETE', `/locations/${id}/shares/${userId}`),
+	/** Shares every location you own with an account at once. */
+	shareAllLocations: (username: string, access: ShareAccess) =>
+		request<{ locations: number }>('PUT', '/locations/shares', { username, access }),
+	/** Stops sharing every location you own with an account. */
+	unshareAllLocations: (username: string) =>
+		request<void>('DELETE', `/locations/shares/${encodeURIComponent(username)}`),
 	printers: () => request<Printer[]>('GET', '/printers'),
 	createPrinter: (body: NewPrinter) => request<Printer>('POST', '/printers', body),
 	updatePrinter: (id: string, body: NewPrinter) => request<Printer>('PUT', `/printers/${id}`, body),
@@ -547,9 +623,34 @@ export const api = {
 		request<Equipment>('PUT', `/equipment/${id}`, body),
 	deleteEquipment: (id: string) => request<void>('DELETE', `/equipment/${id}`),
 	humidity: (spoolId: string) => request<HumidityReading[]>('GET', `/spools/${spoolId}/humidity`),
+	/** A spool's readings, newest first, 200 at a time. */
+	humidityPage: (spoolId: string, cursor?: string) =>
+		paged<HumidityReading>(`/spools/${spoolId}/humidity${toQuery({ cursor })}`),
 	addHumidity: (spoolId: string, body: NewHumidityReading) =>
 		request<HumidityReading>('POST', `/spools/${spoolId}/humidity`, body),
 	deleteHumidity: (id: string) => request<void>('DELETE', `/humidity/${id}`),
+	/** The newest reading and the trend of each location that has one. */
+	locationsHumidity: () => request<LocationHumidity[]>('GET', '/locations/humidity'),
+	locationHumidity: (locationId: string) =>
+		request<HumidityReading[]>('GET', `/locations/${locationId}/humidity`),
+	addLocationHumidity: (locationId: string, body: NewHumidityReading) =>
+		request<HumidityReading>('POST', `/locations/${locationId}/humidity`, body),
+	/** Print hours and grams each item has been through on a printer. */
+	wear: () => request<Wear[]>('GET', '/equipment/wear'),
+	saveWear: (id: string, body: SaveWear) => request<Wear>('PUT', `/equipment/${id}/wear`, body),
+	resetWear: (id: string) => request<Wear>('POST', `/equipment/${id}/wear/reset`),
+	/** Your spools that are drying now. */
+	drying: () => request<DryingSession[]>('GET', '/spools/drying'),
+	spoolDrying: (spoolId: string) => request<SpoolDrying>('GET', `/spools/${spoolId}/drying`),
+	startDrying: (body: StartDrying) => request<DryingSession[]>('POST', '/spools/drying', body),
+	endDrying: (id: string) => request<DryingSession>('POST', `/spools/drying/${id}/end`),
+	deleteDrying: (id: string) => request<void>('DELETE', `/spools/drying/${id}`),
+	/** How long the filaments and materials in use last at the pace they're used. */
+	reorderOutlook: () => request<ReorderOutlook>('GET', '/reorder/outlook'),
+	setReorderDaysAhead: (days: number) =>
+		request<{ days_ahead: number }>('PUT', '/reorder/settings', { days_ahead: days }),
+	skipReorder: (filamentId: string, skip: boolean) =>
+		request<void>('PUT', `/reorder/skip/${filamentId}`, { skip }),
 	photos: (owner: PhotoOwner) => request<Photo[]>('GET', `/photos${toQuery(owner)}`),
 	uploadPhoto: (owner: PhotoOwner, file: File, caption?: string) => {
 		const form = new FormData();
@@ -564,6 +665,17 @@ export const api = {
 	prints: (
 		filter: { pending?: boolean; project_id?: string; model_id?: string; limit?: number } = {}
 	) => request<Print[]>('GET', `/prints${toQuery(filter)}`),
+	/** One page of prints, newest first; `total` counts every print that matches. */
+	printsPage: (
+		filter: {
+			pending?: boolean;
+			project_id?: string;
+			model_id?: string;
+			limit?: number;
+			cursor?: string;
+		} = {},
+		opts?: RequestOptions
+	) => paged<Print>(`/prints${toQuery(filter)}`, opts),
 	/** Sets what the print was for and whether it failed. */
 	updatePrint: (
 		id: string,

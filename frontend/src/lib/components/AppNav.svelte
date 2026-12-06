@@ -3,7 +3,9 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.ts';
-	import { session } from '#lib/state/session.svelte.ts';
+	import { session, viewOnly } from '#lib/state/session.svelte.ts';
+	import ViewOnlyChip from '#lib/components/ViewOnlyChip.svelte';
+	import { roleLabel } from '#lib/util/auth.ts';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 
 	// The same bar on every page, so each page is one tap from the others.
@@ -247,7 +249,9 @@
 							Signed in as
 							<strong class="font-semibold break-all text-slate-900 dark:text-slate-100">
 								{session.user.username}
-							</strong>{session.user.is_admin ? ' (admin)' : ''}
+							</strong>{session.user.role === 'member'
+								? ''
+								: ` (${roleLabel(session.user.role).toLowerCase()})`}
 						</li>
 						<li>
 							<a
@@ -275,3 +279,13 @@
 		</ul>
 	</nav>
 </header>
+{#if viewOnly()}
+	<!-- The bar itself is full at most widths, so the chip sits right under
+	     it on every page, with a word on what it means. -->
+	<p
+		class="-mt-2 mb-4 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 print:hidden"
+	>
+		<ViewOnlyChip />
+		<span class="min-w-0">You can look around, but not change anything.</span>
+	</p>
+{/if}

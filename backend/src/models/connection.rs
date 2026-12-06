@@ -11,6 +11,8 @@ pub enum ConnectionKind {
     Moonraker,
     /// Prusa, over PrusaLink's HTTP API.
     PrusaLink,
+    /// Any printer run by OctoPrint, over its HTTP API.
+    OctoPrint,
 }
 
 impl ConnectionKind {
@@ -19,6 +21,7 @@ impl ConnectionKind {
             Self::Bambu => "bambu",
             Self::Moonraker => "moonraker",
             Self::PrusaLink => "prusalink",
+            Self::OctoPrint => "octoprint",
         }
     }
 
@@ -27,6 +30,7 @@ impl ConnectionKind {
             "bambu" => Some(Self::Bambu),
             "moonraker" => Some(Self::Moonraker),
             "prusalink" => Some(Self::PrusaLink),
+            "octoprint" => Some(Self::OctoPrint),
             _ => None,
         }
     }
@@ -44,11 +48,23 @@ pub enum LinkState {
 }
 
 /// One of the printer's filament slots, as the printer reports it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Tray {
+    /// The slot's number, as `PUT /api/printers/{id}/slots/{slot}` takes
+    /// it. On a Bambu Lab printer it is `unit * 4 + position` for the AMS
+    /// units, 128 and up for an AMS HT, and 254 and 255 for external spools;
+    /// on the others it is the tool's index.
     pub slot: i16,
-    /// "AMS 1 slot 2", "AMS HT 1", "External spool" or "Tool T1".
+    /// "AMS 1 · slot 2", "AMS HT 1", "External spool" or "Tool T1".
     pub label: String,
+    /// The AMS unit the slot is in, from 0, where the printer reports
+    /// units. None for an external spool and for a tool.
+    pub unit: Option<i16>,
+    /// The slot's place in its unit, from 0.
+    pub position: Option<i16>,
+    /// How much filament the AMS says is left on the spool, in percent,
+    /// when it knows (a spool with a Bambu Lab tag, or one it measured).
+    pub remain_pct: Option<u8>,
     pub filament_type: Option<String>,
     /// `#RRGGBB`.
     pub color_hex: Option<String>,
@@ -57,6 +73,30 @@ pub struct Tray {
     /// The RFID tag the printer read on the spool (a Bambu Lab spool's
     /// tray UUID), when there is one.
     pub tag: Option<String>,
+}
+
+/// One AMS unit and the air in it, as the printer reports it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AmsUnit {
+    /// The unit's number, from 0; 128 and up for an AMS HT.
+    pub unit: i16,
+    /// "AMS 1" or "AMS HT 1".
+    pub label: String,
+    /// Relative humidity in percent, when the unit measures it.
+    pub humidity_pct: Option<u8>,
+    /// The humidity as Bambu Studio and Bambu Handy show it: 1 (dry) to
+    /// 5 (wet).
+    pub humidity_level: Option<u8>,
+    pub temperature_c: Option<rust_decimal::Decimal>,
+}
+
+/// Something the printer says is wrong with it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct Fault {
+    /// The printer's own code, like `HMS_0700_2000_0002_0001` or `0700_8006`.
+    pub code: String,
+    /// What is known about it, in plain words.
+    pub text: String,
 }
 
 /// What the printer is doing, as last heard.
@@ -72,6 +112,11 @@ pub struct Live {
     /// Percent done, while printing.
     pub progress: Option<u8>,
     pub trays: Vec<Tray>,
+    /// The printer's AMS units, where it has them.
+    pub ams: Vec<AmsUnit>,
+    /// What the printer reports as wrong right now. Each is told once
+    /// through the `printer_error` notification.
+    pub faults: Vec<Fault>,
     pub last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 

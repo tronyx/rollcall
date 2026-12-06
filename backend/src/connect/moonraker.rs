@@ -43,6 +43,41 @@ pub struct Status {
     pub progress: Option<u8>,
 }
 
+/// The printer's state as it's built up from Moonraker's reports, which
+/// carry only what changed (`print_stats` and `virtual_sdcard`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Watched {
+    pub state: String,
+    pub filename: Option<String>,
+    /// How far through the file, 0 to 1.
+    pub progress: f64,
+}
+
+impl Watched {
+    /// Takes in a `status` object, whole or in part.
+    pub fn merge(&mut self, status: &Value) {
+        let stats = &status["print_stats"];
+        if let Some(s) = stats["state"].as_str() {
+            self.state = s.to_string();
+        }
+        if let Some(f) = stats["filename"].as_str() {
+            self.filename = Some(f.to_string()).filter(|f| !f.is_empty());
+        }
+        if let Some(p) = status["virtual_sdcard"]["progress"].as_f64() {
+            self.progress = p;
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        Status {
+            state: self.state.clone(),
+            filename: self.filename.clone(),
+            progress: matches!(self.state.as_str(), "printing" | "paused")
+                .then(|| (self.progress * 100.0).round().clamp(0.0, 100.0) as u8),
+        }
+    }
+}
+
 /// One entry of the print history.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Job {
@@ -205,24 +240,18 @@ impl Client {
         let v = self
             .json("/printer/objects/query?print_stats&virtual_sdcard", &[])
             .await?;
-        let s = &v["status"];
-        let state = s["print_stats"]["state"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let filename = s["print_stats"]["filename"]
-            .as_str()
-            .filter(|f| !f.is_empty())
-            .map(str::to_string);
-        let progress = matches!(state.as_str(), "printing" | "paused")
-            .then(|| s["virtual_sdcard"]["progress"].as_f64())
-            .flatten()
-            .map(|p| (p * 100.0).round().clamp(0.0, 100.0) as u8);
-        Ok(Status {
-            state,
-            filename,
-            progress,
-        })
+        let mut watched = Watched::default();
+        watched.merge(&v["status"]);
+        Ok(watched.status())
+    }
+
+    /// A token good for opening one WebSocket, for a Moonraker that wants
+    /// its API key: the key itself can't go on a WebSocket request.
+    pub async fn oneshot_token(&self) -> Result<String, Error> {
+        match self.json("/access/oneshot_token", &[]).await? {
+            Value::String(token) if !token.is_empty() => Ok(token),
+            _ => Err(Error::Other("Moonraker gave no token".into())),
+        }
     }
 
     /// How many extruders Klipper has.

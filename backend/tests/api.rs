@@ -3827,6 +3827,16 @@ async fn reorder_alerts_and_print_again() {
     let id = red["id"].as_str().unwrap().to_string();
     let fid = red["filament_id"].as_str().unwrap().to_string();
     let reorder = format!("/filaments/{fid}/reorder");
+    // Only the count rule here: being warned by the pace of use has its own
+    // test (`reorder_suggestions_from_use`).
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/reorder/settings",
+        Some(json!({ "days_ahead": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 
     let (_, none) = call(&app, Method::GET, "/reorder", None).await;
     assert_eq!(none, json!([]));
@@ -10377,13 +10387,21 @@ async fn power_costs_and_planned_filaments() {
     let (_, planned) = call(&app, Method::PUT, &plan, Some(json!([]))).await;
     assert_eq!(planned, json!([]));
 
-    // Without a rate, no power cost (the time stays).
+    // Taking the rate away changes no print already priced: it keeps what
+    // it cost at the rate it was logged at. A print logged now has no cost.
     let (_, mut body) = call(&app, Method::GET, "/settings", None).await;
     body["electricity_rate"] = Value::Null;
     call(&app, Method::PUT, "/settings", Some(body)).await;
     let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
     assert_eq!(p["duration_s"], 10800);
-    assert_eq!(p["power_cost"], Value::Null);
+    assert_eq!(p["power_cost"], 0.18);
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "10")])
+        + "; estimated printing time (normal mode) = 1h 0m\n";
+    let (status, unpriced) = post_gcode(&app, "Washer.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{unpriced}");
+    assert_eq!(unpriced["duration_s"], 3600);
+    assert_eq!(unpriced["power_cost"], Value::Null);
+    assert_eq!(unpriced["power_wh"], 200.0);
 
     // Two default printers can't break the prints list. PostgreSQL and
     // SQLite refuse the second one outright; MySQL and MariaDB have no rule
@@ -11070,6 +11088,7 @@ async fn more_events_are_told_to_the_channels_that_want_them() {
             "printer_offline",
             "printer_error",
             "humidity_high",
+            "maintenance_due",
             "backup_failed"
         ])
     );
@@ -13513,4 +13532,4906 @@ async fn model_prints() {
     assert!(p["model_id"].is_null());
 
     std::fs::remove_dir_all(uploads).ok();
+}
+
+// -----------------------------------------------------------------------------
+// Task A3: account roles (admin, member, viewer) and scoped, expiring API tokens
+// -----------------------------------------------------------------------------
+
+/// Signs in and returns the session cookie.
+async fn a3_sign_in(app: &Router, username: &str, password: &str) -> (header::HeaderName, String) {
+    let (status, h, body) = send(
+        app,
+        Method::POST,
+        "/auth/login",
+        Some(json!({ "username": username, "password": password })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    cookie(&h)
+}
+
+/// Makes an API token as `auth` and returns it as a Bearer header.
+async fn a3_token(
+    app: &Router,
+    auth: &(header::HeaderName, String),
+    body: Value,
+) -> (header::HeaderName, String) {
+    let (status, _, tok) = send(
+        app,
+        Method::POST,
+        "/account/tokens",
+        Some(body),
+        Some(auth.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tok}");
+    (
+        header::AUTHORIZATION,
+        format!("Bearer {}", tok["secret"].as_str().unwrap()),
+    )
+}
+
+/// An admin (the first account), a member and a viewer, each signed in.
+async fn a3_three_roles(
+    app: &Router,
+) -> (
+    (header::HeaderName, String),
+    (header::HeaderName, String),
+    (header::HeaderName, String),
+) {
+    let (status, h, admin) = send(
+        app,
+        Method::POST,
+        "/auth/register",
+        Some(json!({ "username": "ada", "password": "admin password" })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{admin}");
+    assert_eq!(admin["role"], "admin");
+    assert_eq!(admin["is_admin"], true);
+    let ada = cookie(&h);
+    // An admin adds accounts, as a member unless it says otherwise.
+    let (status, _, mem) = send(
+        app,
+        Method::POST,
+        "/users",
+        Some(json!({ "username": "mel", "password": "member password" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{mem}");
+    assert_eq!(mem["role"], "member");
+    assert_eq!(mem["is_admin"], false);
+    let (status, _, viewer) = send(
+        app,
+        Method::POST,
+        "/users",
+        Some(json!({ "username": "vic", "password": "viewer password", "role": "viewer" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{viewer}");
+    assert_eq!(viewer["role"], "viewer");
+    assert_eq!(viewer["is_admin"], false);
+    let mel = a3_sign_in(app, "mel", "member password").await;
+    let vic = a3_sign_in(app, "vic", "viewer password").await;
+    (ada, mel, vic)
+}
+
+#[tokio::test]
+async fn roles_decide_who_can_change_things() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let app = routes::api(st.clone());
+    let (ada, mel, vic) = a3_three_roles(&app).await;
+
+    // Everyone reads; admins and members write; a viewer doesn't.
+    for who in [&ada, &mel, &vic] {
+        let (status, _, _) = send(&app, Method::GET, "/spools", None, Some(who.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let mut ids = Vec::new();
+    for who in [&ada, &mel] {
+        let (status, _, spool) = send(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool("Black", "#000000", 800.0)),
+            Some(who.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{spool}");
+        ids.push(spool["id"].as_str().unwrap().to_string());
+    }
+    let (status, _, refused) = send(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Black", "#000000", 800.0)),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(refused["error"]["code"], "view_only");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("view only"),
+        "{refused}"
+    );
+
+    // Registering makes a member, never an admin or a viewer.
+    let (status, _, _) = send(
+        &app,
+        Method::PUT,
+        "/admin/settings",
+        Some(json!({ "registration_enabled": true })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, reg) = send(
+        &app,
+        Method::POST,
+        "/auth/register",
+        Some(json!({ "username": "rae", "password": "registered pw", "role": "admin" })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{reg}");
+    assert_eq!(reg["role"], "member");
+
+    // The signed-in account says its role.
+    let (_, _, me) = send(&app, Method::GET, "/auth/status", None, Some(vic.clone())).await;
+    assert_eq!(me["user"]["role"], "viewer");
+    assert_eq!(me["user"]["is_admin"], false);
+
+    // What a viewer sees is what is shared with it: here, all of the
+    // admin's locations at once.
+    let (status, _, shelf) = send(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{shelf}");
+    let shelf_id = shelf["id"].as_str().unwrap();
+    let ada_spool = &ids[0];
+    let (status, _, moved) = send(
+        &app,
+        Method::POST,
+        &format!("/spools/{ada_spool}/move"),
+        Some(json!({ "location_id": shelf_id })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let (_, _, seen) = send(&app, Method::GET, "/spools", None, Some(vic.clone())).await;
+    assert_eq!(seen.as_array().unwrap().len(), 0);
+    let (status, _, shared) = send(
+        &app,
+        Method::PUT,
+        "/locations/shares",
+        Some(json!({ "username": "vic", "access": "edit" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    assert_eq!(shared["locations"], 1);
+    let (_, _, seen) = send(&app, Method::GET, "/spools", None, Some(vic.clone())).await;
+    assert_eq!(seen.as_array().unwrap().len(), 1, "{seen}");
+    assert_eq!(seen[0]["id"], ada_spool.as_str());
+    let (status, _, one) = send(
+        &app,
+        Method::GET,
+        &format!("/spools/{ada_spool}"),
+        None,
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    // Shared to edit, and still not a viewer's to change.
+    let (status, _, refused) = send(
+        &app,
+        Method::POST,
+        &format!("/spools/{ada_spool}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -10 })),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(refused["error"]["code"], "view_only");
+    let (_, _, after) = send(
+        &app,
+        Method::GET,
+        &format!("/spools/{ada_spool}"),
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(after["remaining_weight_g"], 800.0);
+
+    // Every kind of change is refused in the same place: the scale, a
+    // printer connection, a notification test, an upload, settings, MCP's
+    // own setting, leaving a share, and what only admins do.
+    let nil = "00000000-0000-0000-0000-000000000000";
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            "/spools/scale".to_string(),
+            json!({ "spool": ada_spool, "weight_g": 500 }),
+        ),
+        (
+            Method::PUT,
+            format!("/printers/{nil}/connection"),
+            json!({ "kind": "moonraker", "host": "printer.local" }),
+        ),
+        (
+            Method::POST,
+            format!("/notifications/channels/{nil}/test"),
+            json!({}),
+        ),
+        (Method::POST, "/photos".to_string(), json!({})),
+        (Method::PATCH, format!("/photos/{nil}"), json!({})),
+        (Method::POST, "/models".to_string(), json!({})),
+        (Method::PUT, "/settings".to_string(), json!({})),
+        (
+            Method::PUT,
+            "/mcp/settings".to_string(),
+            json!({ "write": true }),
+        ),
+        (
+            Method::POST,
+            "/locations".to_string(),
+            json!({ "name": "Mine", "kind": "shelf" }),
+        ),
+        (
+            Method::DELETE,
+            format!("/locations/{shelf_id}/shares/{nil}"),
+            json!({}),
+        ),
+        (Method::DELETE, format!("/spools/{ada_spool}"), json!({})),
+        (Method::POST, "/prints".to_string(), json!({})),
+        (Method::POST, "/equipment".to_string(), json!({})),
+        (Method::POST, "/admin/backups".to_string(), json!({})),
+        (
+            Method::PUT,
+            format!("/users/{nil}"),
+            json!({ "role": "admin" }),
+        ),
+    ] {
+        let (status, _, body) =
+            send(&app, method.clone(), &uri, Some(body), Some(vic.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {body}");
+        assert_eq!(body["error"]["code"], "view_only", "{method} {uri}: {body}");
+    }
+    // What only admins read stays theirs.
+    let (status, _, body) = send(&app, Method::GET, "/users", None, Some(vic.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "forbidden");
+
+    // MCP: a viewer's assistant looks, and is never offered a tool that
+    // changes things, even with changes turned on for the account.
+    let vic_id: uuid::Uuid = {
+        let (_, _, users) = send(&app, Method::GET, "/users", None, Some(ada.clone())).await;
+        users
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["username"] == "vic")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    rollcall::repo::settings::set_mcp_write(&pool, vic_id, true)
+        .await
+        .unwrap();
+    let rpc = |method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let (status, _, listed) = send(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc("tools/list", json!({}))),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"search_spools"), "{names:?}");
+    assert!(!names.contains(&"log_print"), "{names:?}");
+    let (_, _, found) = send(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc(
+            "tools/call",
+            json!({ "name": "search_spools", "arguments": {} }),
+        )),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(found["result"]["isError"], false, "{found}");
+    assert_eq!(found["result"]["structuredContent"]["count"], 1);
+    let (_, _, logged) = send(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc(
+            "tools/call",
+            json!({ "name": "log_print", "arguments": { "spool": ada_spool, "grams": 5 } }),
+        )),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(logged["result"]["isError"], true, "{logged}");
+    assert!(
+        logged["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("view only"),
+        "{logged}"
+    );
+    let (_, _, after) = send(
+        &app,
+        Method::GET,
+        &format!("/spools/{ada_spool}"),
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(after["remaining_weight_g"], 800.0);
+
+    // An admin changes the role, and it takes effect on the next request.
+    let (status, _, now) = send(
+        &app,
+        Method::PUT,
+        &format!("/users/{vic_id}"),
+        Some(json!({ "role": "member" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    assert_eq!(now["role"], "member");
+    let (status, _, made) = send(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Mine", "kind": "shelf" })),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    // Older clients send is_admin: false takes admin away and nothing
+    // else, so a viewer stays one; true makes an admin.
+    for (body, role) in [
+        (json!({ "role": "viewer" }), "viewer"),
+        (json!({ "is_admin": false }), "viewer"),
+        (json!({ "is_admin": true }), "admin"),
+        (json!({ "is_admin": false }), "member"),
+    ] {
+        let (status, _, now) = send(
+            &app,
+            Method::PUT,
+            &format!("/users/{vic_id}"),
+            Some(body.clone()),
+            Some(ada.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}: {now}");
+        assert_eq!(now["role"], role, "{body}");
+        assert_eq!(now["is_admin"], role == "admin", "{body}");
+    }
+    let (status, _, _) = send(
+        &app,
+        Method::PUT,
+        &format!("/users/{vic_id}"),
+        Some(json!({})),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, _) = send(
+        &app,
+        Method::PUT,
+        &format!("/users/{vic_id}"),
+        Some(json!({ "role": "owner" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Sharing everything stops in one go too.
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        &format!("/locations/shares/{vic_id}"),
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, _, seen) = send(&app, Method::GET, "/spools", None, Some(vic.clone())).await;
+    assert_eq!(seen.as_array().unwrap().len(), 0);
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        &format!("/locations/shares/{vic_id}"),
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // By username as well, which is what the page has.
+    let (status, _, shared) = send(
+        &app,
+        Method::PUT,
+        "/locations/shares",
+        Some(json!({ "username": "Vic" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    let (_, _, seen) = send(&app, Method::GET, "/spools", None, Some(vic.clone())).await;
+    assert_eq!(seen[0]["access"], "view", "view unless it says edit");
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        "/locations/shares/VIC",
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        "/locations/shares/nobody",
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, body) = send(
+        &app,
+        Method::PUT,
+        "/locations/shares",
+        Some(json!({ "username": "nobody" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, _, body) = send(
+        &app,
+        Method::PUT,
+        "/locations/shares",
+        Some(json!({ "username": "ada" })),
+        Some(mel.clone()),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "no locations to share: {body}"
+    );
+    st.events.close();
+}
+
+#[tokio::test]
+async fn a_viewer_looks_after_its_own_sign_in() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    // Under /api, as it is served, so the paths are the ones in use.
+    let app = Router::new().nest("/api", routes::api(st.clone()));
+    let at = |path: &str| format!("/api{path}");
+    let (status, _, _) = send(
+        &app,
+        Method::POST,
+        &at("/auth/register"),
+        Some(json!({ "username": "ada", "password": "admin password" })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let ada = a3_sign_in_at(&app, "/api", "ada", "admin password").await;
+    let (status, _, _) = send(
+        &app,
+        Method::POST,
+        &at("/users"),
+        Some(json!({ "username": "vic", "password": "viewer password", "role": "viewer" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let vic = a3_sign_in_at(&app, "/api", "vic", "viewer password").await;
+    let second = a3_sign_in_at(&app, "/api", "vic", "viewer password").await;
+
+    // Its own tokens, which only ever read.
+    let (status, _, tok) = send(
+        &app,
+        Method::POST,
+        &at("/account/tokens"),
+        Some(json!({ "name": "dashboard" })),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tok}");
+    assert_eq!(tok["scope"], "read");
+    let bearer = (
+        header::AUTHORIZATION,
+        format!("Bearer {}", tok["secret"].as_str().unwrap()),
+    );
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        &at("/account/tokens"),
+        Some(json!({ "name": "more", "scope": "write" })),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, _, _) = send(
+        &app,
+        Method::GET,
+        &at("/spools"),
+        None,
+        Some(bearer.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        &at("/spools"),
+        Some(new_spool("Black", "#000000", 800.0)),
+        Some(bearer.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "view_only");
+    // A token doesn't manage the account: only the signed-in viewer does.
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        &at("/account/tokens"),
+        Some(json!({ "name": "another" })),
+        Some(bearer.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _, body) = send(
+        &app,
+        Method::PUT,
+        &at("/account/password"),
+        Some(json!({ "current_password": "viewer password", "new_password": "token changed it" })),
+        Some(bearer.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (_, _, list) = send(
+        &app,
+        Method::GET,
+        &at("/account/tokens"),
+        None,
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        &at(&format!("/account/tokens/{}", tok["id"].as_str().unwrap())),
+        None,
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = send(&app, Method::GET, &at("/spools"), None, Some(bearer)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Its own password, which signs its other sessions out.
+    let (status, _, body) = send(
+        &app,
+        Method::PUT,
+        &at("/account/password"),
+        Some(json!({ "current_password": "viewer password", "new_password": "a new password" })),
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, _, _) = send(&app, Method::GET, &at("/spools"), None, Some(second)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, _) = send(&app, Method::GET, &at("/spools"), None, Some(vic.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // And signing out.
+    let (status, _, _) = send(
+        &app,
+        Method::POST,
+        &at("/auth/logout"),
+        None,
+        Some(vic.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = send(&app, Method::GET, &at("/spools"), None, Some(vic)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    a3_sign_in_at(&app, "/api", "vic", "a new password").await;
+    st.events.close();
+}
+
+/// `a3_sign_in` for an API served under a prefix.
+async fn a3_sign_in_at(
+    app: &Router,
+    prefix: &str,
+    username: &str,
+    password: &str,
+) -> (header::HeaderName, String) {
+    let (status, h, body) = send(
+        app,
+        Method::POST,
+        &format!("{prefix}/auth/login"),
+        Some(json!({ "username": username, "password": password })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    cookie(&h)
+}
+
+#[tokio::test]
+async fn the_last_admin_stays_an_admin() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let app = routes::api(st.clone());
+    let (ada, mel, _) = a3_three_roles(&app).await;
+    let (_, _, users) = send(&app, Method::GET, "/users", None, Some(ada.clone())).await;
+    let id_of = |name: &str| {
+        users
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["username"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (ada_id, mel_id) = (id_of("ada"), id_of("mel"));
+
+    // Not demoted, not made a viewer, not deleted.
+    for body in [
+        json!({ "role": "member" }),
+        json!({ "role": "viewer" }),
+        json!({ "is_admin": false }),
+    ] {
+        let (status, _, refused) = send(
+            &app,
+            Method::PUT,
+            &format!("/users/{ada_id}"),
+            Some(body.clone()),
+            Some(ada.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}: {refused}");
+    }
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        &format!("/users/{ada_id}"),
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, _, me) = send(&app, Method::GET, "/auth/status", None, Some(ada.clone())).await;
+    assert_eq!(me["user"]["role"], "admin");
+
+    // With a second admin, the first can step down, and then the second
+    // is the last one.
+    let (status, _, now) = send(
+        &app,
+        Method::PUT,
+        &format!("/users/{mel_id}"),
+        Some(json!({ "role": "admin" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    let (status, _, now) = send(
+        &app,
+        Method::PUT,
+        &format!("/users/{ada_id}"),
+        Some(json!({ "role": "viewer" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{now}");
+    assert_eq!(now["role"], "viewer");
+    let (status, _, _) = send(&app, Method::GET, "/users", None, Some(ada.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, refused) = send(
+        &app,
+        Method::PUT,
+        &format!("/users/{mel_id}"),
+        Some(json!({ "role": "viewer" })),
+        Some(mel.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    // An admin can't be deleted while it is the only one, by anyone.
+    assert!(
+        rollcall::repo::accounts::delete_user(&pool, mel_id.parse().unwrap())
+            .await
+            .is_err()
+    );
+    st.events.close();
+}
+
+#[tokio::test]
+async fn api_token_scopes() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let app = routes::api(st.clone());
+    let (ada, mel, _) = a3_three_roles(&app).await;
+    let spool = || Some(new_spool("Black", "#000000", 800.0));
+
+    // A new token is `write` unless it says otherwise, and doesn't expire.
+    let (status, _, tok) = send(
+        &app,
+        Method::POST,
+        "/account/tokens",
+        Some(json!({ "name": "slicer" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tok}");
+    assert_eq!(tok["scope"], "write");
+    assert!(tok["expires_at"].is_null());
+    assert_eq!(tok["expired"], false);
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        "/account/tokens",
+        Some(json!({ "name": "x", "scope": "everything" })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    let read = a3_token(&app, &ada, json!({ "name": "dashboard", "scope": "read" })).await;
+    let write = a3_token(&app, &ada, json!({ "name": "slicer", "scope": "write" })).await;
+    let full = a3_token(&app, &ada, json!({ "name": "backups", "scope": "full" })).await;
+    let member_full = a3_token(&app, &mel, json!({ "name": "mine", "scope": "full" })).await;
+
+    // read: looks, and that is all.
+    let (status, _, _) = send(&app, Method::GET, "/spools", None, Some(read.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, body) = send(&app, Method::POST, "/spools", spool(), Some(read.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "token_scope");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("read-only"),
+        "{body}"
+    );
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": "x", "weight_g": 1 })),
+        Some(read.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    // Not what only admins read, either, though its account is one.
+    for uri in [
+        "/users",
+        "/admin/backups",
+        "/admin/settings",
+        "/admin/backups/x.zip",
+    ] {
+        let (status, _, body) = send(&app, Method::GET, uri, None, Some(read.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}: {body}");
+        assert_eq!(body["error"]["code"], "token_scope", "{uri}");
+    }
+
+    // write: what a member does, and nothing that needs an admin.
+    let (status, _, made) = send(&app, Method::POST, "/spools", spool(), Some(write.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let spool_id = made["id"].as_str().unwrap().to_string();
+    for (method, uri, body) in [
+        (Method::GET, "/users", None),
+        (Method::GET, "/admin/backups", None),
+        (Method::GET, "/admin/backups/x.zip", None),
+        (Method::POST, "/admin/backups", None),
+        (Method::POST, "/admin/backups/x.zip/restore", None),
+        (
+            Method::PUT,
+            "/admin/settings",
+            Some(json!({ "registration_enabled": true })),
+        ),
+        (
+            Method::POST,
+            "/users",
+            Some(json!({ "username": "eve", "password": "long enough" })),
+        ),
+    ] {
+        let (status, _, answer) = send(&app, method.clone(), uri, body, Some(write.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {answer}");
+        assert_eq!(answer["error"]["code"], "token_scope", "{method} {uri}");
+    }
+    // A token can't make one that does more than it may.
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        "/account/tokens",
+        Some(json!({ "name": "more", "scope": "full" })),
+        Some(write.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _, body) = send(
+        &app,
+        Method::POST,
+        "/account/tokens",
+        Some(json!({ "name": "same", "scope": "write" })),
+        Some(write.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // full: whatever its account can do, so an admin's reaches the admin
+    // pages and a member's doesn't.
+    let (status, _, _) = send(&app, Method::GET, "/users", None, Some(full.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = send(
+        &app,
+        Method::GET,
+        "/admin/backups",
+        None,
+        Some(full.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = send(
+        &app,
+        Method::POST,
+        "/spools",
+        spool(),
+        Some(member_full.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _, body) =
+        send(&app, Method::GET, "/users", None, Some(member_full.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "forbidden");
+
+    // A token from before tokens had a scope has none in its row, and
+    // goes on doing what its account can.
+    let (_, _, users) = send(&app, Method::GET, "/users", None, Some(ada.clone())).await;
+    let ada_id: uuid::Uuid = users
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["username"] == "ada")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let old = rollcall::auth::new_secret();
+    pool.run(
+        rollcall::db::q(
+            "INSERT INTO api_tokens (id, user_id, name, token_hash, created_at) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(ada_id)
+        .bind("from 0.1")
+        .bind(rollcall::auth::hash_secret(&old))
+        .bind(rollcall::db::now()),
+    )
+    .await
+    .unwrap();
+    let old = (header::AUTHORIZATION, format!("Bearer {old}"));
+    let (status, _, _) = send(&app, Method::GET, "/users", None, Some(old.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = send(&app, Method::POST, "/spools", spool(), Some(old)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, _, list) = send(
+        &app,
+        Method::GET,
+        "/account/tokens",
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    let scopes: Vec<(&str, &str)> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (t["name"].as_str().unwrap(), t["scope"].as_str().unwrap()))
+        .collect();
+    assert!(scopes.contains(&("from 0.1", "full")), "{scopes:?}");
+    assert!(scopes.contains(&("dashboard", "read")), "{scopes:?}");
+
+    // MCP honours the scope: with changes on for the account, a read
+    // token's assistant still only looks, and a write token's can log.
+    rollcall::repo::settings::set_mcp_write(&pool, ada_id, true)
+        .await
+        .unwrap();
+    let rpc = |method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let log = rpc(
+        "tools/call",
+        json!({ "name": "log_print", "arguments": { "spool": spool_id, "grams": 20 } }),
+    );
+    let (status, _, listed) = send(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc("tools/list", json!({}))),
+        Some(read.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let listed = listed["result"]["tools"].to_string();
+    assert!(listed.contains("search_spools") && !listed.contains("log_print"));
+    let (_, _, refused) = send(&app, Method::POST, "/mcp", Some(log.clone()), Some(read)).await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(
+        refused["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("read-only"),
+        "{refused}"
+    );
+    let (_, _, listed) = send(
+        &app,
+        Method::POST,
+        "/mcp",
+        Some(rpc("tools/list", json!({}))),
+        Some(write.clone()),
+    )
+    .await;
+    assert!(listed["result"]["tools"].to_string().contains("log_print"));
+    let (_, _, done) = send(&app, Method::POST, "/mcp", Some(log), Some(write.clone())).await;
+    assert_eq!(done["result"]["isError"], false, "{done}");
+    assert_eq!(
+        done["result"]["structuredContent"]["spool"]["remaining_g"],
+        780.0
+    );
+
+    // A token never does more than its account: when the admin becomes a
+    // viewer, even its full token only reads.
+    let (_, _, users) = send(&app, Method::GET, "/users", None, Some(ada.clone())).await;
+    let mel_id = users
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["username"] == "mel")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    send(
+        &app,
+        Method::PUT,
+        &format!("/users/{mel_id}"),
+        Some(json!({ "role": "admin" })),
+        Some(ada.clone()),
+    )
+    .await;
+    let (status, _, _) = send(
+        &app,
+        Method::PUT,
+        &format!("/users/{ada_id}"),
+        Some(json!({ "role": "viewer" })),
+        Some(mel.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = send(&app, Method::GET, "/spools", None, Some(full.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, body) = send(&app, Method::POST, "/spools", spool(), Some(full.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "view_only");
+    let (status, _, _) = send(&app, Method::GET, "/users", None, Some(full)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    st.events.close();
+}
+
+#[tokio::test]
+async fn api_tokens_expire() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let app = routes::api(st.clone());
+    let (ada, _, _) = a3_three_roles(&app).await;
+
+    for days in [0, -3, 3651] {
+        let (status, _, body) = send(
+            &app,
+            Method::POST,
+            "/account/tokens",
+            Some(json!({ "name": "bad", "expires_in_days": days })),
+            Some(ada.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{days}: {body}");
+    }
+    let (status, _, tok) = send(
+        &app,
+        Method::POST,
+        "/account/tokens",
+        Some(json!({ "name": "for a month", "expires_in_days": 30 })),
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{tok}");
+    assert_eq!(tok["expired"], false);
+    let ends: chrono::DateTime<chrono::Utc> = tok["expires_at"].as_str().unwrap().parse().unwrap();
+    let days = (ends - chrono::Utc::now()).num_hours();
+    assert!((30 * 24 - 1..=30 * 24).contains(&days), "{ends}");
+    let bearer = (
+        header::AUTHORIZATION,
+        format!("Bearer {}", tok["secret"].as_str().unwrap()),
+    );
+    let (status, _, _) = send(&app, Method::GET, "/spools", None, Some(bearer.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Its last day passes.
+    let id: uuid::Uuid = tok["id"].as_str().unwrap().parse().unwrap();
+    pool.run(
+        rollcall::db::q("UPDATE api_tokens SET expires_at = $1 WHERE id = $2")
+            .bind(rollcall::db::now() - chrono::Duration::minutes(1))
+            .bind(id),
+    )
+    .await
+    .unwrap();
+    let (status, _, body) = send(&app, Method::GET, "/spools", None, Some(bearer.clone())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"]["code"], "unauthorized");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("expired"),
+        "{body}"
+    );
+    let (status, _, who) = send(&app, Method::GET, "/auth/status", None, Some(bearer)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(who["user"].is_null(), "{who}");
+    // It stays in the list, marked, until it is removed.
+    let (_, _, list) = send(
+        &app,
+        Method::GET,
+        "/account/tokens",
+        None,
+        Some(ada.clone()),
+    )
+    .await;
+    assert_eq!(list[0]["name"], "for a month");
+    assert_eq!(list[0]["expired"], true);
+    let (status, _, _) = send(
+        &app,
+        Method::DELETE,
+        &format!("/account/tokens/{id}"),
+        None,
+        Some(ada),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    st.events.close();
+}
+
+/// A backup made before accounts had roles has only `is_admin`, and no
+/// scope on its tokens: its admins come back as admins, everyone else as a
+/// member, and its tokens do what they did.
+#[tokio::test]
+async fn an_older_backup_keeps_its_admins() {
+    use std::io::{Read, Write};
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let app = routes::api(st.clone());
+    let (ada, _, _) = a3_three_roles(&app).await;
+    let token = a3_token(&app, &ada, json!({ "name": "narrow", "scope": "read" })).await;
+
+    let uploads = test_upload_dir();
+    let dir = test_upload_dir();
+    let file = rollcall::backup::create(&pool, &uploads, &dir)
+        .await
+        .unwrap();
+
+    // The same backup as 0.1 would have written it.
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(dir.join(&file.name)).unwrap()).unwrap();
+    let mut text = String::new();
+    zip.by_name("rollcall.json")
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    let mut data: Value = serde_json::from_str(&text).unwrap();
+    let roles: Vec<String> = data["tables"]["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["role"].as_str().unwrap().to_string())
+        .collect();
+    assert!(roles.contains(&"viewer".to_string()), "{roles:?}");
+    for user in data["tables"]["users"].as_array_mut().unwrap() {
+        user.as_object_mut().unwrap().remove("role");
+    }
+    for t in data["tables"]["api_tokens"].as_array_mut().unwrap() {
+        let t = t.as_object_mut().unwrap();
+        assert!(t.remove("scope").is_some());
+        t.remove("expires_at");
+    }
+    let old = dir.join("from-0.1.zip");
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&old).unwrap());
+    out.start_file("rollcall.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    out.write_all(data.to_string().as_bytes()).unwrap();
+    out.finish().unwrap();
+
+    rollcall::backup::restore(&pool, &uploads, &old)
+        .await
+        .unwrap();
+    // The token is from the backup, and has full access again as it had.
+    let (status, _, users) = send(&app, Method::GET, "/users", None, Some(token.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{users}");
+    let role = |name: &str| {
+        let u = users
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["username"] == name)
+            .unwrap();
+        (
+            u["role"].as_str().unwrap().to_string(),
+            u["is_admin"] == true,
+        )
+    };
+    assert_eq!(role("ada"), ("admin".to_string(), true));
+    assert_eq!(role("mel"), ("member".to_string(), false));
+    assert_eq!(role("vic"), ("member".to_string(), false));
+
+    // A backup with roles restores them as they were.
+    rollcall::backup::restore(&pool, &uploads, &dir.join(&file.name))
+        .await
+        .unwrap();
+    let (status, _, _) = send(&app, Method::GET, "/users", None, Some(token.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a read token again");
+    let ada = a3_sign_in(&app, "ada", "admin password").await;
+    let (_, _, users) = send(&app, Method::GET, "/users", None, Some(ada)).await;
+    let vic = users
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["username"] == "vic")
+        .unwrap();
+    assert_eq!(vic["role"], "viewer");
+    st.events.close();
+    std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(dir).ok();
+}
+
+// ---------------------------------------------------------------------------
+// C3: history that stays as it was (cost and usage snapshots, other use),
+// and long lists in pages.
+// ---------------------------------------------------------------------------
+
+/// A GET that also gives the paging headers: the cursor for the next page
+/// and how many rows match in all.
+async fn page_of(app: &Router, uri: &str) -> (StatusCode, Value, Option<String>, Option<i64>) {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri(uri)
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let header = |name: &str| {
+        resp.headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+    let cursor = header("x-next-cursor");
+    let total = header("x-total-count").and_then(|t| t.parse().ok());
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        cursor,
+        total,
+    )
+}
+
+/// Follows a list's cursors to its end, `limit` at a time; returns the
+/// values of `field` in the order they came.
+async fn all_pages(app: &Router, uri: &str, limit: usize, field: &str) -> Vec<String> {
+    let sep = if uri.contains('?') { '&' } else { '?' };
+    let mut out = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..1000 {
+        let at = cursor
+            .as_deref()
+            .map_or(String::new(), |c| format!("&cursor={c}"));
+        let (status, page, next, _) = page_of(app, &format!("{uri}{sep}limit={limit}{at}")).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let page = page.as_array().unwrap();
+        assert!(page.len() <= limit, "a page holds at most its limit");
+        out.extend(page.iter().map(|x| x[field].as_str().unwrap().to_string()));
+        match next {
+            Some(n) => cursor = Some(n),
+            None => return out,
+        }
+    }
+    panic!("the list never ended");
+}
+
+/// An account with electricity at 0.30 a kWh and a default printer drawing
+/// 200 W. Returns the printer's id.
+async fn with_power(app: &Router) -> String {
+    let (_, mut settings) = call(app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(0.3);
+    let (status, _) = call(app, Method::PUT, "/settings", Some(settings)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, printer) = call(
+        app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C", "is_default": true, "power_w": 200 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{printer}");
+    printer["id"].as_str().unwrap().to_string()
+}
+
+/// A full 1 kg spool at `price`, with a slicer preset `preset` known to be
+/// its filament. Returns the spool.
+async fn priced_spool(app: &Router, color: &str, hex: &str, price: Value, preset: &str) -> Value {
+    let mut body = new_spool(color, hex, 1000.0);
+    body["purchase_price"] = price;
+    let (status, spool) = call(app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    call(
+        app,
+        Method::PUT,
+        "/slicer-profiles",
+        Some(json!({ "name": preset, "filament_id": spool["filament_id"] })),
+    )
+    .await;
+    spool
+}
+
+/// What `PUT /api/spools/{id}` takes, from a spool as it is, at `price`.
+fn at_price(spool: &Value, price: Value) -> Value {
+    json!({
+        "filament_id": spool["filament_id"], "status": spool["status"],
+        "initial_weight_g": spool["initial_weight_g"], "tare_weight_g": spool["tare_weight_g"],
+        "currency": "USD", "spool_count": 1, "purchase_price": price
+    })
+}
+
+#[tokio::test]
+async fn past_prints_keep_what_they_cost() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let printer = with_power(&app).await;
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Clock" })),
+    )
+    .await;
+    let pid = project["id"].as_str().unwrap().to_string();
+
+    // 100 g of a 20.00 kilo is 2.00; an hour at 200 W and 0.30 is 0.06.
+    let hour = "; estimated printing time (normal mode) = 1h 0m\n";
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "100")]) + hour;
+    let (status, print) = post_gcode(&app, "Gear.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let id = print["id"].as_str().unwrap().to_string();
+    let slot = &print["slots"][0];
+    assert_eq!(slot["status"], "logged");
+    assert_eq!(slot["cost"], 2.0);
+    assert_eq!(slot["currency"], "USD");
+    assert_eq!(slot["spool"]["cost"], 2.0, "the older field says the same");
+    assert_eq!(slot["filament_id"], red["filament_id"]);
+    assert_eq!(slot["used"]["brand_name"], red["brand_name"]);
+    assert_eq!(slot["used"]["material_code"], "PETG");
+    assert_eq!(slot["used"]["color_name"], "Red");
+    assert_eq!(slot["used"]["color_hex"], red["color_hex"]);
+    assert_eq!(print["power_cost"], 0.06);
+    assert_eq!(print["power_wh"], 200.0);
+    call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success" })),
+    )
+    .await;
+
+    // The price doubles, the rate doubles and the printer draws twice as
+    // much: the print logged before costs what it did.
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{red_id}"),
+        Some(at_price(&red, json!(40))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    assert_eq!(e["purchase_price"], 40.0);
+    let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(0.6);
+    call(&app, Method::PUT, "/settings", Some(settings)).await;
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer}"),
+        Some(json!({ "name": "X1C", "is_default": true, "power_w": 400 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let kept = |p: &Value| {
+        assert_eq!(p["slots"][0]["cost"], 2.0, "{p}");
+        assert_eq!(p["power_cost"], 0.06, "{p}");
+        assert_eq!(p["power_wh"], 200.0, "{p}");
+    };
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    kept(&p);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["costs"]["USD"], 2.0);
+    assert_eq!(usage["totals"]["power_cost"], 0.06);
+    let (_, clock) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(clock["grams"], 100.0);
+    assert_eq!(clock["costs"]["USD"], 2.0);
+    assert_eq!(clock["power_cost"], 0.06);
+    assert_eq!(clock["hours"], 1.0);
+
+    // A print logged now is at today's price, rate and watts.
+    let (_, second) = post_gcode(&app, "Gear-2.gcode", &gcode).await;
+    assert_eq!(second["slots"][0]["cost"], 4.0);
+    assert_eq!(second["power_cost"], 0.24);
+    let second_id = second["id"].as_str().unwrap().to_string();
+
+    // Undo empties what the slot kept; logged again it is at today's price.
+    let (status, undone) = call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{undone}");
+    let slot = &undone["slots"][0];
+    assert_eq!(slot["status"], "pending");
+    for field in ["cost", "currency", "filament_id", "used"] {
+        assert_eq!(slot[field], Value::Null, "{field}");
+    }
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(
+        usage["totals"]["costs"]["USD"], 4.0,
+        "only the second print's"
+    );
+    // Its electricity stays: the print still ran.
+    assert_eq!(undone["power_cost"], 0.06);
+    let (status, again) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/1"),
+        Some(json!({ "spool_id": red_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["slots"][0]["cost"], 4.0);
+
+    // A longer time takes more energy, at the watts and rate the print was
+    // priced at (200 W and 0.30), not today's.
+    let (_, longer) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": pid, "outcome": "success", "duration_s": 7200 })),
+    )
+    .await;
+    assert_eq!(longer["power_wh"], 400.0);
+    assert_eq!(longer["power_cost"], 0.12);
+
+    // The spool is deleted, then its filament: the prints still say what
+    // they used and what it cost, and the stats still count it as PETG.
+    let (status, _) = call(&app, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{second_id}"), None).await;
+    let slot = &p["slots"][0];
+    assert_eq!(slot["status"], "logged");
+    assert_eq!(slot["spool"], Value::Null);
+    assert_eq!(slot["spool_id"], Value::Null);
+    assert_eq!(slot["cost"], 4.0);
+    assert_eq!(slot["used"]["color_name"], "Red");
+    assert_eq!(slot["filament_id"], red["filament_id"]);
+    let _ = pool
+        .run(rollcall::db::q("DELETE FROM slicer_profiles"))
+        .await;
+    pool.run(
+        rollcall::db::q("DELETE FROM filaments WHERE id = $1")
+            .bind(uuid::Uuid::parse_str(red["filament_id"].as_str().unwrap()).unwrap()),
+    )
+    .await
+    .unwrap();
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{second_id}"), None).await;
+    assert_eq!(p["slots"][0]["used"]["brand_name"], red["brand_name"]);
+    assert_eq!(p["slots"][0]["cost"], 4.0);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["grams"], 200.0);
+    assert_eq!(usage["totals"]["costs"]["USD"], 8.0);
+    assert_eq!(usage["by_material"][0]["name"], "PETG");
+    assert_eq!(usage["by_material"][0]["costs"]["USD"], 8.0);
+    assert_eq!(usage["by_brand"][0]["name"], red["brand_name"]);
+    assert_eq!(usage["totals"]["power_cost"], 0.36, "0.12 and 0.24");
+    let (_, clock) = call(&app, Method::GET, &format!("/projects/{pid}"), None).await;
+    assert_eq!(clock["costs"]["USD"], 4.0);
+    let (_, all) = call(&app, Method::GET, "/projects", None).await;
+    assert_eq!(all[0]["costs"]["USD"], 4.0);
+    assert_eq!(all[0]["power_cost"], 0.12);
+}
+
+#[tokio::test]
+async fn a_price_or_rate_entered_later_fills_what_had_none() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // No rate, no watts and no price yet.
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "Mini", "is_default": true })),
+    )
+    .await;
+    let spool = priced_spool(&app, "Scarlet", "#ff0000", Value::Null, "Scarlet PETG").await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let gcode =
+        orca_gcode(&[("Scarlet PETG", "50")]) + "; estimated printing time (normal mode) = 2h 0m\n";
+    let (_, print) = post_gcode(&app, "Hook.gcode", &gcode).await;
+    let id = print["id"].as_str().unwrap().to_string();
+    assert_eq!(print["slots"][0]["cost"], Value::Null);
+    assert_eq!(print["slots"][0]["used"]["color_name"], "Scarlet");
+    assert_eq!(print["power_cost"], Value::Null);
+    assert_eq!(print["power_wh"], Value::Null);
+
+    // The price is entered: the print gets its cost. Changed afterwards,
+    // the cost stays.
+    let edit = |price: Value| {
+        at_price(
+            &json!({ "filament_id": spool["filament_id"], "status": "active",
+                     "initial_weight_g": 1000, "tare_weight_g": 250 }),
+            price,
+        )
+    };
+    let uri = format!("/spools/{spool_id}");
+    let (status, e) = call(&app, Method::PUT, &uri, Some(edit(json!(30)))).await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], 1.5);
+    assert_eq!(p["slots"][0]["currency"], "USD");
+    call(&app, Method::PUT, &uri, Some(edit(json!(60)))).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], 1.5);
+
+    // The printer's watts, then the rate: priced once both are known, and
+    // not again when they change.
+    let pid = printer["id"].as_str().unwrap();
+    let watts = |w: i64| json!({ "name": "Mini", "is_default": true, "power_w": w });
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}"),
+        Some(watts(100)),
+    )
+    .await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_wh"], 200.0);
+    assert_eq!(p["power_cost"], Value::Null);
+    let rate = |r: f64| {
+        let app = app.clone();
+        async move {
+            let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+            settings["electricity_rate"] = json!(r);
+            call(&app, Method::PUT, "/settings", Some(settings)).await;
+        }
+    };
+    rate(0.5).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_cost"], 0.1);
+    rate(5.0).await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}"),
+        Some(watts(1000)),
+    )
+    .await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["power_cost"], 0.1);
+    assert_eq!(p["power_wh"], 200.0);
+}
+
+#[tokio::test]
+async fn older_history_gets_its_costs_once() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    with_power(&app).await;
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{red_id}/weight");
+    let gcode = orca_gcode(&[("Red PETG (Rollcall)", "100")])
+        + "; estimated printing time (normal mode) = 1h 0m\n";
+    let (_, print) = post_gcode(&app, "Gear.gcode", &gcode).await;
+    let id = print["id"].as_str().unwrap().to_string();
+    // A print that was undone and logged again leaves an "Undo print"
+    // correction in the weight history: that isn't other use.
+    call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/1"),
+        Some(json!({ "spool_id": red_id })),
+    )
+    .await;
+    // And a quick deduct, which is.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "quick_adjust", "delta_g": -30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // As a database from before these were kept: nothing written down.
+    let forget = async || {
+        for sql in [
+            "UPDATE print_slots SET filament_id = NULL, brand_name = NULL, material_code = NULL, \
+             color_name = NULL, spool_color_hex = NULL, cost = NULL, currency = NULL",
+            "UPDATE prints SET power_w = NULL, power_rate = NULL, power_wh = NULL, \
+             power_cost = NULL, power_currency = NULL",
+            "DELETE FROM other_use",
+        ] {
+            pool.run(rollcall::db::q(sql)).await.unwrap();
+        }
+    };
+    forget().await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["cost"], Value::Null);
+    assert_eq!(p["power_cost"], Value::Null);
+    let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+    assert_eq!(usage["totals"]["other_grams"], 0.0);
+    assert_eq!(usage["by_material"][0]["name"], "Unknown");
+
+    // Starting up fills them from what is there today.
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    let filled = async || {
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+        assert_eq!(p["slots"][0]["cost"], 2.0, "{p}");
+        assert_eq!(p["slots"][0]["used"]["color_name"], "Red");
+        assert_eq!(p["slots"][0]["filament_id"], red["filament_id"]);
+        assert_eq!(p["power_cost"], 0.06);
+        assert_eq!(p["power_wh"], 200.0);
+        let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+        assert_eq!(usage["totals"]["grams"], 100.0);
+        assert_eq!(usage["totals"]["costs"]["USD"], 2.0);
+        assert_eq!(
+            usage["totals"]["other_grams"], 30.0,
+            "the quick deduct, once"
+        );
+        assert_eq!(usage["totals"]["other_costs"]["USD"], 0.6);
+        assert_eq!(usage["by_material"][0]["name"], "PETG");
+        let rows: i64 = pool
+            .scalar(rollcall::db::q("SELECT count(*) FROM other_use"))
+            .await
+            .unwrap();
+        assert_eq!(rows, 1);
+    };
+    filled().await;
+
+    // Starting up again, after prices changed, changes nothing.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{red_id}"),
+        Some(at_price(
+            &json!({ "filament_id": red["filament_id"], "status": "active",
+                     "initial_weight_g": 1000, "tare_weight_g": 250 }),
+            json!(99),
+        )),
+    )
+    .await;
+    let (_, mut settings) = call(&app, Method::GET, "/settings", None).await;
+    settings["electricity_rate"] = json!(9);
+    call(&app, Method::PUT, "/settings", Some(settings)).await;
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    rollcall::repo::snapshots::backfill(&pool).await.unwrap();
+    filled().await;
+}
+
+#[tokio::test]
+async fn weigh_ins_and_deducts_count_as_other_use() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // 1 kg at 20.00 on a 250 g spool.
+    let red = priced_spool(&app, "Red", "#ff0000", json!(20), "Red PETG (Rollcall)").await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let weight = format!("/spools/{red_id}/weight");
+    let other = async || {
+        let (_, usage) = call(&app, Method::GET, "/stats/usage", None).await;
+        usage
+    };
+    let adjust = async |body: Value| {
+        let (status, change) = call(&app, Method::POST, &weight, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{change}");
+        change
+    };
+
+    // A logged print takes 100 g. Weighed right after, the scale says 10 g
+    // less than Rollcall thought: other use is those 10 g, not 110.
+    let (_, print) = post_gcode(
+        &app,
+        "Gear.gcode",
+        &orca_gcode(&[("Red PETG (Rollcall)", "100")]),
+    )
+    .await;
+    assert_eq!(print["slots"][0]["status"], "logged");
+    adjust(json!({ "kind": "weigh_in", "gross_reading_g": 1140 })).await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["grams"], 100.0);
+    assert_eq!(usage["totals"]["other_grams"], 10.0);
+    assert_eq!(usage["totals"]["other_costs"]["USD"], 0.2);
+    assert_eq!(usage["totals"]["prints"], 1);
+
+    // A quick deduct and "set remaining" count too.
+    let deduct = adjust(json!({ "kind": "quick_adjust", "delta_g": -50 })).await;
+    adjust(json!({ "kind": "correction", "delta_g": -40, "note": "Set on the spool page" })).await;
+    assert_eq!(other().await["totals"]["other_grams"], 100.0);
+    // Undoing the quick deduct takes it back out.
+    adjust(json!({
+        "kind": "correction", "delta_g": 50, "note": "Undo event",
+        "undoes": deduct["event"]["id"]
+    }))
+    .await;
+    assert_eq!(other().await["totals"]["other_grams"], 50.0);
+    // A scale's reading, through its own address: 20 g less again.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": red_id, "weight_g": 1080 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["spool"]["remaining_weight_g"], 830.0);
+    let usage = other().await;
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+    assert_eq!(usage["totals"]["other_costs"]["USD"], 1.4);
+    // Its own share, by month, material and brand, next to the print's.
+    let month = usage["months"].as_array().unwrap().last().unwrap();
+    assert_eq!(month["grams"], 100.0);
+    assert_eq!(month["other_grams"], 70.0);
+    let petg = &usage["by_material"][0];
+    assert_eq!(petg["name"], "PETG");
+    assert_eq!(petg["grams"], 100.0);
+    assert_eq!(petg["other_grams"], 70.0);
+    assert_eq!(petg["prints"], 1);
+    assert_eq!(usage["by_brand"][0]["other_grams"], 70.0);
+    assert_eq!(usage["by_printer"][0]["other_grams"], 0.0);
+
+    // Undoing the print gives its 100 g back: that is the print's, and
+    // other use is as it was.
+    let id = print["id"].as_str().unwrap();
+    call(
+        &app,
+        Method::POST,
+        &format!("/prints/{id}/slots/1/undo"),
+        None,
+    )
+    .await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["grams"], 0.0);
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+
+    // A second spool weighed in heavier than Rollcall thought: no use, and
+    // it takes nothing away from the first spool's.
+    let blue = priced_spool(&app, "Blue", "#0000ff", json!(20), "Blue PETG").await;
+    let blue_id = blue["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue_id}/weight"),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -30 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{blue_id}/weight"),
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 1270 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(other().await["totals"]["other_grams"], 70.0);
+
+    // Deleting the spool keeps what it used in the stats.
+    call(&app, Method::DELETE, &format!("/spools/{red_id}"), None).await;
+    let usage = other().await;
+    assert_eq!(usage["totals"]["other_grams"], 70.0);
+    assert_eq!(usage["by_material"][0]["other_grams"], 70.0);
+
+    // Someone else sees none of it.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
+    assert_eq!(theirs["totals"]["other_grams"], 0.0);
+}
+
+#[tokio::test]
+async fn prints_come_in_pages_that_neither_skip_nor_repeat() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 1000.0)),
+    )
+    .await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let log = async |name: String| {
+        let (status, print) = call(
+            &app,
+            Method::POST,
+            "/prints/by-hand",
+            Some(json!({ "name": name, "filaments": [{ "spool_id": spool_id, "grams": 1 }] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{print}");
+        print["id"].as_str().unwrap().to_string()
+    };
+    let mut first = Vec::new();
+    for i in 0..7 {
+        first.push(log(format!("Print {i}")).await);
+    }
+    // Several finished at the very same moment: the id puts them in order.
+    pool.run(
+        rollcall::db::q("UPDATE prints SET finished_at = $1, created_at = $1")
+            .bind(rollcall::db::now() - chrono::Duration::hours(1)),
+    )
+    .await
+    .unwrap();
+
+    let (status, page, cursor, total) = page_of(&app, "/prints?limit=3").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page.as_array().unwrap().len(), 3);
+    assert_eq!(total, Some(7));
+    let cursor = cursor.expect("more to come");
+    let mut seen: Vec<String> = page
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap().to_string())
+        .collect();
+
+    // Two more are logged while paging: they belong before the first page,
+    // so the pages that follow neither show them nor lose their place.
+    let mut later = Vec::new();
+    for i in 0..2 {
+        later.push(log(format!("Later {i}")).await);
+    }
+    let rest = {
+        let mut out = Vec::new();
+        let mut at = Some(cursor);
+        while let Some(c) = at {
+            let (status, page, next, total) =
+                page_of(&app, &format!("/prints?limit=3&cursor={c}")).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            assert_eq!(total, Some(9));
+            out.extend(
+                page.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| p["id"].as_str().unwrap().to_string()),
+            );
+            at = next;
+        }
+        out
+    };
+    seen.extend(rest);
+    let mut sorted = seen.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), seen.len(), "no print twice");
+    let mut expected = first.clone();
+    expected.sort();
+    assert_eq!(sorted, expected, "every print that was there, none skipped");
+
+    // From the start again, all nine, newest first.
+    let all = all_pages(&app, "/prints", 4, "id").await;
+    assert_eq!(all.len(), 9);
+    assert_eq!(all[..2], [later[1].clone(), later[0].clone()]);
+
+    // Without `limit` the answer is as it always was: an array of up to 50.
+    let (_, list) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 9);
+    // A limit past the maximum is the maximum, and a cursor from somewhere
+    // else is refused.
+    let (status, list, cursor, _) = page_of(&app, "/prints?limit=100000").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 9);
+    assert_eq!(cursor, None);
+    let (status, body, ..) = page_of(&app, "/prints?cursor=not-a-cursor").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // Filters page too.
+    let (_, page, cursor, total) = page_of(&app, "/prints?pending=true&limit=2").await;
+    assert_eq!(page, json!([]));
+    assert_eq!((cursor, total), (None, Some(0)));
+
+    // Prints older than the 500 a page can hold are still reached.
+    let owner: uuid::Uuid = pool
+        .scalar(rollcall::db::q("SELECT owner_id FROM prints LIMIT 1"))
+        .await
+        .unwrap();
+    for i in 0..520 {
+        pool.run(
+            rollcall::db::q(
+                "INSERT INTO prints (id, name, fingerprint, owner_id, created_at, finished_at) \
+                 VALUES ($1, $2, $3, $4, $5, $5)",
+            )
+            .bind(uuid::Uuid::now_v7())
+            .bind(format!("Old {i}"))
+            .bind(format!("old:{i}"))
+            .bind(owner)
+            .bind(rollcall::db::now() - chrono::Duration::days(30 + i)),
+        )
+        .await
+        .unwrap();
+    }
+    let (_, page, cursor, total) = page_of(&app, "/prints?limit=100000").await;
+    assert_eq!(page.as_array().unwrap().len(), 500);
+    assert_eq!(total, Some(529));
+    let (_, page, cursor, _) = page_of(
+        &app,
+        &format!("/prints?limit=500&cursor={}", cursor.unwrap()),
+    )
+    .await;
+    assert_eq!(page.as_array().unwrap().len(), 29);
+    assert_eq!(cursor, None);
+    assert_eq!(page[28]["name"], "Old 519");
+
+    // Reading one print, or one project's, between pages leaves the order
+    // of the list as it was, on every connection of the pool.
+    let order = all_pages(&app, "/prints", 200, "id").await;
+    assert_eq!(order.len(), 529);
+    let (_, project) = call(
+        &app,
+        Method::POST,
+        "/projects",
+        Some(json!({ "name": "Paged" })),
+    )
+    .await;
+    for _ in 0..8 {
+        let (status, _) = call(&app, Method::GET, &format!("/prints/{}", order[3]), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let by_project = format!("/prints?project_id={}", project["id"].as_str().unwrap());
+        assert_eq!(all_pages(&app, &by_project, 5, "id").await.len(), 0);
+        assert_eq!(all_pages(&app, "/prints", 200, "id").await, order);
+    }
+}
+
+#[tokio::test]
+async fn spools_come_in_pages_with_every_filter_in_the_database() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // A garage with a shelf in it, and a box on the shelf.
+    let place = async |name: &str, parent: Option<&str>| {
+        let (status, l) = call(
+            &app,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name, "kind": "shelf", "parent_id": parent })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{l}");
+        l["id"].as_str().unwrap().to_string()
+    };
+    let garage = place("Garage", None).await;
+    let shelf = place("Shelf", Some(&garage)).await;
+    let bin = place("Bin", Some(&shelf)).await;
+    let office = place("Office", None).await;
+
+    let colors = [
+        ("Red", "#dc2626", 900.0, Some(&bin)),
+        ("Orange", "#f97316", 800.0, Some(&shelf)),
+        ("Green", "#16a34a", 700.0, Some(&garage)),
+        ("Blue", "#2563eb", 600.0, Some(&office)),
+        ("Purple", "#9333ea", 500.0, None),
+        ("Grey", "#808080", 400.0, None),
+        ("Crimson", "#b91c1c", 300.0, None),
+    ];
+    let mut ids = Vec::new();
+    for (name, hex, left, location) in colors {
+        let mut body = new_spool(name, hex, left);
+        body["location_id"] = json!(location);
+        let (status, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+
+    // Without `limit`: the whole array, as before, and the count with it.
+    let (status, all, cursor, total) = page_of(&app, "/spools").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all.as_array().unwrap().len(), 7);
+    assert_eq!((cursor, total), (None, Some(7)));
+    let whole: Vec<String> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect();
+
+    // In pages: the same spools in the same order, each once.
+    assert_eq!(all_pages(&app, "/spools", 3, "id").await, whole);
+    assert_eq!(all_pages(&app, "/spools", 1, "id").await, whole);
+
+    // One is added while paging; the pages after carry on from the spool
+    // the last one ended on.
+    let (_, first, cursor, total) = page_of(&app, "/spools?limit=3").await;
+    assert_eq!(total, Some(7));
+    let (_, added) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Aqua", "#06b6d4", 950.0)),
+    )
+    .await;
+    let mut seen: Vec<String> = first
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect();
+    let mut at = cursor;
+    while let Some(c) = at {
+        let (status, page, next, _) = page_of(&app, &format!("/spools?limit=3&cursor={c}")).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        seen.extend(
+            page.as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["id"].as_str().unwrap().to_string()),
+        );
+        at = next;
+    }
+    let mut unique = seen.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), seen.len(), "no spool twice");
+    for id in &whole {
+        assert!(seen.contains(id), "none of the first seven skipped");
+    }
+    call(
+        &app,
+        Method::DELETE,
+        &format!("/spools/{}", added["id"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    // The spool a cursor ended on is deleted: the next page carries on with
+    // the spool that followed it, skipping none.
+    let before = all_pages(&app, "/spools?sort=remaining", 7, "id").await;
+    let (_, first, cursor, _) = page_of(&app, "/spools?limit=3&sort=remaining").await;
+    let last = first[2]["id"].as_str().unwrap().to_string();
+    assert_eq!(last, before[2]);
+    call(&app, Method::DELETE, &format!("/spools/{last}"), None).await;
+    let (status, next, ..) = page_of(
+        &app,
+        &format!("/spools?limit=3&sort=remaining&cursor={}", cursor.unwrap()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let next: Vec<&str> = next
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(next, [&before[3], &before[4], &before[5]]);
+    let names = async |uri: &str| all_pages(&app, uri, 2, "color_name").await;
+
+    // Sorted by the server, so pages are right: least left first, most
+    // recently changed first, and around the color wheel with greys last.
+    assert_eq!(
+        names("/spools?sort=remaining").await,
+        ["Crimson", "Grey", "Blue", "Green", "Orange", "Red"]
+    );
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{}/weight", ids[3]),
+        Some(json!({ "kind": "quick_adjust", "delta_g": -1 })),
+    )
+    .await;
+    assert_eq!(names("/spools?sort=recent").await[0], "Blue");
+    assert_eq!(
+        names("/spools?sort=color").await,
+        ["Red", "Crimson", "Orange", "Green", "Blue", "Grey"]
+    );
+
+    // Starred only, a location with the locations inside it, a color
+    // family, and a filament: each narrows in the database, and pages.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{}/favorite", ids[3]),
+        Some(json!({ "favorite": true })),
+    )
+    .await;
+    assert_eq!(names("/spools?favorite=true").await, ["Blue"]);
+    let mut inside = names(&format!("/spools?location_id={garage}")).await;
+    inside.sort();
+    assert_eq!(inside, ["Green", "Orange", "Red"]);
+    assert_eq!(names(&format!("/spools?location_id={bin}")).await, ["Red"]);
+    let mut reds = names("/spools?hue=red").await;
+    reds.sort();
+    assert_eq!(reds, ["Crimson", "Red"]);
+    let (_, one) = call(&app, Method::GET, &format!("/spools/{}", ids[1]), None).await;
+    assert_eq!(
+        names(&format!(
+            "/spools?filament_id={}",
+            one["filament_id"].as_str().unwrap()
+        ))
+        .await,
+        ["Orange"]
+    );
+    let (status, body, ..) = page_of(&app, "/spools?hue=teal").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body, ..) = page_of(&app, "/spools?limit=2&cursor=zz").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // The total is of everything that matches, not of the page.
+    let (_, page, _, total) = page_of(&app, "/spools?hue=red&limit=1").await;
+    assert_eq!(page.as_array().unwrap().len(), 1);
+    assert_eq!(total, Some(2));
+
+    // The counts the dashboard shows beside a partly loaded list.
+    let (status, summary) = call(&app, Method::GET, "/spools/summary?hue=red", None).await;
+    assert_eq!(status, StatusCode::OK, "{summary}");
+    assert_eq!(summary["total"], 2);
+    assert_eq!(summary["mine"], 6);
+    assert_eq!(summary["shared"], 0);
+    assert_eq!(summary["needs_drying"], 0);
+    assert_eq!(
+        summary["hues"],
+        json!(["red", "orange", "green", "blue", "grey"])
+    );
+
+    // Bob shares a location with Alice: his spools come after hers, and
+    // can be asked for alone.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, shed) = call(
+        &bob,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shed", "kind": "shelf" })),
+    )
+    .await;
+    let mut body = new_spool("Amber", "#f59e0b", 50.0);
+    body["location_id"] = shed["id"].clone();
+    call(&bob, Method::POST, "/spools", Some(body)).await;
+    let (status, shared) = call(
+        &bob,
+        Method::PUT,
+        &format!("/locations/{}/shares", shed["id"].as_str().unwrap()),
+        Some(json!({ "username": "alice", "access": "view" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    let order = names("/spools?sort=remaining").await;
+    assert_eq!(
+        order.last().unwrap(),
+        "Amber",
+        "the least left, and still last"
+    );
+    assert_eq!(names("/spools?owner=shared").await, ["Amber"]);
+    assert_eq!(names("/spools?owner=mine").await.len(), 6);
+    // Asking for one filament's spools leaves the order of the next list
+    // as it was (MariaDB 10.11 dropped the brand and color from its
+    // `ORDER BY` after that; the order no longer leans on it).
+    let usual = ["Blue", "Crimson", "Green", "Grey", "Orange", "Red", "Amber"];
+    for _ in 0..12 {
+        let uri = format!(
+            "/spools?filament_id={}",
+            one["filament_id"].as_str().unwrap()
+        );
+        assert_eq!(names(&uri).await, ["Orange"]);
+        assert_eq!(names("/spools").await, usual);
+    }
+    let (_, summary) = call(&app, Method::GET, "/spools/summary", None).await;
+    assert_eq!(
+        (summary["mine"].as_i64(), summary["shared"].as_i64()),
+        (Some(6), Some(1))
+    );
+}
+
+#[tokio::test]
+async fn humidity_readings_and_models_come_in_pages() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let app = signed_in(st).await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#FF0000", 1000.0)),
+    )
+    .await;
+    let uri = format!("/spools/{}/humidity", spool["id"].as_str().unwrap());
+    for day in 1..=5 {
+        let (status, r) = call(
+            &app,
+            Method::POST,
+            &uri,
+            Some(json!({ "measured_at": format!("2026-11-0{day}T12:00:00Z"),
+                         "humidity_pct": 40 + day })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{r}");
+    }
+    // Two at the same moment: told apart by their ids.
+    for _ in 0..2 {
+        call(
+            &app,
+            Method::POST,
+            &uri,
+            Some(json!({ "measured_at": "2026-11-03T12:00:00Z", "humidity_pct": 50 })),
+        )
+        .await;
+    }
+    let (status, all, cursor, total) = page_of(&app, &uri).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(all.as_array().unwrap().len(), 7);
+    assert_eq!((cursor, total), (None, Some(7)));
+    let whole: Vec<String> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(all[0]["humidity_pct"], 45.0, "newest first");
+    assert_eq!(all_pages(&app, &uri, 2, "id").await, whole);
+    assert_eq!(all_pages(&app, &uri, 3, "id").await, whole);
+    let (status, body, ..) = page_of(&app, &format!("{uri}?cursor=00")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // Models: five, each with a file; one has two files and a tag.
+    let mut models = Vec::new();
+    for name in ["Echo", "alpha", "Delta", "bravo", "Charlie"] {
+        let file = format!("{name}.stl");
+        let body = format!("solid {name}\nendsolid {name}\n");
+        let (status, m) = post_files(&app, "/models", &[], &[(&file, body.as_bytes())]).await;
+        assert_eq!(status, StatusCode::CREATED, "{m}");
+        models.push(m["id"].as_str().unwrap().to_string());
+    }
+    let (status, more) = post_files(
+        &app,
+        &format!("/models/{}/files", models[1]),
+        &[],
+        &[("alpha-lid.stl", b"solid lid of alpha\nendsolid lid\n")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{more}");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{}", models[1]),
+        Some(json!({ "name": "alpha", "tags": ["clip"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, list, cursor, total) = page_of(&app, "/models").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((cursor, total), (None, Some(5)));
+    let by_name: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(by_name, ["alpha", "bravo", "Charlie", "Delta", "Echo"]);
+    // Each model's own files and tags, counted for it alone.
+    assert_eq!(list[0]["file_count"], 2);
+    assert_eq!(list[0]["tags"], json!(["clip"]));
+    assert_eq!(list[0]["formats"], json!(["stl"]));
+    assert_eq!(list[1]["file_count"], 1);
+    assert_eq!(list[1]["tags"], json!([]));
+    assert_eq!(
+        all_pages(&app, "/models", 2, "name").await,
+        ["alpha", "bravo", "Charlie", "Delta", "Echo"]
+    );
+    assert_eq!(
+        all_pages(&app, "/models?sort=newest", 2, "name").await,
+        ["Charlie", "bravo", "Delta", "alpha", "Echo"]
+    );
+    assert_eq!(
+        all_pages(&app, "/models?sort=size", 4, "name").await[0],
+        "alpha"
+    );
+    let (_, page, cursor, total) = page_of(&app, "/models?limit=2&tag=clip").await;
+    assert_eq!(page.as_array().unwrap().len(), 1);
+    assert_eq!((cursor, total), (None, Some(1)));
+    // One model alone says the same as the list does.
+    let (_, one) = call(&app, Method::GET, &format!("/models/{}", models[1]), None).await;
+    assert_eq!(one["file_count"], 2);
+    assert_eq!(one["size_bytes"], list[0]["size_bytes"]);
+    assert_eq!(one["files"].as_array().unwrap().len(), 2);
+
+    std::fs::remove_dir_all(uploads).ok();
+}
+
+// --- Task E3: reorder suggestions from use, wear counters, humidity for a
+// --- location, drying sessions, tuned settings per nozzle size ------------
+
+/// A webhook channel for `events` (and running low when `low_stock`).
+async fn care_channel(app: &Router, url: &str, low_stock: bool, events: Value) {
+    let (status, channel) = call(
+        app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({
+            "kind": "webhook", "name": "Hook", "url": url,
+            "on_low_stock": low_stock, "on_print_pending": false, "on_drying_due": false,
+            "events": events
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+}
+
+fn care_titles(got: &Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>) -> Vec<String> {
+    got.lock()
+        .unwrap()
+        .iter()
+        .map(|g| g.1["title"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn reorder_suggestions_from_use() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    care_channel(&app, &url, true, json!([])).await;
+
+    // A kilo of blue, in use for two months.
+    let (_, blue) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "#0000ff", 1000.0)),
+    )
+    .await;
+    let id = blue["id"].as_str().unwrap().to_string();
+    let uid: uuid::Uuid = id.parse().unwrap();
+    let fid = blue["filament_id"].as_str().unwrap().to_string();
+    let ago = |days: i64| rollcall::db::now() - chrono::Duration::days(days);
+    pool.run(
+        q("UPDATE spools SET opened_at = $1, created_at = $1, status = 'active' WHERE id = $2")
+            .bind(ago(60))
+            .bind(uid),
+    )
+    .await
+    .unwrap();
+    // The default: warned two weeks ahead. Nothing was used, so nothing is said.
+    let (status, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    assert_eq!(status, StatusCode::OK, "{outlook}");
+    assert_eq!(outlook["days_ahead"], 14);
+    assert_eq!(outlook["filaments"], json!([]));
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list, json!([]));
+
+    // 300 g went ten days ago: 10 g a day lately, 5 a day over the two
+    // months it has been open, the recent month counting double.
+    let weight = format!("/spools/{id}/weight");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "print", "delta_g": -300, "print_name": "Vase" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    pool.run(
+        q("UPDATE spool_weight_events SET created_at = $1 WHERE spool_id = $2 AND kind = 'print'")
+            .bind(ago(10))
+            .bind(uid),
+    )
+    .await
+    .unwrap();
+    let (_, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    let f = &outlook["filaments"][0];
+    assert_eq!(f["filament_id"], fid.as_str(), "{outlook}");
+    assert_eq!(f["grams_per_day"], 8.3);
+    assert_eq!(f["grams_left"], 700.0);
+    assert_eq!(f["days_left"], 84);
+    assert_eq!(f["skipped"], false);
+    // All the PETG together reads the same with one filament of it.
+    assert_eq!(outlook["materials"][0]["material_code"], "PETG");
+    assert_eq!(outlook["materials"][0]["days_left"], 84);
+    assert_eq!(outlook["materials"][0]["due"], false);
+    // 84 days is a long way off.
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list, json!([]));
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got), Vec::<String>::new());
+
+    // Warned 90 days ahead, it's on the list, with the reason.
+    for bad in [-1, 366] {
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            "/reorder/settings",
+            Some(json!({ "days_ahead": bad })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let ahead = |days: i32| {
+        let app = app.clone();
+        async move {
+            let (status, saved) = call(
+                &app,
+                Method::PUT,
+                "/reorder/settings",
+                Some(json!({ "days_ahead": days })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{saved}");
+            assert_eq!(saved["days_ahead"], days);
+        }
+    };
+    ahead(90).await;
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["filament_id"], fid.as_str());
+    assert_eq!(list[0]["reasons"], json!(["days"]));
+    assert_eq!(list[0]["reason"], "about 84 days left at 8.3 g a day");
+    assert_eq!(list[0]["reorder_below"], Value::Null);
+    assert_eq!(list[0]["spool_id"], id.as_str());
+    let (_, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    assert_eq!(outlook["materials"][0]["due"], true);
+
+    // Told once, through the channel that hears about running low.
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got), ["Time to reorder a filament"]);
+    {
+        let got = got.lock().unwrap();
+        assert_eq!(got[0].1["event"], "reorder");
+        assert_eq!(got[0].1["items"][0]["id"], fid.as_str());
+        assert_eq!(
+            got[0].1["items"][0]["detail"],
+            "about 84 days left at 8.3 g a day"
+        );
+    }
+    // A little under the days it has left, it's off the list but not
+    // forgotten: back on the list, it isn't told a second time.
+    ahead(80).await;
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list, json!([]));
+    st.notify.scan(me).await.unwrap();
+    ahead(90).await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(
+        care_titles(&got).len(),
+        1,
+        "one message for one running out"
+    );
+
+    // Keeping two of it as well gives both reasons.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{fid}/reorder"),
+        Some(json!({ "reorder_below": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list[0]["reasons"], json!(["count", "days"]));
+    assert_eq!(
+        list[0]["reason"],
+        "1 of 2 spools left, about 84 days left at 8.3 g a day"
+    );
+    call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{fid}/reorder"),
+        Some(json!({ "reorder_below": null })),
+    )
+    .await;
+
+    // "Not this one": no longer suggested by its pace, and said so.
+    let skip = format!("/reorder/skip/{fid}");
+    let (status, _) = call(&app, Method::PUT, &skip, Some(json!({ "skip": true }))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list, json!([]));
+    let (_, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    assert_eq!(outlook["filaments"][0]["skipped"], true);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/reorder/skip/{}", uuid::Uuid::new_v4()),
+        Some(json!({ "skip": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // The scan forgets it, so suggested again it's told again.
+    st.notify.scan(me).await.unwrap();
+    call(&app, Method::PUT, &skip, Some(json!({ "skip": false }))).await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got).len(), 2);
+
+    // Restocked: another kilo makes 1700 g, 204 days. Off the list, and
+    // forgotten, so the next time it runs low is news again.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "#0000ff", 1000.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list, json!([]));
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got).len(), 2);
+
+    // A print that was deleted, its filament put back, doesn't count as use.
+    let (_, change) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "print", "delta_g": -200, "print_name": "Mistake" })),
+    )
+    .await;
+    assert_eq!(change["spool"]["remaining_weight_g"], 500.0);
+    let (_, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    assert_eq!(outlook["filaments"][0]["grams_per_day"], 13.9, "{outlook}");
+    let (_, prints) = call(&app, Method::GET, "/prints", None).await;
+    assert_eq!(prints[0]["name"], "Mistake");
+    let mistake = prints[0]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{mistake}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    assert_eq!(outlook["filaments"][0]["grams_per_day"], 8.3, "{outlook}");
+    assert_eq!(outlook["filaments"][0]["grams_left"], 1700.0);
+
+    // More use quickens the pace.
+    let (_, change) = call(
+        &app,
+        Method::POST,
+        &weight,
+        Some(json!({ "kind": "quick_adjust", "delta_g": -600 })),
+    )
+    .await;
+    assert_eq!(change["spool"]["remaining_weight_g"], 100.0);
+    let (_, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    // 900 g in the last month: 30 a day lately, 15 over the two months.
+    assert_eq!(outlook["filaments"][0]["grams_per_day"], 25.0);
+    assert_eq!(outlook["filaments"][0]["days_left"], 44);
+
+    // Used up altogether, it stays on the list as used up.
+    ahead(14).await;
+    for s in [&id, &outlook_spool(&app, &fid, &id).await] {
+        pool.run(
+            q(
+                "UPDATE spools SET status = 'empty', remaining_weight_g = 0, emptied_at = $2 \
+               WHERE id = $1",
+            )
+            .bind(s.parse::<uuid::Uuid>().unwrap())
+            .bind(rollcall::db::now()),
+        )
+        .await
+        .unwrap();
+    }
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list[0]["reason"], "used up, at 25 g a day", "{list}");
+    assert_eq!(list[0]["days_left"], 0);
+    assert_eq!(list[0]["spools_left"], 0);
+
+    // Turned off, only the count rule is left.
+    ahead(0).await;
+    let (_, list) = call(&app, Method::GET, "/reorder", None).await;
+    assert_eq!(list, json!([]));
+    let (_, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    assert_eq!(outlook["filaments"], json!([]));
+
+    // Someone else sees none of it and can't change it.
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    let (_, theirs) = call(&bob, Method::GET, "/reorder/outlook", None).await;
+    assert_eq!(theirs["filaments"], json!([]));
+    assert_eq!(theirs["days_ahead"], 14);
+    let (status, _) = call(&bob, Method::PUT, &skip, Some(json!({ "skip": true }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// The other spool of a filament than `not`.
+async fn outlook_spool(app: &Router, filament: &str, not: &str) -> String {
+    let (_, all) = call(app, Method::GET, "/spools?include_empty=true", None).await;
+    all.as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["filament_id"] == filament && s["id"] != not)
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .expect("a second spool of the filament")
+}
+
+/// A print one of the account's printers logged `hours_ago` hours ago,
+/// that ran for `hours` and took `grams` from `spool`.
+async fn care_print(
+    pool: &Db,
+    owner: uuid::Uuid,
+    printer: &str,
+    spool: &str,
+    hours_ago: i64,
+    hours: i32,
+    grams: i32,
+) {
+    use rollcall::db::q;
+    let id = rollcall::db::new_id();
+    let at = rollcall::db::now() - chrono::Duration::hours(hours_ago);
+    pool.run(
+        q("INSERT INTO prints \
+           (id, owner_id, name, fingerprint, outcome, created_at, finished_at, printer_id, duration_s) \
+           VALUES ($1, $2, 'Bracket', $3, 'success', $4, $4, $5, $6)")
+        .bind(id)
+        .bind(owner)
+        .bind(format!("printer:test:{id}"))
+        .bind(at)
+        .bind(printer.parse::<uuid::Uuid>().unwrap())
+        .bind(hours * 3600),
+    )
+    .await
+    .unwrap();
+    pool.run(
+        q(
+            "INSERT INTO print_slots (print_id, slot, grams, status, spool_id) \
+           VALUES ($1, 1, $2, 'logged', $3)",
+        )
+        .bind(id)
+        .bind(grams)
+        .bind(spool.parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn wear_counters_and_maintenance_due() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    care_channel(&app, &url, false, json!(["maintenance_due"])).await;
+
+    let (_, x1) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C" })),
+    )
+    .await;
+    let x1 = x1["id"].as_str().unwrap().to_string();
+    let (_, mk4) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "MK4" })),
+    )
+    .await;
+    let mk4 = mk4["id"].as_str().unwrap().to_string();
+    // Plain PETG, and a carbon-fibre one (abrasive by its material).
+    let (_, plain) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Grey", "#888888", 1000.0)),
+    )
+    .await;
+    let plain = plain["id"].as_str().unwrap().to_string();
+    let mut cf = new_spool("Black", "#000000", 1000.0);
+    cf["filament"]["material_code"] = json!("PETG-CF");
+    let (status, cf) = call(&app, Method::POST, "/spools", Some(cf)).await;
+    assert_eq!(status, StatusCode::CREATED, "{cf}");
+    assert_eq!(cf["is_abrasive"], true);
+    let cf = cf["id"].as_str().unwrap().to_string();
+
+    let nozzle = |name: &str, printer: &str, installed: bool| {
+        json!({
+            "category": "accessory", "kind": "nozzle", "name": name,
+            "printer_id": printer, "nozzle_diameter_mm": 0.4, "installed": installed
+        })
+    };
+    let (status, brass) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(nozzle("Brass 0.4", &x1, true)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{brass}");
+    let brass = brass["id"].as_str().unwrap().to_string();
+    // A spare for the same printer counts nothing.
+    let (_, spare) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(nozzle("Hardened 0.4", &x1, false)),
+    )
+    .await;
+    let spare = spare["id"].as_str().unwrap().to_string();
+    let wear_of = |id: &str| {
+        let app = app.clone();
+        let id = id.to_string();
+        async move {
+            let (status, all) = call(&app, Method::GET, "/equipment/wear", None).await;
+            assert_eq!(status, StatusCode::OK, "{all}");
+            all.as_array()
+                .unwrap()
+                .iter()
+                .find(|w| w["equipment_id"] == id.as_str())
+                .cloned()
+        }
+    };
+    let w = wear_of(&brass).await.expect("it's on a printer");
+    assert!(w["installed_since"].is_string(), "{w}");
+    assert_eq!(w["prints"], 0);
+    assert_eq!(w["due"], false);
+    assert_eq!(w["periods"].as_array().unwrap().len(), 1);
+    assert_eq!(w["periods"][0]["printer_name"], "X1C");
+    assert!(
+        wear_of(&spare).await.is_none(),
+        "never on a printer, no limit"
+    );
+
+    // Prints from before it went on don't count: it went on a day ago, as
+    // far as Rollcall knows, until the date is put right.
+    care_print(&pool, me, &x1, &plain, 30, 5, 100).await;
+    care_print(&pool, me, &x1, &cf, 20, 3, 60).await;
+    // The other printer's prints never count.
+    care_print(&pool, me, &mk4, &plain, 20, 9, 500).await;
+    let w = wear_of(&brass).await.unwrap();
+    assert_eq!(w["prints"], 0, "{w}");
+    let since = rollcall::db::now() - chrono::Duration::hours(48);
+    let limits = |hours: Value, since: Value| {
+        json!({
+            "replace_after_hours": hours, "replace_after_g": null,
+            "replace_after_abrasive_g": 50, "installed_since": since
+        })
+    };
+    for bad in [json!(0), json!(-5)] {
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            &format!("/equipment/{brass}/wear"),
+            Some(limits(bad, Value::Null)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{brass}/wear"),
+        Some(limits(
+            json!(10),
+            json!(rollcall::db::now() + chrono::Duration::hours(2)),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "not in the future");
+    let (status, w) = call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{brass}/wear"),
+        Some(limits(json!(10), json!(since))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{w}");
+    // Both prints on the X1C since: 8 hours, 160 g, 60 of it abrasive.
+    assert_eq!(w["prints"], 2);
+    assert_eq!(w["hours"], 8.0);
+    assert_eq!(w["grams"], 160.0);
+    assert_eq!(w["abrasive_grams"], 60.0);
+    assert_eq!(w["replace_after_hours"], 10.0);
+    assert_eq!(w["due"], true, "past the abrasive grams");
+    assert_eq!(w["due_reason"], "60 of 50 g abrasive");
+    // The spare has no stay to date.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{spare}/wear"),
+        Some(limits(json!(10), json!(since))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Told once, however often it's looked at.
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got), ["An item is due for replacement"]);
+    {
+        let got = got.lock().unwrap();
+        assert_eq!(got[0].1["event"], "maintenance_due");
+        assert_eq!(got[0].1["items"][0]["kind"], "equipment");
+        assert_eq!(got[0].1["items"][0]["id"], brass.as_str());
+        assert_eq!(got[0].1["items"][0]["name"], "Brass 0.4");
+        assert_eq!(got[0].1["items"][0]["detail"], "60 of 50 g abrasive");
+    }
+
+    // Replaced: the counters start again, and the next time is news.
+    let (status, w) = call(
+        &app,
+        Method::POST,
+        &format!("/equipment/{brass}/wear/reset"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{w}");
+    assert_eq!(w["prints"], 0);
+    assert_eq!(w["due"], false);
+    assert!(w["reset_at"].is_string());
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got).len(), 1);
+
+    // Swapped: the brass one comes off and the hardened one goes on. A
+    // print after that counts for the hardened one only.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{brass}"),
+        Some(nozzle("Brass 0.4", &x1, false)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{spare}"),
+        Some(nozzle("Hardened 0.4", &x1, true)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    care_print(&pool, me, &x1, &cf, 0, 2, 80).await;
+    let old = wear_of(&brass).await.unwrap();
+    assert_eq!(old["prints"], 0, "{old}");
+    assert_eq!(old["installed_since"], Value::Null);
+    assert!(old["periods"][0]["removed_at"].is_string());
+    let new = wear_of(&spare).await.unwrap();
+    assert_eq!(new["prints"], 1, "{new}");
+    assert_eq!(new["hours"], 2.0);
+    assert_eq!(new["abrasive_grams"], 80.0);
+    // Saving it again as it is doesn't start a new stay.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{spare}"),
+        Some(nozzle("Hardened 0.4 HF", &x1, true)),
+    )
+    .await;
+    let new = wear_of(&spare).await.unwrap();
+    assert_eq!(new["periods"].as_array().unwrap().len(), 1);
+    assert_eq!(new["prints"], 1);
+    // Moved to the other printer: a second stay, the first one closed.
+    call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{spare}"),
+        Some(nozzle("Hardened 0.4 HF", &mk4, true)),
+    )
+    .await;
+    let new = wear_of(&spare).await.unwrap();
+    assert_eq!(new["periods"].as_array().unwrap().len(), 2, "{new}");
+    assert_eq!(new["periods"][1]["printer_name"], "MK4");
+    assert_eq!(new["prints"], 1, "what it did on the X1C stays counted");
+
+    // Someone else's item isn't there to set.
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/equipment/{brass}/wear/reset"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, theirs) = call(&bob, Method::GET, "/equipment/wear", None).await;
+    assert_eq!(theirs, json!([]));
+}
+
+#[tokio::test]
+async fn humidity_for_a_location() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    care_channel(&app, &url, false, json!(["humidity_high"])).await;
+
+    // An AMS with a slot in it, and a spool in the slot.
+    let (status, ams) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "AMS", "kind": "dry_box" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{ams}");
+    let ams = ams["id"].as_str().unwrap().to_string();
+    let (_, slot) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Slot 1", "kind": "ams_slot", "parent_id": ams })),
+    )
+    .await;
+    let slot = slot["id"].as_str().unwrap().to_string();
+    let (_, shelf) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+    )
+    .await;
+    let shelf = shelf["id"].as_str().unwrap().to_string();
+    let mut body = new_spool("Blue", "#0000ff", 900.0);
+    body["location_id"] = json!(slot);
+    let (status, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    let sid = spool["id"].as_str().unwrap().to_string();
+
+    let (_, none) = call(&app, Method::GET, "/locations/humidity", None).await;
+    assert_eq!(none, json!([]));
+    // A reading for the AMS.
+    let (status, bad) = call(
+        &app,
+        Method::POST,
+        &format!("/locations/{ams}/humidity"),
+        Some(json!({ "humidity_pct": 120 })),
+    )
+    .await;
+    assert!(
+        status.is_client_error() || status.is_server_error(),
+        "{bad}"
+    );
+    let reading = |location: &str, pct: f64| {
+        let app = app.clone();
+        let uri = format!("/locations/{location}/humidity");
+        async move {
+            let (status, r) = call(
+                &app,
+                Method::POST,
+                &uri,
+                Some(json!({ "humidity_pct": pct, "temperature_c": 22.5 })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{r}");
+            // Readings are told apart by their time.
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            r
+        }
+    };
+    let first = reading(&ams, 18.0).await;
+    assert_eq!(first["location_id"], ams.as_str());
+    assert_eq!(first["location_name"], "AMS");
+    assert_eq!(first["spool_id"], Value::Null);
+    reading(&ams, 21.0).await;
+
+    // It shows for the location, with its trend, oldest first.
+    let (_, places) = call(&app, Method::GET, "/locations/humidity", None).await;
+    assert_eq!(places.as_array().unwrap().len(), 1, "{places}");
+    assert_eq!(places[0]["location_id"], ams.as_str());
+    assert_eq!(places[0]["humidity_pct"], 21.0);
+    assert_eq!(places[0]["temperature_c"], 22.5);
+    assert_eq!(places[0]["trend"], json!([18.0, 21.0]));
+    let (_, own) = call(
+        &app,
+        Method::GET,
+        &format!("/locations/{ams}/humidity"),
+        None,
+    )
+    .await;
+    assert_eq!(own.as_array().unwrap().len(), 2);
+    assert_eq!(own[0]["humidity_pct"], 21.0, "newest first");
+
+    // And for the spool in the slot inside it, next to the spool's own.
+    let (_, own_reading) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{sid}/humidity"),
+        Some(json!({ "humidity_pct": 30 })),
+    )
+    .await;
+    assert_eq!(own_reading["spool_id"], sid.as_str());
+    assert_eq!(own_reading["location_id"], Value::Null);
+    let (_, seen) = call(&app, Method::GET, &format!("/spools/{sid}/humidity"), None).await;
+    let pcts: Vec<f64> = seen
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["humidity_pct"].as_f64().unwrap())
+        .collect();
+    assert_eq!(pcts, [30.0, 21.0, 18.0], "{seen}");
+    assert_eq!(seen[1]["location_name"], "AMS");
+    // A reading for the slot itself is nearer than the AMS's.
+    reading(&slot, 25.0).await;
+    let (_, seen) = call(&app, Method::GET, &format!("/spools/{sid}/humidity"), None).await;
+    let from: Vec<&str> = seen
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["location_name"].as_str())
+        .collect();
+    assert_eq!(from, ["Slot 1"], "{seen}");
+
+    // Over the limit, the place is told once, with what's kept in it.
+    let (_, settings) = call(&app, Method::GET, "/settings", None).await;
+    let mut wanted = settings.clone();
+    wanted["humidity_alert_pct"] = json!(40);
+    let (status, _) = call(&app, Method::PUT, "/settings", Some(wanted)).await;
+    assert_eq!(status, StatusCode::OK);
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got), Vec::<String>::new());
+    // The shelf is humid too, but nothing is kept there.
+    reading(&shelf, 70.0).await;
+    reading(&ams, 55.0).await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(
+        care_titles(&got),
+        Vec::<String>::new(),
+        "the slot's own reading is the newer word on the spool"
+    );
+    reading(&slot, 52.0).await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got), ["Humidity is high in a location"]);
+    {
+        let got = got.lock().unwrap();
+        assert_eq!(got[0].1["items"][0]["kind"], "location");
+        assert_eq!(got[0].1["items"][0]["id"], slot.as_str());
+        assert_eq!(got[0].1["items"][0]["name"], "Slot 1");
+        assert_eq!(got[0].1["items"][0]["detail"], "52%, with 1 spool");
+        assert_eq!(
+            got[0].1["url"],
+            format!("http://rollcall.test/?location_id={slot}")
+        );
+    }
+    // Wavering just under the limit is the same message; well under clears it.
+    reading(&slot, 38.0).await;
+    st.notify.scan(me).await.unwrap();
+    reading(&slot, 41.0).await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got).len(), 1);
+    reading(&slot, 20.0).await;
+    st.notify.scan(me).await.unwrap();
+    reading(&slot, 60.0).await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got).len(), 2);
+
+    // A sensor on the AMS's topic writes one reading for the place, not
+    // one for each spool in it.
+    let before: i64 = pool
+        .scalar(q("SELECT count(*) FROM humidity_readings"))
+        .await
+        .unwrap();
+    let (status, input) = call(
+        &app,
+        Method::POST,
+        "/mqtt-inputs",
+        Some(json!({ "topic": "zigbee2mqtt/ams", "kind": "humidity", "location_id": shelf })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{input}");
+    let inputs = rollcall::repo::mqtt_inputs::all(&pool).await.unwrap();
+    let mut kept = rollcall::notify::ingest::Kept::default();
+    let (said, changed) =
+        rollcall::notify::ingest::take(&pool, &mut kept, &inputs[0], br#"{"humidity":33.3}"#).await;
+    assert_eq!(said, "33.3%");
+    assert_eq!(changed, Some(me));
+    let after: i64 = pool
+        .scalar(q("SELECT count(*) FROM humidity_readings"))
+        .await
+        .unwrap();
+    assert_eq!(after, before + 1);
+    let (_, places) = call(&app, Method::GET, "/locations/humidity", None).await;
+    let shelf_now = places
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["location_id"] == shelf.as_str())
+        .unwrap();
+    assert_eq!(shelf_now["humidity_pct"], 33.3);
+
+    // A reading is deleted like a spool's; someone else can't see or add any.
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    let id = first["id"].as_str().unwrap();
+    let (status, _) = call(&bob, Method::DELETE, &format!("/humidity/{id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &bob,
+        Method::GET,
+        &format!("/locations/{ams}/humidity"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/locations/{ams}/humidity"),
+        Some(json!({ "humidity_pct": 10 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, theirs) = call(&bob, Method::GET, "/locations/humidity", None).await;
+    assert_eq!(theirs, json!([]));
+    let (status, _) = call(&app, Method::DELETE, &format!("/humidity/{id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, own) = call(
+        &app,
+        Method::GET,
+        &format!("/locations/{ams}/humidity"),
+        None,
+    )
+    .await;
+    assert_eq!(own.as_array().unwrap().len(), 2);
+    // Deleting the location takes its readings with it.
+    let (status, _) = call(&app, Method::DELETE, &format!("/locations/{shelf}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, places) = call(&app, Method::GET, "/locations/humidity", None).await;
+    assert!(
+        places
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["location_id"] != shelf.as_str())
+    );
+}
+
+#[tokio::test]
+async fn drying_sessions() {
+    use rollcall::db::q;
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    care_channel(&app, &url, false, json!(["drying_finished"])).await;
+    // The channel has been there a while: what happened before there was
+    // anywhere to tell it isn't told.
+    pool.run(
+        q("UPDATE notification_channels SET created_at = $1")
+            .bind(rollcall::db::now() - chrono::Duration::hours(1)),
+    )
+    .await
+    .unwrap();
+
+    // An open spool, and a sealed entry of two.
+    let (_, open) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let open_id = open["id"].as_str().unwrap().to_string();
+    pool.run(
+        q("UPDATE spools SET status = 'active' WHERE id = $1")
+            .bind(open_id.parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    let mut two = new_spool("Red", "#ff0000", 0.0);
+    two.as_object_mut().unwrap().remove("remaining_weight_g");
+    two["initial_weight_g"] = json!(2000);
+    two["spool_count"] = json!(2);
+    let (_, two) = call(&app, Method::POST, "/spools", Some(two)).await;
+    let two_id = two["id"].as_str().unwrap().to_string();
+    let (_, dryer) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({ "category": "equipment", "kind": "dryer", "name": "Sunlu S4" })),
+    )
+    .await;
+    let dryer = dryer["id"].as_str().unwrap().to_string();
+
+    // What the filament says: PETG dries at 65°C for 8 hours.
+    let (status, d) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{open_id}/drying"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{d}");
+    assert_eq!(d["sessions"], json!([]));
+    assert_eq!(d["suggested"]["temperature_c"], 65);
+    assert_eq!(d["suggested"]["planned_min"], 480);
+
+    // Checked before anything changes.
+    for (bad, why) in [
+        (json!({ "spool_ids": [] }), "no spools"),
+        (
+            json!({ "spool_ids": [open_id], "temperature_c": 300 }),
+            "too hot",
+        ),
+        (
+            json!({ "spool_ids": [open_id], "planned_min": 0 }),
+            "no time",
+        ),
+    ] {
+        let (status, body) = call(&app, Method::POST, "/spools/drying", Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}: {body}");
+    }
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({ "spool_ids": [open_id], "dryer_id": uuid::Uuid::new_v4() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Both go in for four hours at 55°C.
+    let (status, sessions) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({
+            "spool_ids": [open_id, two_id, open_id], "temperature_c": 55, "planned_min": 240,
+            "dryer_id": dryer, "note": "  after the rain  "
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sessions}");
+    let sessions = sessions.as_array().unwrap().clone();
+    assert_eq!(sessions.len(), 2, "each spool once");
+    assert_eq!(sessions[0]["spool_id"], open_id.as_str());
+    assert_eq!(sessions[0]["batch_id"], sessions[1]["batch_id"]);
+    assert_eq!(sessions[0]["dryer_name"], "Sunlu S4");
+    assert_eq!(sessions[0]["temperature_c"], 55);
+    assert_eq!(sessions[0]["planned_min"], 240);
+    assert_eq!(sessions[0]["note"], "after the rain");
+    assert!(sessions[0]["ends_at"].is_string());
+    assert_eq!(sessions[0]["ended_at"], Value::Null);
+    assert!(
+        sessions[0]["spool_name"]
+            .as_str()
+            .unwrap()
+            .contains("Green")
+    );
+    // One of the sealed two was taken out to dry; the other stays sealed.
+    let dried_red = sessions[1]["spool_id"].as_str().unwrap().to_string();
+    assert_ne!(dried_red, two_id);
+    let (_, rest) = call(&app, Method::GET, &format!("/spools/{two_id}"), None).await;
+    assert_eq!(rest["status"], "sealed");
+    assert_eq!(rest["spool_count"], 1);
+    for id in [&open_id, &dried_red] {
+        let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+        assert_eq!(s["status"], "drying", "{s}");
+    }
+    let (_, running) = call(&app, Method::GET, "/spools/drying", None).await;
+    assert_eq!(running.as_array().unwrap().len(), 2);
+    // Already drying: not twice.
+    let (status, twice) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({ "spool_ids": [open_id] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{twice}");
+    let green = sessions[0]["id"].as_str().unwrap().to_string();
+    let red = sessions[1]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/spools/drying/{green}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "it's still drying");
+
+    // Taken out by hand: back in use, dried now, and kept as history.
+    let (status, ended) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/drying/{green}/end"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ended}");
+    assert_eq!(ended["ended_by"], "hand");
+    assert!(ended["ended_at"].is_string());
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{open_id}"), None).await;
+    assert_eq!(s["status"], "active");
+    assert!(s["last_dried_at"].is_string(), "{s}");
+    assert_eq!(s["needs_drying"], false);
+    // Ending it again changes nothing.
+    let (status, again) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/drying/{green}/end"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(again["ended_at"], ended["ended_at"]);
+    let (_, d) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{open_id}/drying"),
+        None,
+    )
+    .await;
+    assert_eq!(d["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(d["sessions"][0]["ended_by"], "hand");
+
+    // The other one's four hours run out: it ends by itself at the moment
+    // they were up, and that is told once.
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got), Vec::<String>::new());
+    assert!(
+        rollcall::repo::drying::finish_due(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let started = rollcall::db::now() - chrono::Duration::minutes(250);
+    pool.run(
+        q("UPDATE drying_sessions SET started_at = $1 WHERE id = $2")
+            .bind(started)
+            .bind(red.parse::<uuid::Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    let done = rollcall::repo::drying::finish_due(&pool).await.unwrap();
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0].0.ended_by.as_deref(), Some("timer"));
+    let up = started + chrono::Duration::minutes(240);
+    assert_eq!(
+        done[0].0.ended_at.unwrap().timestamp(),
+        up.timestamp(),
+        "at the moment the time was up, not when it was noticed"
+    );
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{dried_red}"), None).await;
+    assert_eq!(s["status"], "active");
+    let dried: chrono::DateTime<chrono::Utc> =
+        s["last_dried_at"].as_str().unwrap().parse().unwrap();
+    assert_eq!(dried.timestamp(), up.timestamp());
+    assert!(
+        rollcall::repo::drying::finish_due(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(care_titles(&got), ["A spool has finished drying"]);
+    {
+        let got = got.lock().unwrap();
+        assert_eq!(got[0].1["items"][0]["id"], dried_red.as_str());
+        assert_eq!(got[0].1["items"][0]["detail"], "4 h at 55°C are up");
+        assert_eq!(
+            got[0].1["url"],
+            format!("http://rollcall.test/spools/{dried_red}")
+        );
+    }
+    let (_, running) = call(&app, Method::GET, "/spools/drying", None).await;
+    assert_eq!(running, json!([]));
+
+    // Left out, the filament's own time and temperature are used. Set to
+    // another status by hand, the session is over.
+    let (status, sessions) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({ "spool_ids": [open_id] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sessions}");
+    assert_eq!(sessions[0]["temperature_c"], 65);
+    assert_eq!(sessions[0]["planned_min"], 480);
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{open_id}"), None).await;
+    let mut update = s.clone();
+    update["status"] = json!("active");
+    let (status, s) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{open_id}"),
+        Some(update),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    let (_, d) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{open_id}/drying"),
+        None,
+    )
+    .await;
+    assert_eq!(d["sessions"].as_array().unwrap().len(), 2);
+    assert_eq!(d["sessions"][0]["ended_by"], "hand", "{d}");
+    // A finished session can be taken out of the history.
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/spools/drying/{green}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, d) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{open_id}/drying"),
+        None,
+    )
+    .await;
+    assert_eq!(d["sessions"].as_array().unwrap().len(), 1);
+
+    // A used-up spool isn't dried, and someone else's isn't theirs to dry.
+    pool.run(
+        q(
+            "UPDATE spools SET status = 'empty', remaining_weight_g = 0, emptied_at = $2 \
+           WHERE id = $1",
+        )
+        .bind(open_id.parse::<uuid::Uuid>().unwrap())
+        .bind(rollcall::db::now()),
+    )
+    .await
+    .unwrap();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({ "spool_ids": [open_id] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (bob, _) = as_user_in(st.clone(), "bob").await;
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({ "spool_ids": [dried_red] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &bob,
+        Method::GET,
+        &format!("/spools/{dried_red}/drying"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/spools/drying/{red}/end"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn tuned_settings_per_nozzle_size() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#FF0000", 1000.0)),
+    )
+    .await;
+    let fid = spool["filament_id"].as_str().unwrap().to_string();
+    let (_, x1) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C" })),
+    )
+    .await;
+    let x1 = x1["id"].as_str().unwrap().to_string();
+    let tuned = format!("/filaments/{fid}/tuned");
+    let save = |body: Value| {
+        let app = app.clone();
+        let tuned = tuned.clone();
+        async move { call(&app, Method::PUT, &tuned, Some(body)).await }
+    };
+
+    // For any nozzle, as before, when no size is given.
+    let (status, any) = save(json!({ "printer_id": x1, "nozzle_temp_c": 240 })).await;
+    assert_eq!(status, StatusCode::OK, "{any}");
+    assert_eq!(any["nozzle_diameter_mm"], Value::Null);
+    // The same printer with a 0.6 nozzle is another row.
+    let (status, wide) = save(json!({
+        "printer_id": x1, "nozzle_diameter_mm": 0.6, "nozzle_temp_c": 250,
+        "max_volumetric_speed_mm3_s": 18
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{wide}");
+    assert_eq!(wide["nozzle_diameter_mm"], 0.6);
+    assert_ne!(wide["id"], any["id"]);
+    // Saved again (0.60 is the same size) it's replaced, not added.
+    let (status, again) = save(json!({
+        "printer_id": x1, "nozzle_diameter_mm": 0.60, "nozzle_temp_c": 255
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["id"], wide["id"]);
+    assert_eq!(again["nozzle_temp_c"], 255);
+    assert_eq!(again["max_volumetric_speed_mm3_s"], Value::Null);
+    // A size for any printer, too.
+    let (status, fine) = save(json!({
+        "printer_id": null, "nozzle_diameter_mm": 0.2, "print_speed_mm_s": 60
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{fine}");
+    let (status, _) = save(json!({ "printer_id": x1, "nozzle_diameter_mm": 0.25 })).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Any printer first; for a printer, any size first, then by size.
+    let (_, list) = call(&app, Method::GET, &tuned, None).await;
+    let keys: Vec<(bool, Option<f64>)> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (t["printer_id"].is_null(), t["nozzle_diameter_mm"].as_f64()))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            (true, Some(0.2)),
+            (false, None),
+            (false, Some(0.25)),
+            (false, Some(0.6))
+        ],
+        "{list}"
+    );
+    // The any-nozzle row is still found and replaced by a save without a size.
+    let (_, any2) = save(json!({ "printer_id": x1, "nozzle_temp_c": 245 })).await;
+    assert_eq!(any2["id"], any["id"]);
+    let (_, list) = call(&app, Method::GET, &tuned, None).await;
+    assert_eq!(list.as_array().unwrap().len(), 4);
+
+    for bad in [0.0, -0.4, 12.0] {
+        let (status, body) = save(json!({ "printer_id": x1, "nozzle_diameter_mm": bad })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+}
+
+/// What this task added comes back from a backup: a location's reading
+/// (which has no spool), a drying session, an item's stays on a printer
+/// and its limits, the days ahead, a skipped filament, a nozzle size.
+#[tokio::test]
+async fn care_records_are_backed_up() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let uploads = st.uploads.clone();
+    let backups = st.backups.clone();
+    let (app, _) = as_user_in(st.clone(), "alice").await;
+
+    let (_, place) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Dry box", "kind": "dry_box" })),
+    )
+    .await;
+    let place = place["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::POST,
+        &format!("/locations/{place}/humidity"),
+        Some(json!({ "humidity_pct": 19.5 })),
+    )
+    .await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let sid = spool["id"].as_str().unwrap().to_string();
+    let fid = spool["filament_id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({ "spool_ids": [sid], "planned_min": 90, "temperature_c": 50 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, x1) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X1C" })),
+    )
+    .await;
+    let x1 = x1["id"].as_str().unwrap().to_string();
+    let (_, nozzle) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "accessory", "kind": "nozzle", "name": "Brass 0.4",
+            "printer_id": x1, "installed": true
+        })),
+    )
+    .await;
+    let nozzle = nozzle["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::PUT,
+        &format!("/equipment/{nozzle}/wear"),
+        Some(json!({
+            "replace_after_hours": 300, "replace_after_g": null, "replace_after_abrasive_g": 500
+        })),
+    )
+    .await;
+    call(
+        &app,
+        Method::PUT,
+        "/reorder/settings",
+        Some(json!({ "days_ahead": 21 })),
+    )
+    .await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/reorder/skip/{fid}"),
+        Some(json!({ "skip": true })),
+    )
+    .await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/filaments/{fid}/tuned"),
+        Some(json!({ "printer_id": x1, "nozzle_diameter_mm": 0.6, "nozzle_temp_c": 250 })),
+    )
+    .await;
+
+    let made = rollcall::backup::create(&pool, &uploads, &backups)
+        .await
+        .unwrap();
+    // Everything goes, then comes back from the file.
+    call(&app, Method::DELETE, &format!("/locations/{place}"), None).await;
+    call(&app, Method::DELETE, &format!("/spools/{sid}"), None).await;
+    call(&app, Method::DELETE, &format!("/equipment/{nozzle}"), None).await;
+    rollcall::backup::restore(&pool, &uploads, &backups.join(&made.name))
+        .await
+        .unwrap();
+
+    let (_, places) = call(&app, Method::GET, "/locations/humidity", None).await;
+    assert_eq!(places[0]["location_id"], place.as_str(), "{places}");
+    assert_eq!(places[0]["humidity_pct"], 19.5);
+    let (_, d) = call(&app, Method::GET, &format!("/spools/{sid}/drying"), None).await;
+    assert_eq!(d["sessions"][0]["planned_min"], 90, "{d}");
+    assert_eq!(d["sessions"][0]["temperature_c"], 50);
+    let (_, wear) = call(&app, Method::GET, "/equipment/wear", None).await;
+    assert_eq!(wear[0]["equipment_id"], nozzle.as_str(), "{wear}");
+    assert_eq!(wear[0]["replace_after_hours"], 300.0);
+    assert_eq!(wear[0]["replace_after_abrasive_g"], 500.0);
+    assert_eq!(wear[0]["periods"].as_array().unwrap().len(), 1);
+    let (_, outlook) = call(&app, Method::GET, "/reorder/outlook", None).await;
+    assert_eq!(outlook["days_ahead"], 21);
+    let skipped: i64 = pool
+        .scalar(rollcall::db::q("SELECT count(*) FROM reorder_skips"))
+        .await
+        .unwrap();
+    assert_eq!(skipped, 1);
+    let (_, tuned) = call(&app, Method::GET, &format!("/filaments/{fid}/tuned"), None).await;
+    assert_eq!(tuned[0]["nozzle_diameter_mm"], 0.6);
+}
+
+// ---------------------------------------------------------------------------
+// Task D3: printer connections (AMS telemetry, printer faults, OctoPrint,
+// Moonraker over its WebSocket, a nozzle per tool).
+// ---------------------------------------------------------------------------
+
+/// A Bambu Lab printer that shares no print file: the AMS's count of what
+/// its spools lost over the print is offered as an estimate of the grams,
+/// which the person still confirms, and the AMS's humidity is noted for the
+/// spools in it.
+#[tokio::test]
+async fn bambu_ams_estimates_grams_and_notes_humidity() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "P3C"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(
+            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01P00C",
+                    "secret": "12345678", "enabled": false}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The red spool is in the second AMS, slot 2: unit 1, tray 1, slot 5.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/5"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let sim = sim_bambu::start("01P00C", "12345678", Default::default()).await;
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01P00C".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+            public_only: false,
+        },
+        live.clone(),
+    ));
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    // What the AMS units hold, as the printer reports it: `remain` is the
+    // percent left of `tray_weight` grams, `humidity_raw` the percent of
+    // humidity, `humidity` its level (5 is dry).
+    let ams = |remain: i64, tray_now: &str| {
+        json!({"ams": [
+            {"id": "0", "humidity": "5", "temp": "24.0", "tray": [
+                {"id": "0", "remain": 60, "tray_type": "PLA", "tray_color": "FFFFFFFF",
+                 "tray_weight": "1000"}]},
+            {"id": "1", "humidity": "2", "humidity_raw": "41", "temp": "25.5", "tray": [
+                {"id": "1", "remain": remain, "tray_type": "PETG", "tray_color": "FF0000FF",
+                 "tray_weight": "1000"}]}
+        ], "tray_now": tray_now})
+    };
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "print_error": 0, "hms": [], "ams": ams(85, "255")}}),
+    );
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Bracket", "task_id": "0",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764600000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 40, "ams": ams(84, "5")}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100, "ams": ams(82, "5")}}));
+    let prints = || {
+        let app = app.clone();
+        async move { call(&app, Method::GET, "/prints", None).await.1 }
+    };
+    let mut list = Value::Null;
+    for _ in 0..150 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        list = prints().await;
+        if list.as_array().is_some_and(|l| l.len() == 1) {
+            break;
+        }
+    }
+    let bracket = &list[0];
+    assert_eq!(bracket["name"], "Bracket", "{list}");
+    let slot = &bracket["slots"][0];
+    assert!(slot["grams"].is_null());
+    assert_eq!(slot["status"], "pending");
+    assert_eq!(slot["spool_id"], red_id.as_str());
+    assert_eq!(slot["printer_slot"], 5);
+    assert_eq!(slot["printer_slot_label"], "AMS 2 · slot 2");
+    // 3% of a 1 kg spool. Nothing was taken off the spool for it.
+    assert_eq!(slot["estimated_grams"].as_f64(), Some(30.0), "{slot}");
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(900.0));
+
+    // The count settles a moment after the print: the estimate follows.
+    send(json!({"print": {"ams": ams(81, "255")}}));
+    let mut settled = Value::Null;
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        settled = prints().await[0]["slots"][0].clone();
+        if settled["estimated_grams"].as_f64() == Some(40.0) {
+            break;
+        }
+    }
+    assert_eq!(settled["estimated_grams"].as_f64(), Some(40.0), "{settled}");
+    // The person confirms it (here, with another number): only then is the
+    // spool lighter.
+    let id = bracket["id"].as_str().unwrap();
+    let (status, done) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}/slots/1"),
+        Some(json!({"spool_id": red_id, "grams": 37.5})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["slots"][0]["status"], "logged");
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(862.5));
+
+    // The AMS the spool sits in reported its humidity in percent: noted
+    // once for the spool, however many reports came.
+    let (_, readings) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{red_id}/humidity"),
+        None,
+    )
+    .await;
+    assert_eq!(readings.as_array().unwrap().len(), 1, "{readings}");
+    assert_eq!(readings[0]["humidity_pct"].as_f64(), Some(41.0));
+    assert_eq!(readings[0]["temperature_c"].as_f64(), Some(25.5));
+    assert_eq!(readings[0]["note"], "From AMS 2");
+
+    // The printer's card: the trays by unit, the units' air, and a fault
+    // while the printer reports one.
+    send(json!({"print": {"print_error": 117473286,
+        "hms": [{"attr": 117448704, "code": 131073}]}}));
+    let mut faults = Vec::new();
+    for _ in 0..50 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        faults = live.read().await.faults.clone();
+        if faults.len() == 2 {
+            break;
+        }
+    }
+    let codes: Vec<&str> = faults.iter().map(|f| f.code.as_str()).collect();
+    assert_eq!(codes, ["0700_8006", "HMS_0700_2000_0002_0001"]);
+    {
+        let l = live.read().await;
+        let tray = l.trays.iter().find(|t| t.slot == 5).unwrap();
+        assert_eq!((tray.unit, tray.position), (Some(1), Some(1)));
+        assert_eq!(tray.remain_pct, Some(81));
+        assert_eq!(l.ams.len(), 2);
+        assert_eq!(l.ams[0].humidity_level, Some(1));
+        assert_eq!(l.ams[1].humidity_pct, Some(41));
+        assert_eq!(l.ams[1].label, "AMS 2");
+    }
+    task.abort();
+}
+
+/// What a printer itself says is wrong (HMS messages, print errors) goes
+/// out through the `printer_error` event, once for each.
+#[tokio::test]
+async fn printer_faults_are_told_once_each() {
+    use rollcall::models::{Fault, LinkState, Live};
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    st.notify.watch_printers(st.printers.clone());
+    let (app, me) = as_user_in(st.clone(), "alice").await;
+    let me: uuid::Uuid = me.parse().unwrap();
+    let (url, got) = webhook_receiver().await;
+    let (status, channel) = call(
+        &app,
+        Method::POST,
+        "/notifications/channels",
+        Some(json!({ "kind": "webhook", "name": "Hook", "url": url })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "X2D" })),
+    )
+    .await;
+    let pid = printer["id"].as_str().unwrap().to_string();
+    let printer_id: uuid::Uuid = pid.parse().unwrap();
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{pid}/connection"),
+        Some(
+            json!({ "kind": "bambu", "host": "192.0.2.1", "serial": "01X", "secret": "12345678" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let fault = |code: &str| Fault {
+        code: code.into(),
+        text: format!("The printer stopped with error {code}."),
+    };
+    let pretend = |faults: Vec<Fault>| {
+        let printers = st.printers.clone();
+        let live = Live {
+            state: LinkState::Online,
+            print_state: Some("PAUSE".into()),
+            job: Some("Benchy".into()),
+            faults,
+            ..Default::default()
+        };
+        async move { printers.pretend(printer_id, live).await }
+    };
+    let messages = |got: &Arc<std::sync::Mutex<Vec<(HeaderMap, Value)>>>| -> Vec<(String, String)> {
+        got.lock()
+            .unwrap()
+            .iter()
+            .map(|g| {
+                (
+                    g.1["event"].as_str().unwrap_or_default().to_string(),
+                    g.1["message"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect()
+    };
+    pretend(vec![]).await;
+    st.notify.scan(me).await.unwrap();
+    assert!(messages(&got).is_empty());
+
+    pretend(vec![fault("0700_8006")]).await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(
+        messages(&got),
+        [(
+            "printer_error".to_string(),
+            "X2D: The printer stopped with error 0700_8006. (on Benchy)".to_string()
+        )]
+    );
+    // A second fault is told by itself; the first isn't told again.
+    pretend(vec![fault("0700_8006"), fault("HMS_0300_0100_0001_0007")]).await;
+    st.notify.scan(me).await.unwrap();
+    st.notify.scan(me).await.unwrap();
+    let told = messages(&got);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[1].1.contains("HMS_0300_0100_0001_0007"), "{told:?}");
+    // Cleared, then back: that's a new fault.
+    pretend(vec![]).await;
+    st.notify.scan(me).await.unwrap();
+    pretend(vec![fault("0700_8006")]).await;
+    st.notify.scan(me).await.unwrap();
+    assert_eq!(messages(&got).len(), 3);
+}
+
+mod sim_octoprint {
+    use axum::{
+        Json, Router,
+        extract::State,
+        http::{HeaderMap, StatusCode},
+        response::{IntoResponse, Response},
+        routing::get,
+    };
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    pub struct Printer {
+        /// What `/api/job` answers.
+        pub job: Arc<Mutex<Value>>,
+        /// False while OctoPrint has no printer on its serial port.
+        pub connected: Arc<Mutex<bool>>,
+    }
+
+    fn denied(h: &HeaderMap) -> Option<Response> {
+        (h.get("x-api-key").and_then(|v| v.to_str().ok()) != Some("octo-key"))
+            .then(|| StatusCode::FORBIDDEN.into_response())
+    }
+
+    /// The job as OctoPrint reports it: its state, the file, how far it
+    /// got, and the filament its analysis found for each tool.
+    pub fn job(state: &str, path: Option<&str>, completion: Option<f64>, filament: Value) -> Value {
+        json!({
+            "job": {
+                "file": {"name": path.map(|p| p.rsplit('/').next().unwrap()), "path": path,
+                         "origin": path.map(|_| "local"), "size": 1468987, "date": 1378847754},
+                "estimatedPrintTime": 8811,
+                "filament": filament,
+                "user": "tester"
+            },
+            "progress": {"completion": completion, "filepos": 337942, "printTime": 276,
+                         "printTimeLeft": 912},
+            "state": state
+        })
+    }
+
+    pub async fn start(p: Printer) -> u16 {
+        let app = Router::new()
+            .route(
+                "/api/job",
+                get(|State(p): State<Printer>, h: HeaderMap| async move {
+                    denied(&h)
+                        .unwrap_or_else(|| Json(p.job.lock().unwrap().clone()).into_response())
+                }),
+            )
+            .route(
+                "/api/printer",
+                get(|State(p): State<Printer>, h: HeaderMap| async move {
+                    denied(&h).unwrap_or_else(|| {
+                        if !*p.connected.lock().unwrap() {
+                            return (StatusCode::CONFLICT, "Printer is not operational")
+                                .into_response();
+                        }
+                        let state = p.job.lock().unwrap()["state"].clone();
+                        Json(json!({"state": {"text": state, "flags": {"operational": true}}}))
+                            .into_response()
+                    })
+                }),
+            )
+            .route(
+                "/api/printerprofiles",
+                get(|h: HeaderMap| async move {
+                    denied(&h).unwrap_or_else(|| {
+                        Json(json!({"profiles": {
+                            "_default": {"id": "_default", "name": "Default", "current": false,
+                                         "default": true, "extruder": {"count": 1}},
+                            "idex": {"id": "idex", "name": "IDEX", "current": true,
+                                     "default": false, "extruder": {"count": 2}}}}))
+                        .into_response()
+                    })
+                }),
+            )
+            .with_state(p);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        port
+    }
+}
+
+/// A printer followed through OctoPrint: its prints are logged with grams
+/// worked out from OctoPrint's analysis and the filament on the tool, and
+/// wait for their grams where that can't be done.
+#[tokio::test]
+async fn prints_from_octoprint() {
+    use rollcall::connect::{http, octoprint};
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    // A filament whose density Rollcall knows.
+    let mut red = new_spool("Red", "#ff0000", 900.0);
+    red["filament"]["density_g_cm3"] = json!(1.25);
+    let (status, red) = call(&app, Method::POST, "/spools", Some(red)).await;
+    assert_eq!(status, StatusCode::CREATED, "{red}");
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "Ender"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let connection = format!("/printers/{printer_id}/connection");
+    // OctoPrint needs its API key.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &connection,
+        Some(json!({"kind": "octoprint", "host": "127.0.0.1", "enabled": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("API key"),
+        "{body}"
+    );
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &connection,
+        Some(
+            json!({"kind": "octoprint", "host": "127.0.0.1", "secret": "octo-key",
+                    "enabled": false}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["kind"], "octoprint");
+    assert_eq!(body["has_secret"], true);
+    assert!(body.get("secret").is_none());
+    // The red spool is on the first tool.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/0"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let sim = sim_octoprint::Printer::default();
+    *sim.connected.lock().unwrap() = true;
+    let set = |job: Value| *sim.job.lock().unwrap() = job;
+    set(sim_octoprint::job("Operational", None, None, Value::Null));
+    let port = sim_octoprint::start(sim.clone()).await;
+    let target = |key: &str| octoprint::Target {
+        base: http::base_url(&format!("127.0.0.1:{port}"), None),
+        api_key: key.into(),
+        every: std::time::Duration::from_millis(40),
+        public_only: false,
+    };
+    // A wrong key is turned away, and an owner who may not reach the local
+    // network doesn't get through by name.
+    let wrong = octoprint::Client::new(target("nope")).job().await;
+    assert!(matches!(wrong, Err(http::Error::Denied)), "{wrong:?}");
+    let refused = octoprint::Client::new(octoprint::Target {
+        base: http::base_url(&format!("localhost:{port}"), None),
+        public_only: true,
+        ..target("octo-key")
+    })
+    .job()
+    .await;
+    assert!(
+        matches!(
+            refused,
+            Err(http::Error::Unreachable(_) | http::Error::Other(_))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        octoprint::Client::new(target("octo-key"))
+            .tools()
+            .await
+            .unwrap(),
+        2
+    );
+
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_octoprint(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        target("octo-key"),
+        live.clone(),
+    ));
+    let prints = || {
+        let app = app.clone();
+        async move { call(&app, Method::GET, "/prints", None).await.1 }
+    };
+    let settled = |list: Value| {
+        let app = app.clone();
+        async move { newest_print_has_settled(&app, &list).await }
+    };
+    let wait_for = |n: usize| async move {
+        let mut list = Value::Null;
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            list = prints().await;
+            if list.as_array().is_some_and(|l| l.len() == n) && settled(list.clone()).await {
+                list = prints().await;
+                break;
+            }
+        }
+        assert_eq!(list.as_array().map(Vec::len), Some(n), "{list}");
+        list
+    };
+    for _ in 0..100 {
+        if live.read().await.state == rollcall::models::LinkState::Online {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    {
+        let l = live.read().await;
+        assert_eq!(l.state, rollcall::models::LinkState::Online);
+        assert_eq!(l.print_state.as_deref(), Some("Operational"));
+        let labels: Vec<&str> = l.trays.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(labels, ["Tool T0", "Tool T1"]);
+    }
+
+    // A print on the first tool: 8 cm³ of a filament of 1.25 g/cm³.
+    let one_tool = json!({"tool0": {"length": 3326.0, "volume": 8.0}});
+    set(sim_octoprint::job(
+        "Printing",
+        Some("parts/Gear.gcode"),
+        Some(35.2),
+        one_tool.clone(),
+    ));
+    for _ in 0..100 {
+        if live.read().await.progress == Some(35) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    {
+        let l = live.read().await;
+        assert_eq!(l.progress, Some(35));
+        assert_eq!(l.job.as_deref(), Some("Gear"));
+    }
+    set(sim_octoprint::job(
+        "Operational",
+        Some("parts/Gear.gcode"),
+        Some(100.0),
+        one_tool,
+    ));
+    let list = wait_for(1).await;
+    assert_eq!(list[0]["name"], "Gear");
+    assert_eq!(list[0]["outcome"], "success");
+    assert_eq!(list[0]["printer_id"], printer_id.as_str());
+    assert_eq!(list[0]["slots"][0]["grams"].as_f64(), Some(10.0));
+    assert_eq!(list[0]["slots"][0]["status"], "logged");
+    assert_eq!(list[0]["slots"][0]["spool_id"], red_id.as_str());
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(890.0));
+    // Still done a few looks later: it's logged once.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(prints().await.as_array().unwrap().len(), 1);
+
+    // Only a length, cancelled at 40%: 2 m of 1.75 mm filament is 4.81 cm³,
+    // 6.01 g, of which 40% were used.
+    let length = json!({"tool0": {"length": 2000.0}});
+    set(sim_octoprint::job(
+        "Printing",
+        Some("Clip.gcode"),
+        Some(40.0),
+        length.clone(),
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    set(sim_octoprint::job(
+        "Cancelling",
+        Some("Clip.gcode"),
+        Some(40.0),
+        length.clone(),
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    set(sim_octoprint::job(
+        "Operational",
+        Some("Clip.gcode"),
+        Some(40.0),
+        length,
+    ));
+    let list = wait_for(2).await;
+    assert_eq!(list[0]["name"], "Clip (stopped at 40%)");
+    assert_eq!(list[0]["outcome"], "failed");
+    assert_eq!(list[0]["slots"][0]["grams"].as_f64(), Some(2.4), "{list}");
+
+    // A second tool with no spool on it: its density isn't known, so the
+    // print waits for its grams, with the first tool's worked out as a
+    // suggestion and nothing taken off the spool.
+    let (_, before) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    let two_tools = json!({"tool0": {"length": 3326.0, "volume": 8.0},
+                           "tool1": {"length": 1000.0, "volume": 2.4}});
+    set(sim_octoprint::job(
+        "Printing",
+        Some("Duo.gcode"),
+        Some(10.0),
+        two_tools.clone(),
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    set(sim_octoprint::job(
+        "Operational",
+        Some("Duo.gcode"),
+        Some(100.0),
+        two_tools,
+    ));
+    let list = wait_for(3).await;
+    let duo = &list[0];
+    assert_eq!(duo["name"], "Duo", "{list}");
+    assert_eq!(duo["slots"].as_array().unwrap().len(), 2);
+    assert!(duo["slots"][0]["grams"].is_null());
+    assert_eq!(duo["slots"][0]["estimated_grams"].as_f64(), Some(10.0));
+    assert_eq!(duo["slots"][0]["printer_slot_label"], "Tool T0");
+    assert_eq!(duo["slots"][0]["spool_id"], red_id.as_str());
+    assert!(duo["slots"][1]["estimated_grams"].is_null());
+    assert_eq!(duo["slots"][1]["printer_slot"], 1);
+    assert!(duo["slots"][1]["spool_id"].is_null());
+    let (_, after) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(before["remaining_weight_g"], after["remaining_weight_g"]);
+
+    // A file OctoPrint hasn't analysed waits for its grams too.
+    set(sim_octoprint::job(
+        "Printing",
+        Some("Raw.gcode"),
+        Some(50.0),
+        Value::Null,
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    set(sim_octoprint::job(
+        "Operational",
+        Some("Raw.gcode"),
+        Some(100.0),
+        Value::Null,
+    ));
+    let list = wait_for(4).await;
+    assert_eq!(list[0]["name"], "Raw");
+    assert!(list[0]["slots"][0]["grams"].is_null());
+    assert_eq!(list[0]["slots"][0]["spool_id"], red_id.as_str());
+
+    // OctoPrint running with no printer attached is still a connection.
+    *sim.connected.lock().unwrap() = false;
+    set(sim_octoprint::job("Offline", None, None, Value::Null));
+    for _ in 0..100 {
+        if live.read().await.print_state.as_deref() == Some("Offline") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    {
+        let l = live.read().await;
+        assert_eq!(l.print_state.as_deref(), Some("Offline"));
+        assert_eq!(l.state, rollcall::models::LinkState::Online);
+    }
+    task.abort();
+
+    // With the wrong key the card says what to do about it.
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_octoprint(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        target("nope"),
+        live.clone(),
+    ));
+    for _ in 0..100 {
+        if live.read().await.state == rollcall::models::LinkState::Offline {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let message = live.read().await.message.clone().unwrap_or_default();
+    assert!(message.contains("Application Keys"), "{message}");
+    task.abort();
+}
+
+/// A Moonraker with a WebSocket, written by hand: the HTTP API Rollcall
+/// reads the history from, and `/websocket` with the JSON-RPC calls it
+/// makes there.
+mod sim_moonraker_ws {
+    use serde_json::{Value, json};
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{TcpListener, TcpStream},
+        sync::broadcast,
+    };
+
+    #[derive(Clone)]
+    pub struct Printer {
+        /// Newest first, as Moonraker sends them.
+        pub jobs: Arc<Mutex<Vec<Value>>>,
+        /// The requests made on the socket, by method.
+        pub calls: Arc<Mutex<Vec<(String, Value)>>>,
+        /// How often the state was asked for over HTTP.
+        pub status_queries: Arc<AtomicU32>,
+        pub sockets: Arc<AtomicU32>,
+        /// Whether the socket opens at all.
+        pub socket_works: Arc<Mutex<bool>>,
+        /// What the simulator sends on every open socket.
+        pub notify: broadcast::Sender<Value>,
+    }
+
+    impl Default for Printer {
+        fn default() -> Self {
+            Self {
+                jobs: Default::default(),
+                calls: Default::default(),
+                status_queries: Default::default(),
+                sockets: Default::default(),
+                socket_works: Arc::new(Mutex::new(true)),
+                notify: broadcast::channel(64).0,
+            }
+        }
+    }
+
+    impl Printer {
+        pub fn methods(&self) -> Vec<String> {
+            self.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|c| c.0.clone())
+                .collect()
+        }
+    }
+
+    fn text_frame(text: &str) -> Vec<u8> {
+        let mut out = vec![0x81];
+        match text.len() {
+            n if n < 126 => out.push(n as u8),
+            n => {
+                out.push(126);
+                out.extend_from_slice(&(n as u16).to_be_bytes());
+            }
+        }
+        out.extend_from_slice(text.as_bytes());
+        out
+    }
+
+    /// One frame from the client: its opcode and unmasked payload.
+    async fn read_frame(s: &mut tokio::net::tcp::OwnedReadHalf) -> Option<(u8, Vec<u8>)> {
+        let mut h = [0u8; 2];
+        s.read_exact(&mut h).await.ok()?;
+        let len = match h[1] & 0x7F {
+            126 => {
+                let mut n = [0u8; 2];
+                s.read_exact(&mut n).await.ok()?;
+                u16::from_be_bytes(n) as usize
+            }
+            n => n as usize,
+        };
+        let mut mask = [0u8; 4];
+        s.read_exact(&mut mask).await.ok()?;
+        let mut payload = vec![0u8; len];
+        s.read_exact(&mut payload).await.ok()?;
+        for (i, b) in payload.iter_mut().enumerate() {
+            *b ^= mask[i % 4];
+        }
+        Some((h[0] & 0x0F, payload))
+    }
+
+    async fn socket(p: Printer, stream: TcpStream) {
+        p.sockets.fetch_add(1, Ordering::SeqCst);
+        let (mut reader, mut writer) = stream.into_split();
+        let (out, mut outgoing) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let mut notify = p.notify.subscribe();
+        let pushes = out.clone();
+        tokio::spawn(async move {
+            while let Ok(v) = notify.recv().await {
+                if pushes.send(text_frame(&v.to_string())).is_err() {
+                    break;
+                }
+            }
+        });
+        tokio::spawn(async move {
+            while let Some(frame) = outgoing.recv().await {
+                if writer.write_all(&frame).await.is_err() {
+                    break;
+                }
+            }
+        });
+        while let Some((opcode, payload)) = read_frame(&mut reader).await {
+            match opcode {
+                0x9 => {
+                    let mut pong = vec![0x8A, payload.len() as u8];
+                    pong.extend_from_slice(&payload);
+                    let _ = out.send(pong);
+                }
+                0x1 => {
+                    let v: Value = serde_json::from_slice(&payload).unwrap();
+                    let method = v["method"].as_str().unwrap().to_string();
+                    p.calls
+                        .lock()
+                        .unwrap()
+                        .push((method.clone(), v["params"].clone()));
+                    let result = match method.as_str() {
+                        "server.connection.identify" => json!({"connection_id": 1730367696}),
+                        "connection.register_remote_method" => json!("ok"),
+                        "printer.objects.subscribe" => json!({"eventtime": 1.0, "status": {
+                            "print_stats": {"state": "standby", "filename": ""},
+                            "virtual_sdcard": {"progress": 0.0}}}),
+                        _ => Value::Null,
+                    };
+                    let answer = json!({"jsonrpc": "2.0", "result": result, "id": v["id"]});
+                    let _ = out.send(text_frame(&answer.to_string()));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    async fn serve(p: Printer, mut stream: TcpStream) {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut b = [0u8; 1];
+            if stream.read_exact(&mut b).await.is_err() || head.len() > 16_384 {
+                return;
+            }
+            head.push(b[0]);
+        }
+        let head = String::from_utf8_lossy(&head).into_owned();
+        let target = head.split(' ').nth(1).unwrap_or_default().to_string();
+        let header = |name: &str| {
+            head.lines().find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                k.eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+            })
+        };
+        let keyed = header("x-api-key").as_deref() == Some("secret-key");
+        let path = target.split('?').next().unwrap_or_default();
+        if path == "/websocket" {
+            // The key can't go on a WebSocket request: a oneshot token does.
+            if !*p.socket_works.lock().unwrap() || !target.ends_with("?token=one-shot-token") {
+                let _ = stream
+                    .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await;
+                return;
+            }
+            let accept = rollcall::connect::ws::accept_for(&header("sec-websocket-key").unwrap());
+            let answer = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+                 Sec-WebSocket-Accept: {accept}\r\n\r\n"
+            );
+            stream.write_all(answer.as_bytes()).await.unwrap();
+            return socket(p, stream).await;
+        }
+        let body = if !keyed {
+            None
+        } else {
+            match path {
+                "/printer/objects/list" => {
+                    Some(json!({"result": {"objects": ["extruder", "print_stats"]}}))
+                }
+                "/printer/objects/query" => {
+                    p.status_queries.fetch_add(1, Ordering::SeqCst);
+                    Some(json!({"result": {"status": {
+                        "print_stats": {"state": "standby", "filename": ""},
+                        "virtual_sdcard": {"progress": 0.0}}}}))
+                }
+                "/server/history/list" => {
+                    let jobs = p.jobs.lock().unwrap().clone();
+                    Some(json!({"result": {"count": jobs.len(), "jobs": jobs}}))
+                }
+                "/access/oneshot_token" => Some(json!({"result": "one-shot-token"})),
+                _ => Some(Value::Null),
+            }
+        };
+        let answer = match body {
+            None => "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_string(),
+            Some(Value::Null) => {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_string()
+            }
+            Some(v) => {
+                let body = v.to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            }
+        };
+        let _ = stream.write_all(answer.as_bytes()).await;
+        let _ = stream.shutdown().await;
+    }
+
+    pub async fn start(p: Printer) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(serve(p.clone(), stream));
+            }
+        });
+        port
+    }
+}
+
+/// A Klipper printer followed over Moonraker's WebSocket: the state comes
+/// as it changes, the history is read when Moonraker says it changed, and
+/// a Klipper macro can say which spool is on a tool. When the socket can't
+/// be opened, Rollcall asks over HTTP as before.
+#[tokio::test]
+async fn klipper_over_the_websocket() {
+    use rollcall::connect::moonraker;
+    use std::sync::atomic::Ordering;
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut red = new_spool("Red", "#ff0000", 900.0);
+    red["label_code"] = json!("A-12");
+    let (_, red) = call(&app, Method::POST, "/spools", Some(red)).await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "Voron"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let connection = format!("/printers/{printer_id}/connection");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &connection,
+        Some(
+            json!({"kind": "moonraker", "host": "127.0.0.1", "secret": "secret-key",
+                    "enabled": false}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let sim = sim_moonraker_ws::Printer::default();
+    let port = sim_moonraker_ws::start(sim.clone()).await;
+    let target = moonraker::Target {
+        base: moonraker::base_url(&format!("127.0.0.1:{port}")),
+        api_key: Some("secret-key".into()),
+        every: std::time::Duration::from_millis(50),
+        public_only: false,
+    };
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_moonraker(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        target.clone(),
+        live.clone(),
+    ));
+    let subscribed = |sim: &sim_moonraker_ws::Printer| {
+        sim.methods()
+            .iter()
+            .any(|m| m == "printer.objects.subscribe")
+    };
+    for _ in 0..100 {
+        if subscribed(&sim) && live.read().await.state == rollcall::models::LinkState::Online {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(live.read().await.state, rollcall::models::LinkState::Online);
+    // It said who it is, as an agent, and registered the method macros call.
+    {
+        let calls = sim.calls.lock().unwrap();
+        assert_eq!(calls[0].0, "server.connection.identify");
+        assert_eq!(calls[0].1["client_name"], "Rollcall");
+        assert_eq!(calls[0].1["type"], "agent");
+        assert_eq!(calls[1].0, "connection.register_remote_method");
+        assert_eq!(calls[1].1["method_name"], "rollcall_set_spool");
+        assert_eq!(calls[2].1["objects"]["print_stats"], Value::Null);
+    }
+    let notify = |method: &str, params: Value| {
+        sim.notify
+            .send(json!({"jsonrpc": "2.0", "method": method, "params": params}))
+            .unwrap();
+    };
+
+    // A Klipper macro says the red spool is on the tool, by its label code.
+    let code = red["label_code"]
+        .as_str()
+        .expect("a label code")
+        .to_string();
+    notify("rollcall_set_spool", json!({"tool": 0, "spool": code}));
+    let slots = || {
+        let app = app.clone();
+        async move {
+            call(&app, Method::GET, "/printer-connections", None)
+                .await
+                .1[0]["slots"]
+                .clone()
+        }
+    };
+    let mut loaded = Value::Null;
+    for _ in 0..100 {
+        loaded = slots().await;
+        if loaded.as_array().is_some_and(|s| !s.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(loaded, json!([{"slot": 0, "spool_id": red_id}]));
+    // One it doesn't know changes nothing, and the card says so.
+    notify("rollcall_set_spool", json!({"tool": 0, "spool": "NO-SUCH"}));
+    for _ in 0..100 {
+        if live.read().await.message.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let message = live.read().await.message.clone().unwrap_or_default();
+    assert!(message.contains("NO-SUCH"), "{message}");
+    assert_eq!(slots().await, json!([{"slot": 0, "spool_id": red_id}]));
+
+    // A print starts: the state and the progress come over the socket.
+    sim.jobs.lock().unwrap().insert(
+        0,
+        json!({"job_id": "000002", "filename": "Gear.gcode", "exists": true,
+               "status": "in_progress", "filament_used": 0.0,
+               "metadata": {"filament_weights": [12.5], "filament_total": 4000.0}}),
+    );
+    notify(
+        "notify_history_changed",
+        json!([{"action": "added", "job": {"job_id": "000002"}}]),
+    );
+    notify(
+        "notify_status_update",
+        json!([{"print_stats": {"state": "printing", "filename": "Gear.gcode"}}, 100.5]),
+    );
+    notify(
+        "notify_status_update",
+        json!([{"virtual_sdcard": {"progress": 0.42}}, 101.5]),
+    );
+    for _ in 0..100 {
+        if live.read().await.progress == Some(42) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    {
+        let l = live.read().await;
+        assert_eq!(l.progress, Some(42));
+        assert_eq!(l.print_state.as_deref(), Some("printing"));
+        assert_eq!(l.job.as_deref(), Some("Gear.gcode"));
+    }
+    // It ends: Moonraker says the history changed, and the print is logged.
+    sim.jobs.lock().unwrap()[0]["status"] = json!("completed");
+    notify(
+        "notify_status_update",
+        json!([{"print_stats": {"state": "complete"}}, 200.0]),
+    );
+    notify(
+        "notify_history_changed",
+        json!([{"action": "finished", "job": {"job_id": "000002"}}]),
+    );
+    let mut list = Value::Null;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        list = call(&app, Method::GET, "/prints", None).await.1;
+        if list.as_array().is_some_and(|l| l.len() == 1)
+            && newest_print_has_settled(&app, &list).await
+        {
+            list = call(&app, Method::GET, "/prints", None).await.1;
+            break;
+        }
+    }
+    assert_eq!(list[0]["name"], "Gear", "{list}");
+    assert_eq!(list[0]["slots"][0]["grams"].as_f64(), Some(12.5));
+    assert_eq!(list[0]["slots"][0]["status"], "logged");
+    assert_eq!(list[0]["slots"][0]["spool_id"], red_id.as_str());
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{red_id}"), None).await;
+    assert_eq!(spool["remaining_weight_g"].as_f64(), Some(887.5));
+    assert_eq!(live.read().await.progress, None);
+    // All that without asking for the state over HTTP once.
+    assert_eq!(sim.status_queries.load(Ordering::SeqCst), 0);
+    assert_eq!(sim.sockets.load(Ordering::SeqCst), 1);
+
+    // Klipper restarts: what was subscribed to is asked for again.
+    let before = sim.methods().len();
+    notify("notify_klippy_shutdown", Value::Null);
+    for _ in 0..100 {
+        if live.read().await.print_state.as_deref() == Some("shutdown") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(live.read().await.print_state.as_deref(), Some("shutdown"));
+    notify("notify_klippy_ready", Value::Null);
+    for _ in 0..100 {
+        if sim.methods().len() > before {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(sim.methods().last().unwrap(), "printer.objects.subscribe");
+    task.abort();
+
+    // A Moonraker whose socket can't be opened (a proxy that doesn't pass
+    // it on) is followed by asking over HTTP, as before.
+    let sim = sim_moonraker_ws::Printer::default();
+    *sim.socket_works.lock().unwrap() = false;
+    sim.jobs.lock().unwrap().push(
+        json!({"job_id": "000002", "filename": "Gear.gcode", "exists": true,
+               "status": "completed", "filament_used": 4000.0,
+               "metadata": {"filament_weights": [12.5], "filament_total": 4000.0}}),
+    );
+    let port = sim_moonraker_ws::start(sim.clone()).await;
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_moonraker(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        moonraker::Target {
+            base: moonraker::base_url(&format!("127.0.0.1:{port}")),
+            ..target
+        },
+        live.clone(),
+    ));
+    sim.jobs.lock().unwrap().insert(
+        0,
+        json!({"job_id": "000003", "filename": "Knob.gcode", "exists": true,
+               "status": "completed", "filament_used": 900.0,
+               "metadata": {"filament_weights": [3.0], "filament_total": 900.0}}),
+    );
+    let mut list = Value::Null;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        list = call(&app, Method::GET, "/prints", None).await.1;
+        if list.as_array().is_some_and(|l| l.len() == 2) {
+            break;
+        }
+    }
+    assert_eq!(list[0]["name"], "Knob", "{list}");
+    assert_eq!(live.read().await.state, rollcall::models::LinkState::Online);
+    // It keeps asking, every poll.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(sim.status_queries.load(Ordering::SeqCst) > 1);
+    assert_eq!(sim.sockets.load(Ordering::SeqCst), 0);
+    task.abort();
+}
+
+/// A printer with more than one tool has a nozzle for each: the first is
+/// the printer's own, the others are listed beside it.
+#[tokio::test]
+async fn a_nozzle_for_each_tool() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (status, idex) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "IDEX", "nozzle_diameter_mm": 0.4,
+                    "extra_nozzles": [{"tool": 1, "diameter_mm": 0.6}]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{idex}");
+    assert_eq!(idex["nozzle_diameter_mm"].as_f64(), Some(0.4));
+    assert_eq!(idex["extra_nozzles"][0]["tool"], 1);
+    assert_eq!(idex["extra_nozzles"][0]["diameter_mm"].as_f64(), Some(0.6));
+    let id = idex["id"].as_str().unwrap();
+    // A printer saved the way it always was has none.
+    let (_, plain) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "Plain"})),
+    )
+    .await;
+    assert_eq!(plain["extra_nozzles"], json!([]));
+
+    // Left out, they stay; a list replaces them.
+    let (status, same) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({"name": "IDEX", "nozzle_diameter_mm": 0.6})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{same}");
+    assert_eq!(same["extra_nozzles"].as_array().unwrap().len(), 1);
+    let (_, changer) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({"name": "IDEX", "extra_nozzles": [
+            {"tool": 3, "diameter_mm": 0.8}, {"tool": 1, "diameter_mm": 0.25}]})),
+    )
+    .await;
+    let tools: Vec<(i64, f64)> = changer["extra_nozzles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n["tool"].as_i64().unwrap(),
+                n["diameter_mm"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(tools, [(1, 0.25), (3, 0.8)]);
+    let (_, list) = call(&app, Method::GET, "/printers", None).await;
+    let listed = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == id)
+        .unwrap();
+    assert_eq!(listed["extra_nozzles"].as_array().unwrap().len(), 2);
+
+    // Tool 0 is the printer's own nozzle, a tool has one nozzle, and a
+    // nozzle has a size.
+    for bad in [
+        json!([{"tool": 0, "diameter_mm": 0.4}]),
+        json!([{"tool": 1, "diameter_mm": 0.4}, {"tool": 1, "diameter_mm": 0.6}]),
+        json!([{"tool": 1, "diameter_mm": 0}]),
+    ] {
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            &format!("/printers/{id}"),
+            Some(json!({"name": "IDEX", "extra_nozzles": bad})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (_, emptied) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({"name": "IDEX", "extra_nozzles": []})),
+    )
+    .await;
+    assert_eq!(emptied["extra_nozzles"], json!([]));
+}
+
+/// A printer's print is added first, takes its filament a moment later,
+/// and is written to the activity log last. True once the newest print is
+/// in that log, so a test doesn't read it in between.
+async fn newest_print_has_settled(app: &Router, list: &Value) -> bool {
+    let Some(id) = list[0]["id"].as_str() else {
+        return false;
+    };
+    let (_, log) = call(app, Method::GET, "/activity?limit=200", None).await;
+    log.as_array()
+        .is_some_and(|entries| entries.iter().any(|e| e["print_id"] == id))
 }

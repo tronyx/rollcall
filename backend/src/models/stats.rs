@@ -23,7 +23,11 @@ pub struct InventoryStats {
     pub shared_remaining_kg: Decimal,
 }
 
-/// `GET /api/stats/usage`: what your prints took from your spools.
+/// `GET /api/stats/usage`: what your prints took from your spools, and what
+/// left them some other way (`other_grams`: weigh-ins, quick deducts, "set
+/// remaining", a scale). The two are kept apart, so nothing counts twice.
+/// Every amount is as it was when the filament was taken: a spool deleted,
+/// or a price changed, since then changes nothing here.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct UsageStats {
     pub totals: UsageTotals,
@@ -45,6 +49,11 @@ pub struct UsageTotals {
     pub failed_grams: Decimal,
     pub costs: BTreeMap<String, Decimal>,
     pub failed_costs: BTreeMap<String, Decimal>,
+    /// Grams that left spools other than by a logged print. For each spool
+    /// and month it is what its weigh-ins, quick deducts and corrections
+    /// took, less what they put back, and never less than nothing.
+    pub other_grams: Decimal,
+    pub other_costs: BTreeMap<String, Decimal>,
     /// Prints with a slot that still needs a spool picked: their grams
     /// aren't counted until one is.
     pub pending_prints: i64,
@@ -64,6 +73,9 @@ pub struct UsageMonth {
     pub grams: Decimal,
     pub failed_grams: Decimal,
     pub costs: BTreeMap<String, Decimal>,
+    /// Used other than by a logged print: see `UsageTotals::other_grams`.
+    pub other_grams: Decimal,
+    pub other_costs: BTreeMap<String, Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -71,8 +83,12 @@ pub struct UsageGroup {
     pub id: Option<Uuid>,
     pub name: String,
     pub prints: i64,
+    /// Grams its prints took.
     pub grams: Decimal,
     pub costs: BTreeMap<String, Decimal>,
+    /// Used other than by a logged print; always 0 for printers and projects.
+    pub other_grams: Decimal,
+    pub other_costs: BTreeMap<String, Decimal>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
