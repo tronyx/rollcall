@@ -398,6 +398,7 @@ Rollcall can take the filament each print uses off the right spool by itself, in
 You often slice a model several times while you change colors, supports or settings, so a slice from the script takes no filament yet. It waits on the Prints page as **sliced, not printed yet**:
 
 - **When a connected printer reports the print**, by the same name (a printer's "Dragon_plate_1" is the slice "Dragon"), the waiting slice is printed: its grams come off the spools, from the tray the printer fed from when it used one filament, otherwise by slicer preset. This also gives a Bambu Lab printer that doesn't share its file the grams it can't read.
+- **Sent straight to a printer from Bambu Studio**, a slice gets a temporary name such as `.46884.0` instead of the model's, so it can't be matched by name. The next print a connected printer reports is taken as it, and it gets the printer's name for the job. With more than one printer, Rollcall goes by the printer preset of the slice: a slice for "Bambu Lab P3C 0.4 nozzle" is left for the printer whose name or model says P3C. Two slicer windows sending to two printers at once then keep their prints apart.
 - **Printed it** on the Prints page does the same by hand, for a printer that isn't connected.
 - **Slicing the same model again** replaces the slice that's waiting, so only the version you print counts. A model's name is compared without case.
 - **Remove** drops a slice you won't print, and a slice that isn't printed within 7 days goes by itself.

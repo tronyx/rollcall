@@ -50,18 +50,25 @@ pub async fn create(
         // An earlier slice of the same model, never printed, is replaced.
         // Slices under the slicer's temporary file names are all taken as
         // the same model: the newest is the one about to print.
-        let waiting: Vec<(Uuid, String)> = pool
+        // Two slicer windows sending to two printers both use temporary
+        // names, so for those only a slice for the same printer preset is
+        // replaced.
+        let waiting: Vec<(Uuid, String, Option<String>)> = pool
             .all(
-                q("SELECT id, name FROM prints WHERE owner_id = $1 AND awaiting_print AND id <> $2")
-                    .bind(me)
-                    .bind(created.0.id),
+                q("SELECT id, name, printer_preset FROM prints \
+                   WHERE owner_id = $1 AND awaiting_print AND id <> $2")
+                .bind(me)
+                .bind(created.0.id),
             )
             .await?;
         let older: Vec<Uuid> = waiting
             .into_iter()
-            .filter_map(|(id, n)| {
-                (n.to_lowercase() == name.to_lowercase() || (temp_name(&n) && temp_name(name)))
-                    .then_some(id)
+            .filter_map(|(id, n, preset)| {
+                (n.to_lowercase() == name.to_lowercase()
+                    || (temp_name(&n)
+                        && temp_name(name)
+                        && preset.as_deref().map(plain) == sliced.printer.as_deref().map(plain)))
+                .then_some(id)
             })
             .collect();
         if !older.is_empty() {
@@ -120,28 +127,97 @@ pub fn temp_name(name: &str) -> bool {
 /// print a printer reports.
 const TEMP_HOURS: i64 = 24;
 
+/// The words of a slicer's printer preset that name a printer model, as
+/// in [`plain`]: those with both letters and digits, such as `p3c` in
+/// "Bambu Lab P3C 0.4 nozzle" or `mk4s` in "Original Prusa MK4S".
+fn model_words(preset: &str) -> Vec<String> {
+    preset
+        .split(|c: char| c.is_whitespace() || c == '_')
+        .map(plain)
+        .filter(|w| w.chars().any(|c| c.is_ascii_digit()) && w.chars().any(char::is_alphabetic))
+        .collect()
+}
+
+/// How well a slice's printer preset fits a printer, by the model it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fit {
+    /// It names another printer's model: never this printer's print.
+    No,
+    /// Nothing to tell by.
+    Maybe,
+    /// It names this printer's model (or a word of its name).
+    Yes,
+}
+
+/// `printer` is the reporting printer's model and name; `others` those of
+/// your other printers.
+fn fit(preset: Option<&str>, printer: &[String], others: &[String]) -> Fit {
+    let words = model_words(preset.unwrap_or(""));
+    let names = |of: &[String], w: &str| of.iter().any(|t| plain(t).contains(w));
+    if words.is_empty() {
+        Fit::Maybe
+    } else if words.iter().any(|w| names(printer, w)) {
+        Fit::Yes
+    } else if words.iter().any(|w| names(others, w)) {
+        Fit::No
+    } else {
+        Fit::Maybe
+    }
+}
+
 /// Your newest slice waiting to be printed whose name matches a printer's
 /// job, if any. Failing that, your newest slice of the last day under a
 /// temporary file name, which can't be matched by name: it takes the job's
-/// name.
-pub(super) async fn waiting_slice(pool: &Db, me: Uuid, job_name: &str) -> AppResult<Option<Uuid>> {
+/// name. A temp-named slice whose printer preset names another of your
+/// printers is left for that one, and one naming this printer goes first,
+/// so two slicer windows sending to two printers don't swap prints.
+pub(super) async fn waiting_slice(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job_name: &str,
+) -> AppResult<Option<Uuid>> {
     drop_old_slices(pool, me).await?;
-    let waiting: Vec<(Uuid, String, chrono::DateTime<chrono::Utc>)> = pool
+    let waiting: Vec<(Uuid, String, Option<String>, chrono::DateTime<chrono::Utc>)> = pool
         .all(
-            q(
-                "SELECT id, name, created_at FROM prints WHERE owner_id = $1 AND awaiting_print \
-               ORDER BY created_at DESC",
-            )
+            q("SELECT id, name, printer_preset, created_at FROM prints \
+                 WHERE owner_id = $1 AND awaiting_print ORDER BY created_at DESC")
             .bind(me),
         )
         .await?;
-    if let Some((id, _, _)) = waiting.iter().find(|(_, n, _)| same_job(job_name, n)) {
+    if let Some((id, ..)) = waiting.iter().find(|(_, n, ..)| same_job(job_name, n)) {
         return Ok(Some(*id));
     }
     let since = now() - chrono::Duration::hours(TEMP_HOURS);
-    let Some((id, _, _)) = waiting
+    let temps: Vec<_> = waiting
         .iter()
-        .find(|(_, n, at)| temp_name(n) && *at >= since)
+        .filter(|(_, n, _, at)| temp_name(n) && *at >= since)
+        .collect();
+    if temps.is_empty() {
+        return Ok(None);
+    }
+    let printers: Vec<(Uuid, String, Option<String>)> = pool
+        .all(q("SELECT id, name, model FROM printers WHERE owner_id = $1").bind(me))
+        .await?;
+    let (mut this, mut others) = (Vec::new(), Vec::new());
+    for (id, name, model) in printers {
+        let to = if id == printer_id {
+            &mut this
+        } else {
+            &mut others
+        };
+        to.push(name);
+        to.extend(model);
+    }
+    // Newest first among the best fits; `max_by_key` keeps the last of
+    // equals, so look from the oldest.
+    let Some((id, ..)) = temps
+        .iter()
+        .rev()
+        .map(|t| (t, fit(t.2.as_deref(), &this, &others)))
+        .filter(|(_, f)| *f != Fit::No)
+        .max_by_key(|(_, f)| *f)
+        .map(|(t, _)| *t)
     else {
         return Ok(None);
     };
@@ -446,5 +522,22 @@ mod tests {
         assert!(!super::temp_name("90160"));
         assert!(!super::temp_name("Santa Puzzle_Santa Base"));
         assert!(!super::temp_name("..."));
+    }
+
+    #[test]
+    fn a_preset_fits_the_printer_it_names() {
+        use super::{Fit, fit};
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let (x2d, p3c) = (s(&["X2D-1"]), s(&["Desk", "P3C"]));
+        let preset = Some("Bambu Lab P3C 0.4 nozzle");
+        assert_eq!(fit(preset, &x2d, &p3c), Fit::No);
+        assert_eq!(fit(preset, &p3c, &x2d), Fit::Yes);
+        // Nothing to tell by: no preset, or no printer named for its model.
+        assert_eq!(fit(None, &x2d, &p3c), Fit::Maybe);
+        assert_eq!(fit(preset, &s(&["Garage"]), &s(&["Office"])), Fit::Maybe);
+        assert_eq!(
+            fit(Some("Original Prusa MK4S"), &s(&["mk4s"]), &[]),
+            Fit::Yes
+        );
     }
 }

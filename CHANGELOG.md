@@ -18,6 +18,10 @@ A small release: an About page, adding spools by barcode, and dependency updates
 - Adding spools by barcode: scanning a barcode Rollcall doesn't know offers **Add a new spool**, which links the barcode to the new spool's filament when you save. Scanning a linked barcode offers **Add another**, which opens **Buy again** for that filament, even when none of it is left. The scan result has a new `restock_from` field.
 - The update check also looks up the newest release by version number, and the notice shows when a release is newer than this build.
 
+### Fixed
+
+- Two Bambu Studio windows sending to two printers at once crossed their prints. Each slice has a temporary name, so the second slice replaced the first, and the first printer to report took the newest slice: one printer's job name with the other printer's filament. Now a temporary-named slice only replaces one for the same printer preset, and a printer takes the slice whose preset names it (by the printer's name or model), never one that names another of your printers.
+
 ### Changed
 
 - The README's opening says what Rollcall does now: printers, prints, models and more, not just spools.
