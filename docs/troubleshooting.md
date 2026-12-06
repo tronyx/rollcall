@@ -142,6 +142,14 @@ The backup was made on a server with another `SECRET_KEY`. Set that key and rest
 
 The status next to the switch under **Settings › Email and Home Assistant** gives the reason. A certificate error means the broker's certificate isn't from a public authority: paste the authority that signed it under **Certificate authority**, and use the host name the certificate was made for. Check the port too: brokers usually listen for TLS on 8883 and without it on 1883.
 
+## 📱 Rollcall can't be installed as an app
+
+**Settings › Appearance** says why under **Install as an app**. The usual reason is plain HTTP: browsers install apps, and run the part that keeps the app's files, only on HTTPS pages (and `localhost`). Put Rollcall behind a [reverse proxy](reverse-proxy.md) with HTTPS and open it at that address. A certificate the browser doesn't trust, such as a self-signed one you clicked through, counts as not secure for this.
+
+If the browser has no install button, look in its menu for **Install app** or **Add to Home screen**; on an iPhone or iPad it's under **Share**. If a sign-in page of your proxy sits in front of Rollcall, sign in there first: the browser fetches `manifest.webmanifest` and `service-worker.js` from Rollcall's address, and both must come back from Rollcall and not as the proxy's sign-in page.
+
+The installed app keeps only Rollcall's own files, never your data. To clear them, remove the app, or clear the site's data in the browser; Rollcall fetches them again the next time it's opened.
+
 ## 🔄 Pages don't update by themselves
 
 Live updates come over one long-lived request to `/api/events`. A reverse proxy that buffers responses or closes idle requests stops them. Rollcall sends `X-Accel-Buffering: no`, which nginx honors, and a keep-alive every 15 seconds. For other proxies, turn off response buffering for `/api/events` and allow requests to stay open for at least a minute. [Reverse proxy](reverse-proxy.md) has working setups for the common ones. Pages still show changes when you reload them.

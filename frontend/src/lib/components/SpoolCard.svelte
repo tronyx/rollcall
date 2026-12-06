@@ -424,7 +424,7 @@
 			type="button"
 			onclick={() => onBuyAgain(spool)}
 			aria-label="{spool.is_refill ? 'Refill' : 'Buy again'}: {spool.color_name}"
-			class="{btn} relative z-10 bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
+			class="{btn} relative z-10 btn-strong"
 		>
 			{spool.is_refill ? 'Refill' : 'Buy again'}
 		</button>
@@ -456,7 +456,7 @@
 				disabled={!canDeduct}
 				onclick={() => (logOpen = true)}
 				aria-label="Log a print from {spool.color_name}"
-				class="{btn} flex-[1.4] !px-2 whitespace-nowrap bg-slate-900 text-white ring-slate-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100"
+				class="{btn} flex-[1.4] !px-2 whitespace-nowrap btn-strong"
 			>
 				Log print
 			</button>
