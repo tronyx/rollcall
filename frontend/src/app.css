@@ -170,6 +170,12 @@ textarea {
 	@apply rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-800;
 }
 
+/* An outline button that is pressed often, such as −10 g on a spool: a
+   little taller, and it gives under the thumb. */
+@utility btn-press {
+	@apply rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-line-strong transition hover:bg-slate-50 disabled:opacity-40 active:scale-95 dark:hover:bg-slate-800;
+}
+
 /* A text button in the accent color, such as Edit or "+ Add photos". */
 @utility link-action {
 	@apply text-sm font-semibold text-orange-700 dark:text-orange-400;

@@ -1,0 +1,102 @@
+<script lang="ts">
+	// Where the spool is and what state it's in, changed on the spot. A move
+	// into a place that is full asks what to do with what's there.
+	import type { Location, MovedSpools, Spool } from '#lib/api/types.ts';
+	import MoveDialog from '#lib/components/MoveDialog.svelte';
+	import NfcMoveButton from '#lib/components/NfcMoveButton.svelte';
+	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
+	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
+
+	let { view, spool }: { view: SpoolView; spool: Spool } = $props();
+
+	// A move into a full location, waiting for what to do about it.
+	let moveTarget = $state<Location | null>(null);
+	let moveOpen = $state(false);
+	$effect(() => view.hold('move', moveOpen));
+
+	/** A location's tag was scanned: put the spool there. */
+	async function moveTo(id: string): Promise<string | null> {
+		const l = view.locations.find((x) => x.id === id);
+		if (!l) return "That tag is for a location you can't put spools in.";
+		if (spool.location_id === id) return `It's already in ${l.name}.`;
+		if (askAboutRoom(l)) return `${l.name} is full: choose what to do.`;
+		return (await view.quickSave({ location_id: id }))
+			? `Moved to ${locationLabel(l, view.locations)}.`
+			: view.actionError;
+	}
+
+	/** Whether a move there needs a word first; opens the dialog for it if so. */
+	function askAboutRoom(l: Location): boolean {
+		if (roomFor(l, Math.max(1, spool.spools_left)) === 'room') return false;
+		moveTarget = l;
+		moveOpen = true;
+		return true;
+	}
+
+	/** The location picker: straight there when there is room, a word first when not. */
+	function pickLocation(select: HTMLSelectElement) {
+		const to = select.value || null;
+		const l = to ? view.locations.find((x) => x.id === to) : null;
+		if (l && askAboutRoom(l)) {
+			// Not moved yet: the picker goes back to where the spool is.
+			select.value = spool.location_id ?? '';
+			return;
+		}
+		view.quickSave({ location_id: to });
+	}
+
+	function moved(result: MovedSpools) {
+		view.spool = result.spool;
+		// The locations' counts changed, and so may the entries beside this one.
+		view.load(result.spool.id, true);
+	}
+</script>
+
+<div
+	class="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800"
+>
+	<label>
+		<span class="field-label"> Status </span>
+		<select
+			class="field w-full mt-1"
+			value={spool.status}
+			disabled={view.busy}
+			onchange={(e) =>
+				view.quickSave({
+					status: (e.currentTarget as HTMLSelectElement).value as Spool['status']
+				})}
+		>
+			{#each ['sealed', 'active', 'drying', 'empty', 'archived'] as st (st)}
+				<option value={st}>{st[0].toUpperCase() + st.slice(1)}</option>
+			{/each}
+		</select>
+	</label>
+	<label>
+		<span class="field-label"> Location </span>
+		<select
+			class="field w-full mt-1"
+			value={spool.location_id ?? ''}
+			disabled={view.busy}
+			onchange={(e) => pickLocation(e.currentTarget)}
+		>
+			<option value="">None</option>
+			{#each inTreeOrder(view.locations) as { location: l } (l.id)}
+				<option value={l.id}>
+					{locationLabel(l, view.locations)}{l.id === spool.location_id ? '' : roomNote(l)}
+				</option>
+			{/each}
+		</select>
+	</label>
+	<NfcMoveButton
+		class="col-span-full justify-self-start text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
+		onLocation={moveTo}
+	/>
+</div>
+
+<MoveDialog
+	bind:open={moveOpen}
+	{spool}
+	to={moveTarget}
+	locations={view.locations}
+	onMoved={moved}
+/>
