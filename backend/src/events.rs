@@ -191,10 +191,29 @@ pub async fn announce(State(state): State<AppState>, req: Request, next: Next) -
     res
 }
 
+/// The route of the live stream, with its description.
+pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    crate::openapi::area(
+        "Live updates",
+        utoipa_axum::router::OpenApiRouter::default().routes(utoipa_axum::routes!(stream)),
+    )
+}
+
 /// `GET /api/events`: the changes the signed-in account can see, as
 /// server-sent `change` events with `{"topic", "client"}`. A `change` with
 /// topic `*` means some were missed, so reload everything. The stream ends
 /// when the server shuts down.
+#[utoipa::path(
+    get,
+    path = "/events",
+    summary = "Live updates, as server-sent events",
+    responses((
+        status = 200,
+        description = "A stream of `change` events, each with `{\"topic\", \"client\"}` as its data.",
+        body = String,
+        content_type = "text/event-stream",
+    )),
+)]
 pub async fn stream(State(state): State<AppState>, CurrentUser(user): CurrentUser) -> Response {
     let rx = state.events.subscribe();
     let until = tokio::time::Instant::now() + STREAM_LIFETIME;

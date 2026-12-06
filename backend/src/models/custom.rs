@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A field an account adds to its spools.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct CustomField {
     pub id: Uuid,
     pub name: String,
@@ -15,7 +15,7 @@ pub struct CustomField {
 
 /// `POST /api/custom-fields` and `PUT /api/custom-fields/:id`. The kind
 /// can't change once a field exists.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveCustomField {
     pub name: String,
     pub kind: Option<FieldKind>,
@@ -26,7 +26,7 @@ pub struct SaveCustomField {
 }
 
 /// One of the owner's fields on a spool, with the spool's value.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct CustomValue {
     pub field_id: Uuid,
     pub name: String,

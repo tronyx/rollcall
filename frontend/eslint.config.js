@@ -7,7 +7,15 @@ import ts from 'typescript-eslint';
 
 export default ts.config(
 	{
-		ignores: ['build/', '.svelte-kit/', 'node_modules/', 'static/', 'test-results/']
+		ignores: [
+			'build/',
+			'.svelte-kit/',
+			'node_modules/',
+			'static/',
+			'test-results/',
+			// Generated from docs/openapi.json by `npm run gen:api`.
+			'src/lib/api/schema.d.ts'
+		]
 	},
 	js.configs.recommended,
 	...ts.configs.recommended,

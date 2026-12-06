@@ -40,7 +40,8 @@ const MAX_DOWNLOAD: usize = 64 * 1024 * 1024;
 const MAX_JSON: u64 = 256 * 1024 * 1024;
 
 /// Where an entry comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogSource)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     /// The Open Filament Database.
@@ -58,7 +59,8 @@ impl Source {
 }
 
 /// One color of one filament, with the spool sizes it comes in.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogEntry)]
 pub struct Entry {
     /// The source's id for this color (SpoolmanDB's start with `spoolmandb:`).
     pub id: String,
@@ -98,7 +100,8 @@ pub struct Entry {
     keys: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogSize)]
 pub struct Size {
     pub weight_g: f64,
     pub diameter_mm: f64,
@@ -117,7 +120,8 @@ pub struct SearchResult {
     pub sources: Vec<Status>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = CatalogStatus)]
 pub struct Status {
     pub source: Source,
     /// "Open Filament Database" or "SpoolmanDB".

@@ -13,7 +13,7 @@ use uuid::Uuid;
 /// The most topics one account listens to.
 const MOST: i64 = 50;
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct MqttInput {
     pub id: Uuid,
     #[serde(skip)]
@@ -32,7 +32,7 @@ pub struct MqttInput {
 }
 
 /// `POST /api/mqtt-inputs`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveMqttInput {
     pub topic: String,
     pub kind: String,

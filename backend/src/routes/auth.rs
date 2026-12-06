@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::{self, Admin, CurrentUser, Rights},
@@ -13,58 +14,66 @@ use crate::{
     site::Caller,
 };
 use axum::{
-    Extension, Json, Router,
+    Extension, Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     middleware,
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
 };
 use std::time::Instant;
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 use uuid::Uuid;
 
 /// Routes anyone can call: signing in, registering, and what the login page
 /// shows. Signing in and registering are limited per address (see
 /// `ratelimit`); each router gets its own counts.
-pub fn public_routes() -> Router<AppState> {
+pub fn public_routes() -> OpenApiRouter<AppState> {
     let limits = crate::ratelimit::AuthLimits::new();
-    Router::new()
-        .route("/auth/status", get(status))
-        .route(
-            "/auth/register",
-            post(register).layer(middleware::from_fn_with_state(
+    area(
+        "Signing in",
+        OpenApiRouter::default()
+            .routes(routes!(status))
+            .routes(routes!(register).layer(middleware::from_fn_with_state(
                 limits.clone(),
                 crate::ratelimit::limit_register,
-            )),
-        )
-        .route(
-            "/auth/login",
-            post(login)
-                // For the handler, which counts tries per username as well.
-                .layer(Extension(limits.clone()))
-                .layer(middleware::from_fn_with_state(
-                    limits,
-                    crate::ratelimit::limit_login,
-                )),
-        )
-        .route("/auth/logout", post(logout))
+            )))
+            .routes(
+                routes!(login)
+                    // For the handler, which counts tries per username as well.
+                    .layer(Extension(limits.clone()))
+                    .layer(middleware::from_fn_with_state(
+                        limits,
+                        crate::ratelimit::limit_login,
+                    )),
+            )
+            .routes(routes!(logout)),
+    )
 }
 
 /// Routes for a signed-in account.
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/account/password", put(change_password))
-        .route("/account/tokens", get(tokens).post(create_token))
-        .route("/account/tokens/{id}", delete(delete_token))
-        .route("/users", get(users).post(add_user))
-        .route("/users/{id}", put(update_user).delete(delete_user))
-        .route("/users/{id}/password", put(reset_password))
-        .route(
-            "/admin/settings",
-            get(admin_settings).put(update_admin_settings),
-        )
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Accounts",
+        OpenApiRouter::default()
+            .routes(routes!(change_password))
+            .routes(routes!(tokens, create_token))
+            .routes(routes!(delete_token))
+            .routes(routes!(users, add_user))
+            .routes(routes!(update_user, delete_user))
+            .routes(routes!(reset_password))
+            .routes(routes!(admin_settings, update_admin_settings)),
+    )
 }
 
+#[utoipa::path(
+    get,
+    path = "/auth/status",
+    summary = "Who is signed in, and what the sign-in page should offer",
+    responses((status = 200, body = AuthStatus)),
+)]
 async fn status(State(s): State<AppState>, headers: HeaderMap) -> AppResult<Json<AuthStatus>> {
     Ok(Json(AuthStatus {
         setup_needed: accounts::user_count(&s.pool).await? == 0,
@@ -96,6 +105,13 @@ async fn sign_in(
         .into_response())
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/register",
+    summary = "Create an account and sign in",
+    description = "The first account becomes the admin. After that it works only while registration is on. Limited per address.",
+    responses((status = 201, description = "The new account, signed in: the answer sets the session cookie.", body = User)),
+)]
 async fn register(
     State(s): State<AppState>,
     caller: Caller,
@@ -116,6 +132,15 @@ async fn register(
     sign_in(&s, &caller, user, StatusCode::CREATED).await
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/login",
+    summary = "Sign in",
+    responses(
+        (status = 200, description = "The account, signed in: the answer sets the session cookie.", body = User),
+        (status = 429, description = "Too many tries. `Retry-After` says how long to wait.", body = crate::openapi::ApiError),
+    ),
+)]
 async fn login(
     State(s): State<AppState>,
     caller: Caller,
@@ -156,6 +181,12 @@ async fn login(
     sign_in(&s, &caller, user, StatusCode::OK).await
 }
 
+#[utoipa::path(
+    post,
+    path = "/auth/logout",
+    summary = "Sign out",
+    responses((status = 204, description = "Signed out; the session cookie is cleared.")),
+)]
 async fn logout(
     State(s): State<AppState>,
     caller: Caller,
@@ -167,6 +198,13 @@ async fn logout(
     Ok((StatusCode::NO_CONTENT, auth::session_cookies(None, &caller)).into_response())
 }
 
+#[utoipa::path(
+    put,
+    path = "/account/password",
+    summary = "Change your own password",
+    description = "A view-only account may do this too, when signed in with its password (not with a token).",
+    responses((status = 204)),
+)]
 async fn change_password(
     State(s): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -187,6 +225,12 @@ async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    get,
+    path = "/account/tokens",
+    summary = "Your API tokens",
+    responses((status = 200, body = [ApiToken])),
+)]
 async fn tokens(
     State(s): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -199,6 +243,13 @@ const MAX_TOKEN_DAYS: i64 = 3650;
 
 /// A new token is `write` unless it says otherwise: enough for the slicer
 /// script and a scale, and not for backups, accounts or server settings.
+#[utoipa::path(
+    post,
+    path = "/account/tokens",
+    summary = "Make an API token",
+    description = "A view-only account may do this too, when signed in with its password: its tokens only read.",
+    responses((status = 201, description = "The token. Its secret is shown this once.", body = NewApiToken)),
+)]
 async fn create_token(
     State(s): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -252,6 +303,13 @@ async fn create_token(
     Ok((StatusCode::CREATED, Json(NewApiToken { token, secret })))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/account/tokens/{id}",
+    summary = "Delete an API token",
+    description = "A view-only account may do this too, when signed in with its password.",
+    responses((status = 204)),
+)]
 async fn delete_token(
     State(s): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -261,12 +319,26 @@ async fn delete_token(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    get,
+    path = "/users",
+    summary = "Every account",
+    responses((status = 200, body = [User])),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn users(State(s): State<AppState>, _: Admin) -> AppResult<Json<Vec<User>>> {
     Ok(Json(accounts::list_users(&s.pool).await?))
 }
 
 /// An admin can add an account even while registration is off, and say
 /// what it may do: a member unless `role` says otherwise.
+#[utoipa::path(
+    post,
+    path = "/users",
+    summary = "Add an account",
+    responses((status = 201, body = User)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn add_user(
     State(s): State<AppState>,
     _: Admin,
@@ -280,6 +352,13 @@ async fn add_user(
     Ok((StatusCode::CREATED, Json(user)))
 }
 
+#[utoipa::path(
+    put,
+    path = "/users/{id}",
+    summary = "Change an account's role",
+    responses((status = 200, body = User)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn update_user(
     State(s): State<AppState>,
     _: Admin,
@@ -300,6 +379,13 @@ async fn update_user(
     Ok(Json(user))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/users/{id}",
+    summary = "Delete an account and everything in it",
+    responses((status = 204)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn delete_user(
     State(s): State<AppState>,
     Admin(me): Admin,
@@ -314,6 +400,13 @@ async fn delete_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    put,
+    path = "/users/{id}/password",
+    summary = "Set an account's password",
+    responses((status = 204)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn reset_password(
     State(s): State<AppState>,
     _: Admin,
@@ -334,10 +427,24 @@ async fn current_admin_settings(s: &AppState) -> AppResult<AdminSettings> {
     })
 }
 
+#[utoipa::path(
+    get,
+    path = "/admin/settings",
+    summary = "Server settings",
+    responses((status = 200, body = AdminSettings)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn admin_settings(State(s): State<AppState>, _: Admin) -> AppResult<Json<AdminSettings>> {
     Ok(Json(current_admin_settings(&s).await?))
 }
 
+#[utoipa::path(
+    put,
+    path = "/admin/settings",
+    summary = "Change server settings",
+    responses((status = 200, body = AdminSettings)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn update_admin_settings(
     State(s): State<AppState>,
     _: Admin,

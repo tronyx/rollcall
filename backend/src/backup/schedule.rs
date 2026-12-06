@@ -17,7 +17,7 @@ use std::{
 use uuid::Uuid;
 
 /// How often Rollcall backs up by itself, and how many backups it keeps.
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct BackupSettings {
     pub enabled: bool,
     pub interval_hours: i32,
@@ -28,17 +28,32 @@ pub struct BackupSettings {
     pub check_after: Option<bool>,
     /// Whether a backup password is saved, so backups are encrypted. The
     /// password itself is never given back; [`set_password`] changes it.
-    #[serde(default, skip_deserializing)]
+    #[serde(default, deserialize_with = "not_taken")]
     #[sqlx(skip)]
+    #[schema(read_only)]
     pub password_set: bool,
-    #[serde(default, skip_deserializing)]
+    #[serde(default, deserialize_with = "not_taken")]
+    #[schema(read_only)]
     pub last_backup_at: Option<DateTime<Utc>>,
     /// Why the automatic backup has been failing, and since when; None
     /// once one works.
-    #[serde(default, skip_deserializing)]
+    #[serde(default, deserialize_with = "not_taken")]
+    #[schema(read_only)]
     pub last_error: Option<String>,
-    #[serde(default, skip_deserializing)]
+    #[serde(default, deserialize_with = "not_taken")]
+    #[schema(read_only)]
     pub last_error_at: Option<DateTime<Utc>>,
+}
+
+/// A field that is only ever sent: whatever a save brings for it is read
+/// past and dropped. (`skip_deserializing` does the same, but it also
+/// takes the field out of the API's description, where an answer has it.)
+fn not_taken<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default,
+{
+    serde::de::IgnoredAny::deserialize(d).map(|_| T::default())
 }
 
 pub async fn settings(db: &Db) -> AppResult<BackupSettings> {
@@ -340,4 +355,43 @@ pub fn spawn_schedule(db: Db, uploads: PathBuf, dir: PathBuf, events: crate::eve
             announce(&db, &events).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a save sends for the answer-only fields is dropped, as it was
+    /// with `skip_deserializing`; an answer still has them.
+    #[test]
+    fn a_save_cannot_set_the_answer_only_fields() {
+        let sent = serde_json::json!({
+            "enabled": true,
+            "interval_hours": 12,
+            "keep": 3,
+            "password_set": true,
+            "last_backup_at": "2026-01-01T00:00:00Z",
+            "last_error": "made up",
+            "last_error_at": "2026-01-01T00:00:00Z",
+        });
+        let read: BackupSettings = serde_json::from_value(sent).unwrap();
+        assert!(read.enabled && read.interval_hours == 12 && read.keep == 3);
+        assert!(!read.password_set);
+        assert!(read.last_backup_at.is_none() && read.last_error.is_none());
+        assert!(read.last_error_at.is_none() && read.check_after.is_none());
+        // Left out altogether is fine too.
+        let short = serde_json::json!({ "enabled": false, "interval_hours": 24, "keep": 7 });
+        let read: BackupSettings = serde_json::from_value(short).unwrap();
+        assert!(!read.password_set);
+
+        let answered = serde_json::to_value(BackupSettings {
+            password_set: true,
+            last_error: Some("disk full".into()),
+            ..read
+        })
+        .unwrap();
+        assert_eq!(answered["password_set"], true);
+        assert_eq!(answered["last_error"], "disk full");
+        assert!(answered["last_backup_at"].is_null());
+    }
 }

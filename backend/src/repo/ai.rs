@@ -18,7 +18,7 @@ struct Row {
 }
 
 /// `GET /api/admin/ai`. The API key itself is never sent back.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct AiSettings {
     /// `none`, `local` or `claude`: what's in use now.
     pub provider: &'static str,
@@ -34,7 +34,7 @@ pub struct AiSettings {
 }
 
 /// `PUT /api/admin/ai`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct SaveAiSettings {
     pub provider: String,
     pub url: Option<String>,

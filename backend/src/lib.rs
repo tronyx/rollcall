@@ -17,6 +17,7 @@ pub mod model_files;
 pub mod models;
 pub mod net;
 pub mod notify;
+pub mod openapi;
 pub mod ratelimit;
 pub mod repo;
 pub mod routes;

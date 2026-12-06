@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -9,22 +10,32 @@ use crate::{
     },
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, Query, State},
     http::StatusCode,
-    routing::{get, post, put},
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/equipment", get(list).post(create))
-        .route("/equipment/{id}", get(show).put(update).delete(remove))
-        .route("/equipment/wear", get(wear_list))
-        .route("/equipment/{id}/wear", put(wear_save))
-        .route("/equipment/{id}/wear/reset", post(wear_reset))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Equipment",
+        OpenApiRouter::default()
+            .routes(routes!(list, create))
+            .routes(routes!(show, update, remove))
+            .routes(routes!(wear_list))
+            .routes(routes!(wear_save))
+            .routes(routes!(wear_reset)),
+    )
 }
 
+#[utoipa::path(
+    get,
+    path = "/equipment",
+    summary = "Your equipment and accessories",
+    params(EquipmentFilter),
+    responses((status = 200, body = [Equipment])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -33,6 +44,12 @@ async fn list(
     Ok(Json(equipment::list(&s.pool, me.id, &filter).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/equipment/{id}",
+    summary = "One piece of equipment",
+    responses((status = 200, body = Equipment)),
+)]
 async fn show(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -41,6 +58,12 @@ async fn show(
     Ok(Json(equipment::get(&s.pool, me.id, id).await?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/equipment",
+    summary = "Add a piece of equipment",
+    responses((status = 201, body = Equipment)),
+)]
 async fn create(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -52,6 +75,12 @@ async fn create(
     ))
 }
 
+#[utoipa::path(
+    put,
+    path = "/equipment/{id}",
+    summary = "Change a piece of equipment",
+    responses((status = 200, body = Equipment)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -61,6 +90,12 @@ async fn update(
     Ok(Json(equipment::save(&s.pool, me.id, Some(id), body).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/equipment/{id}",
+    summary = "Delete a piece of equipment",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -78,6 +113,12 @@ async fn remove(
 
 /// `GET /api/equipment/wear`: the print hours and grams each item has been
 /// through on a printer, and whether it's past its limit.
+#[utoipa::path(
+    get,
+    path = "/equipment/wear",
+    summary = "How much use each installed item has had, and whether it is past its limit",
+    responses((status = 200, body = [Wear])),
+)]
 async fn wear_list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -87,6 +128,12 @@ async fn wear_list(
 
 /// `PUT /api/equipment/{id}/wear`: its "replace after" limits, and since
 /// when it has been on its printer.
+#[utoipa::path(
+    put,
+    path = "/equipment/{id}/wear",
+    summary = "Set an item's \"replace after\" limits and when it was installed",
+    responses((status = 200, body = Wear)),
+)]
 async fn wear_save(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -98,6 +145,12 @@ async fn wear_save(
 
 /// `POST /api/equipment/{id}/wear/reset`: it was replaced, so its counters
 /// start again.
+#[utoipa::path(
+    post,
+    path = "/equipment/{id}/wear/reset",
+    summary = "Start the wear counters again after replacing an item",
+    responses((status = 200, body = Wear)),
+)]
 async fn wear_reset(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

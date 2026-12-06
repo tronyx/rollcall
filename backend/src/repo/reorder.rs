@@ -31,7 +31,7 @@ const LONG_DAYS: i64 = 90;
 const MIN_SPAN_DAYS: i64 = 7;
 
 /// A filament to buy again.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Reorder {
     pub filament_id: Uuid,
     /// "Bambu Lab PLA Black".
@@ -58,7 +58,8 @@ pub struct Reorder {
 }
 
 /// How long a filament you have been using lasts.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = StockForecast)]
 pub struct Forecast {
     pub filament_id: Uuid,
     pub name: String,
@@ -74,7 +75,7 @@ pub struct Forecast {
 
 /// How long everything of one material lasts, all colours and brands
 /// together: what to go by when you rarely buy the same filament twice.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct MaterialForecast {
     pub material_code: String,
     /// Filaments of it with something left.
@@ -87,7 +88,8 @@ pub struct MaterialForecast {
 }
 
 /// `GET /api/reorder/outlook`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = ReorderOutlook)]
 pub struct Outlook {
     /// Filaments running out within this many days are on the reorder list;
     /// 0 lists none by their pace.

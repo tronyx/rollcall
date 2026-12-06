@@ -7,7 +7,7 @@ use uuid::Uuid;
 /// `printer_id`) on any printer, and for one nozzle size or (with no
 /// `nozzle_diameter_mm`) any size. Empty fields fall back to the filament's
 /// manufacturer values.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct TunedSettings {
     pub id: Uuid,
     pub filament_id: Uuid,
@@ -40,7 +40,7 @@ pub struct TunedSettings {
 /// `PUT /api/filaments/{id}/tuned`: creates or replaces the settings for
 /// `printer_id` (or for any printer, when it's null) and
 /// `nozzle_diameter_mm` (or for any nozzle size, when it's null or left out).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveTunedSettings {
     pub printer_id: Option<Uuid>,
     #[serde(default)]

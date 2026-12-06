@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 use uuid::Uuid;
 
 /// Result of a weight change: the updated spool and the logged event.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct WeightChange {
     pub spool: SpoolView,
     pub event: WeightEvent,

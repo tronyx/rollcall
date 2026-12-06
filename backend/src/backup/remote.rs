@@ -32,7 +32,8 @@ const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495
 
 /// The remote storage as the page shows it. The secret key never leaves
 /// the server: `secret_key_set` says whether one is saved.
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, utoipa::ToSchema)]
+#[schema(as = BackupRemote)]
 pub struct RemoteSettings {
     pub enabled: bool,
     pub endpoint: Option<String>,
@@ -53,7 +54,8 @@ pub struct RemoteSettings {
 
 /// `PUT /api/admin/backups/remote`. A secret key left out keeps the saved
 /// one; empty removes it.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[schema(as = SaveBackupRemote)]
 pub struct SaveRemote {
     #[serde(default)]
     pub enabled: bool,

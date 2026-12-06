@@ -10,7 +10,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 /// A background job, as the API gives it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Job {
     pub id: Uuid,
     pub owner_id: Uuid,

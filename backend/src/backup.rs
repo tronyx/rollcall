@@ -195,7 +195,7 @@ async fn write_secrets(tx: &mut Tx, secrets: &[SavedSecret]) -> Result<()> {
 }
 
 /// A backup file in `BACKUP_DIR`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct BackupFile {
     pub name: String,
     pub size_bytes: u64,
@@ -207,7 +207,7 @@ pub struct BackupFile {
 }
 
 /// What a restore put back.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Restored {
     pub created_at: DateTime<Utc>,
     pub users: usize,

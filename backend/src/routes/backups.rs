@@ -3,6 +3,7 @@
 //! the password they are protected with and the remote storage they are
 //! copied to.
 
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::Admin,
@@ -12,16 +13,16 @@ use crate::{
     repo::jobs::Job,
 };
 use axum::{
-    Json, Router,
+    Json,
     body::{Body, HttpBody},
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
 };
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// The largest backup that can be uploaded to restore. The handler counts
 /// the bytes itself as they come in: it reads the body as a stream, which
@@ -33,20 +34,24 @@ const MAX_UPLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// logs, and the body of an uploaded restore is the file itself.
 pub const PASSWORD_HEADER: &str = "x-backup-password";
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/admin/backups", get(overview).post(create))
-        .route("/admin/backups/settings", put(update_settings))
-        .route("/admin/backups/password", put(set_password))
-        .route("/admin/backups/remote", put(save_remote))
-        .route("/admin/backups/remote/test", post(test_remote))
-        .route("/admin/backups/{name}", get(download).delete(remove))
-        .route("/admin/backups/{name}/check", post(check))
-        .route("/admin/backups/{name}/restore", post(restore_saved))
-        .route("/admin/restore", post(restore_upload))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Backups",
+        OpenApiRouter::default()
+            .routes(routes!(overview, create))
+            .routes(routes!(update_settings))
+            .routes(routes!(set_password))
+            .routes(routes!(save_remote))
+            .routes(routes!(test_remote))
+            .routes(routes!(download, remove))
+            .routes(routes!(check))
+            .routes(routes!(restore_saved))
+            .routes(routes!(restore_upload)),
+    )
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = BackupOverview)]
 struct Overview {
     settings: BackupSettings,
     /// Where backups are copied to, and how the last copy went.
@@ -56,6 +61,13 @@ struct Overview {
     backups: Vec<BackupFile>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/admin/backups",
+    summary = "Backups: the files, the schedule and the remote storage",
+    responses((status = 200, body = Overview)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn overview(State(s): State<AppState>, _: Admin) -> AppResult<Json<Overview>> {
     let mut backups = backup::list(&s.backups).await?;
     let mut checks = backup::check::all(&s.pool).await?;
@@ -70,6 +82,13 @@ async fn overview(State(s): State<AppState>, _: Admin) -> AppResult<Json<Overvie
     }))
 }
 
+#[utoipa::path(
+    put,
+    path = "/admin/backups/settings",
+    summary = "Change the backup schedule",
+    responses((status = 200, body = BackupSettings)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn update_settings(
     State(s): State<AppState>,
     _: Admin,
@@ -79,13 +98,21 @@ async fn update_settings(
 }
 
 /// `PUT /api/admin/backups/password`. Not `Debug`: it is never logged.
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = BackupPassword)]
 struct SetPassword {
     /// The new password; empty or left out removes it.
     password: Option<String>,
 }
 
 /// Sets or removes the password new backups are encrypted with.
+#[utoipa::path(
+    put,
+    path = "/admin/backups/password",
+    summary = "Set or remove the password new backups are protected with",
+    responses((status = 200, body = BackupSettings)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn set_password(
     State(s): State<AppState>,
     _: Admin,
@@ -96,6 +123,13 @@ async fn set_password(
     ))
 }
 
+#[utoipa::path(
+    put,
+    path = "/admin/backups/remote",
+    summary = "Change the remote storage backups are copied to",
+    responses((status = 200, body = remote::RemoteSettings)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn save_remote(
     State(s): State<AppState>,
     _: Admin,
@@ -104,7 +138,8 @@ async fn save_remote(
     Ok(Json(remote::save(&s.pool, body).await?))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = BackupRemoteTest)]
 struct RemoteTest {
     /// How many backups are there now.
     backups: usize,
@@ -112,6 +147,13 @@ struct RemoteTest {
 
 /// Lists the saved remote storage, to show that the address and keys
 /// work. What is wrong, in the storage's own words, when they don't.
+#[utoipa::path(
+    post,
+    path = "/admin/backups/remote/test",
+    summary = "Try the saved remote storage",
+    responses((status = 200, body = RemoteTest)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn test_remote(State(s): State<AppState>, _: Admin) -> AppResult<Json<RemoteTest>> {
     let unusable = |e: anyhow::Error| AppError::BadRequest(format!("{e:#}"));
     // Tried whether copying is turned on or not.
@@ -122,7 +164,7 @@ async fn test_remote(State(s): State<AppState>, _: Admin) -> AppResult<Json<Remo
     }))
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 struct CreateQuery {
     /// Answer at once with a background job (`202`) instead of waiting
     /// for the backup (`201`).
@@ -133,6 +175,17 @@ struct CreateQuery {
 /// Makes a backup now: written, checked and copied to the remote storage
 /// as the settings say. It waits and answers with the file, as it always
 /// has, unless `?background=true`, which answers with a job to follow.
+#[utoipa::path(
+    post,
+    path = "/admin/backups",
+    summary = "Make a backup now",
+    params(CreateQuery),
+    responses(
+        (status = 201, description = "The backup that was made.", body = backup::BackupFile),
+        (status = 202, description = "With `background=true`: the job that is making it.", body = Job),
+    ),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn create(
     State(s): State<AppState>,
     Admin(me): Admin,
@@ -166,6 +219,13 @@ fn checked(name: &str) -> AppResult<&str> {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/admin/backups/{name}",
+    summary = "Download a backup",
+    responses((status = 200, description = "The backup file: a ZIP, or an encrypted file when it is password-protected.", body = crate::openapi::File, content_type = "application/octet-stream")),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn download(
     State(s): State<AppState>,
     _: Admin,
@@ -201,6 +261,13 @@ async fn download(
         .into_response())
 }
 
+#[utoipa::path(
+    delete,
+    path = "/admin/backups/{name}",
+    summary = "Delete a backup",
+    responses((status = 204)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn remove(
     State(s): State<AppState>,
     _: Admin,
@@ -246,7 +313,8 @@ fn percent_decode(raw: &[u8]) -> Option<Vec<u8>> {
 
 /// `POST /api/admin/backups/{name}/check`, with `{"password": ...}` for a
 /// protected backup made with another password than the saved one.
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, utoipa::ToSchema)]
+#[schema(as = BackupCheckBody)]
 struct CheckBody {
     password: Option<String>,
 }
@@ -255,6 +323,14 @@ struct CheckBody {
 /// job (`202`): it is read back and loaded into a throwaway database, and
 /// nothing here changes. A protected backup that the saved password
 /// doesn't open is refused at once, asking for its password.
+#[utoipa::path(
+    post,
+    path = "/admin/backups/{name}/check",
+    summary = "Check that a backup can be restored",
+    request_body(content = Option<CheckBody>, description = "Optional: the password of a protected backup made with another password than the saved one."),
+    responses((status = 202, body = Job)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn check(
     State(s): State<AppState>,
     Admin(me): Admin,
@@ -296,6 +372,14 @@ async fn check(
 
 /// Replaces everything with a backup from the list. Everyone, including
 /// you, is signed out.
+#[utoipa::path(
+    post,
+    path = "/admin/backups/{name}/restore",
+    summary = "Restore a backup from the list",
+    params(RestoreQuery, ("X-Backup-Password" = Option<String>, Header, description = "The password of a protected backup, percent-encoded.")),
+    responses((status = 200, body = Restored)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn restore_saved(
     State(s): State<AppState>,
     _: Admin,
@@ -315,7 +399,7 @@ async fn restore_saved(
 
 /// `?without_secrets=true` restores a backup whose saved secrets were
 /// encrypted with another `SECRET_KEY`, leaving them to be entered again.
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize, utoipa::IntoParams)]
 struct RestoreQuery {
     #[serde(default)]
     without_secrets: bool,
@@ -341,6 +425,15 @@ async fn after_restore(s: &AppState) -> AppResult<()> {
 }
 
 /// The same, with the backup file as the request body.
+#[utoipa::path(
+    post,
+    path = "/admin/restore",
+    summary = "Restore a backup you upload",
+    params(RestoreQuery, ("X-Backup-Password" = Option<String>, Header, description = "The password of a protected backup, percent-encoded.")),
+    request_body(content = crate::openapi::File, content_type = "application/octet-stream", description = "The backup file, as it was downloaded. At most 4 GB."),
+    responses((status = 200, body = Restored)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn restore_upload(
     State(s): State<AppState>,
     _: Admin,

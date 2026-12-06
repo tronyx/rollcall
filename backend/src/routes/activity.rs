@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -5,18 +6,18 @@ use crate::{
     repo::activity::{self, Activity},
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Query, State},
-    routing::get,
 };
 use serde::Deserialize;
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new().route("/activity", get(list))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area("Activity", OpenApiRouter::default().routes(routes!(list)))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 struct ActivityQuery {
     /// An entry's id: return the ones before it.
     before: Option<Uuid>,
@@ -26,6 +27,13 @@ struct ActivityQuery {
 }
 
 /// `GET /api/activity`: who changed what, newest first.
+#[utoipa::path(
+    get,
+    path = "/activity",
+    summary = "Who changed what, newest first",
+    params(ActivityQuery),
+    responses((status = 200, body = [Activity])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

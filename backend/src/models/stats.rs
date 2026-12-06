@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct InventoryStats {
     pub spools_in_stock: i64,
     pub spools_sealed: i64,
@@ -28,7 +28,7 @@ pub struct InventoryStats {
 /// remaining", a scale). The two are kept apart, so nothing counts twice.
 /// Every amount is as it was when the filament was taken: a spool deleted,
 /// or a price changed, since then changes nothing here.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct UsageStats {
     pub totals: UsageTotals,
     /// One per month from the first in range to now, oldest first.
@@ -40,7 +40,7 @@ pub struct UsageStats {
     pub top_projects: Vec<UsageGroup>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct UsageTotals {
     pub prints: i64,
     pub failed_prints: i64,
@@ -65,7 +65,7 @@ pub struct UsageTotals {
     pub power_currency: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct UsageMonth {
     /// "2026-11".
     pub month: String,
@@ -78,7 +78,7 @@ pub struct UsageMonth {
     pub other_costs: BTreeMap<String, Decimal>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct UsageGroup {
     pub id: Option<Uuid>,
     pub name: String,
@@ -91,7 +91,7 @@ pub struct UsageGroup {
     pub other_costs: BTreeMap<String, Decimal>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct UsageQuery {
     /// How many months back, this one included. Default 12, at most 120.
     pub months: Option<u32>,

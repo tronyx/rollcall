@@ -1,5 +1,6 @@
 //! The model library: `/api/models` and `/api/model-files`.
 
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::{Admin, CurrentUser},
@@ -15,17 +16,20 @@ use crate::{
     },
 };
 use axum::{
-    Json, Router,
+    Json,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path as FsPath, PathBuf};
 use tokio::io::AsyncWriteExt;
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 use uuid::Uuid;
 
 /// The most one upload may hold, all files together.
@@ -33,43 +37,41 @@ pub const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024;
 /// A thumbnail is a small picture.
 const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route(
-            "/models",
-            get(list)
-                .post(upload)
-                .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
-        )
-        .route("/models/facets", get(facets))
-        .route("/models/duplicates", get(duplicates))
-        .route("/models/scan", post(scan))
-        .route("/models/batch", post(batch))
-        .route("/models/{id}", get(show).put(update).delete(remove))
-        .route(
-            "/models/{id}/files",
-            post(add_files).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
-        )
-        .route(
-            "/models/{id}/thumbnail",
-            get(thumbnail)
-                .put(set_thumbnail)
-                .delete(clear_thumbnail)
-                .layer(DefaultBodyLimit::max(MAX_THUMBNAIL_BYTES)),
-        )
-        .route("/models/{id}/download", get(download_all))
-        .route("/model-files/{id}", axum::routing::delete(remove_file))
-        .route("/model-files/{id}/file", get(file))
-        .route("/model-files/{id}/open-link", post(open_link))
-        .route("/prints/{id}/model", axum::routing::put(set_print_model))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Models",
+        OpenApiRouter::default()
+            .routes(routes!(list, upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)))
+            .routes(routes!(facets))
+            .routes(routes!(duplicates))
+            .routes(routes!(scan))
+            .routes(routes!(batch))
+            .routes(routes!(show, update, remove))
+            .routes(routes!(add_files).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)))
+            .routes(
+                routes!(thumbnail, set_thumbnail, clear_thumbnail)
+                    .layer(DefaultBodyLimit::max(MAX_THUMBNAIL_BYTES)),
+            )
+            .routes(routes!(download_all))
+            .routes(routes!(remove_file))
+            .routes(routes!(file))
+            .routes(routes!(open_link))
+            .routes(routes!(set_print_model)),
+    )
 }
 
 /// Links a slicer opens: the token is the sign-in, for a few minutes.
-pub fn public_routes() -> Router<AppState> {
-    Router::new().route("/open/{token}/{name}", get(opened))
+pub fn public_routes() -> OpenApiRouter<AppState> {
+    area("Models", OpenApiRouter::default().routes(routes!(opened)))
 }
 
 /// `POST /api/model-files/{id}/open-link`.
+#[utoipa::path(
+    post,
+    path = "/model-files/{id}/open-link",
+    summary = "Make a short-lived link a slicer can open a model file with",
+    responses((status = 200, body = OpenLink)),
+)]
 async fn open_link(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -78,6 +80,13 @@ async fn open_link(
     Ok(Json(library::open_link(&s.pool, me.id, id).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/open/{token}/{name}",
+    summary = "A model file, by a link from `open-link`",
+    description = "The token in the address is the sign-in, for a few minutes.",
+    responses((status = 200, description = "The file.", body = crate::openapi::File, content_type = "application/octet-stream")),
+)]
 async fn opened(
     State(s): State<AppState>,
     Path((token, _name)): Path<(String, String)>,
@@ -88,12 +97,19 @@ async fn opened(
     stream(&path, content_type(&f.format), Some(&f.original_name)).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = SetPrintModel)]
 struct PrintModel {
     model_id: Option<Uuid>,
 }
 
 /// `PUT /api/prints/{id}/model`: which model a print was, or `null`.
+#[utoipa::path(
+    put,
+    path = "/prints/{id}/model",
+    summary = "Say which model a print was",
+    responses((status = 200, body = crate::models::Print)),
+)]
 async fn set_print_model(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -108,7 +124,7 @@ fn bad(msg: impl Into<String>) -> AppError {
     AppError::BadRequest(msg.into())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 struct ListPage {
     /// How many to return, at most 5000. Left out: all, up to that many.
     limit: Option<i64>,
@@ -119,6 +135,13 @@ struct ListPage {
 /// `GET /api/models`: the answer is the array it always was. With `limit`
 /// it is one page of it; `X-Next-Cursor` says there is more, and
 /// `X-Total-Count` how many match in all.
+#[utoipa::path(
+    get,
+    path = "/models",
+    summary = "Your model library",
+    params(ModelFilter, ListPage),
+    responses((status = 200, body = [LibraryModel])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -129,6 +152,12 @@ async fn list(
     Ok(super::paged::paged(page))
 }
 
+#[utoipa::path(
+    get,
+    path = "/models/{id}",
+    summary = "One model, with its files and prints",
+    responses((status = 200, body = LibraryModelDetail)),
+)]
 async fn show(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -143,6 +172,12 @@ async fn detail(s: &AppState, me: Uuid, id: Uuid) -> AppResult<LibraryModelDetai
     library::with_plates(&s.pool, &s.uploads, &s.library, d).await
 }
 
+#[utoipa::path(
+    put,
+    path = "/models/{id}",
+    summary = "Change a model",
+    responses((status = 200, body = LibraryModel)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -152,6 +187,12 @@ async fn update(
     Ok(Json(library::update(&s.pool, me.id, id, body).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/models/{id}",
+    summary = "Delete a model and its files",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -161,6 +202,12 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    get,
+    path = "/models/facets",
+    summary = "The tags, file kinds and sources in your library, for filters",
+    responses((status = 200, body = ModelFacets)),
+)]
 async fn facets(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -168,6 +215,12 @@ async fn facets(
     Ok(Json(library::facets(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/models/duplicates",
+    summary = "Files that are in your library more than once",
+    responses((status = 200, body = [DuplicateFiles])),
+)]
 async fn duplicates(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -179,6 +232,13 @@ async fn duplicates(
 /// job: the answer is the job (`202 Accepted`), whose `result` is the
 /// [`LibraryScan`] once it's done. A folder that isn't there is refused
 /// at once.
+#[utoipa::path(
+    post,
+    path = "/models/scan",
+    summary = "Read the library folder into your library",
+    responses((status = 202, body = crate::repo::jobs::Job)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
 async fn scan(
     State(s): State<AppState>,
     Admin(me): Admin,
@@ -201,11 +261,18 @@ async fn scan(
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = ModelBatchDone)]
 struct BatchDone {
     changed: usize,
 }
 
+#[utoipa::path(
+    post,
+    path = "/models/batch",
+    summary = "Tag, move or delete several models",
+    responses((status = 200, body = BatchDone)),
+)]
 async fn batch(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -367,6 +434,32 @@ async fn save_field(
     result
 }
 
+/// The form `POST /api/models` and `POST /api/models/{id}/files` take, for
+/// the API's description: the handlers read the fields as they arrive.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct ModelUpload {
+    /// One or more files: STL, 3MF, OBJ, STEP, or a ZIP of them.
+    #[schema(value_type = Vec<String>, format = Binary)]
+    file: Vec<Vec<u8>>,
+    /// The new model's name. Left out, it comes from the first file.
+    name: Option<String>,
+    /// What to do when you already have it: `keep` both (the default),
+    /// `ask` (a 409 that says what it repeats) or `replace`.
+    duplicates: Option<String>,
+    /// With `duplicates=replace`, the id of the model whose files these replace.
+    replace: Option<Uuid>,
+}
+
+/// The 409 of `POST /api/models` with `duplicates=ask`, for the API's
+/// description.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct UploadConflictAnswer {
+    error: crate::openapi::ApiErrorDetail,
+    duplicate: UploadConflict,
+}
+
 /// An upload's text fields.
 #[derive(Default)]
 struct Fields {
@@ -464,6 +557,17 @@ async fn picture(s: &AppState, saved: &Saved) -> Option<String> {
 /// one anyway, `ask` answers `409` with the models it repeats and a free
 /// name, and `replace` (with `replace` set to a model's id) puts the new
 /// files in place of that model's files instead.
+#[utoipa::path(
+    post,
+    path = "/models",
+    summary = "Add a model from uploaded files",
+    request_body(content = inline(ModelUpload), content_type = "multipart/form-data", description = "One or more `file` fields (STL, 3MF, OBJ, STEP, or a ZIP of them) and an optional `name`. At most 4 GB in all."),
+    responses(
+        (status = 201, description = "The new model.", body = LibraryModelDetail),
+        (status = 200, description = "With `duplicates=replace`: the model whose files were replaced.", body = LibraryModelDetail),
+        (status = 409, description = "With `duplicates=ask`, when you already have it: the error, and what it repeats under `duplicate`.", body = UploadConflictAnswer),
+    ),
+)]
 async fn upload(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -545,6 +649,13 @@ async fn upload(
 }
 
 /// `POST /api/models/{id}/files`: more files for a model.
+#[utoipa::path(
+    post,
+    path = "/models/{id}/files",
+    summary = "Add files to a model",
+    request_body(content = inline(ModelUpload), content_type = "multipart/form-data", description = "One or more `file` fields. At most 4 GB in all."),
+    responses((status = 200, body = LibraryModelDetail)),
+)]
 async fn add_files(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -563,6 +674,12 @@ async fn add_files(
     Ok(Json(detail(&s, me.id, id).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/models/{id}/thumbnail",
+    summary = "A model's picture",
+    responses((status = 200, description = "The picture.", body = crate::openapi::File, content_type = "image/*")),
+)]
 async fn thumbnail(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -592,6 +709,13 @@ async fn thumbnail(
 
 /// `PUT /api/models/{id}/thumbnail` with the picture as the body: one the
 /// browser drew from the 3D view, or one of your own.
+#[utoipa::path(
+    put,
+    path = "/models/{id}/thumbnail",
+    summary = "Set a model's picture",
+    request_body(content = crate::openapi::File, content_type = "image/*", description = "A PNG, JPEG or WebP picture. At most 8 MB."),
+    responses((status = 200, body = LibraryModel)),
+)]
 async fn set_thumbnail(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -605,6 +729,12 @@ async fn set_thumbnail(
     ))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/models/{id}/thumbnail",
+    summary = "Remove a model's picture",
+    responses((status = 204)),
+)]
 async fn clear_thumbnail(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -644,7 +774,7 @@ fn content_type(format: &str) -> &'static str {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
 struct FileQuery {
     #[serde(default)]
     download: bool,
@@ -679,6 +809,13 @@ async fn stream(path: &FsPath, content_type: &str, name: Option<&str>) -> AppRes
 }
 
 /// One file, for the 3D view or (with `?download=true`) to save.
+#[utoipa::path(
+    get,
+    path = "/model-files/{id}/file",
+    summary = "One model file",
+    params(FileQuery),
+    responses((status = 200, description = "The file, for the 3D view or (with `download=true`) to save.", body = crate::openapi::File, content_type = "application/octet-stream")),
+)]
 async fn file(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -696,6 +833,12 @@ async fn file(
     .await
 }
 
+#[utoipa::path(
+    delete,
+    path = "/model-files/{id}",
+    summary = "Delete one file of a model",
+    responses((status = 204)),
+)]
 async fn remove_file(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -706,6 +849,12 @@ async fn remove_file(
 }
 
 /// All of a model's files in one ZIP.
+#[utoipa::path(
+    get,
+    path = "/models/{id}/download",
+    summary = "All of a model's files in one ZIP",
+    responses((status = 200, description = "A ZIP file.", body = crate::openapi::File, content_type = "application/zip")),
+)]
 async fn download_all(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

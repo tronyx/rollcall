@@ -45,7 +45,7 @@ export function amsAir(a: AmsUnit): string {
  * under the grams field. Null when there's no estimate to show.
  */
 export function estimateNote(
-	s: Pick<PrintSlot, 'grams' | 'estimated_grams' | 'printer_slot_label'>
+	s: Pick<PrintSlot, 'grams'> & Partial<Pick<PrintSlot, 'estimated_grams' | 'printer_slot_label'>>
 ): string | null {
 	if (s.grams != null || s.estimated_grams == null || s.estimated_grams <= 0) return null;
 	const about = `About ${Math.round(s.estimated_grams * 10) / 10} g`;
@@ -66,6 +66,9 @@ export function slotTrays(connection: Pick<PrinterConnection, 'kind' | 'live' | 
 				color_hex: null,
 				name: null,
 				tag: null,
+				unit: null,
+				position: null,
+				remain_pct: null,
 				...(connection.kind === 'bambu' ? (amsUnitOf(s.slot) ?? {}) : {})
 			});
 		}

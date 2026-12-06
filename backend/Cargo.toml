@@ -59,6 +59,11 @@ scraper = "0.29"
 regex = "1"
 url = "2"
 
+# The OpenAPI description of the API, made from the handlers themselves
+# (see `src/openapi.rs`): a route and its description are registered together.
+utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid", "decimal_float"] }
+utoipa-axum = "0.3"
+
 # Plumbing
 thiserror = "2"
 anyhow = "1"

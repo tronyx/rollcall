@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// A print logged from the slicer or a connected printer, with the filament slots it used.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Print {
     pub id: Uuid,
     pub name: String,
@@ -45,7 +45,7 @@ pub struct Print {
 }
 
 /// `PUT /api/prints/{id}`: what it was for and how it went.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct UpdatePrint {
     pub project_id: Option<Uuid>,
     pub outcome: PrintOutcome,
@@ -64,7 +64,7 @@ where
 }
 
 /// A group of prints, to see what one thing took and cost.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Project {
     pub id: Uuid,
     pub name: String,
@@ -85,7 +85,7 @@ pub struct Project {
 }
 
 /// `POST /api/projects` and `PUT /api/projects/{id}`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewProject {
     pub name: String,
     pub notes: Option<String>,
@@ -94,7 +94,7 @@ pub struct NewProject {
 }
 
 /// One filament a print used, and the spool it was taken from.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct PrintSlot {
     #[serde(skip)]
     pub print_id: Uuid,
@@ -134,7 +134,7 @@ pub struct PrintSlot {
 }
 
 /// What a slot's filament was when it was taken from its spool.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct UsedFilament {
     pub brand_name: String,
     pub material_code: String,
@@ -142,7 +142,7 @@ pub struct UsedFilament {
     pub color_hex: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct PrintSpool {
     pub label_code: Option<String>,
     pub brand_name: String,
@@ -158,7 +158,7 @@ pub struct PrintSpool {
 }
 
 /// `GET /api/prints`.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
 pub struct PrintFilter {
     /// Only prints with a slot that still needs a spool.
     #[serde(default)]
@@ -173,7 +173,7 @@ pub struct PrintFilter {
 }
 
 /// `PUT /api/prints/{id}/slots/{slot}`: take it from a spool, or skip it.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct AssignSlot {
     pub spool_id: Option<Uuid>,
     #[serde(default)]
@@ -192,7 +192,7 @@ pub struct AssignSlot {
 
 /// `POST /api/prints/by-hand`: a print logged without a slicer's file, of
 /// one filament or several.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct ByHandPrint {
     pub name: Option<String>,
     pub filaments: Vec<ByHandFilament>,
@@ -204,14 +204,14 @@ pub struct ByHandPrint {
 }
 
 /// One filament of a print logged by hand: the spool and the grams it gave.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct ByHandFilament {
     pub spool_id: Uuid,
     pub grams: Decimal,
 }
 
 /// `PUT /api/slicer-profiles`: this slicer preset is this filament.
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct SlicerProfile {
     pub name: String,
     /// The color, as `#RRGGBB`, this preset is the filament in; empty for
@@ -223,7 +223,7 @@ pub struct SlicerProfile {
 }
 
 /// Filament a project is planned to need, against what's in stock.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct PlannedFilament {
     pub filament_id: Uuid,
     /// Planned grams.
@@ -242,7 +242,7 @@ pub struct PlannedFilament {
 }
 
 /// One line of `PUT /api/projects/{id}/filaments`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct PlanFilament {
     pub filament_id: Uuid,
     pub grams: Decimal,

@@ -28,7 +28,8 @@ use std::{collections::BTreeMap, io::Read, path::Path};
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 
 /// How the last check of a backup went.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = BackupCheck)]
 pub struct Check {
     pub checked_at: DateTime<Utc>,
     pub ok: bool,

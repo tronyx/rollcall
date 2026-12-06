@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -6,18 +7,21 @@ use crate::{
     repo::connections,
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, put},
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/printer-connections", get(list))
-        .route("/printers/{id}/connection", put(save).delete(remove))
-        .route("/printers/{id}/slots/{slot}", put(set_slot))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Printer connections",
+        OpenApiRouter::default()
+            .routes(routes!(list))
+            .routes(routes!(save, remove))
+            .routes(routes!(set_slot)),
+    )
 }
 
 async fn view(s: &AppState, c: connections::Stored) -> AppResult<PrinterConnection> {
@@ -45,6 +49,12 @@ async fn view_with(
 
 /// `GET /api/printer-connections`: your printers' connections, with what
 /// each printer is doing now.
+#[utoipa::path(
+    get,
+    path = "/printer-connections",
+    summary = "Your printers' connections, with what each printer is doing now",
+    responses((status = 200, body = [PrinterConnection])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -58,6 +68,12 @@ async fn list(
     Ok(Json(out))
 }
 
+#[utoipa::path(
+    put,
+    path = "/printers/{id}/connection",
+    summary = "Set up or change a printer's connection",
+    responses((status = 200, body = PrinterConnection)),
+)]
 async fn save(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -73,6 +89,12 @@ async fn save(
     Ok(Json(view(&s, c).await?))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/printers/{id}/connection",
+    summary = "Remove a printer's connection",
+    responses((status = 204)),
+)]
 async fn remove(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -85,6 +107,12 @@ async fn remove(
 
 /// `PUT /api/printers/{id}/slots/{slot}` with `{"spool_id": …}`: the spool
 /// in that slot, or `null` for none.
+#[utoipa::path(
+    put,
+    path = "/printers/{id}/slots/{slot}",
+    summary = "Say which spool is in a printer slot",
+    responses((status = 200, body = [PrinterSlot])),
+)]
 async fn set_slot(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

@@ -19,7 +19,8 @@ const MAX_HOURS: Decimal = Decimal::from_parts(876_000, 0, 0, false, 0);
 const MAX_GRAMS: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
 
 /// One stay of an item on a printer.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+#[schema(as = WearPeriod)]
 pub struct Period {
     #[serde(skip)]
     pub equipment_id: Uuid,
@@ -31,7 +32,7 @@ pub struct Period {
 }
 
 /// What an item has been through, and whether it's due.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Wear {
     pub equipment_id: Uuid,
     #[serde(skip)]
@@ -59,7 +60,7 @@ pub struct Wear {
 }
 
 /// `PUT /api/equipment/{id}/wear`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SaveWear {
     pub replace_after_hours: Option<Decimal>,
     pub replace_after_g: Option<Decimal>,

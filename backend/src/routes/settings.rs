@@ -1,3 +1,4 @@
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::CurrentUser,
@@ -6,21 +7,35 @@ use crate::{
     repo::{settings, storage},
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, put},
 };
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/settings", get(show).put(update))
-        .route("/storage", get(storage_use))
-        .route("/printers", get(printers).post(create_printer))
-        .route("/printers/{id}", put(update_printer).delete(delete_printer))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::default()
+        .merge(area(
+            "Settings",
+            OpenApiRouter::default()
+                .routes(routes!(show, update))
+                .routes(routes!(storage_use)),
+        ))
+        .merge(area(
+            "Printers",
+            OpenApiRouter::default()
+                .routes(routes!(printers, create_printer))
+                .routes(routes!(update_printer, delete_printer)),
+        ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/settings",
+    summary = "Your settings",
+    responses((status = 200, body = AppSettings)),
+)]
 async fn show(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -29,6 +44,12 @@ async fn show(
 }
 
 /// `GET /api/storage`: the room your photos and uploaded model files take.
+#[utoipa::path(
+    get,
+    path = "/storage",
+    summary = "The room your photos and uploaded model files take",
+    responses((status = 200, body = StorageUse)),
+)]
 async fn storage_use(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -36,6 +57,12 @@ async fn storage_use(
     Ok(Json(storage::usage(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    put,
+    path = "/settings",
+    summary = "Change your settings",
+    responses((status = 200, body = AppSettings)),
+)]
 async fn update(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -44,6 +71,12 @@ async fn update(
     Ok(Json(settings::update_settings(&s.pool, me.id, body).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/printers",
+    summary = "Your printers",
+    responses((status = 200, body = [Printer])),
+)]
 async fn printers(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -51,6 +84,12 @@ async fn printers(
     Ok(Json(settings::list_printers(&s.pool, me.id).await?))
 }
 
+#[utoipa::path(
+    post,
+    path = "/printers",
+    summary = "Add a printer",
+    responses((status = 201, body = Printer)),
+)]
 async fn create_printer(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -62,6 +101,12 @@ async fn create_printer(
     ))
 }
 
+#[utoipa::path(
+    put,
+    path = "/printers/{id}",
+    summary = "Change a printer",
+    responses((status = 200, body = Printer)),
+)]
 async fn update_printer(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -73,6 +118,12 @@ async fn update_printer(
     ))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/printers/{id}",
+    summary = "Delete a printer",
+    responses((status = 204)),
+)]
 async fn delete_printer(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

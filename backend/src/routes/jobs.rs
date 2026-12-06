@@ -1,6 +1,7 @@
 //! Background jobs: the list, one job, and asking one to stop. A job is
 //! its account's; an admin sees and stops anyone's.
 
+use crate::openapi::area;
 use crate::{
     AppState,
     auth::{CurrentUser, Rights},
@@ -9,21 +10,24 @@ use crate::{
     repo::jobs::{self as repo, Job},
 };
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, Query, State},
-    routing::{get, post},
 };
 use serde::Deserialize;
+use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/jobs", get(list))
-        .route("/jobs/{id}", get(one))
-        .route("/jobs/{id}/cancel", post(cancel))
+pub fn routes() -> OpenApiRouter<AppState> {
+    area(
+        "Jobs",
+        OpenApiRouter::default()
+            .routes(routes!(list))
+            .routes(routes!(one))
+            .routes(routes!(cancel)),
+    )
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 struct ListQuery {
     /// For an admin: every account's jobs, not only their own.
     #[serde(default)]
@@ -33,6 +37,13 @@ struct ListQuery {
 }
 
 /// `GET /api/jobs`: your newest jobs, running or not, newest first.
+#[utoipa::path(
+    get,
+    path = "/jobs",
+    summary = "Your newest background jobs",
+    params(ListQuery),
+    responses((status = 200, body = [Job])),
+)]
 async fn list(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -57,6 +68,12 @@ async fn find(s: &AppState, me: Uuid, rights: Rights, id: Uuid) -> AppResult<Job
         .ok_or(AppError::NotFound("job"))
 }
 
+#[utoipa::path(
+    get,
+    path = "/jobs/{id}",
+    summary = "One background job",
+    responses((status = 200, body = Job)),
+)]
 async fn one(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -69,6 +86,12 @@ async fn one(
 /// `POST /api/jobs/{id}/cancel`: asks a running job to stop where that is
 /// safe. The answer is the job as it is now; it ends as `cancelled` a
 /// moment later. A job that already ended is answered as it ended.
+#[utoipa::path(
+    post,
+    path = "/jobs/{id}/cancel",
+    summary = "Ask a running job to stop",
+    responses((status = 200, body = Job)),
+)]
 async fn cancel(
     State(s): State<AppState>,
     CurrentUser(me): CurrentUser,

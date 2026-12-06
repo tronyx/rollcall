@@ -3,14 +3,14 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Brand {
     pub id: Uuid,
     pub name: String,
     pub website: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Material {
     pub id: Uuid,
     pub code: String,
@@ -34,7 +34,7 @@ pub struct Material {
 
 /// `PUT /api/materials/{id}` (admins): its name, and the defaults new
 /// filaments start from. `code` and `family` change only when sent.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct MaterialDefaults {
     #[serde(default)]
     pub code: Option<String>,
@@ -56,7 +56,7 @@ pub struct MaterialDefaults {
 /// `POST /api/materials` (admins): a material by its code, like `PCTG`.
 /// What is left out is worked out from the code: its family, whether it is
 /// abrasive, and the defaults of the material its family is named after.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
 pub struct NewMaterial {
     pub code: String,
     #[serde(default)]
@@ -84,7 +84,7 @@ pub struct NewMaterial {
 }
 
 /// A reusable spool a refill goes on, and what it weighs empty.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct ReusableSpool {
     pub id: Uuid,
     pub name: String,
@@ -93,7 +93,7 @@ pub struct ReusableSpool {
 }
 
 /// `POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewReusableSpool {
     pub name: String,
     pub weight_g: Decimal,
@@ -101,13 +101,13 @@ pub struct NewReusableSpool {
 
 /// An empty spool weight from the built-in spoolz list (public domain, from
 /// github.com/jtrmal/spoolz), offered as a suggestion for regular spools.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct KnownSpool {
     pub name: String,
     pub weight_g: Decimal,
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Location {
     pub id: Uuid,
     pub name: String,
@@ -131,7 +131,7 @@ pub struct Location {
 }
 
 /// An account a location is shared with.
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct LocationShare {
     pub user_id: Uuid,
     pub username: String,
@@ -139,13 +139,13 @@ pub struct LocationShare {
 }
 
 /// `PUT /api/locations/{id}/shares`: share with an account by username.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct ShareLocation {
     pub username: String,
     pub access: ShareAccess,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewLocation {
     pub name: String,
     #[serde(default = "default_location_kind")]
@@ -161,7 +161,7 @@ pub struct NewLocation {
 
 /// `POST /api/locations/batch`: `count` locations named "{name} {n}",
 /// numbered from `start` (1 by default), each one alike otherwise.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewLocations {
     #[serde(flatten)]
     pub location: NewLocation,
@@ -173,7 +173,7 @@ fn default_location_kind() -> LocationKind {
     LocationKind::Other
 }
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Printer {
     pub id: Uuid,
     pub name: String,
@@ -193,7 +193,7 @@ pub struct Printer {
 }
 
 /// The nozzle on one of a printer's tools.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct ToolNozzle {
     /// The tool's index: T1 is 1. Tool 0 is the printer's own nozzle.
     pub tool: i16,
@@ -202,7 +202,7 @@ pub struct ToolNozzle {
 }
 
 /// `POST /api/printers` and `PUT /api/printers/{id}`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewPrinter {
     pub name: String,
     pub model: Option<String>,
@@ -227,7 +227,7 @@ fn default_nozzle() -> Decimal {
 }
 
 /// Your own settings.
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct AppSettings {
     #[sqlx(try_from = "crate::db::Dec")]
     pub low_stock_threshold_g: Decimal,

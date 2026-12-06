@@ -27,7 +27,7 @@ const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const FIRST: Duration = Duration::from_secs(60);
 
 /// What an admin sees about updates.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
 pub struct UpdateStatus {
     /// This build's commit, shortened; None for a build made by hand.
     pub commit: Option<String>,
@@ -41,7 +41,7 @@ pub struct UpdateStatus {
     pub newer: Option<Newer>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct Newer {
     /// The newer build's commit, shortened.
     pub commit: String,
