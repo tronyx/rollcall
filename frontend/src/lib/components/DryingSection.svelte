@@ -110,7 +110,9 @@
 	<div class="mb-2 flex items-center justify-between gap-2">
 		<h2 class="font-semibold">Drying</h2>
 		{#if loaded && canStart}
-			<button type="button" class={link} onclick={() => (dialog = true)}>Dry it…</button>
+			<button type="button" data-write class={link} onclick={() => (dialog = true)}>
+				Dry it…
+			</button>
 		{/if}
 	</div>
 
@@ -136,6 +138,7 @@
 			{#if !readonly}
 				<button
 					type="button"
+					data-write
 					disabled={busy}
 					class="shrink-0 rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
 					onclick={() => end(running)}
@@ -169,6 +172,7 @@
 					{:else if !readonly}
 						<button
 							type="button"
+							data-write
 							class="shrink-0 rounded px-2 py-1 text-xs font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
 							onclick={() => (confirmId = s.id)}
 							aria-label="Delete the drying run of {dateTime(s.started_at)}"

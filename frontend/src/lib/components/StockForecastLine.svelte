@@ -56,6 +56,7 @@
 		{#if outlook.days_ahead > 0}
 			<button
 				type="button"
+				data-write
 				disabled={busy}
 				class="font-semibold text-orange-700 underline-offset-2 hover:underline disabled:opacity-50 dark:text-orange-400"
 				onclick={() => setSkipped(!mine.skipped)}

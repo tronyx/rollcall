@@ -80,6 +80,7 @@
 						{#if onlyByPace(r)}
 							<button
 								type="button"
+								data-write
 								class={action}
 								disabled={skipping !== null}
 								title="Stop suggesting this filament when it runs low"
@@ -88,7 +89,13 @@
 								{skipping === r.filament_id ? 'Removing…' : 'Not this one'}
 							</button>
 						{/if}
-						<button type="button" class={action} disabled={busy !== null} onclick={() => onbuy(r)}>
+						<button
+							type="button"
+							data-write
+							class={action}
+							disabled={busy !== null}
+							onclick={() => onbuy(r)}
+						>
 							{busy === r.filament_id ? 'Opening…' : 'Buy again'}
 						</button>
 					</span>

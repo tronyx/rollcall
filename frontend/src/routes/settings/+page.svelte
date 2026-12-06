@@ -305,7 +305,7 @@
 							{error}
 						</p>{/if}
 				</section>
-				<section class="{card} mt-4"><ReorderSettings /></section>
+				<section class="{card} mt-4" data-write-all><ReorderSettings /></section>
 			{:else if active === 'appearance'}
 				<section class={card}><AppearanceSettings /></section>
 			{:else if active === 'locations'}
