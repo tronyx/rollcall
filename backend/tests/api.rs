@@ -18435,3 +18435,74 @@ async fn newest_print_has_settled(app: &Router, list: &Value) -> bool {
     log.as_array()
         .is_some_and(|entries| entries.iter().any(|e| e["print_id"] == id))
 }
+
+// ---- B4: sqlx 0.9 and the backend leftovers ----
+
+/// A print keeps one filament however its others are taken off: removed
+/// from everywhere at once (two tabs, an assistant and the page), all but
+/// one go, and the request that would take the last one is refused. Runs
+/// on several threads so the requests really overlap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_print_keeps_one_filament_when_removals_race() {
+    const FILAMENTS: usize = 4;
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let gcode = orca_gcode(&[("Generic PETG @System", "10")]);
+    let (status, print) = post_gcode(&app, "Vase.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let print = print["id"].as_str().unwrap().to_string();
+    let slots_of = |p: &Value| -> Vec<i64> {
+        p["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["slot"].as_i64().unwrap())
+            .collect()
+    };
+
+    // A few rounds, to give a race more than one chance to show.
+    for round in 1..=3 {
+        let mut p = Value::Null;
+        for _ in 1..FILAMENTS {
+            let (status, added) =
+                call(&app, Method::POST, &format!("/prints/{print}/slots"), None).await;
+            assert_eq!(status, StatusCode::CREATED, "{added}");
+            p = added;
+        }
+        let slots = slots_of(&p);
+        assert_eq!(slots.len(), FILAMENTS, "round {round}: {p}");
+        let removals = slots
+            .iter()
+            .map(|n| (Method::DELETE, format!("/prints/{print}/slots/{n}"), None))
+            .collect();
+        let statuses = at_once(&app, removals).await;
+        let removed = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+        assert_eq!(removed, FILAMENTS - 1, "round {round}: {statuses:?}");
+        let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+        assert_eq!(slots_of(&p).len(), 1, "round {round}: {p}");
+    }
+
+    // One at a time it says why, and a filament that isn't there is not found.
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{print}"), None).await;
+    let last = slots_of(&p)[0];
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("/prints/{print}/slots/{last}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "a print needs at least one filament"
+    );
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("/prints/{print}/slots/31"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
