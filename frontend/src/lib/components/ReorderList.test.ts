@@ -102,7 +102,7 @@ describe('the reorder list', () => {
 			outlook([material('PLA', true), material('PETG', false), material('ASA', true, 0)])
 		);
 		render(ReorderList, { reorders: [makeReorder()], onbuy: () => {}, onchanged: () => {} });
-		const line = await screen.findByText(/All colours together/);
+		const line = await screen.findByText(/All colors together/);
 		const text = line.textContent?.replace(/\s+/g, ' ') ?? '';
 		expect(text).toContain('PLA lasts');
 		expect(text).toContain('ASA is used up');
