@@ -51,7 +51,8 @@ COPY --from=backend /usr/local/bin/rollcall /usr/local/lib/rollcall/rollcall
 # the health check below as PUID:PGID. See docker/rollcall.sh.
 COPY --chmod=755 docker/rollcall.sh /usr/local/bin/rollcall
 COPY --from=frontend /src/frontend/build /app/static
-ENV BIND_ADDR=0.0.0.0:8080 \
+ENV ROLLCALL_INSTALL=docker \
+    BIND_ADDR=0.0.0.0:8080 \
     STATIC_DIR=/app/static \
     UPLOAD_DIR=/app/uploads \
     LIBRARY_DIR=/app/library \

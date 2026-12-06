@@ -43,6 +43,21 @@ pub async fn ping(pool: &crate::db::Db) -> Result<(), sqlx::Error> {
     pool.run(crate::db::q("SELECT 1")).await.map(|_| ())
 }
 
+/// The database server's own version, for Settings › About. None when it
+/// won't say.
+pub async fn database_version(pool: &crate::db::Db) -> Option<String> {
+    use crate::db::Backend;
+    let sql = match pool.backend() {
+        Backend::Postgres => "SHOW server_version",
+        Backend::Sqlite => "SELECT sqlite_version()",
+        Backend::MySql => "SELECT VERSION()",
+    };
+    pool.scalar::<String>(crate::db::q(sql))
+        .await
+        .ok()
+        .map(|v| v.split_whitespace().next().unwrap_or(&v).to_string())
+}
+
 /// Turns user text into a lowercase `LIKE` pattern for [`crate::db::ilike`],
 /// escaping the wildcards it contains with `!`.
 pub(crate) fn contains_pattern(input: &str) -> Option<String> {

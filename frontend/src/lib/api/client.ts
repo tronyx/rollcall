@@ -8,6 +8,7 @@ import type {
 	SpoolBatch,
 	SaveAiSettings,
 	UpdateStatus,
+	About,
 	BackupCheck,
 	BackupFile,
 	BackupOverview,
@@ -472,6 +473,8 @@ function backupPassword(password: string | undefined): Record<string, string> | 
 export const api = {
 	authStatus: () => request<AuthStatus>('GET', '/auth/status'),
 	updateStatus: () => request<UpdateStatus>('GET', '/update'),
+	checkForUpdates: () => request<UpdateStatus>('POST', '/update/check'),
+	about: () => request<About>('GET', '/about'),
 	login: (body: Credentials) => request<User>('POST', '/auth/login', body),
 	register: (body: Credentials) => request<User>('POST', '/auth/register', body),
 	logout: () => request<void>('POST', '/auth/logout'),

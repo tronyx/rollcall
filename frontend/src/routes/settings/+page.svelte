@@ -16,6 +16,7 @@
 	import MaterialsSettings from '#lib/components/MaterialsSettings.svelte';
 	import ReusableSpoolsSettings from '#lib/components/ReusableSpoolsSettings.svelte';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
+	import AboutSettings from '#lib/components/AboutSettings.svelte';
 	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
 	import MqttSensorsSettings from '#lib/components/MqttSensorsSettings.svelte';
@@ -58,12 +59,15 @@
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
 	const FOR_VIEWERS = ['appearance', 'locations', 'account', 'assistants'];
+	// Every account can see which Rollcall it is using.
+	const about: Section[] = [{ id: 'about', label: 'About Rollcall', icon: 'info' }];
 	const groups = $derived([
 		{
 			title: 'Your settings',
 			items: viewOnly() ? mine.filter((s) => FOR_VIEWERS.includes(s.id)) : mine
 		},
-		...(session.user?.is_admin ? [{ title: 'Server', items: server }] : [])
+		...(session.user?.is_admin ? [{ title: 'Server', items: server }] : []),
+		{ title: 'Rollcall', items: about }
 	]);
 	const all = $derived(groups.flatMap((g) => g.items));
 
@@ -191,6 +195,8 @@
 				<section class="card"><AiSettingsSection /></section>
 			{:else if active === 'integrations'}
 				<section class="card"><IntegrationsSettings /></section>
+			{:else if active === 'about'}
+				<section class="card"><AboutSettings /></section>
 			{/if}
 		</div>
 	</div>

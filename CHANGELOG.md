@@ -6,7 +6,14 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- **Settings › About Rollcall**, for every account: the version, the build's commit, the channel and its Docker tags, and links to the repository, changelog and documentation. Admins also see the newest release, when updates were last checked, a **Check for updates** button, how Rollcall is installed, the platform, the database and its version, and the versions of Rust, the main libraries and the web app's own (`GET /api/about`, `POST /api/update/check`).
+- The update check also looks up the newest release by version number, and the notice shows when a release is newer than this build.
+
+### Changed
+
+- The README's opening says what Rollcall does now: printers, prints, models and more, not just spools.
 
 ## 0.2.0 (beta), 2026-12-06
 

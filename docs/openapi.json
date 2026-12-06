@@ -13,6 +13,126 @@
       }
     },
     "schemas": {
+      "About": {
+        "description": "What every signed-in account sees about this Rollcall.",
+        "properties": {
+          "changelog_url": {
+            "type": "string"
+          },
+          "channel": {
+            "description": "`release` (built from `main`), `preview` (from `develop`), or None\nfor a build made another way.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "description": "The commit it was built from, shortened; None for a build made by hand.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit_url": {
+            "description": "The commit on GitHub.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AboutDetails",
+                "description": "What it runs on and with: shown to admins only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "docs_url": {
+            "type": "string"
+          },
+          "image_tags": {
+            "description": "The Docker image tags builds of this channel are published under.\nOne image carries several, so which one was pulled can't be known.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "license": {
+            "type": "string"
+          },
+          "repository_url": {
+            "description": "Links: the repository, the changes and the documentation.",
+            "type": "string"
+          },
+          "version": {
+            "description": "This build's version, such as `0.2.0`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changelog_url",
+          "channel",
+          "commit",
+          "commit_url",
+          "details",
+          "docs_url",
+          "image_tags",
+          "license",
+          "repository_url",
+          "version"
+        ],
+        "type": "object"
+      },
+      "AboutDetails": {
+        "description": "The server side of About, for admins.",
+        "properties": {
+          "database": {
+            "description": "The database: its kind and the server's own version.",
+            "type": "string"
+          },
+          "database_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "install": {
+            "description": "`docker` or `native`, as far as Rollcall can tell.",
+            "type": "string"
+          },
+          "platform": {
+            "description": "The operating system and processor: `linux x86_64`.",
+            "type": "string"
+          },
+          "software": {
+            "description": "The Rust compiler and main libraries this build was made with.",
+            "items": {
+              "$ref": "#/components/schemas/Component"
+            },
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "database",
+          "database_version",
+          "install",
+          "platform",
+          "software",
+          "started_at"
+        ],
+        "type": "object"
+      },
       "Access": {
         "description": "What the signed-in account may do with a spool or location.",
         "enum": [
@@ -1180,6 +1300,22 @@
         "required": [
           "current_password",
           "new_password"
+        ],
+        "type": "object"
+      },
+      "Component": {
+        "description": "A piece of software and its version.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version"
         ],
         "type": "object"
       },
@@ -5221,6 +5357,32 @@
         ],
         "type": "object"
       },
+      "Release": {
+        "description": "A release on GitHub.",
+        "properties": {
+          "published_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Its page, with the changes as notes.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Its version, without the `v`: `0.2.0`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "published_at",
+          "url",
+          "version"
+        ],
+        "type": "object"
+      },
       "Reorder": {
         "description": "A filament to buy again.",
         "properties": {
@@ -7407,7 +7569,7 @@
             ]
           },
           "checking": {
-            "description": "False when the check is off (`UPDATE_CHECK=false`) or this build\ndoesn't know where it came from.",
+            "description": "False when the check is off (`UPDATE_CHECK=false`).",
             "type": "boolean"
           },
           "commit": {
@@ -7417,16 +7579,42 @@
               "null"
             ]
           },
-          "newer": {
+          "error": {
+            "description": "Why the last look failed, when it did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latest_release": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Newer",
-                "description": "Set when a newer build is out."
+                "$ref": "#/components/schemas/Release",
+                "description": "The newest release on GitHub, once known."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "newer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Newer",
+                "description": "Set when a newer build of this build's channel is out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "release_newer": {
+            "description": "True when that release has a higher version than this build.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "This build's version, such as `0.2.0`.",
+            "type": "string"
           }
         },
         "required": [
@@ -7434,7 +7622,11 @@
           "checked_at",
           "checking",
           "commit",
-          "newer"
+          "error",
+          "latest_release",
+          "newer",
+          "release_newer",
+          "version"
         ],
         "type": "object"
       },
@@ -8146,6 +8338,42 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/about": {
+      "get": {
+        "operationId": "updates_about_rollcall",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/About"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "This Rollcall's version, build and software",
+        "tags": [
+          "Updates"
+        ]
+      }
+    },
     "/api/account/password": {
       "put": {
         "description": "A view-only account may do this too, when signed in with its password (not with a token).",
@@ -17672,6 +17900,42 @@
           }
         ],
         "summary": "Whether a newer Rollcall is out",
+        "tags": [
+          "Updates"
+        ]
+      }
+    },
+    "/api/update/check": {
+      "post": {
+        "operationId": "updates_check",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "token": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Look for a newer Rollcall now",
         "tags": [
           "Updates"
         ]

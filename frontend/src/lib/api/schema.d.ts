@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/about": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This Rollcall's version, build and software */
+        get: operations["updates_about_rollcall"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/password": {
         parameters: {
             query?: never;
@@ -2382,6 +2399,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look for a newer Rollcall now */
+        post: operations["updates_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -2439,6 +2473,45 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description What every signed-in account sees about this Rollcall. */
+        About: {
+            changelog_url: string;
+            /**
+             * @description `release` (built from `main`), `preview` (from `develop`), or None
+             *     for a build made another way.
+             */
+            channel: string | null;
+            /** @description The commit it was built from, shortened; None for a build made by hand. */
+            commit: string | null;
+            /** @description The commit on GitHub. */
+            commit_url: string | null;
+            details: components["schemas"]["AboutDetails"] | null;
+            docs_url: string;
+            /**
+             * @description The Docker image tags builds of this channel are published under.
+             *     One image carries several, so which one was pulled can't be known.
+             */
+            image_tags: string[];
+            license: string;
+            /** @description Links: the repository, the changes and the documentation. */
+            repository_url: string;
+            /** @description This build's version, such as `0.2.0`. */
+            version: string;
+        };
+        /** @description The server side of About, for admins. */
+        AboutDetails: {
+            /** @description The database: its kind and the server's own version. */
+            database: string;
+            database_version: string | null;
+            /** @description `docker` or `native`, as far as Rollcall can tell. */
+            install: string;
+            /** @description The operating system and processor: `linux x86_64`. */
+            platform: string;
+            /** @description The Rust compiler and main libraries this build was made with. */
+            software: components["schemas"]["Component"][];
+            /** Format: date-time */
+            started_at: string | null;
+        };
         /**
          * @description What the signed-in account may do with a spool or location.
          * @enum {string}
@@ -2855,6 +2928,11 @@ export interface components {
         ChangePassword: {
             current_password: string;
             new_password: string;
+        };
+        /** @description A piece of software and its version. */
+        Component: {
+            name: string;
+            version: string;
         };
         /**
          * @description How Rollcall reaches a printer.
@@ -4217,6 +4295,15 @@ export interface components {
             /** Format: int64 */
             print_count: number;
         };
+        /** @description A release on GitHub. */
+        Release: {
+            /** Format: date-time */
+            published_at: string | null;
+            /** @description Its page, with the changes as notes. */
+            url: string;
+            /** @description Its version, without the `v`: `0.2.0`. */
+            version: string;
+        };
         /** @description A filament to buy again. */
         Reorder: {
             color_hex: string | null;
@@ -5013,14 +5100,18 @@ export interface components {
             channel: string | null;
             /** Format: date-time */
             checked_at: string | null;
-            /**
-             * @description False when the check is off (`UPDATE_CHECK=false`) or this build
-             *     doesn't know where it came from.
-             */
+            /** @description False when the check is off (`UPDATE_CHECK=false`). */
             checking: boolean;
             /** @description This build's commit, shortened; None for a build made by hand. */
             commit: string | null;
+            /** @description Why the last look failed, when it did. */
+            error: string | null;
+            latest_release: components["schemas"]["Release"] | null;
             newer: components["schemas"]["Newer"] | null;
+            /** @description True when that release has a higher version than this build. */
+            release_newer: boolean;
+            /** @description This build's version, such as `0.2.0`. */
+            version: string;
         };
         /**
          * @description `PUT /api/users/{id}`: the account's role. Older clients send
@@ -5314,6 +5405,27 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    updates_about_rollcall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["About"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     accounts_change_password: {
         parameters: {
             query?: never;
@@ -10043,6 +10155,27 @@ export interface operations {
         };
     };
     updates_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updates_check: {
         parameters: {
             query?: never;
             header?: never;
