@@ -99,6 +99,10 @@ rollcall/
 │   │   │   └── tls.rs           # TLS to printers, which sign their own certificates
 │   │   ├── mcp.rs               # MCP server for AI assistants (POST /api/mcp); changes only when the account allows them
 │   │   ├── notify/              # notifications (ntfy, webhook, email, Home Assistant), checked after changes and every 15 minutes
+│   │   │   ├── mod.rs           # the Notifier: when accounts are checked, what was told, channels that rest after failing
+│   │   │   ├── event.rs         # the events, what they are about, and the message each is told with
+│   │   │   ├── current.rs       # what is true now for an account: every event that holds
+│   │   │   ├── send.rs          # sending through a channel: ntfy, webhook (signed or not), email
 │   │   │   ├── homeassistant.rs # Home Assistant sensors over MQTT, with discovery, availability and TLS
 │   │   │   └── ingest.rs        # humidity and scale readings that arrive on MQTT topics
 │   │   ├── secrets.rs           # encrypts saved passwords and tokens with SECRET_KEY (ChaCha20-Poly1305)
@@ -111,7 +115,11 @@ rollcall/
 │   │   │   ├── lookups.rs       # brands, materials, locations and sharing, printers
 │   │   │   └── ...              # auth, ai, backups, catalog, custom, equipment, humidity, labels, notifications, photos, projects, settings, stats, tuned
 │   │   ├── models/              # FromRow structs + request/response DTOs
-│   │   ├── repo/                # SQL lives here, routes stay thin
+│   │   ├── repo/                # SQL lives here, routes stay thin; the largest are folders of their own
+│   │   │   ├── spools/          # listing.rs (queries, filters, order), change.rs, weight.rs, groups.rs (several in one entry, merging, taking one out)
+│   │   │   ├── prints/          # slices.rs (from the slicer), from_printer.rs, slots.rs, by_hand.rs, queries.rs
+│   │   │   ├── library/         # queries.rs, change.rs, files.rs, scan.rs, prints.rs
+│   │   │   └── ...              # one file per resource
 │   │   └── scraper/
 │   │       ├── mod.rs           # pipeline + merge + normalization
 │   │       ├── draft.rs         # result type, field-by-field merge with sources
