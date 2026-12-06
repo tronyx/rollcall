@@ -291,15 +291,6 @@
 		}
 	}
 
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const button =
-		'rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50';
 	const link = 'font-medium text-orange-700 hover:underline dark:text-orange-400';
 </script>
 
@@ -340,10 +331,20 @@
 			{/if}
 		</div>
 		<div class="flex flex-wrap gap-2">
-			<a href={serverUrl(`/api/models/${model.id}/download`)} class={primary} download>
+			<a
+				href={serverUrl(`/api/models/${model.id}/download`)}
+				class="btn-primary shadow-sm"
+				download
+			>
 				Download all
 			</a>
-			<button type="button" class={button} onclick={startEdit}>Edit</button>
+			<button
+				type="button"
+				class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
+				onclick={startEdit}
+			>
+				Edit
+			</button>
 		</div>
 	</header>
 
@@ -366,12 +367,12 @@
 				</div>
 			{/if}
 
-			<section class={card} aria-labelledby="files-title">
+			<section class="card" aria-labelledby="files-title">
 				<div class="mb-2 flex items-center justify-between gap-2">
 					<h2 id="files-title" class="font-semibold">Files</h2>
 					<button
 						type="button"
-						class={button}
+						class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
 						disabled={adding}
 						onclick={() => filesInput?.click()}
 					>
@@ -461,49 +462,67 @@
 
 		<div class="space-y-4">
 			{#if editing}
-				<form class="{card} space-y-3" onsubmit={save} aria-labelledby="edit-title">
+				<form class="card space-y-3" onsubmit={save} aria-labelledby="edit-title">
 					<h2 id="edit-title" class="font-semibold">Edit {model.name}</h2>
-					<label class={label}>
+					<label class="field-label">
 						Name
-						<input class={input} bind:value={form.name} required maxlength="300" />
+						<input class="field mt-1 w-full" bind:value={form.name} required maxlength="300" />
 					</label>
-					<label class={label}>
+					<label class="field-label">
 						Designer
-						<input class={input} bind:value={form.designer} list="designers" maxlength="200" />
+						<input
+							class="field mt-1 w-full"
+							bind:value={form.designer}
+							list="designers"
+							maxlength="200"
+						/>
 					</label>
-					<label class={label}>
+					<label class="field-label">
 						Where it's from
 						<input
-							class={input}
+							class="field mt-1 w-full"
 							type="url"
 							bind:value={form.source_url}
 							placeholder="https://www.printables.com/model/…"
 						/>
 					</label>
-					<label class={label}>
+					<label class="field-label">
 						License
-						<input class={input} bind:value={form.license} list="licenses" maxlength="100" />
+						<input
+							class="field mt-1 w-full"
+							bind:value={form.license}
+							list="licenses"
+							maxlength="100"
+						/>
 					</label>
-					<label class={label}>
+					<label class="field-label">
 						Tags, separated by commas
-						<input class={input} bind:value={form.tags} placeholder="desk, gifts" />
+						<input class="field mt-1 w-full" bind:value={form.tags} placeholder="desk, gifts" />
 					</label>
-					<label class={label}>
+					<label class="field-label">
 						Part of
-						<select class={input} bind:value={form.parent_id}>
+						<select class="field mt-1 w-full" bind:value={form.parent_id}>
 							<option value="">Nothing (a model of its own)</option>
 							{#each others.filter((o) => o.id !== model?.id) as o (o.id)}
 								<option value={o.id}>{o.name}</option>
 							{/each}
 						</select>
 					</label>
-					<label class={label}>
+					<label class="field-label">
 						Notes
-						<textarea class={input} rows="4" bind:value={form.notes}></textarea>
+						<textarea class="field mt-1 w-full" rows="4" bind:value={form.notes}></textarea>
 					</label>
 					<div class="flex gap-2">
-						<button class={primary} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
-						<button type="button" class={button} onclick={() => (editing = false)}>Cancel</button>
+						<button class="btn-primary shadow-sm" disabled={saving}>
+							{saving ? 'Saving…' : 'Save'}
+						</button>
+						<button
+							type="button"
+							class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
+							onclick={() => (editing = false)}
+						>
+							Cancel
+						</button>
 					</div>
 					<datalist id="designers">
 						{#each facets.designers as d (d.name)}<option value={d.name}></option>{/each}
@@ -515,7 +534,7 @@
 					</datalist>
 				</form>
 			{:else}
-				<section class="{card} text-sm" aria-labelledby="about-title">
+				<section class="card text-sm" aria-labelledby="about-title">
 					<h2 id="about-title" class="mb-2 font-semibold">About</h2>
 					<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
 						<dt class="text-slate-500 dark:text-slate-400">Designer</dt>
@@ -551,7 +570,7 @@
 				</section>
 			{/if}
 
-			<section class="{card} text-sm" aria-labelledby="needs-title">
+			<section class="card text-sm" aria-labelledby="needs-title">
 				<h2 id="needs-title" class="mb-2 font-semibold">What it takes</h2>
 				{#if !source}
 					<p class="text-slate-600 dark:text-slate-300">
@@ -690,7 +709,7 @@
 			</section>
 
 			{#if prints.length}
-				<section class={card} aria-labelledby="prints-title">
+				<section class="card" aria-labelledby="prints-title">
 					<div class="mb-2 flex items-baseline justify-between gap-2">
 						<h2 id="prints-title" class="font-semibold">Prints</h2>
 						<a href={resolve('/prints')} class="text-sm {link}">All prints</a>
@@ -716,7 +735,7 @@
 			{/if}
 
 			{#if model.children.length}
-				<section class={card} aria-labelledby="parts-title">
+				<section class="card" aria-labelledby="parts-title">
 					<h2 id="parts-title" class="mb-2 font-semibold">Parts and remixes</h2>
 					<ul class="space-y-1 text-sm">
 						{#each model.children as c (c.id)}
@@ -729,7 +748,7 @@
 				</section>
 			{/if}
 
-			<section class={card} aria-labelledby="picture-title">
+			<section class="card" aria-labelledby="picture-title">
 				<h2 id="picture-title" class="mb-2 font-semibold">Picture</h2>
 				{#if model.thumbnail_url}
 					<img
@@ -743,11 +762,21 @@
 					<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">No picture yet.</p>
 				{/if}
 				<div class="flex flex-wrap gap-2">
-					<button type="button" class={button} onclick={() => pictureInput?.click()}>
+					<button
+						type="button"
+						class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
+						onclick={() => pictureInput?.click()}
+					>
 						Upload a picture
 					</button>
 					{#if model.thumbnail_url}
-						<button type="button" class={button} onclick={removePicture}>Remove</button>
+						<button
+							type="button"
+							class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
+							onclick={removePicture}
+						>
+							Remove
+						</button>
 					{/if}
 				</div>
 				<input
@@ -762,7 +791,7 @@
 				</p>
 			</section>
 
-			<section class="{card} text-sm">
+			<section class="card text-sm">
 				{#if confirmDelete}
 					<ConfirmInline
 						message={model.library_path

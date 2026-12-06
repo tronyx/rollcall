@@ -119,75 +119,76 @@
 			error = err instanceof ApiError ? err.message : 'Could not delete.';
 		}
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 <form onsubmit={save} class="grid grid-cols-2 gap-3">
 	<label>
-		<span class={label}>Type</span>
-		<select bind:value={form.category} class={input}>
+		<span class="field-label">Type</span>
+		<select bind:value={form.category} class="field mt-1 w-full">
 			<option value="equipment">Equipment</option>
 			<option value="accessory">Accessory</option>
 		</select>
 	</label>
 	<label>
-		<span class={label}>Kind</span>
+		<span class="field-label">Kind</span>
 		<input
 			type="text"
 			list="kind-suggestions"
 			bind:value={form.kind}
 			placeholder={KIND_SUGGESTIONS[form.category][0]}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 		<datalist id="kind-suggestions">
 			{#each KIND_SUGGESTIONS[form.category] as k (k)}<option value={k}></option>{/each}
 		</datalist>
 	</label>
 	<label class="col-span-2">
-		<span class={label}>Name *</span>
+		<span class="field-label">Name *</span>
 		<input
 			type="text"
 			bind:value={form.name}
 			placeholder="Hardened steel nozzle 0.4 mm"
-			class={input}
+			class="field mt-1 w-full"
 			required
 		/>
 	</label>
 	<label>
-		<span class={label}>Brand</span>
-		<input type="text" list="brand-suggestions" bind:value={form.brand_name} class={input} />
+		<span class="field-label">Brand</span>
+		<input
+			type="text"
+			list="brand-suggestions"
+			bind:value={form.brand_name}
+			class="field mt-1 w-full"
+		/>
 		<datalist id="brand-suggestions">
 			{#each brands as b (b.id)}<option value={b.name}></option>{/each}
 		</datalist>
 	</label>
 	<label>
-		<span class={label}>Model or part number</span>
-		<input type="text" bind:value={form.model} class={input} />
+		<span class="field-label">Model or part number</span>
+		<input type="text" bind:value={form.model} class="field mt-1 w-full" />
 	</label>
 	<label>
-		<span class={label}>Printer</span>
-		<select bind:value={form.printer_id} class={input}>
+		<span class="field-label">Printer</span>
+		<select bind:value={form.printer_id} class="field mt-1 w-full">
 			<option value="">Any printer, or none</option>
 			{#each printers as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 		</select>
 	</label>
 	<label>
-		<span class={label}>Quantity</span>
+		<span class="field-label">Quantity</span>
 		<input
 			type="number"
 			inputmode="numeric"
 			min="0"
 			step="1"
 			bind:value={form.quantity}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	{#if onPrinter}
 		<fieldset class="col-span-2">
-			<legend class={label}>Where is it?</legend>
+			<legend class="field-label">Where is it?</legend>
 			<div class="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
 				<label class="tap-pad flex items-center gap-2">
 					<input
@@ -214,7 +215,7 @@
 	{/if}
 	{#if part === 'nozzle'}
 		<label class="col-span-2 sm:col-span-1">
-			<span class={label}>Nozzle size (mm)</span>
+			<span class="field-label">Nozzle size (mm)</span>
 			<input
 				type="number"
 				inputmode="decimal"
@@ -224,7 +225,7 @@
 				list="nozzle-sizes"
 				placeholder="0.4"
 				bind:value={form.nozzle_diameter_mm}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 			<datalist id="nozzle-sizes">
 				{#each [0.2, 0.4, 0.6, 0.8] as d (d)}<option value={d}></option>{/each}
@@ -232,14 +233,14 @@
 		</label>
 	{:else if part === 'plate'}
 		<label class="col-span-2 sm:col-span-1">
-			<span class={label}>Plate surface</span>
+			<span class="field-label">Plate surface</span>
 			<input
 				type="text"
 				maxlength="80"
 				list="plate-surfaces"
 				placeholder="Textured PEI"
 				bind:value={form.plate_surface}
-				class={input}
+				class="field mt-1 w-full"
 			/>
 			<datalist id="plate-surfaces">
 				{#each ['Textured PEI', 'Smooth PEI', 'Cool plate', 'Engineering plate', 'High temp plate', 'Glass', 'Garolite (G10)'] as v (v)}
@@ -255,16 +256,19 @@
 		bind:price={form.price}
 		bind:discounted={form.discounted}
 		bind:discountNote={form.discount_note}
-		{input}
-		{label}
 	/>
 	<label>
-		<span class={label}>Currency</span>
-		<input type="text" maxlength="3" bind:value={form.currency} class="{input} uppercase" />
+		<span class="field-label">Currency</span>
+		<input
+			type="text"
+			maxlength="3"
+			bind:value={form.currency}
+			class="field mt-1 w-full uppercase"
+		/>
 	</label>
 	<label class="col-span-2">
-		<span class={label}>Notes</span>
-		<textarea rows="2" bind:value={form.notes} class={input}></textarea>
+		<span class="field-label">Notes</span>
+		<textarea rows="2" bind:value={form.notes} class="field mt-1 w-full"></textarea>
 	</label>
 	{#if item}
 		<label class="col-span-2 flex items-center gap-2 text-sm">
@@ -303,11 +307,7 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={saving}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={saving} class="btn-primary">
 				{saving ? 'Saving…' : 'Save'}
 			</button>
 		</div>

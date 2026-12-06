@@ -197,11 +197,6 @@
 		{ id: 'equipment', label: 'Equipment', count: 'equipment' },
 		{ id: 'accessory', label: 'Accessories', count: 'accessory' }
 	];
-
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
-	const select =
-		'rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 </script>
 
 <svelte:head>
@@ -219,7 +214,7 @@
 </header>
 
 {#if !loading && !error}
-	<section class="{card} mb-6">
+	<section class="card mb-6">
 		<Printers
 			bind:printers
 			bind:selected={filter.printer}
@@ -230,7 +225,7 @@
 		/>
 	</section>
 	{#if selectedPrinter}
-		<section class="{card} mb-6" data-write-all>
+		<section class="card mb-6" data-write-all>
 			<PrinterConnection
 				printer={selectedPrinter}
 				connection={selectedConnection}
@@ -249,21 +244,12 @@
 				? 'Not tied to a printer'
 				: 'Equipment and accessories'}
 		{#if filter.printer}
-			<button
-				type="button"
-				onclick={() => (filter.printer = '')}
-				class="text-sm font-semibold text-orange-700 dark:text-orange-400"
-			>
+			<button type="button" onclick={() => (filter.printer = '')} class="link-action">
 				× Show all
 			</button>
 		{/if}
 	</h2>
-	<button
-		type="button"
-		data-write
-		onclick={() => (editing = 'new')}
-		class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800"
-	>
+	<button type="button" data-write onclick={() => (editing = 'new')} class="btn-primary shadow-sm">
 		{selectedPrinter ? `+ Add for ${selectedPrinter.name}` : '+ Add item'}
 	</button>
 </div>
@@ -291,13 +277,13 @@
 			bind:value={filter.q}
 			placeholder="Search name, kind, model, notes…"
 			aria-label="Search equipment"
-			class="{select} min-w-0 basis-full sm:max-w-xs sm:flex-1 sm:basis-auto"
+			class="field min-w-0 basis-full sm:max-w-xs sm:flex-1 sm:basis-auto"
 		/>
-		<select bind:value={filter.brand_id} aria-label="Brand" class={select}>
+		<select bind:value={filter.brand_id} aria-label="Brand" class="field">
 			<option value="">All brands</option>
 			{#each brandOptions as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
 		</select>
-		<select bind:value={filter.printer} aria-label="Printer" class={select}>
+		<select bind:value={filter.printer} aria-label="Printer" class="field">
 			<option value="">All printers</option>
 			{#each printers as p (p.id)}<option value={p.id}>For {p.name}</option>{/each}
 			<option value="none">Not tied to a printer</option>
@@ -338,7 +324,7 @@
 {:else}
 	<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 		{#each shown as e (e.id)}
-			<li class="{card} {e.retired ? 'opacity-60' : ''}">
+			<li class="card {e.retired ? 'opacity-60' : ''}">
 				<div class="flex items-start gap-3">
 					{#if e.photo_url}
 						<img
@@ -369,7 +355,7 @@
 					<button
 						type="button"
 						data-write
-						class="-m-2 shrink-0 rounded p-2 text-sm font-semibold text-orange-700 dark:text-orange-400"
+						class="-m-2 shrink-0 rounded p-2 link-action"
 						aria-label="Edit {e.name}"
 						onclick={() => (editing = e.id)}
 					>

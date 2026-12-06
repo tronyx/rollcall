@@ -3,12 +3,12 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, BASE_PATH } from '#lib/api/client.ts';
 	import type { Filament, ScanResult } from '#lib/api/types.ts';
+	import Modal from '#lib/components/Modal.svelte';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import { scanned } from '#lib/state/scan.svelte.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { classify } from '#lib/util/scan.ts';
 
-	let dialog = $state<HTMLDialogElement>();
 	let result = $state<ScanResult | null>(null);
 	let filaments = $state<Filament[]>([]);
 	let pick = $state('');
@@ -28,12 +28,6 @@
 		if (text == null) return;
 		scanned.text = null;
 		handle(text);
-	});
-
-	$effect(() => {
-		if (!dialog) return;
-		if (result && !dialog.open) dialog.showModal();
-		if (!result && dialog.open) dialog.close();
 	});
 
 	async function handle(text: string) {
@@ -90,33 +84,18 @@
 		result = null;
 		error = null;
 	}
-
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 </script>
 
-<dialog
-	bind:this={dialog}
-	onclose={close}
-	class="m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-2xl bg-slate-50 p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 sm:m-auto sm:max-w-lg sm:rounded-2xl dark:bg-slate-900 dark:text-slate-100"
-	aria-labelledby="scan-title"
+<Modal
+	bind:open={() => result != null, (open) => open || close()}
+	title="Scanned {result?.code ?? ''}"
+	width="lg"
+	padded={false}
 >
+	{#snippet heading()}
+		Scanned <span class="font-mono text-base break-all">{result?.code}</span>
+	{/snippet}
 	{#if result}
-		<div
-			class="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800"
-		>
-			<h2 id="scan-title" class="min-w-0 text-lg font-semibold">
-				Scanned <span class="font-mono text-base break-all">{result.code}</span>
-			</h2>
-			<button
-				type="button"
-				onclick={close}
-				class="-my-1 flex size-11 shrink-0 items-center justify-center rounded-lg text-2xl leading-none text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-				aria-label="Close"
-			>
-				×
-			</button>
-		</div>
 		<div class="space-y-3 p-4">
 			{#if result.filament}
 				{@const f = result.filament}
@@ -162,15 +141,11 @@
 					shows your spools of that filament.
 				</p>
 				<form class="flex gap-2" onsubmit={link}>
-					<select bind:value={pick} required class={input} aria-label="Filament">
+					<select bind:value={pick} required class="field w-full" aria-label="Filament">
 						<option value="" disabled>Pick a filament</option>
 						{#each filaments as f (f.id)}<option value={f.id}>{name(f)}</option>{/each}
 					</select>
-					<button
-						type="submit"
-						disabled={busy || !pick}
-						class="shrink-0 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-					>
+					<button type="submit" disabled={busy || !pick} class="btn-primary shrink-0">
 						Link
 					</button>
 				</form>
@@ -178,4 +153,4 @@
 			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 		</div>
 	{/if}
-</dialog>
+</Modal>

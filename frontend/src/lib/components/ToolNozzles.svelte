@@ -17,9 +17,6 @@
 		const last = nozzles.at(-1)?.diameter_mm;
 		nozzles = [...nozzles, { tool, diameter_mm: last ?? 0.4 }].sort((a, b) => a.tool - b.tool);
 	}
-
-	const input =
-		'w-24 rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 </script>
 
 <div class="col-span-2">
@@ -41,7 +38,7 @@
 							required
 							bind:value={n.diameter_mm}
 							aria-label="Nozzle of tool T{n.tool} in mm"
-							class={input}
+							class="field w-24"
 						/>
 					</label>
 					<button
@@ -57,11 +54,7 @@
 		</ul>
 	{/if}
 	{#if nozzles.length < MOST}
-		<button
-			type="button"
-			class="mt-1 rounded py-2 text-sm font-semibold text-orange-700 dark:text-orange-400"
-			onclick={add}
-		>
+		<button type="button" class="mt-1 rounded py-2 link-action" onclick={add}>
 			+ Add a nozzle for {nozzles.length > 0 ? 'another' : 'a second'} tool
 		</button>
 	{/if}

@@ -132,8 +132,6 @@
 			busy = false;
 		}
 	}
-
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 <section class={card}>
@@ -145,7 +143,7 @@
 		{#if loaded && !readonly}
 			<button
 				type="button"
-				class={link}
+				class="link-action"
 				disabled={progress !== null}
 				onclick={() => fileInput?.click()}
 			>
@@ -242,13 +240,13 @@
 							saveCaption();
 						}
 					}}
-					class="min-w-0 flex-1 rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
+					class="field min-w-0 flex-1"
 				/>
 				<button
 					type="button"
 					onclick={saveCaption}
 					disabled={busy || caption.trim() === (current.caption ?? '')}
-					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+					class="btn-primary"
 				>
 					Save
 				</button>
@@ -268,7 +266,7 @@
 							oncancel={() => (confirmDelete = false)}
 						/>
 					{:else}
-						<a href={serverUrl(current.url)} target="_blank" rel="noopener" class={link}>
+						<a href={serverUrl(current.url)} target="_blank" rel="noopener" class="link-action">
 							Full size
 						</a>
 						{#if !readonly}
@@ -281,7 +279,7 @@
 							</button>
 						{/if}
 					{/if}
-					<button type="button" class={link} onclick={() => dialog?.close()}>Close</button>
+					<button type="button" class="link-action" onclick={() => dialog?.close()}>Close</button>
 				</div>
 			</div>
 		</div>

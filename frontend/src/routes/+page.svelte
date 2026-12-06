@@ -646,11 +646,7 @@
 					Add your first one: search the community catalog by brand and color, paste a product link,
 					or type it in.
 				</p>
-				<button
-					type="button"
-					onclick={() => (addOpen = true)}
-					class="mt-4 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800"
-				>
+				<button type="button" onclick={() => (addOpen = true)} class="btn-primary mt-4 shadow-sm">
 					+ Add spool
 				</button>
 			{/if}
@@ -801,7 +797,7 @@
 						<button
 							type="button"
 							disabled={batchBusy}
-							class="rounded-lg bg-orange-700 px-3 py-1.5 font-semibold text-white disabled:opacity-50"
+							class="btn-primary px-3 py-1.5 text-base"
 							onclick={() => {
 								const to = moveAsk!.to;
 								moveAsk = null;

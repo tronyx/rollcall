@@ -12,9 +12,7 @@
 		name = '',
 		td = null,
 		finishNote = '',
-		colorHint,
-		input,
-		label
+		colorHint
 	}: {
 		/** The filament's colors in order, as `#RRGGBB`. Empty when none is known. */
 		colors: string[];
@@ -28,8 +26,6 @@
 		finishNote?: string;
 		/** Shown after the "Colors" title. */
 		colorHint?: Snippet;
-		input: string;
-		label: string;
 	} = $props();
 
 	// The colors as hex codes, for typing and pasting.
@@ -72,7 +68,7 @@
 </script>
 
 <fieldset class="col-span-2">
-	<legend class={label}>
+	<legend class="field-label">
 		Colors
 		{#if colorHint}{@render colorHint()}{/if}
 	</legend>
@@ -130,7 +126,7 @@
 		aria-invalid={bad}
 		autocomplete="off"
 		spellcheck="false"
-		class="{input} font-mono {bad ? '!ring-red-500' : ''}"
+		class="field mt-1 w-full font-mono {bad ? '!ring-red-500' : ''}"
 	/>
 	{#if bad}
 		<span class="mt-1 block text-xs text-red-700 dark:text-red-400">
@@ -144,9 +140,9 @@
 </fieldset>
 {#if colors.length > 1}
 	<label class="col-span-2 sm:col-span-1">
-		<span class={label}>The colors are</span>
+		<span class="field-label">The colors are</span>
 		<select
-			class={input}
+			class="field mt-1 w-full"
 			value={multi ?? 'coextruded'}
 			onchange={(e) => (multi = e.currentTarget.value as MultiColor)}
 		>
@@ -157,9 +153,9 @@
 	</label>
 {/if}
 <label class="col-span-2 sm:col-span-1">
-	<span class={label}>Finish</span>
+	<span class="field-label">Finish</span>
 	<select
-		class={input}
+		class="field mt-1 w-full"
 		value={finish ?? ''}
 		onchange={(e) => (finish = (e.currentTarget.value || null) as Finish | null)}
 	>

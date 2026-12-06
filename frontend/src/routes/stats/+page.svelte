@@ -71,8 +71,6 @@
 		);
 	}
 
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
 	const tile =
 		'rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
 	const muted = 'text-xs text-slate-500 dark:text-slate-400';
@@ -101,7 +99,7 @@
 
 {#snippet ranking(title: string, groups: UsageGroup[], empty: string, link = false)}
 	{@const max = Math.max(1, ...groups.map((g) => g.grams + g.other_grams))}
-	<section class={card}>
+	<section class="card">
 		<h2 class="mb-3 font-semibold">{title}</h2>
 		{#if groups.length}
 			<ul class="space-y-2.5">
@@ -171,7 +169,7 @@
 		type="button"
 		onclick={shareStock}
 		disabled={sharing}
-		class="rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+		class="btn-outline font-semibold text-slate-700 dark:text-slate-200"
 	>
 		{sharing ? 'Making image…' : 'Share your stock'}
 	</button>
@@ -283,7 +281,7 @@
 			</p>
 		{/if}
 
-		<section class={card}>
+		<section class="card">
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
 				<h2 class="font-semibold">Filament by month</h2>
 				<div class="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">

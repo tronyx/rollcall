@@ -229,9 +229,6 @@
 		}
 	}
 
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const small =
 		'rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50 dark:text-slate-400 dark:hover:text-white';
 </script>
@@ -265,7 +262,7 @@
 		class="mb-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
 	>
 		<fieldset>
-			<legend class={label}>Send with</legend>
+			<legend class="field-label">Send with</legend>
 			<div class="mt-1 flex flex-wrap gap-1">
 				{#each KINDS as k (k.value)}
 					<button
@@ -284,14 +281,19 @@
 		</fieldset>
 		<div class="grid gap-3 sm:grid-cols-2">
 			<label>
-				<span class={label}>Name</span>
-				<input class={input} bind:value={form.name} placeholder={kind.title} maxlength="200" />
+				<span class="field-label">Name</span>
+				<input
+					class="field mt-1 w-full"
+					bind:value={form.name}
+					placeholder={kind.title}
+					maxlength="200"
+				/>
 			</label>
 			{#if kind.url}
 				<label>
-					<span class={label}>{kind.url.label}</span>
+					<span class="field-label">{kind.url.label}</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						type="url"
 						required
 						bind:value={form.url}
@@ -301,9 +303,9 @@
 			{/if}
 			{#if kind.target}
 				<label>
-					<span class={label}>{kind.target.label}</span>
+					<span class="field-label">{kind.target.label}</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						type={form.kind === 'email' ? 'email' : 'text'}
 						required
 						bind:value={form.target}
@@ -313,9 +315,9 @@
 			{/if}
 			{#if kind.token}
 				<label>
-					<span class={label}>{kind.token}</span>
+					<span class="field-label">{kind.token}</span>
 					<input
-						class={input}
+						class="field mt-1 w-full"
 						type="password"
 						autocomplete="off"
 						bind:value={token}
@@ -332,8 +334,8 @@
 			{/if}
 			{#if form.kind === 'webhook'}
 				<label>
-					<span class={label}>Use the secret to</span>
-					<select class={input} bind:value={form.target}>
+					<span class="field-label">Use the secret to</span>
+					<select class="field mt-1 w-full" bind:value={form.target}>
 						<option value="">Send it as a bearer token</option>
 						<option value="hmac">Sign the body (HMAC-SHA256)</option>
 					</select>
@@ -346,7 +348,7 @@
 			{/if}
 		</div>
 		<fieldset class="text-sm">
-			<legend class="{label} mb-1">Tell me about</legend>
+			<legend class="field-label mb-1">Tell me about</legend>
 			<div class="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
 				<label class="flex items-center gap-2">
 					<input
@@ -396,11 +398,7 @@
 			On
 		</label>
 		<div class="flex gap-2">
-			<button
-				type="submit"
-				disabled={busy === 'form'}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
-			>
+			<button type="submit" disabled={busy === 'form'} class="btn-primary">
 				{editing ? 'Save' : 'Add'}
 			</button>
 			<button

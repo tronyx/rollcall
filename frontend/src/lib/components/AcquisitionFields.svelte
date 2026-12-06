@@ -9,9 +9,7 @@
 		from = $bindable(),
 		price = $bindable(),
 		discounted = $bindable(),
-		discountNote = $bindable(),
-		input,
-		label
+		discountNote = $bindable()
 	}: {
 		acquisition: AcquisitionKind;
 		date: string;
@@ -19,35 +17,40 @@
 		price: number | null;
 		discounted: boolean;
 		discountNote: string;
-		input: string;
-		label: string;
 	} = $props();
 </script>
 
 <label>
-	<span class={label}>Acquired</span>
-	<select bind:value={acquisition} class={input}>
+	<span class="field-label">Acquired</span>
+	<select bind:value={acquisition} class="field mt-1 w-full">
 		<option value="bought">Bought</option>
 		<option value="gift">Gift</option>
 		<option value="other">Other</option>
 	</select>
 </label>
 <label>
-	<span class={label}>On</span>
-	<input type="date" bind:value={date} class={input} />
+	<span class="field-label">On</span>
+	<input type="date" bind:value={date} class="field mt-1 w-full" />
 </label>
 <label>
-	<span class={label}>From</span>
+	<span class="field-label">From</span>
 	<input
 		type="text"
 		bind:value={from}
 		placeholder={acquisition === 'gift' ? 'Who gave it' : 'Store or person'}
-		class={input}
+		class="field mt-1 w-full"
 	/>
 </label>
 <label>
-	<span class={label}>Price, if known</span>
-	<input type="number" inputmode="decimal" min="0" step="0.01" bind:value={price} class={input} />
+	<span class="field-label">Price, if known</span>
+	<input
+		type="number"
+		inputmode="decimal"
+		min="0"
+		step="0.01"
+		bind:value={price}
+		class="field mt-1 w-full"
+	/>
 </label>
 <label class="col-span-2 flex items-center gap-2 text-sm">
 	<input type="checkbox" bind:checked={discounted} class="size-4 accent-orange-600" />
@@ -55,12 +58,12 @@
 </label>
 {#if discounted}
 	<label class="col-span-2">
-		<span class={label}>Discount</span>
+		<span class="field-label">Discount</span>
 		<input
 			type="text"
 			bind:value={discountNote}
 			placeholder="Black Friday, 30% off"
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 {/if}

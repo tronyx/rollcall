@@ -208,11 +208,6 @@
 			loadError = err instanceof ApiError ? err.message : 'Could not delete these settings.';
 		}
 	}
-
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 {#snippet printerName(name: string | null, nozzleMm: number | null = null)}
@@ -234,8 +229,8 @@
 		</p>
 		{#if editingId === 'new'}
 			<label class="col-span-2">
-				<span class={label}>Printer</span>
-				<select bind:value={target} class={input}>
+				<span class="field-label">Printer</span>
+				<select bind:value={target} class="field mt-1 w-full">
 					{#each printers as p (p.id)}
 						<option value={p.id}>{p.name}{p.is_default ? ' (default)' : ''}</option>
 					{/each}
@@ -243,8 +238,8 @@
 				</select>
 			</label>
 			<label class={nozzle === 'other' ? '' : 'col-span-2'}>
-				<span class={label}>Nozzle size</span>
-				<select bind:value={nozzle} class={input}>
+				<span class="field-label">Nozzle size</span>
+				<select bind:value={nozzle} class="field mt-1 w-full">
 					<option value="">Any nozzle</option>
 					{#each NOZZLES as n (n)}<option value={n}>{n} mm</option>{/each}
 					<option value="other">Another size…</option>
@@ -252,7 +247,7 @@
 			</label>
 			{#if nozzle === 'other'}
 				<label>
-					<span class={label}>Size (mm)</span>
+					<span class="field-label">Size (mm)</span>
 					<input
 						type="number"
 						inputmode="decimal"
@@ -261,7 +256,7 @@
 						step="0.05"
 						required
 						bind:value={nozzleOther}
-						class={input}
+						class="field mt-1 w-full"
 					/>
 				</label>
 			{/if}
@@ -277,7 +272,7 @@
 		</p>
 		{#each TUNED_FIELDS as f (f.key)}
 			<label>
-				<span class={label}>{f.label}{f.unit ? ` (${f.unit})` : ''}</span>
+				<span class="field-label">{f.label}{f.unit ? ` (${f.unit})` : ''}</span>
 				<input
 					type="number"
 					inputmode="decimal"
@@ -286,16 +281,16 @@
 					max={f.max}
 					bind:value={form[f.key]}
 					placeholder={f.fallback?.(filament) ?? ''}
-					class={input}
+					class="field mt-1 w-full"
 				/>
 			</label>
 		{/each}
 		<label class="col-span-2">
-			<span class={label}>Notes</span>
+			<span class="field-label">Notes</span>
 			<textarea
 				bind:value={form.notes}
 				rows="2"
-				class={input}
+				class="field mt-1 w-full"
 				placeholder="Plate, slicer profile, what you changed and why"></textarea>
 		</label>
 		<label class="col-span-2 flex items-center gap-2 text-sm">
@@ -313,11 +308,7 @@
 			>
 				Cancel
 			</button>
-			<button
-				type="submit"
-				disabled={saving}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-			>
+			<button type="submit" disabled={saving} class="btn-primary">
 				{saving ? 'Saving…' : 'Save'}
 			</button>
 		</div>
@@ -344,17 +335,17 @@
 			{/each}
 		</div>
 		<label class="block">
-			<span class={label}>Preset name</span>
-			<input type="text" bind:value={presetName} class={input} />
+			<span class="field-label">Preset name</span>
+			<input type="text" bind:value={presetName} class="field mt-1 w-full" />
 		</label>
 		<label class="block">
-			<span class={label}>Based on</span>
+			<span class="field-label">Based on</span>
 			<input
 				type="text"
 				list="base-presets-{row.id}"
 				bind:value={base}
 				placeholder="None: a standalone preset"
-				class={input}
+				class="field mt-1 w-full"
 			/>
 			<datalist id="base-presets-{row.id}">
 				{#each baseOptions(slicer, filament.material_code) as b (b)}<option value={b}
@@ -391,11 +382,7 @@
 			>
 				Close
 			</button>
-			<button
-				type="button"
-				onclick={() => exportRow(row)}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white"
-			>
+			<button type="button" onclick={() => exportRow(row)} class="btn-primary">
 				Download .json
 			</button>
 		</div>
@@ -406,7 +393,7 @@
 	<div class="mb-2 flex items-center justify-between gap-2">
 		<h2 class="font-semibold">Tuned settings</h2>
 		{#if loaded && editingId === null && !readonly}
-			<button type="button" class={link} onclick={startNew}>+ Add</button>
+			<button type="button" class="link-action" onclick={startNew}>+ Add</button>
 		{/if}
 	</div>
 
@@ -456,10 +443,14 @@
 											✓ Tested {dayOf(row.verified_at)}
 										</span>
 									{/if}
-									<button type="button" class={link} onclick={() => startExport(row)}>
+									<button type="button" class="link-action" onclick={() => startExport(row)}>
 										Export
 									</button>
-									{#if !readonly}<button type="button" class={link} onclick={() => startEdit(row)}>
+									{#if !readonly}<button
+											type="button"
+											class="link-action"
+											onclick={() => startEdit(row)}
+										>
 											Edit
 										</button>{/if}
 								</div>

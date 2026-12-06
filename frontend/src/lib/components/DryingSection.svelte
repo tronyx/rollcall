@@ -102,7 +102,6 @@
 		return parts.join(' ');
 	}
 
-	const link = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
 	const quiet = 'text-xs text-slate-500 dark:text-slate-400';
 </script>
 
@@ -110,7 +109,7 @@
 	<div class="mb-2 flex items-center justify-between gap-2">
 		<h2 class="font-semibold">Drying</h2>
 		{#if loaded && canStart}
-			<button type="button" data-write class={link} onclick={() => (dialog = true)}>
+			<button type="button" data-write class="link-action" onclick={() => (dialog = true)}>
 				Dry it…
 			</button>
 		{/if}
@@ -140,7 +139,7 @@
 					type="button"
 					data-write
 					disabled={busy}
-					class="shrink-0 rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+					class="btn-primary shrink-0 px-3 py-1.5"
 					onclick={() => end(running)}
 				>
 					{busy ? 'Ending…' : 'End now'}
@@ -184,7 +183,7 @@
 			{/each}
 		</ul>
 		{#if past.length > 5}
-			<button type="button" class="mt-1 {link}" onclick={() => (showAll = !showAll)}>
+			<button type="button" class="mt-1 link-action" onclick={() => (showAll = !showAll)}>
 				{showAll ? 'Show fewer' : `Show all ${past.length}`}
 			</button>
 		{/if}

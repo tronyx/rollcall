@@ -552,12 +552,6 @@
 		copied = (await copyText(scriptLine)) ? 'yes' : 'no';
 		setTimeout(() => (copied = null), 3000);
 	}
-
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
-	const small = 'text-sm font-semibold text-orange-700 dark:text-orange-400';
-	const select =
-		'min-w-0 flex-1 rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 </script>
 
 <svelte:head>
@@ -578,7 +572,7 @@
 			type="button"
 			onclick={() => fileInput?.click()}
 			disabled={uploading}
-			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-orange-800 disabled:opacity-50"
+			class="btn-primary shadow-sm"
 		>
 			{uploading ? 'Reading…' : '+ Add from G-code'}
 		</button>
@@ -594,7 +588,7 @@
 	/>
 </header>
 
-<details class="{card} mb-4">
+<details class="card mb-4">
 	<summary class="tap-pad cursor-pointer font-semibold">
 		Log prints from your slicer with a script
 	</summary>
@@ -607,12 +601,12 @@
 		</p>
 		<ol class="list-decimal space-y-2 pl-5">
 			<li>
-				Download <a href={asset('rollcall-print.py')} download class="tap-pad {small}">
+				Download <a href={asset('rollcall-print.py')} download class="tap-pad link-action">
 					rollcall-print.py
 				</a> and save it somewhere it can stay.
 			</li>
 			<li>
-				Create an API token under <a href={resolve('/settings') + '#account'} class={small}>
+				Create an API token under <a href={resolve('/settings') + '#account'} class="link-action">
 					Settings › Your account
 				</a>, and copy it.
 			</li>
@@ -626,7 +620,7 @@
 					>
 						{scriptLine}
 					</code>
-					<button type="button" class={small} onclick={copy}>
+					<button type="button" class="link-action" onclick={copy}>
 						{copied === 'yes' ? 'Copied' : copied === 'no' ? 'Select it to copy' : 'Copy'}
 					</button>
 				</div>
@@ -668,7 +662,7 @@
 	</div>
 	{#if projects.length}
 		<select
-			class="{select} max-w-60 flex-none py-1.5"
+			class="field max-w-60 min-w-0 flex-none"
 			aria-label="Project"
 			value={projectId}
 			onchange={(e) => showProject(e.currentTarget.value)}
@@ -682,7 +676,7 @@
 </div>
 
 {#if project}
-	<section class="{card} mb-4" data-write-all>
+	<section class="card mb-4" data-write-all>
 		{#if renaming}
 			<form
 				class="flex flex-wrap gap-2"
@@ -692,17 +686,13 @@
 				}}
 			>
 				<input
-					class="{select} py-1.5"
+					class="field min-w-0 flex-1"
 					aria-label="Project name"
 					bind:value={newName}
 					maxlength="200"
 					required
 				/>
-				<button
-					type="submit"
-					class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
-					disabled={busy === 'project'}
-				>
+				<button type="submit" class="btn-primary px-3 py-1.5" disabled={busy === 'project'}>
 					Save
 				</button>
 				<button
@@ -818,7 +808,7 @@
 {:else}
 	<ul class="space-y-3" data-write-all>
 		{#each shown as p (p.id)}
-			<li class={card}>
+			<li class="card">
 				<div class="flex flex-wrap items-start justify-between gap-2">
 					<div class="min-w-0">
 						<h2 class="font-semibold break-words">
@@ -880,7 +870,7 @@
 						<div class="flex flex-wrap items-center gap-2">
 							<button
 								type="button"
-								class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
+								class="btn-primary px-3 py-1.5"
 								disabled={busy !== null}
 								title="Take its filament off the spools now."
 								onclick={() => markPrinted(p)}
@@ -900,7 +890,7 @@
 							{#if ready(p).length > 1}
 								<button
 									type="button"
-									class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
+									class="btn-primary px-3 py-1.5"
 									disabled={busy !== null}
 									onclick={() => takeAll(p)}
 								>
@@ -1049,7 +1039,7 @@
 											/>
 											<button
 												type="button"
-												class="rounded-lg bg-orange-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+												class="btn-primary px-3"
 												disabled={busy === k || g == null}
 												onclick={() => log(p, s)}
 											>
@@ -1101,7 +1091,7 @@
 											No open or sealed spools to take it from.
 											<button
 												type="button"
-												class={small}
+												class="link-action"
 												onclick={() =>
 													act(k, () => api.assignPrintSlot(p.id, s.slot, { skip: true }))}
 											>
@@ -1111,7 +1101,7 @@
 												·
 												<button
 													type="button"
-													class={small}
+													class="link-action"
 													onclick={() => act(k, () => api.removePrintSlot(p.id, s.slot))}
 												>
 													Remove
@@ -1137,18 +1127,14 @@
 							}}
 						>
 							<input
-								class="{select} py-1.5"
+								class="field min-w-0 flex-1"
 								aria-label="New project name"
 								placeholder="New project name"
 								bind:value={newName}
 								maxlength="200"
 								required
 							/>
-							<button
-								type="submit"
-								class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
-								disabled={busy === p.id}
-							>
+							<button type="submit" class="btn-primary px-3 py-1.5" disabled={busy === p.id}>
 								Add
 							</button>
 							<button
@@ -1161,7 +1147,7 @@
 						</form>
 					{:else}
 						<select
-							class="{select} basis-full py-1.5 sm:max-w-60 sm:basis-0"
+							class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:basis-0"
 							aria-label="Project for {p.name}"
 							value={p.project_id ?? ''}
 							disabled={busy === p.id}
@@ -1182,7 +1168,7 @@
 						</select>
 						{#if models.length || p.model_id}
 							<select
-								class="{select} basis-full py-1.5 sm:max-w-60 sm:basis-0"
+								class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:basis-0"
 								aria-label="Model for {p.name}"
 								value={p.model_id ?? ''}
 								disabled={busy === p.id}
@@ -1283,11 +1269,7 @@
 								class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
 							/>
 						</label>
-						<button
-							type="submit"
-							disabled={busy === p.id}
-							class="rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
-						>
+						<button type="submit" disabled={busy === p.id} class="btn-primary px-3 py-1.5">
 							Save
 						</button>
 						<button

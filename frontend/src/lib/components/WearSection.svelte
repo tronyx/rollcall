@@ -77,9 +77,6 @@
 		}
 	}
 
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
 </script>
 
@@ -116,7 +113,7 @@
 
 <form onsubmit={save} class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
 	<label>
-		<span class={label}>Replace after (hours)</span>
+		<span class="field-label">Replace after (hours)</span>
 		<input
 			type="number"
 			inputmode="decimal"
@@ -124,11 +121,11 @@
 			step="0.1"
 			placeholder="No limit"
 			bind:value={hours}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	<label>
-		<span class={label}>Replace after (g)</span>
+		<span class="field-label">Replace after (g)</span>
 		<input
 			type="number"
 			inputmode="decimal"
@@ -136,11 +133,11 @@
 			step="1"
 			placeholder="No limit"
 			bind:value={total}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	<label class="col-span-2 sm:col-span-1">
-		<span class={label}>Replace after (g of abrasive)</span>
+		<span class="field-label">Replace after (g of abrasive)</span>
 		<input
 			type="number"
 			inputmode="decimal"
@@ -148,23 +145,17 @@
 			step="1"
 			placeholder="No limit"
 			bind:value={abrasive}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
 	{#if wear?.installed_since}
 		<label class="col-span-2">
-			<span class={label}>On the printer since</span>
-			<input type="datetime-local" bind:value={since} class={input} required />
+			<span class="field-label">On the printer since</span>
+			<input type="datetime-local" bind:value={since} class="field mt-1 w-full" required />
 		</label>
 	{/if}
 	<div class="col-span-2 flex flex-wrap items-center gap-3 sm:col-span-3">
-		<button
-			type="submit"
-			disabled={busy}
-			class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-		>
-			Save limits
-		</button>
+		<button type="submit" disabled={busy} class="btn-primary"> Save limits </button>
 		{#if saved}
 			<span class="text-sm text-emerald-700 dark:text-emerald-400" role="status">Saved.</span>
 		{/if}

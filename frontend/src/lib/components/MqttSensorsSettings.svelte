@@ -109,9 +109,6 @@
 			: `Humidity for ${i.target ?? 'a spool'}`;
 	}
 
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const small =
 		'rounded px-2 py-1 text-sm font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50 dark:text-slate-400 dark:hover:text-white';
 	const pill = (on: boolean) =>
@@ -149,7 +146,7 @@
 		class="mb-3 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-700"
 	>
 		<fieldset>
-			<legend class={label}>It is a</legend>
+			<legend class="field-label">It is a</legend>
 			<div class="mt-1 flex flex-wrap gap-1">
 				<button
 					type="button"
@@ -175,9 +172,9 @@
 			</p>
 		</fieldset>
 		<label class="block">
-			<span class={label}>Topic</span>
+			<span class="field-label">Topic</span>
 			<input
-				class={input}
+				class="field mt-1 w-full"
 				required
 				maxlength="500"
 				bind:value={topic}
@@ -191,7 +188,7 @@
 		</label>
 		{#if kind === 'humidity'}
 			<fieldset>
-				<legend class={label}>It sits</legend>
+				<legend class="field-label">It sits</legend>
 				<div class="mt-1 flex flex-wrap gap-1">
 					<button
 						type="button"
@@ -214,8 +211,8 @@
 		{/if}
 		{#if kind === 'humidity' && where === 'location'}
 			<label class="block">
-				<span class={label}>Location</span>
-				<select class={input} required bind:value={locationId}>
+				<span class="field-label">Location</span>
+				<select class="field mt-1 w-full" required bind:value={locationId}>
 					<option value="" disabled>Pick a location</option>
 					{#each mine as l (l.id)}
 						<option value={l.id}>{l.name}</option>
@@ -227,7 +224,7 @@
 			</label>
 		{:else}
 			<div>
-				<span class={label}>Spool</span>
+				<span class="field-label">Spool</span>
 				<SpoolPicker
 					class="mt-1"
 					label="Spool the sensor is for"
@@ -247,7 +244,7 @@
 			<button
 				type="submit"
 				disabled={busy || (kind === 'humidity' && where === 'spool' && !spoolId)}
-				class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
+				class="btn-primary"
 			>
 				Add
 			</button>

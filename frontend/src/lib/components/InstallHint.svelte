@@ -39,12 +39,7 @@
 				{/if}
 			</p>
 			{#if install.hint === 'prompt'}
-				<button
-					type="button"
-					onclick={add}
-					disabled={busy}
-					class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
-				>
+				<button type="button" onclick={add} disabled={busy} class="btn-primary">
 					Install Rollcall
 				</button>
 			{/if}

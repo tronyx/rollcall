@@ -52,17 +52,13 @@
 		}
 	}
 
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
-	const link = 'tap-pad shrink-0 text-sm font-semibold text-orange-700 dark:text-orange-400';
 </script>
 
 <h2 class="mb-2 font-semibold">Reorder suggestions</h2>
 <form onsubmit={save} class="flex flex-wrap items-end gap-3">
 	<label class="w-56">
-		<span class={label}>Warn me this many days ahead</span>
+		<span class="field-label">Warn me this many days ahead</span>
 		<input
 			type="number"
 			inputmode="numeric"
@@ -71,16 +67,10 @@
 			step="1"
 			required
 			bind:value={days}
-			class={input}
+			class="field mt-1 w-full"
 		/>
 	</label>
-	<button
-		type="submit"
-		disabled={busy}
-		class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-	>
-		Save
-	</button>
+	<button type="submit" disabled={busy} class="btn-primary"> Save </button>
 	{#if saved}
 		<span class="py-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">Saved.</span>
 	{/if}
@@ -102,7 +92,7 @@
 				<span class="min-w-0 flex-1 truncate">{f.name}</span>
 				<button
 					type="button"
-					class={link}
+					class="link-action tap-pad shrink-0"
 					disabled={busy}
 					aria-pressed={!f.skipped}
 					onclick={() => setSkipped(f, !f.skipped)}

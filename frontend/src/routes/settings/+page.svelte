@@ -74,12 +74,6 @@
 		}
 	}
 
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
-	const input =
-		'mt-1 w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
-
 	// One section shows at a time, picked from the menu; the address keeps it
 	// (#notifications), so links and the back button land on it.
 	type Section = { id: string; label: string; icon: IconName };
@@ -149,9 +143,9 @@
 	<div class="md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:gap-6">
 		<!-- A menu on the left from tablet width up; a picker above the section on phones. -->
 		<label class="mb-4 block md:hidden">
-			<span class={label}>Section</span>
+			<span class="field-label">Section</span>
 			<select
-				class={input}
+				class="field mt-1 w-full"
 				value={active}
 				onchange={(e) => pick((e.currentTarget as HTMLSelectElement).value)}
 			>
@@ -206,31 +200,31 @@
 
 		<div class="min-w-0" aria-label={current.label} role="region">
 			{#if active === 'general'}
-				<section class={card}>
+				<section class="card">
 					<h2 class="mb-2 font-semibold">General</h2>
 					<form onsubmit={saveGeneral} class="flex flex-wrap items-end gap-3">
 						<label class="w-48">
-							<span class={label}>Low-stock alert below (g)</span>
+							<span class="field-label">Low-stock alert below (g)</span>
 							<input
 								type="number"
 								inputmode="numeric"
 								min="0"
 								step="1"
 								bind:value={settings.low_stock_threshold_g}
-								class={input}
+								class="field mt-1 w-full"
 							/>
 						</label>
 						<label class="w-32">
-							<span class={label}>Default currency</span>
+							<span class="field-label">Default currency</span>
 							<input
 								type="text"
 								maxlength="3"
 								bind:value={settings.default_currency}
-								class="{input} uppercase"
+								class="field mt-1 w-full uppercase"
 							/>
 						</label>
 						<label class="w-40">
-							<span class={label}>Electricity per kWh</span>
+							<span class="field-label">Electricity per kWh</span>
 							<input
 								type="number"
 								inputmode="decimal"
@@ -238,11 +232,11 @@
 								step="0.00001"
 								placeholder="0.15"
 								bind:value={settings.electricity_rate}
-								class={input}
+								class="field mt-1 w-full"
 							/>
 						</label>
 						<label class="w-48">
-							<span class={label}>Humidity alert above (%)</span>
+							<span class="field-label">Humidity alert above (%)</span>
 							<input
 								type="number"
 								inputmode="decimal"
@@ -251,11 +245,11 @@
 								step="1"
 								placeholder="Off"
 								bind:value={settings.humidity_alert_pct}
-								class={input}
+								class="field mt-1 w-full"
 							/>
 						</label>
 						<fieldset class="flex items-end gap-2">
-							<legend class={label}>Quick deduct buttons (g)</legend>
+							<legend class="field-label">Quick deduct buttons (g)</legend>
 							<input
 								type="number"
 								inputmode="decimal"
@@ -265,7 +259,7 @@
 								required
 								aria-label="First quick deduct amount, in grams"
 								bind:value={settings.quick_deduct_1_g}
-								class="{input} w-24"
+								class="field mt-1 w-full w-24"
 							/>
 							<input
 								type="number"
@@ -276,14 +270,10 @@
 								required
 								aria-label="Second quick deduct amount, in grams"
 								bind:value={settings.quick_deduct_2_g}
-								class="{input} w-24"
+								class="field mt-1 w-full w-24"
 							/>
 						</fieldset>
-						<button
-							type="submit"
-							disabled={saving}
-							class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-						>
+						<button type="submit" disabled={saving} class="btn-primary">
 							{saving ? 'Saving…' : 'Save'}
 						</button>
 						{#if saved}<span
@@ -305,34 +295,34 @@
 							{error}
 						</p>{/if}
 				</section>
-				<section class="{card} mt-4" data-write-all><ReorderSettings /></section>
+				<section class="card mt-4" data-write-all><ReorderSettings /></section>
 			{:else if active === 'appearance'}
-				<section class={card}><AppearanceSettings /></section>
+				<section class="card"><AppearanceSettings /></section>
 			{:else if active === 'locations'}
-				<section class={card} data-write-all><LocationsSettings bind:locations /></section>
+				<section class="card" data-write-all><LocationsSettings bind:locations /></section>
 			{:else if active === 'account'}
-				<section class={card}><AccountSettings /></section>
+				<section class="card"><AccountSettings /></section>
 			{:else if active === 'notifications'}
-				<section class={card}><NotificationsSettings /></section>
-				<section class="{card} mt-4"><MqttSensorsSettings {locations} /></section>
+				<section class="card"><NotificationsSettings /></section>
+				<section class="card mt-4"><MqttSensorsSettings {locations} /></section>
 			{:else if active === 'assistants'}
-				<section class={card}><AssistantsSettings /></section>
+				<section class="card"><AssistantsSettings /></section>
 			{:else if active === 'custom-fields'}
-				<section class={card}><CustomFieldsSettings /></section>
+				<section class="card"><CustomFieldsSettings /></section>
 			{:else if active === 'spreadsheet'}
-				<section class={card}><SpoolCsvSettings /></section>
+				<section class="card"><SpoolCsvSettings /></section>
 			{:else if active === 'accounts'}
-				<section class={card}><UsersSettings /></section>
+				<section class="card"><UsersSettings /></section>
 			{:else if active === 'materials'}
-				<section class={card}><MaterialsSettings /></section>
+				<section class="card"><MaterialsSettings /></section>
 			{:else if active === 'reusable-spools'}
-				<section class={card}><ReusableSpoolsSettings /></section>
+				<section class="card"><ReusableSpoolsSettings /></section>
 			{:else if active === 'backups'}
-				<section class={card}><BackupsSettings /></section>
+				<section class="card"><BackupsSettings /></section>
 			{:else if active === 'ai'}
-				<section class={card}><AiSettingsSection /></section>
+				<section class="card"><AiSettingsSection /></section>
 			{:else if active === 'integrations'}
-				<section class={card}><IntegrationsSettings /></section>
+				<section class="card"><IntegrationsSettings /></section>
 			{/if}
 		</div>
 	</div>

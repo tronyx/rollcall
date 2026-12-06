@@ -142,8 +142,6 @@
 	const justSplit = $derived(page.url.searchParams.has('split'));
 
 	const HISTORY_LIMIT = 500;
-	const navButton =
-		'rounded-lg px-3 py-1.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800';
 
 	// Only the newest load counts: moving from one spool to the next while
 	// the first is still loading must not show the first one's details under
@@ -543,12 +541,8 @@
 		empty: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
 		archived: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
 	};
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
 	const btn =
 		'rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-slate-300 transition hover:bg-slate-50 disabled:opacity-40 active:scale-95 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const input =
-		'w-full rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
 </script>
 
 <svelte:head>
@@ -588,15 +582,20 @@
 					nozzle_temp_min_c: filament?.nozzle_temp_min_c ?? null,
 					nozzle_temp_max_c: filament?.nozzle_temp_max_c ?? null
 				})}
-				class={navButton}
+				class="btn-outline font-semibold text-slate-700 dark:text-slate-200"
 			/>
 			<a
 				href="{resolve('/labels')}?ids={spool.id}"
-				class="{navButton} inline-flex items-center gap-1.5"
+				class="btn-outline font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
 			>
 				<MenuIcon name="tag" class="size-4" />Print label
 			</a>
-			<button type="button" class={navButton} onclick={share} disabled={sharing}>
+			<button
+				type="button"
+				class="btn-outline font-semibold text-slate-700 dark:text-slate-200"
+				onclick={share}
+				disabled={sharing}
+			>
 				{sharing ? 'Making image…' : 'Share image'}
 			</button>
 		</span>
@@ -620,7 +619,7 @@
 	<div class="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 		<div class="max-lg:contents lg:space-y-4">
 			<!-- Summary and weight -->
-			<section class={card}>
+			<section class="card">
 				<header class="flex items-start gap-4">
 					<ColorSwatch of={spool} label="{spool.color_name} swatch" />
 					<div class="min-w-0 flex-1">
@@ -710,7 +709,7 @@
 				<div class="mt-4 flex flex-wrap gap-2" class:hidden={!canEdit}>
 					<button
 						type="button"
-						class="inline-flex items-center gap-1.5 rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-800 disabled:opacity-40 active:scale-95"
+						class="btn-primary inline-flex items-center gap-1.5 shadow-sm transition disabled:opacity-40 active:scale-95"
 						disabled={busy}
 						aria-expanded={mode === 'weigh'}
 						onclick={() => openMode('weigh')}
@@ -797,16 +796,14 @@
 					<form onsubmit={submitAmount} class="mt-3 flex flex-wrap items-end gap-2">
 						{#if mode === 'weigh' && spool.tare_weight_g == null}
 							<label class="w-36">
-								<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
-									Empty spool (g)
-								</span>
+								<span class="field-label"> Empty spool (g) </span>
 								<input
 									type="number"
 									inputmode="decimal"
 									step="1"
 									min="0"
 									bind:value={tare}
-									class="{input} mt-1"
+									class="field w-full mt-1"
 									placeholder="e.g. 250"
 									required
 									use:autofocus
@@ -814,7 +811,7 @@
 							</label>
 						{/if}
 						<label class="w-40">
-							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
+							<span class="field-label">
 								{mode === 'print'
 									? 'Grams used'
 									: mode === 'take'
@@ -833,7 +830,7 @@
 									bind:value={amount}
 									oninput={() => (asking = null)}
 									aria-describedby="amount-help"
-									class="{input} mt-1"
+									class="field w-full mt-1"
 									required
 									use:autofocus={!(mode === 'weigh' && spool.tare_weight_g == null)}
 								/>
@@ -841,20 +838,12 @@
 						</label>
 						{#if mode === 'print'}
 							<label class="min-w-40 flex-1">
-								<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
-									Print name (optional)
-								</span>
-								<input type="text" bind:value={printName} class="{input} mt-1" />
+								<span class="field-label"> Print name (optional) </span>
+								<input type="text" bind:value={printName} class="field w-full mt-1" />
 							</label>
 						{/if}
 						<div class="flex gap-2">
-							<button
-								type="submit"
-								disabled={busy || !!asking}
-								class="rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50"
-							>
-								Save
-							</button>
+							<button type="submit" disabled={busy || !!asking} class="btn-primary"> Save </button>
 							<button
 								type="button"
 								class={btn}
@@ -939,11 +928,9 @@
 						class="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800"
 					>
 						<label>
-							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
-								Status
-							</span>
+							<span class="field-label"> Status </span>
 							<select
-								class="{input} mt-1"
+								class="field w-full mt-1"
 								value={spool.status}
 								disabled={busy}
 								onchange={(e) =>
@@ -957,11 +944,9 @@
 							</select>
 						</label>
 						<label>
-							<span class="block text-xs font-medium text-slate-600 dark:text-slate-300">
-								Location
-							</span>
+							<span class="field-label"> Location </span>
 							<select
-								class="{input} mt-1"
+								class="field w-full mt-1"
 								value={spool.location_id ?? ''}
 								disabled={busy}
 								onchange={(e) => pickLocation(e.currentTarget)}
@@ -990,10 +975,10 @@
 				/>
 			{/if}
 
-			<ColorSuggestions {spool} all={allSpools} class={card} />
+			<ColorSuggestions {spool} all={allSpools} class="card" />
 
 			<!-- Weight history -->
-			<section class={card}>
+			<section class="card">
 				<h2 class="mb-2 font-semibold">Weight history</h2>
 				{#if !detailsLoaded && events.length === 0}
 					<p class="text-sm text-slate-500 dark:text-slate-400">Loading…</p>
@@ -1030,7 +1015,7 @@
 								{#if canEdit && i === 0 && ev.kind !== 'initial' && ev.delta_g !== 0 && !changesSpoolCount(ev)}
 									<button
 										type="button"
-										class="-my-1 rounded px-2 py-1 text-sm font-semibold text-orange-700 dark:text-orange-400"
+										class="-my-1 rounded px-2 py-1 link-action"
 										disabled={busy}
 										onclick={() => undo(ev)}
 									>
@@ -1057,18 +1042,18 @@
 				{/if}
 			</section>
 
-			<CustomFieldsSection bind:spool card="{card} max-lg:order-2" readonly={!canEdit} />
+			<CustomFieldsSection bind:spool card="card max-lg:order-2" readonly={!canEdit} />
 
 			<HumiditySection
 				spoolId={spool.id}
 				locationId={spool.location_id}
-				card="{card} max-lg:order-2"
+				card="card max-lg:order-2"
 				readonly={!canEdit}
 			/>
 
 			<DryingSection
 				{spool}
-				card="{card} max-lg:order-2"
+				card="card max-lg:order-2"
 				readonly={!canEdit}
 				onchanged={dryingChanged}
 			/>
@@ -1077,7 +1062,7 @@
 				owner={{ spool_id: spool.id }}
 				title="Photos of this spool"
 				hint="The label, the box, how it printed."
-				card="{card} max-lg:order-2"
+				card="card max-lg:order-2"
 				readonly={!canEdit}
 			/>
 			{#if filament}
@@ -1087,7 +1072,7 @@
 					hint={sharedCount !== null && sharedCount > 1
 						? `Shared by all ${sharedCount} spools of this filament.`
 						: 'Shared by every spool of this filament.'}
-					card="{card} max-lg:order-2"
+					card="card max-lg:order-2"
 					readonly={!isOwner}
 				/>
 			{/if}
@@ -1095,13 +1080,13 @@
 
 		<div class="max-lg:contents lg:space-y-4">
 			<!-- This spool -->
-			<section class="{card} max-lg:order-1">
+			<section class="card max-lg:order-1">
 				<div class="mb-2 flex items-center justify-between">
 					<h2 class="font-semibold">This spool</h2>
 					{#if editing !== 'spool' && canEdit}
 						<button
 							type="button"
-							class="-my-1 rounded px-2 py-1 text-sm font-semibold text-orange-700 dark:text-orange-400"
+							class="-my-1 rounded px-2 py-1 link-action"
 							aria-label="Edit this spool"
 							onclick={() => (editing = 'spool')}
 						>
@@ -1186,7 +1171,7 @@
 								{#if canEdit}
 									<button
 										type="button"
-										class="text-sm font-semibold text-orange-700 dark:text-orange-400"
+										class="link-action"
 										onclick={() => quickSave({ last_dried_at: new Date().toISOString() })}
 									>
 										Dried it today
@@ -1224,7 +1209,7 @@
 			</section>
 
 			{#if siblings.length > 0}
-				<section class="{card} max-lg:order-1">
+				<section class="card max-lg:order-1">
 					<h2 class="mb-2 font-semibold">
 						{justSplit ? 'Taken out of' : 'More of this filament'}
 					</h2>
@@ -1251,13 +1236,13 @@
 
 			<!-- Filament -->
 			{#if filament}
-				<section class="{card} max-lg:order-1">
+				<section class="card max-lg:order-1">
 					<div class="mb-2 flex items-center justify-between">
 						<h2 class="font-semibold">Filament</h2>
 						{#if editing !== 'filament' && isOwner}
 							<button
 								type="button"
-								class="-my-1 rounded px-2 py-1 text-sm font-semibold text-orange-700 dark:text-orange-400"
+								class="-my-1 rounded px-2 py-1 link-action"
 								aria-label="Edit the filament"
 								onclick={() => (editing = 'filament')}
 							>
@@ -1396,11 +1381,11 @@
 			{/if}
 
 			{#if filament}
-				<TunedSettingsSection {filament} card="{card} max-lg:order-1" readonly={!isOwner} />
+				<TunedSettingsSection {filament} card="card max-lg:order-1" readonly={!isOwner} />
 			{/if}
 
 			<!-- Delete -->
-			<section class="{card} max-lg:order-3" class:hidden={!isOwner}>
+			<section class="card max-lg:order-3" class:hidden={!isOwner}>
 				{#if confirmDelete}
 					<p class="text-sm">
 						Delete this {spool.spool_count > 1 ? `entry (${spool.spool_count} spools)` : 'spool'} and
