@@ -49,7 +49,7 @@ More fields may be added later, so ignore the ones you don't know.
 | `event` | When | `items[].kind` | Example `name` and `detail` |
 | --- | --- | --- | --- |
 | `low_stock` | A spool goes under your low-stock weight | `spool` | `Polymaker PolyLite · Galaxy Blue`, `150 g left` |
-| `reorder` | A filament has fewer spools left than you keep | `filament` | `Bambu Lab PLA Jade White`, `1 of 2 spools left` |
+| `reorder` | A filament has fewer spools left than you keep, or runs out soon at the pace you use it | `filament` | `Bambu Lab PLA Jade White`, `1 of 2 spools left` or `about 9 days left at 32 g a day` |
 | `print_pending` | A print waits for you to pick its spool | `print` | `bracket.gcode`, `null` |
 | `print_needs_grams` | A print waits for you to enter how much it used | `print` | `bracket.gcode`, `null` |
 | `drying_due` | An open spool is due for drying | `spool` | `Prusament ASA · Prusa Orange`, `null` |
@@ -58,9 +58,10 @@ More fields may be added later, so ignore the ones you don't know.
 | `printer_offline` | A connected printer has been out of reach for ten minutes | `printer` | `Voron`, the connection's last error or `null` |
 | `printer_online` | A printer you were told was offline answers again | `printer` | `Voron`, `null` |
 | `printer_error` | A printer reports an error, or waits for you | `printer` | `Voron`, `It reports an error, on benchy.gcode` |
-| `humidity_high` | A spool's humidity reading is over your limit | `spool` | `eSUN PLA+ · Fire Engine Red (R-0003)`, `52% in Dry Box 1` |
+| `humidity_high` | A spool's or a location's humidity reading is over your limit | `spool`, or `location` for a reading that belongs to a place | `eSUN PLA+ · Fire Engine Red (R-0003)`, `52% in Dry Box 1`; `Dry Box 1`, `52%, with 3 spools` |
 | `spool_emptied` | A spool is used up | `spool` | `SUNLU TPU · Black`, `null` |
-| `drying_finished` | A spool set to **Drying** has been in for its drying time | `spool` | `Prusament ASA · Prusa Orange`, `4 h are up` |
+| `drying_finished` | A drying run reached its planned time, or a spool set to **Drying** by hand has been in for its drying time | `spool` | `Prusament ASA · Prusa Orange`, `4 h are up` |
+| `maintenance_due` | An item on a printer reached a replace-after limit | `equipment` | `Hardened steel nozzle`, `262 of 250 h` |
 | `backup_failed` | The automatic backup failed (admins) | `backup` | `Automatic backup`, the error |
 | `backup_ok` | A backup was made (admins) | `backup` | `Backup`, `2026-12-05 03:00 UTC` |
 | `update_available` | A newer Rollcall is out (admins) | `update` | `Build 1a2b3c4`, `12 changes` |
@@ -121,7 +122,7 @@ Each account lists the topics of its own sensors under **Settings › Notificati
 
 | Kind | The message | What happens |
 | --- | --- | --- |
-| Humidity | A number in percent (`47.5`), or JSON with it under `humidity`, `humidity_pct`, `relative_humidity`, `rh` or `value`, and optionally the temperature in °C under `temperature`, `temperature_c` or `temp` | A humidity reading for the spool, or for every spool in the location that isn't used up or archived. A reading is kept when it differs from the last one kept by a point or more, or after 30 minutes, so a sensor that reports every few seconds doesn't fill the history |
+| Humidity | A number in percent (`47.5`), or JSON with it under `humidity`, `humidity_pct`, `relative_humidity`, `rh` or `value`, and optionally the temperature in °C under `temperature`, `temperature_c` or `temp` | A humidity reading for the spool, or one for the location, which goes for every spool kept there. A reading is kept when it differs from the last one kept by a point or more, or after 30 minutes, so a sensor that reports every few seconds doesn't fill the history |
 | Scale | A number in grams (`812.4`), or JSON with it under `weight_g`, `weight`, `grams` or `value`. Without a spool picked for the topic, the JSON also names it: `spool` (its label code or id) or `tag_uid` (its NFC tag) | The spool is weighed, as with [a scale that reads NFC tags](usage.md#%EF%B8%8F-a-scale-that-reads-nfc-tags): the weight is with the spool on, and its empty weight is taken off |
 
 Zigbee2MQTT, ESPHome and Tasmota sensors fit as they are. For example a Zigbee2MQTT hygrometer publishes `{"battery":97,"humidity":41.2,"temperature":22.6}` to `zigbee2mqtt/drybox`.

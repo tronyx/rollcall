@@ -28,9 +28,9 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - **Spools**: brand, material, color, weights, spool or refill, location, status (sealed, active, drying, empty, archived), how you got it (bought or gifted, when, where from, price, discount), photos, notes and your own custom fields.
 - **Several spools, one entry**: `3 × 1 kg` of the same filament is one entry with the combined weight left. **Take one out** gives a spool its own entry when you open or dry it, and duplicates are spotted and merged.
 - **Weights**: `−10g`, `−50g`, **Log print**, scale weigh-ins and **Set remaining**, with undo and the full history. Empty spool weights for common brands and your reusable spools are built in, and metres left come from the density.
-- **Dashboard**: card or list view, search, filters by material, brand, color, location and your fields, starred spools, low-stock and reorder alerts, and bulk changes to many spools at once.
+- **Dashboard**: card or list view, search, filters by material, brand, color, location and your fields, starred spools, low-stock alerts, a reorder list that also knows which filaments run out soon at the pace you use them, and bulk changes to many spools at once.
 - **Locations**: dry boxes, shelves and AMS slots, nested inside each other with how many spools each holds. Add many at once, and share one with other accounts to view or edit.
-- **Drying and humidity**: each material says how long an open spool stays dry, and a spool past it gets a **needs drying** tag. Log hygrometer readings with a trend line.
+- **Drying and humidity**: each material says how long an open spool stays dry, and a spool past it gets a **needs drying** tag. Log hygrometer readings with a trend line, for a spool or for a whole dry box, and keep drying runs with a timer that puts the spool back when it's done.
 - **Filament details**: the maker's temperatures, abrasive materials flagged against printers without a hardened nozzle, the HueForge TD value, and colors from your stock that go with a spool. Add your own materials next to the ones Rollcall comes with, and give a filament a finish (silk, matte, translucent, sparkle and more) and up to eight colors, which its swatch shows.
 
 ### Adding spools
@@ -53,7 +53,7 @@ Paste an Amazon or manufacturer link, and Rollcall fills in the brand, material,
 - **The Prints page**: pick spools, add or remove filaments, mark failed prints, print again, and group prints into projects with planned filament and how much you're short.
 - **Costs**: what each print cost in filament and in power, from your spools' prices, each printer's watts and your electricity rate.
 - **Tuned settings**: the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, exported as OrcaSlicer or Bambu Studio presets.
-- **Printers and equipment**: your printers, and the nozzles, AMS units, dryers, build plates, tools and spares for each, plus a full-screen wall view of the printers and their spools.
+- **Printers and equipment**: your printers, and the nozzles, AMS units, dryers, build plates, tools and spares for each, with print hours and grams counted for what's on a printer and a badge when it's due for replacement, plus a full-screen wall view of the printers and their spools.
 
 ### Models
 

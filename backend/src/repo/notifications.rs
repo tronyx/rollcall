@@ -31,6 +31,7 @@ pub const EVENTS: &[&str] = &[
     "humidity_high",
     "spool_emptied",
     "drying_finished",
+    "maintenance_due",
     "backup_failed",
     "backup_ok",
     "update_available",
@@ -43,6 +44,7 @@ pub const DEFAULT_EVENTS: &[&str] = &[
     "printer_offline",
     "printer_error",
     "humidity_high",
+    "maintenance_due",
     "backup_failed",
 ];
 

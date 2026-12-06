@@ -12,9 +12,16 @@
 
 	let {
 		spoolId,
+		locationId = null,
 		card,
 		readonly = false
-	}: { spoolId: string; card: string; readonly?: boolean } = $props();
+	}: {
+		spoolId: string;
+		/** Where the spool is kept: the readings of that place count for it too. */
+		locationId?: string | null;
+		card: string;
+		readonly?: boolean;
+	} = $props();
 
 	let readings = $state<HumidityReading[]>([]);
 	let loaded = $state(false);
@@ -59,6 +66,8 @@
 	}
 
 	$effect(() => {
+		// Read again when the spool moves: another place, other readings.
+		void locationId;
 		load(spoolId);
 	});
 
@@ -221,7 +230,7 @@
 		<p class="text-sm text-slate-600 dark:text-slate-400">
 			{readonly
 				? 'No humidity readings.'
-				: "Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying."}
+				: "Log what the hygrometer in this spool's box or dryer reads, to see when it needs drying. A reading for the place it's kept in shows here too."}
 		</p>
 	{:else if latest}
 		<div class="flex items-center gap-3">
@@ -251,7 +260,11 @@
 				</svg>
 			{/if}
 		</div>
-		<p class="text-xs text-slate-500 dark:text-slate-400">{dateTime(latest.measured_at)}</p>
+		<p class="text-xs text-slate-500 dark:text-slate-400">
+			{dateTime(latest.measured_at)}{latest.location_name
+				? ` · measured in ${latest.location_name}`
+				: ''}
+		</p>
 		<ul class="mt-3 divide-y divide-slate-100 text-sm dark:divide-slate-800">
 			{#each shown as r (r.id)}
 				<li class="flex items-center justify-between gap-2 py-1.5">
@@ -263,12 +276,15 @@
 							</span>
 						{/if}
 						<span class="block truncate text-xs text-slate-500 dark:text-slate-400">
-							{dateTime(r.measured_at)}{r.note ? ` · ${r.note}` : ''}
+							{dateTime(r.measured_at)}{r.location_name ? ` · in ${r.location_name}` : ''}{r.note
+								? ` · ${r.note}`
+								: ''}
 						</span>
 					</span>
-					{#if !readonly && confirmId === r.id}
+					<!-- A reading of the place is the place's: it's removed there, not from one spool. -->
+					{#if !readonly && r.spool_id && confirmId === r.id}
 						<ConfirmInline onconfirm={() => remove(r)} oncancel={() => (confirmId = null)} />
-					{:else if !readonly}
+					{:else if !readonly && r.spool_id}
 						<button
 							type="button"
 							class="shrink-0 rounded px-2 py-1 text-xs font-medium text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"

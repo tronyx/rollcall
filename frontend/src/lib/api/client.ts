@@ -96,7 +96,14 @@ import type {
 	ModelFacets,
 	DuplicateFiles,
 	ModelBatch,
-	LibraryScan
+	LibraryScan,
+	DryingSession,
+	LocationHumidity,
+	ReorderOutlook,
+	SaveWear,
+	SpoolDrying,
+	StartDrying,
+	Wear
 } from './types';
 
 /** The base path Rollcall is served under: empty, or like `/rollcall`. */
@@ -622,6 +629,28 @@ export const api = {
 	addHumidity: (spoolId: string, body: NewHumidityReading) =>
 		request<HumidityReading>('POST', `/spools/${spoolId}/humidity`, body),
 	deleteHumidity: (id: string) => request<void>('DELETE', `/humidity/${id}`),
+	/** The newest reading and the trend of each location that has one. */
+	locationsHumidity: () => request<LocationHumidity[]>('GET', '/locations/humidity'),
+	locationHumidity: (locationId: string) =>
+		request<HumidityReading[]>('GET', `/locations/${locationId}/humidity`),
+	addLocationHumidity: (locationId: string, body: NewHumidityReading) =>
+		request<HumidityReading>('POST', `/locations/${locationId}/humidity`, body),
+	/** Print hours and grams each item has been through on a printer. */
+	wear: () => request<Wear[]>('GET', '/equipment/wear'),
+	saveWear: (id: string, body: SaveWear) => request<Wear>('PUT', `/equipment/${id}/wear`, body),
+	resetWear: (id: string) => request<Wear>('POST', `/equipment/${id}/wear/reset`),
+	/** Your spools that are drying now. */
+	drying: () => request<DryingSession[]>('GET', '/spools/drying'),
+	spoolDrying: (spoolId: string) => request<SpoolDrying>('GET', `/spools/${spoolId}/drying`),
+	startDrying: (body: StartDrying) => request<DryingSession[]>('POST', '/spools/drying', body),
+	endDrying: (id: string) => request<DryingSession>('POST', `/spools/drying/${id}/end`),
+	deleteDrying: (id: string) => request<void>('DELETE', `/spools/drying/${id}`),
+	/** How long the filaments and materials in use last at the pace they're used. */
+	reorderOutlook: () => request<ReorderOutlook>('GET', '/reorder/outlook'),
+	setReorderDaysAhead: (days: number) =>
+		request<{ days_ahead: number }>('PUT', '/reorder/settings', { days_ahead: days }),
+	skipReorder: (filamentId: string, skip: boolean) =>
+		request<void>('PUT', `/reorder/skip/${filamentId}`, { skip }),
 	photos: (owner: PhotoOwner) => request<Photo[]>('GET', `/photos${toQuery(owner)}`),
 	uploadPhoto: (owner: PhotoOwner, file: File, caption?: string) => {
 		const form = new FormData();

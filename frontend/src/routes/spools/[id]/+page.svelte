@@ -39,6 +39,8 @@
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
 	import CustomFieldsSection from '#lib/components/CustomFieldsSection.svelte';
 	import HumiditySection from '#lib/components/HumiditySection.svelte';
+	import DryingSection from '#lib/components/DryingSection.svelte';
+	import StockForecastLine from '#lib/components/StockForecastLine.svelte';
 	import NfcWriteButton from '#lib/components/NfcWriteButton.svelte';
 	import NfcMoveButton from '#lib/components/NfcMoveButton.svelte';
 	import { openSpoolTag } from '#lib/util/openspool.ts';
@@ -415,6 +417,13 @@
 		spool = result.spool;
 		// The locations' counts changed, and so may the entries beside this one.
 		load(result.spool.id, true);
+	}
+
+	/** Drying started or ended. One spool of a sealed entry of several dries as its own entry. */
+	async function dryingChanged(spoolId: string) {
+		if (spool && spoolId !== spool.id) {
+			await goto(resolve('/spools/[id]', { id: spoolId }) + '?split=1');
+		} else if (spool) await load(spool.id, true);
 	}
 
 	async function quickSave(changes: Parameters<typeof spoolUpdate>[1]) {
@@ -1050,7 +1059,19 @@
 
 			<CustomFieldsSection bind:spool card="{card} max-lg:order-2" readonly={!canEdit} />
 
-			<HumiditySection spoolId={spool.id} card="{card} max-lg:order-2" readonly={!canEdit} />
+			<HumiditySection
+				spoolId={spool.id}
+				locationId={spool.location_id}
+				card="{card} max-lg:order-2"
+				readonly={!canEdit}
+			/>
+
+			<DryingSection
+				{spool}
+				card="{card} max-lg:order-2"
+				readonly={!canEdit}
+				onchanged={dryingChanged}
+			/>
 
 			<PhotosSection
 				owner={{ spool_id: spool.id }}
@@ -1342,6 +1363,7 @@
 												: ''}
 										</p>
 									{/if}
+									<StockForecastLine filamentId={filament.id} stamp={spool.remaining_weight_g} />
 								</dd>
 							{/if}
 							{#if filament.source_url}

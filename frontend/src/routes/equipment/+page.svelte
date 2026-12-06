@@ -14,13 +14,16 @@
 		Photo,
 		Printer,
 		PrinterConnection as Connection,
-		Spool
+		Spool,
+		Wear
 	} from '#lib/api/types.ts';
 	import PrinterConnection from '#lib/components/PrinterConnection.svelte';
 	import EquipmentForm from '#lib/components/EquipmentForm.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import Printers from '#lib/components/Printers.svelte';
+	import WearBadge from '#lib/components/WearBadge.svelte';
+	import WearSection from '#lib/components/WearSection.svelte';
 	import {
 		filterEquipment,
 		fittedByPrinter,
@@ -39,6 +42,16 @@
 	let connections = $state<Connection[]>([]);
 	let spools = $state<Spool[]>([]);
 	let currency = $state('USD');
+	// What each item has been through on its printer, by item.
+	let wear = $state<Record<string, Wear>>({});
+
+	async function loadWear() {
+		try {
+			wear = Object.fromEntries((await api.wear()).map((w) => [w.equipment_id, w]));
+		} catch {
+			// The page works without the counters.
+		}
+	}
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
@@ -72,6 +85,7 @@
 			brands = b;
 			printers = p;
 			currency = s.default_currency;
+			loadWear();
 			await loadConnections();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load your equipment.';
@@ -160,6 +174,8 @@
 			? items.map((x) => (x.id === e.id ? e : x))
 			: [...items, e];
 		editing = null;
+		// Going on or coming off a printer starts or ends what is counted.
+		loadWear();
 		// A new brand shows up in the brand filter.
 		if (e.brand_id && !brands.some((b) => b.id === e.brand_id)) {
 			api.brands().then((b) => (brands = b));
@@ -383,6 +399,7 @@
 							<MenuIcon name="tag" class="size-3.5 shrink-0" />{e.discount_note ?? 'Discounted'}
 						</span>{/if}
 				</p>
+				{#if wear[e.id] && !e.retired}<WearBadge wear={wear[e.id]} />{/if}
 				{#if e.notes}
 					<p class="mt-2 text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">
 						{e.notes}
@@ -409,6 +426,13 @@
 				onDeleted={deleted}
 				onCancel={() => (editing = null)}
 			/>
+			<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+				<WearSection
+					item={editingItem}
+					wear={wear[editingItem.id]}
+					onchanged={(w) => (wear = { ...wear, [w.equipment_id]: w })}
+				/>
+			</div>
 			<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
 				<PhotosSection
 					owner={{ equipment_id: editingItem.id }}

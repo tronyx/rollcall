@@ -1441,7 +1441,12 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             t.label_code = s.label_code;
         }
 
-        for table in ["photos", "humidity_readings", "print_slots"] {
+        for table in [
+            "photos",
+            "humidity_readings",
+            "print_slots",
+            "drying_sessions",
+        ] {
             tx.run(
                 q(format!(
                     "UPDATE {table} SET spool_id = $1 WHERE spool_id = $2"

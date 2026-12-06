@@ -2,7 +2,7 @@ use crate::{
     AppState,
     auth::CurrentUser,
     error::AppResult,
-    models::{HumidityReading, NewHumidityReading},
+    models::{HumidityReading, LocationHumidity, NewHumidityReading},
     repo::humidity,
 };
 use axum::{
@@ -17,6 +17,11 @@ use uuid::Uuid;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/spools/{id}/humidity", get(list).post(add))
+        .route("/locations/humidity", get(by_location))
+        .route(
+            "/locations/{id}/humidity",
+            get(list_for_location).post(add_for_location),
+        )
         .route("/humidity/{id}", delete(remove))
 }
 
@@ -58,4 +63,36 @@ async fn remove(
 ) -> AppResult<StatusCode> {
     humidity::delete(&s.pool, me.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /api/locations/humidity`: the newest reading and the trend of each
+/// location that has one.
+async fn by_location(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Vec<LocationHumidity>>> {
+    Ok(Json(humidity::by_location(&s.pool, me.id).await?))
+}
+
+/// `GET /api/locations/{id}/humidity`: a location's readings, newest first.
+async fn list_for_location(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Vec<HumidityReading>>> {
+    Ok(Json(humidity::list_for_location(&s.pool, me.id, id).await?))
+}
+
+/// `POST /api/locations/{id}/humidity`: a reading for a location, which
+/// goes for the spools kept there.
+async fn add_for_location(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewHumidityReading>,
+) -> AppResult<(StatusCode, Json<HumidityReading>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(humidity::add_for_location(&s.pool, me.id, id, body).await?),
+    ))
 }

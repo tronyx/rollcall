@@ -1,5 +1,4 @@
 <script lang="ts">
-	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
@@ -21,6 +20,8 @@
 	} from '#lib/api/types.ts';
 	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
+	import { spoolLabel } from '#lib/util/prints.ts';
+	import DryingDialog from '#lib/components/DryingDialog.svelte';
 	import MoveDialog from '#lib/components/MoveDialog.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
 	import { canWrite, session } from '#lib/state/session.svelte.ts';
@@ -29,7 +30,7 @@
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import CameraScanButton from '#lib/components/CameraScanButton.svelte';
-	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import ReorderList from '#lib/components/ReorderList.svelte';
 	import SpoolCard from '#lib/components/SpoolCard.svelte';
 	import SpoolRow from '#lib/components/SpoolRow.svelte';
 	import StatTiles from '#lib/components/StatTiles.svelte';
@@ -324,6 +325,7 @@
 	let batchNote = $state<string | null>(null);
 	let confirmDelete = $state(false);
 	const pickedSpools = $derived(spools.filter((s) => picked.has(s.id)));
+	let dryOpen = $state(false);
 	const STATUSES: { value: SpoolStatus; label: string }[] = [
 		{ value: 'sealed', label: 'Sealed' },
 		{ value: 'active', label: 'Open' },
@@ -536,42 +538,7 @@
 			→
 		</Notice>
 	{/if}
-	{#if reorders.length}
-		<details class="rounded-lg px-3 py-2 text-sm {NOTICE_TINT}">
-			<summary class="cursor-pointer font-medium">
-				<NoticeIcon kind="warning" class="mr-1 inline-block align-[-4px]" />
-				{reorders.length === 1
-					? 'Time to reorder 1 filament'
-					: `Time to reorder ${reorders.length} filaments`}: fewer spools left than you keep
-			</summary>
-			<ul class="mt-2 space-y-1">
-				{#each reorders as r (r.filament_id)}
-					<li class="flex items-center gap-2">
-						<ColorSwatch hex={r.color_hex} size="xs" />
-						{#if r.spool_id}
-							<a href={resolve('/spools/[id]', { id: r.spool_id })} class="hover:underline">
-								{r.name}
-							</a>
-						{:else}
-							<span>{r.name}</span>
-						{/if}
-						<span class="text-orange-800/80 dark:text-orange-200/80">
-							{r.spools_left} of {r.reorder_below} left
-						</span>
-						<button
-							type="button"
-							data-write
-							class="tap-pad ml-auto shrink-0 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
-							disabled={reorderBusy !== null}
-							onclick={() => buyAgainFilament(r)}
-						>
-							{reorderBusy === r.filament_id ? 'Opening…' : 'Buy again'}
-						</button>
-					</li>
-				{/each}
-			</ul>
-		</details>
-	{/if}
+	<ReorderList {reorders} busy={reorderBusy} onbuy={buyAgainFilament} onchanged={loadReorders} />
 	{#if dueForDrying || dryOnly}
 		<Notice kind="info" pressed={dryOnly} onclick={() => (dryOnly = !dryOnly)}>
 			{dryOnly
@@ -897,6 +864,14 @@
 				>
 					{picked.size && pickedSpools.every((s) => s.favorite) ? 'Unstar' : 'Star'}
 				</button>
+				<button
+					type="button"
+					disabled={!picked.size || batchBusy}
+					onclick={() => (dryOpen = true)}
+					class="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-300 disabled:opacity-50 dark:ring-slate-700"
+				>
+					Dry…
+				</button>
 				{#if confirmDelete}
 					<span class="text-sm">
 						Delete {picked.size === 1 ? 'this spool' : `these ${picked.size} spools`} for good?
@@ -956,6 +931,15 @@
 	onBuyAgain={buyAgain}
 />
 <OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
+<DryingDialog
+	bind:open={dryOpen}
+	spools={pickedSpools.map((s) => ({ id: s.id, name: spoolLabel(s) }))}
+	onstarted={(made) => {
+		batchNote = made.length === 1 ? '1 spool is drying.' : `${made.length} spools are drying.`;
+		picked.clear();
+		reloadAll();
+	}}
+/>
 <RefillDialog bind:open={refillOpen} spool={refillFor} {onCreated} onMerged={reloadAll} />
 <LogPrintDialog bind:open={severalOpen} spoolId={severalFor} onLogged={reloadAll} />
 <MoveDialog

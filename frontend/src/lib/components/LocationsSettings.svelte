@@ -1,9 +1,11 @@
 <script lang="ts">
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import NfcLocationWrite from '#lib/components/NfcLocationWrite.svelte';
+	import LocationHumidity from '#lib/components/LocationHumidity.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
 		Location,
+		LocationHumidity as LatestHumidity,
 		LocationKind,
 		LocationShare,
 		NewLocation,
@@ -14,6 +16,17 @@
 	import { inTreeOrder, withInsides } from '#lib/util/locations.ts';
 
 	let { locations = $bindable() }: { locations: Location[] } = $props();
+
+	// The newest humidity reading of each location that has one.
+	let humidity = $state<Record<string, LatestHumidity>>({});
+	async function loadHumidity() {
+		try {
+			humidity = Object.fromEntries((await api.locationsHumidity()).map((h) => [h.location_id, h]));
+		} catch {
+			// The list works without the readings.
+		}
+	}
+	loadHumidity();
 
 	const kinds: { value: LocationKind; label: string }[] = [
 		{ value: 'dry_box', label: 'Dry box' },
@@ -362,6 +375,7 @@
 								? ` · ${l.description}`
 								: ''}
 						</p>
+						<LocationHumidity location={l} latest={humidity[l.id]} onchanged={loadHumidity} />
 					</div>
 					{#if confirmId === l.id}
 						<ConfirmInline

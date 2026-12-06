@@ -199,11 +199,19 @@ export function baseOptions(slicer: Slicer, materialCode: string): string[] {
 	];
 }
 
-/** "Bambu Lab PLA Basic Jade White @X1C (Rollcall)". */
-export function profileName(filament: Filament, printer: Printer | null): string {
+/**
+ * "Bambu Lab PLA Basic Jade White @X1C (Rollcall)". Settings for one nozzle
+ * size say so, as the slicers' own presets do: "@X1C 0.6 nozzle".
+ */
+export function profileName(
+	filament: Filament,
+	printer: Printer | null,
+	nozzleMm: number | null = null
+): string {
 	const product = filament.product_name ?? filament.material_code;
 	const parts = [filament.brand_name, product, filament.color_name].filter(Boolean).join(' ');
-	return `${parts}${printer ? ` @${printer.name}` : ''} (Rollcall)`;
+	const nozzle = nozzleMm != null ? ` ${nozzleMm} nozzle` : '';
+	return `${parts}${printer ? ` @${printer.name}` : ''}${nozzle} (Rollcall)`;
 }
 
 /** A name that's safe as a file name on every system. */

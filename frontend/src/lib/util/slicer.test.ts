@@ -65,6 +65,12 @@ describe('names', () => {
 			'Bambu Lab PLA Basic Jade White @X1C (Rollcall)'
 		);
 		expect(profileName(filament, null)).toBe('Bambu Lab PLA Basic Jade White (Rollcall)');
+		expect(profileName(filament, printer('X1C'), 0.6)).toBe(
+			'Bambu Lab PLA Basic Jade White @X1C 0.6 nozzle (Rollcall)'
+		);
+		expect(profileName(filament, null, 0.2)).toBe(
+			'Bambu Lab PLA Basic Jade White 0.2 nozzle (Rollcall)'
+		);
 		expect(profileFileName('A/B: "C" (Rollcall)')).toBe('A B C (Rollcall).json');
 	});
 });

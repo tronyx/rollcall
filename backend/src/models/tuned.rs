@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Your tested settings for a filament, on one printer or (with no
-/// `printer_id`) on any printer. Empty fields fall back to the filament's
+/// `printer_id`) on any printer, and for one nozzle size or (with no
+/// `nozzle_diameter_mm`) any size. Empty fields fall back to the filament's
 /// manufacturer values.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct TunedSettings {
@@ -12,6 +13,9 @@ pub struct TunedSettings {
     pub filament_id: Uuid,
     pub printer_id: Option<Uuid>,
     pub printer_name: Option<String>,
+    /// The nozzle these were dialed in with; None for any size.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub nozzle_diameter_mm: Option<Decimal>,
     pub nozzle_temp_c: Option<i16>,
     pub first_layer_nozzle_temp_c: Option<i16>,
     pub bed_temp_c: Option<i16>,
@@ -34,10 +38,13 @@ pub struct TunedSettings {
 }
 
 /// `PUT /api/filaments/{id}/tuned`: creates or replaces the settings for
-/// `printer_id` (or for any printer, when it's null).
+/// `printer_id` (or for any printer, when it's null) and
+/// `nozzle_diameter_mm` (or for any nozzle size, when it's null or left out).
 #[derive(Debug, Clone, Deserialize)]
 pub struct SaveTunedSettings {
     pub printer_id: Option<Uuid>,
+    #[serde(default)]
+    pub nozzle_diameter_mm: Option<Decimal>,
     pub nozzle_temp_c: Option<i16>,
     pub first_layer_nozzle_temp_c: Option<i16>,
     pub bed_temp_c: Option<i16>,
