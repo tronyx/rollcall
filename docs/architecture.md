@@ -120,6 +120,9 @@ rollcall/
 ├── frontend/
 │   ├── package.json             # #lib/* subpath import for src/lib
 │   ├── vite.config.ts           # SvelteKit options (adapter-static), /api proxy in dev
+│   ├── eslint.config.js         # ESLint rules; `npm run lint` runs it after Prettier
+│   ├── playwright.config.ts     # the end-to-end smoke test (`npm run e2e`, run by hand)
+│   ├── e2e/                     # that test: sign up, add a spool, log a print, see it deducted
 │   ├── static/                  # icons, manifest.webmanifest and offline.html for the installed app
 │   └── src/
 │       ├── app.css              # Tailwind, the themes, dark mode and workshop mode
@@ -128,7 +131,9 @@ rollcall/
 │       ├── lib/
 │       │   ├── api/             # typed fetch client + types mirroring backend DTOs
 │       │   ├── components/      # SpoolCard, AddSpoolModal, DuplicateMerge, LabelDesigner, the settings sections, ...
-│       │   ├── state/           # live updates, installing as an app
+│       │   │   └── spool/, home/, prints/, equipment/   # the parts of the larger pages
+│       │   ├── state/           # live updates, the shared lists (locations, materials, brands), what the spool page, dashboard and prints page show, installing as an app
+│       │   ├── testing/         # a spool and a stand-in server for the component tests
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
 │       └── routes/              # dashboard (/), spools/[id], prints, labels, equipment, settings, login
@@ -172,5 +177,5 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **One set of queries.** They're written once, with `$1` placeholders, in SQL all three databases understand (no `ILIKE`, `FILTER`, `RETURNING`, or `::` casts). `db::Query` collects the values and binds them with each driver's types; for MySQL, `$N` becomes `?`, outside quoted text and comments. The few statements that differ, such as upserts, come from helpers in `db`. Rows decode with `sqlx::FromRow`, and `db::Dec` reads `NUMERIC` columns on SQLite, which has no decimal type.
 - **TD value** (HueForge transmission distance) is stored per filament.
 - **Label designs** (`label_templates`) are JSON the labels page writes and reads (`frontend/src/lib/util/labelDesign.ts`); the server checks only that each is a JSON object of at most 16 KB.
-- **Live updates** need no table. After a signed-in change succeeds, `events::announce` sends the first part of its path (the topic) and the tab's `X-Rollcall-Client` id to the accounts that can see it: the actor and everyone they share locations with in either direction, counted after the change, and also before it for the changes that can end a share (locations, accounts, a restore), so an unshare reaches the other account. `GET /api/events` passes on the ones for the signed-in account. They live in memory, so one Rollcall process serves them; a page that reconnects reloads everything.
+- **Live updates** need no table. After a signed-in change succeeds, `events::announce` sends the first part of its path (the topic) and the tab's `X-Rollcall-Client` id to the accounts that can see it: the actor and everyone they share locations with in either direction, counted after the change, and also before it for the changes that can end a share (locations, accounts, a restore), so an unshare reaches the other account. `GET /api/events` passes on the ones for the signed-in account. They live in memory, so one Rollcall process serves them; a page that reconnects reloads everything. In the frontend, `onLiveChange` (`lib/state/live.ts`) tells a listener which topics changed, so a page reads again only what they can have changed, and `lib/state/lookups.svelte.ts` keeps one copy of the lists nearly every page needs (locations, materials, brands, custom fields), which those topics and the tab's own saves mark out of date.
 - **Dashboard** totals are counted over the spools you can see; each spool is low by its owner's threshold in `user_settings` (default 200 g).
