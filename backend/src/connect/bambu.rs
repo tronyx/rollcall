@@ -63,6 +63,13 @@ pub struct Tracker {
     /// The print being followed, and the last one reported as ended.
     current: Option<String>,
     ended: Option<String>,
+    /// An end was looked at since connecting. Until then, a finished print
+    /// is reported even though Rollcall didn't see it run here, for a print
+    /// that ended while Rollcall was down. After that, only a print seen
+    /// running ends: the next job's name and id arrive while the printer
+    /// still says FINISH, and taking that as the next job's end would leave
+    /// its real end looking already reported.
+    end_checked: bool,
     best_percent: u8,
     /// The AMS units and the air in them.
     pub ams: Vec<AmsUnit>,
@@ -539,11 +546,17 @@ impl Tracker {
             return out;
         };
         let key = self.key();
+        let end_checked = self.end_checked;
+        if matches!(state.as_str(), "FINISH" | "FAILED") && key.is_some() {
+            self.end_checked = true;
+        }
         if is_active(&state) {
             if let Some(key) = key
                 && (!was_active || self.current.as_ref() != Some(&key))
             {
                 self.current = Some(key.clone());
+                // The same job printed again ends again.
+                self.ended = None;
                 self.trays_used.clear();
                 self.best_percent = 0;
                 // The last print's 100% isn't this one's.
@@ -564,6 +577,7 @@ impl Tracker {
             self.best_percent = self.best_percent.max(self.percent);
         } else if matches!(state.as_str(), "FINISH" | "FAILED")
             && let Some(key) = key
+            && (was_active || !end_checked)
             && self.ended.as_ref() != Some(&key)
         {
             self.ended = Some(key.clone());
@@ -1202,6 +1216,33 @@ mod tests {
         );
         let ended = t.report(&json!({"print": {"gcode_state": "FINISH"}}));
         assert!(matches!(&ended[..], [JobEvent::Ended { name, .. }] if name == "Gift_Top"));
+    }
+
+    #[test]
+    fn the_next_job_arriving_before_it_runs_is_not_its_end() {
+        let mut t = Tracker::default();
+        t.report(&json!({"print": {"gcode_state": "RUNNING", "subtask_name": "Plate_2", "task_id": "5"}}));
+        let ended = t.report(&json!({"print": {"gcode_state": "FINISH"}}));
+        assert!(matches!(&ended[..], [JobEvent::Ended { name, .. }] if name == "Plate_2"));
+        // The next job's name and id come while the printer still says FINISH.
+        let early = t.report(
+            &json!({"print": {"gcode_state": "FINISH", "subtask_name": "Plate_3", "task_id": "6"}}),
+        );
+        assert!(early.is_empty(), "{early:?}");
+        let started = t.report(&json!({"print": {"gcode_state": "PREPARE"}}));
+        assert!(matches!(&started[..], [JobEvent::Started { key, .. }] if key == "task:6:Plate_3"));
+        t.report(&json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50}}));
+        // Its real end is reported.
+        let ended = t.report(&json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+        assert!(
+            matches!(&ended[..], [JobEvent::Ended { key, finished: true, .. }] if key == "task:6:Plate_3"),
+            "{ended:?}"
+        );
+        // And only once.
+        assert!(
+            t.report(&json!({"print": {"gcode_state": "FINISH"}}))
+                .is_empty()
+        );
     }
 
     #[test]

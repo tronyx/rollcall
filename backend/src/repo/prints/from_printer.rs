@@ -75,6 +75,135 @@ pub async fn create_from_printer(
     Ok(created)
 }
 
+/// The runs of one printer job already logged, oldest first, as (run key,
+/// print). A job printed again from the printer ("Print again": the same
+/// task and name) is a new run: the first run's key is the job's key, the
+/// next ones add "#2", "#3" and so on, so each is a print of its own.
+pub async fn runs(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job: &str,
+) -> AppResult<Vec<(String, Uuid)>> {
+    let mut out = Vec::new();
+    for n in 1.. {
+        let run = if n == 1 {
+            job.to_string()
+        } else {
+            format!("{job}#{n}")
+        };
+        let id: Option<Uuid> = pool
+            .scalar_opt(
+                q("SELECT id FROM prints WHERE owner_id = $1 AND fingerprint = $2")
+                    .bind(me)
+                    .bind(format!("printer:{printer_id}:{run}")),
+            )
+            .await?;
+        match id {
+            Some(id) => out.push((run, id)),
+            None => break,
+        }
+    }
+    Ok(out)
+}
+
+/// The key for a new run of `job`, after the `runs` already logged.
+pub fn next_run(job: &str, runs: &[(String, Uuid)]) -> String {
+    if runs.is_empty() {
+        job.to_string()
+    } else {
+        format!("{job}#{}", runs.len() + 1)
+    }
+}
+
+/// The job name in a print's Bambu Lab printer fingerprint:
+/// `printer:{id}:task:{task}:{name}`, or `printer:{id}:{name}@{start}` for a
+/// print with no task (one sent over the network only), with `#2` and so on
+/// for a later run.
+fn job_name(fingerprint: &str, printer_id: Uuid) -> Option<&str> {
+    let key = fingerprint.strip_prefix(&format!("printer:{printer_id}:"))?;
+    let key = match key.rsplit_once('#') {
+        Some((k, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => k,
+        _ => key,
+    };
+    match key.strip_prefix("task:") {
+        Some(rest) => Some(rest.split_once(':')?.1),
+        None => Some(key.rsplit_once('@')?.0),
+    }
+}
+
+/// Earlier prints of a job of the same name on this printer, oldest first,
+/// for a reprint that isn't the same job to the printer: one sent again
+/// from the slicer or started from the printer's own list gets a new task,
+/// or, with no task, a new start time. Matched by the job's name as the printer reported it, so a print
+/// that was renamed still counts, and a longer or shorter name doesn't.
+pub async fn same_name_runs(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    name: &str,
+) -> AppResult<Vec<(String, Uuid)>> {
+    if name.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(String, Uuid)> = pool
+        .all(
+            q(format!(
+                "SELECT p.fingerprint, p.id FROM prints p \
+                 WHERE p.owner_id = $1 AND p.printer_id = $2 AND p.fingerprint LIKE $3 \
+                 ORDER BY {PRINTED_AT} DESC LIMIT 200"
+            ))
+            .bind(me)
+            .bind(printer_id)
+            .bind(format!("printer:{printer_id}:%")),
+        )
+        .await?;
+    let mut out: Vec<(String, Uuid)> = rows
+        .into_iter()
+        .filter(|(f, _)| job_name(f, printer_id) == Some(name))
+        .collect();
+    out.reverse();
+    Ok(out)
+}
+
+/// What a job printed again took, from the last of its runs that printed to
+/// the end with all its grams known: a reprint is the same file, so when the
+/// printer doesn't share the file, its grams are those.
+pub async fn reprint_of(
+    pool: &Db,
+    me: Uuid,
+    runs: &[(String, Uuid)],
+) -> AppResult<Option<SlicedPrint>> {
+    for (_, id) in runs.iter().rev() {
+        let print = super::get(pool, me, *id).await?;
+        if print.outcome != PrintOutcome::Success || print.slots.is_empty() {
+            continue;
+        }
+        let slots: Option<Vec<_>> = print
+            .slots
+            .iter()
+            .map(|s| {
+                Some(crate::gcode::SlotUsage {
+                    slot: s.slot,
+                    grams: s.grams?,
+                    profile: s.profile_name.clone(),
+                    filament_type: s.filament_type.clone(),
+                    color_hex: s.color_hex.clone(),
+                })
+            })
+            .collect();
+        if let Some(slots) = slots {
+            return Ok(Some(SlicedPrint {
+                slicer: print.slicer.clone(),
+                printer: print.printer_preset.clone(),
+                slots,
+                duration_s: print.duration_s.map(i64::from),
+            }));
+        }
+    }
+    Ok(None)
+}
+
 /// One filament slot of a printer a print fed from, when its grams can't be
 /// read: the spool in it, else the tray's material and color.
 #[derive(Debug, Clone, Default)]
@@ -249,4 +378,25 @@ pub async fn estimate(
         changed = true;
     }
     Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::job_name;
+    use uuid::Uuid;
+
+    #[test]
+    fn job_names_from_fingerprints() {
+        let p = Uuid::nil();
+        let f = |k: &str| format!("printer:{p}:{k}");
+        assert_eq!(job_name(&f("task:77:Gift Box"), p), Some("Gift Box"));
+        assert_eq!(job_name(&f("task:77:Gift Box#3"), p), Some("Gift Box"));
+        assert_eq!(job_name(&f("task:77:a:b"), p), Some("a:b"));
+        assert_eq!(job_name(&f("Cube@1764521600"), p), Some("Cube"));
+        assert_eq!(job_name(&f("Cube@1764521600#2"), p), Some("Cube"));
+        assert_eq!(job_name(&f("Plate #1@"), p), Some("Plate #1"));
+        assert_eq!(job_name(&f("Cube"), p), None);
+        assert_eq!(job_name("printer:other:task:1:Cube", p), None);
+        assert_eq!(job_name("slice:abc", p), None);
+    }
 }

@@ -126,7 +126,7 @@
 	role="region"
 	aria-label="Change the selected spools"
 >
-	<div class="mx-auto flex max-w-6xl flex-col gap-2">
+	<div class="mx-auto flex max-w-(--page-width) flex-col gap-2">
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
 			<span class="font-semibold" role="status">
 				{picked.size === 1 ? '1 selected' : `${picked.size} selected`}

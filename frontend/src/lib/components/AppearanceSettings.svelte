@@ -2,11 +2,15 @@
 	import {
 		MODES,
 		THEMES,
+		WIDTHS,
 		choose,
+		chooseWidth,
 		savedMode,
 		savedTheme,
+		savedWidth,
 		savedWorkshop,
-		type Mode
+		type Mode,
+		type Width
 	} from '#lib/theme.ts';
 	import InstallHint from '#lib/components/InstallHint.svelte';
 
@@ -14,14 +18,18 @@
 	let mode = $state<Mode>(savedMode());
 	let workshop = $state(savedWorkshop());
 
+	let width = $state<Width>(savedWidth());
+
 	$effect(() => choose(theme, mode, workshop));
+	$effect(() => chooseWidth(width));
 
 	const legend = 'mb-2 text-xs font-medium text-slate-600 dark:text-slate-300';
 </script>
 
 <h2 class="mb-1 font-semibold">Appearance</h2>
 <p class="mb-4 text-sm text-slate-600 dark:text-slate-300">
-	Colors, light or dark and workshop mode, for this browser. Each other device keeps its own.
+	Colors, light or dark, workshop mode and page width, for this browser. Each other device keeps its
+	own.
 </p>
 
 <fieldset class="mb-5">
@@ -36,6 +44,24 @@
 			</label>
 		{/each}
 	</div>
+</fieldset>
+
+<fieldset class="mb-5">
+	<legend class={legend}>Page width</legend>
+	<div class="inline-flex rounded-lg bg-raised p-1 ring-1 ring-line">
+		{#each WIDTHS as w (w.id)}
+			<label
+				class="flex cursor-pointer items-center rounded-md px-3 py-1.5 text-sm font-medium has-checked:bg-white has-checked:text-orange-800 has-checked:shadow-sm has-checked:ring-1 has-checked:ring-line-strong has-focus-visible:outline-2 has-focus-visible:outline-orange-500 dark:has-checked:bg-slate-950 dark:has-checked:text-orange-300"
+			>
+				<input type="radio" name="width" value={w.id} bind:group={width} class="sr-only" />
+				{w.label}
+			</label>
+		{/each}
+	</div>
+	<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+		On a big screen: Wide uses three quarters of it and Full all of it, with more spool cards to a
+		row.
+	</p>
 </fieldset>
 
 <fieldset class="mb-5">

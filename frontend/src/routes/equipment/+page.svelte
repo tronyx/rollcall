@@ -269,7 +269,9 @@
 		{/if}
 	</div>
 {:else}
-	<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+	<ul
+		class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(19.5rem,1fr))]"
+	>
 		{#each shown as e (e.id)}
 			<EquipmentCard item={e} wear={wear[e.id]} onedit={(id) => (editing = id)} />
 		{/each}

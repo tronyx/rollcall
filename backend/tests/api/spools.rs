@@ -146,6 +146,22 @@ async fn spool_lifecycle() {
     let out = put("active", set["last_dried_at"].clone()).await;
     assert_eq!(time(&out), time(&set));
     assert!(time(&out) > chrono::Utc::now(), "{out}");
+
+    // Marking it empty takes what was left off, as a correction.
+    let empty = put("empty", out["last_dried_at"].clone()).await;
+    assert_eq!(empty["status"], "empty", "{empty}");
+    assert_eq!(empty["remaining_weight_g"].as_f64(), Some(0.0), "{empty}");
+    let (_, history) = call(
+        &app,
+        Method::GET,
+        &format!("/spools/{other}/weight-events"),
+        None,
+    )
+    .await;
+    let last = &history.as_array().unwrap_or_else(|| panic!("{history}"))[0];
+    assert_eq!(last["kind"], "correction", "{history}");
+    assert_eq!(last["delta_g"].as_f64(), Some(-400.0), "{history}");
+    assert_eq!(last["note"], "Marked empty", "{history}");
 }
 
 #[tokio::test]

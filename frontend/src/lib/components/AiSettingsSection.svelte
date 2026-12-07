@@ -107,7 +107,9 @@
 
 <h2 class="font-semibold">AI</h2>
 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-	Reads what Rollcall's parser misses on product pages. You always check the result before saving.
+	Reads what Rollcall's parser misses on product pages, and photos of a label with <strong>
+		Read a label
+	</strong> in Add spool. You always check the result before saving.
 </p>
 
 {#if saved}
@@ -159,8 +161,10 @@
 				</label>
 			</div>
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Any chat model works, such as <code>qwen2.5</code> or <code>llama3.2</code> in Ollama. The address
-				is as Rollcall's server sees it.
+				Any chat model reads product pages, such as <code>qwen2.5</code> or <code>llama3.2</code> in
+				Ollama. Reading labels needs one that takes pictures, such as <code>qwen2.5vl</code>,
+				<code>llama3.2-vision</code> or <code>gemma3</code>. The address is as Rollcall's server
+				sees it.
 			</p>
 		{:else if provider === 'claude'}
 			<label class="block sm:w-1/2">

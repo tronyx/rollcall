@@ -1,0 +1,195 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CatalogEntry, ParseResult } from '#lib/api/types.ts';
+import { fakeServer, refusal, type Asked } from '#lib/testing/server.ts';
+import AddSpoolModal from './AddSpoolModal.svelte';
+
+// jsdom can't decode pictures; the shrinking itself is tested on its own.
+vi.mock('#lib/util/labelPhoto.ts', async (original) => ({
+	...(await original<typeof import('#lib/util/labelPhoto.ts')>()),
+	shrinkPhoto: vi.fn(async (f: File) => ({ media_type: 'image/jpeg', data: btoa(f.name) }))
+}));
+
+HTMLDialogElement.prototype.showModal = function () {
+	this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+	this.open = false;
+	this.dispatchEvent(new Event('close'));
+};
+
+const read: ParseResult = {
+	url: '',
+	final_url: null,
+	fetched: false,
+	blocked: false,
+	complete: true,
+	draft: {
+		title: null,
+		brand_name: 'eSUN',
+		material_code: 'PLA',
+		product_name: 'PLA+',
+		color_name: 'Cold White',
+		color_hex: '#F4F6F5',
+		image_url: null,
+		diameter_mm: 1.75,
+		nominal_weight_g: 1000,
+		price: null,
+		currency: null,
+		nozzle_temp_min_c: 205,
+		nozzle_temp_max_c: 225,
+		bed_temp_min_c: 60,
+		bed_temp_max_c: 80,
+		print_speed_min_mm_s: null,
+		print_speed_max_mm_s: null,
+		drying_temp_c: null,
+		drying_time_min: null,
+		finish: null,
+		lot_number: 'B2405-17'
+	},
+	sources: { brand_name: 'llm', color_name: 'llm', lot_number: 'llm' },
+	missing: [],
+	warnings: []
+};
+
+function open(answer: (a: Asked) => unknown) {
+	const asked = fakeServer(answer);
+	render(AddSpoolModal, {
+		open: true,
+		materials: [],
+		locations: [],
+		onCreated: () => {},
+		onMerged: () => {}
+	});
+	return asked;
+}
+
+const photo = (name: string) => new File(['x'], name, { type: 'image/jpeg' });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('reading a label', () => {
+	it('fills the form from photos of the label, lot number included', async () => {
+		const asked = open((a) =>
+			a.path === '/ai'
+				? { provider: 'claude', reads_labels: true }
+				: a.path === '/filaments/read-label'
+					? read
+					: []
+		);
+		const input = (await screen.findByTestId('label-photos')) as HTMLInputElement;
+		expect(screen.getByRole('button', { name: 'Read a label' })).toBeTruthy();
+		// Four picked: the first three go.
+		await fireEvent.change(input, {
+			target: { files: [photo('a.jpg'), photo('b.jpg'), photo('c.jpg'), photo('d.jpg')] }
+		});
+		expect(((await screen.findByLabelText(/^Brand/)) as HTMLInputElement).value).toBe('eSUN');
+		expect((screen.getByLabelText('Lot number') as HTMLInputElement).value).toBe('B2405-17');
+		expect(screen.getByText(/Nothing in the catalog matches this label/)).toBeTruthy();
+		const sent = asked.find((a) => a.path === '/filaments/read-label')!;
+		expect(sent.method).toBe('POST');
+		expect((sent.body as { photos: unknown[] }).photos).toHaveLength(3);
+	});
+
+	it('says why it could not read them, and stays put', async () => {
+		open((a) =>
+			a.path === '/ai'
+				? { provider: 'local', reads_labels: true }
+				: a.path === '/filaments/read-label'
+					? refusal(503, 'unavailable', 'The AI model couldn’t read the photos')
+					: []
+		);
+		const input = await screen.findByTestId('label-photos');
+		await fireEvent.change(input, { target: { files: [photo('a.jpg')] } });
+		expect(await screen.findByText('The AI model couldn’t read the photos.')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Read a label' })).toBeTruthy();
+	});
+
+	it('is not offered without an AI step', async () => {
+		open((a) => (a.path === '/ai' ? { provider: 'none', reads_labels: false } : []));
+		expect(await screen.findByRole('button', { name: 'Fetch details' })).toBeTruthy();
+		await new Promise((r) => setTimeout(r, 20));
+		expect(screen.queryByRole('button', { name: 'Read a label' })).toBeNull();
+	});
+
+	const entry = (color: string, over: Partial<CatalogEntry> = {}): CatalogEntry => ({
+		id: `esun-pla-${color}`,
+		source: 'ofd',
+		brand_name: 'eSUN',
+		material_code: 'PLA',
+		product_name: 'PLA+',
+		color_name: color,
+		color_hex: '#FFFFFF',
+		color_hexes: [],
+		finish: null,
+		multi_color: null,
+		td_value: null,
+		density_g_cm3: 1.24,
+		nozzle_temp_min_c: 210,
+		nozzle_temp_max_c: 230,
+		bed_temp_min_c: null,
+		bed_temp_max_c: null,
+		print_speed_min_mm_s: null,
+		print_speed_max_mm_s: null,
+		drying_temp_c: null,
+		drying_time_min: null,
+		discontinued: false,
+		sizes: [
+			{ weight_g: 250, diameter_mm: 1.75, tare_g: null, discontinued: false },
+			{ weight_g: 1000, diameter_mm: 1.75, tare_g: 220, discontinued: false }
+		],
+		...over
+	});
+
+	function withCatalog(results: CatalogEntry[]) {
+		return open((a) =>
+			a.path === '/ai'
+				? { provider: 'claude', reads_labels: true }
+				: a.path === '/filaments/read-label'
+					? read
+					: a.path.startsWith('/catalog')
+						? { enabled: true, results, sources: [{ source: 'ofd', count: results.length }] }
+						: []
+		);
+	}
+
+	it('offers the catalog records that are the label, and fills in the one picked', async () => {
+		const asked = withCatalog([
+			entry('Cold White'),
+			entry('Black'),
+			entry('White', { brand_name: 'Elegoo' })
+		]);
+		const input = await screen.findByTestId('label-photos');
+		await fireEvent.change(input, { target: { files: [photo('a.jpg')] } });
+		expect(await screen.findByText('Is it one of these?')).toBeTruthy();
+		// Only the cold white eSUN: the black is another color, the other another brand.
+		const picks = screen
+			.getAllByRole('button')
+			.filter((b) => b.closest('li'))
+			.map((b) => b.textContent);
+		expect(picks.some((t) => t?.includes('Cold White'))).toBe(true);
+		expect(picks.some((t) => t?.includes('Black') || t?.includes('Elegoo'))).toBe(false);
+		expect(asked.some((a) => a.path.startsWith('/catalog?q=esun+pla+cold+white'))).toBe(true);
+		await fireEvent.click(screen.getByRole('button', { name: /Cold White/ }));
+		expect(await screen.findByText(/with the lot number\s+from the label/)).toBeTruthy();
+		expect((screen.getByLabelText('Lot number') as HTMLInputElement).value).toBe('B2405-17');
+		// The catalog's temperatures; the bed's, which it leaves out, from the label.
+		expect((screen.getByLabelText('Nozzle temp minimum') as HTMLInputElement).value).toBe('210');
+		expect((screen.getByLabelText('Bed temp minimum') as HTMLInputElement).value).toBe('60');
+		// The label's 1 kg size, with that spool's empty weight.
+		expect((screen.getByLabelText(/^Net weight/) as HTMLInputElement).value).toBe('1000');
+	});
+
+	it('adds a new filament from the label when none of them is it', async () => {
+		withCatalog([entry('Cold White')]);
+		const input = await screen.findByTestId('label-photos');
+		await fireEvent.change(input, { target: { files: [photo('a.jpg')] } });
+		await fireEvent.click(
+			await screen.findByRole('button', { name: /None of these: add a new filament/ })
+		);
+		expect(((await screen.findByLabelText(/^Brand/)) as HTMLInputElement).value).toBe('eSUN');
+		expect((screen.getByLabelText('Nozzle temp minimum') as HTMLInputElement).value).toBe('205');
+		expect(screen.queryByText(/Nothing in the catalog matches/)).toBeNull();
+	});
+});

@@ -168,6 +168,10 @@ The installed app keeps only Rollcall's own files, never your data. To clear the
 
 Live updates come over one long-lived request to `/api/events`. A reverse proxy that buffers responses or closes idle requests stops them. Rollcall sends `X-Accel-Buffering: no`, which nginx honors, and a keep-alive every 15 seconds. For other proxies, turn off response buffering for `/api/events` and allow requests to stay open for at least a minute. [Reverse proxy](reverse-proxy.md) has working setups for the common ones. Pages still show changes when you reload them.
 
+## 🆕 "A newer Rollcall is out" after updating
+
+The notice and **Settings › About Rollcall** describe the server that is running, not the image you pulled. `docker compose pull` only downloads the new image: the container keeps running the old one until it is made again. Run `docker compose up -d` (add `--force-recreate` if it says the container is up to date), then reload the page. `docker compose exec app rollcall --version` shows the version and build the container runs. On `develop`, the build is newer once its tests on GitHub finish and publish it, which takes about 15 minutes after a change is merged.
+
 ## 🪲 Still stuck?
 
 [Open an issue](https://github.com/tronyx/rollcall/issues/new/choose) with the server log: the files in `logs/` in the data volume, or `docker compose logs rollcall`. Every response has an `X-Request-Id` header (the browser's developer tools show it under **Network**), and the log lines of that request carry the same id, which helps find the ones for a request that failed.

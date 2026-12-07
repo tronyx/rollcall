@@ -9,7 +9,7 @@ The image contains the Rollcall server and the built web interface. It runs on `
 | GitHub | `ghcr.io/tronyx/rollcall` |
 | Docker Hub | `tronyx/rollcall` |
 
-The `latest` tag is the newest release, from `main`, and each release also has its version as a tag, such as `0.1.0`, to stay on it (see [a fixed version](installation.md#-a-fixed-version)). The `develop` tag comes from the `develop` branch: the next release in progress. Each week, a new build picks up Debian's security fixes. Before an image is published, it is started next to PostgreSQL 18, and on its own with SQLite, and tested, and [Trivy](https://trivy.dev) scans it for known vulnerabilities. An image with a critical vulnerability that has a fix is not published.
+The `latest` tag is the newest release, from `main`, and each release also has its version as a tag, such as `0.2.1`, to stay on it (see [a fixed version](installation.md#-a-fixed-version)). The `develop` tag comes from the `develop` branch: the next release in progress. Each week, a new build picks up Debian's security fixes. Before an image is published, it is started next to PostgreSQL 18, and on its own with SQLite, and tested, and [Trivy](https://trivy.dev) scans it for known vulnerabilities. An image with a critical vulnerability that has a fix is not published.
 
 ## 🔄 Updating
 
@@ -35,7 +35,7 @@ docker compose exec rollcall rollcall restore /app/data/backups/rollcall-backup-
 
 **Keep backups private.** A backup has every account's password hash and API token hashes, and the addresses of notification channels, which for Slack, Discord and webhooks include their secret. Without a `SECRET_KEY`, it leaves out printer access codes, channel tokens, and the AI, mail and MQTT passwords, so you enter those again after a restore. With a [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) set, they're in the backup, encrypted with it, and a restore needs the same key. Rollcall writes backup files readable by its own user only; keep the copies you download as safe.
 
-When a backup fails (a full disk, a check that finds it can't be restored, storage that can't be reached), **Settings › Backups** says why, and admins can be [told](usage.md#-notifications) through their notification channels. **Back up now** runs in the background: the page shows how far it is, and you can leave it and come back.
+When a backup fails (a full disk, a check that finds it can't be restored, storage that can't be reached), **Settings › Backups** says why, and admins can be [told](notifications.md#-notifications) through their notification channels. **Back up now** runs in the background: the page shows how far it is, and you can leave it and come back.
 
 A restore replaces everything with the backup and signs everyone out. It works on any database, whichever one the backup came from. Keep copies somewhere other than the server too: `docker compose cp rollcall:/app/data/backups ./rollcall-backups`.
 

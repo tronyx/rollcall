@@ -1,0 +1,94 @@
+# The documentation site, built from docs/ by .github/workflows/docs.yml and
+# published on GitHub Pages. Preview it with:
+#   pip install mkdocs-material && mkdocs serve
+site_name: Rollcall
+site_description: A self-hosted home for your 3D printing filament, prints and models.
+site_url: https://tronyx.github.io/rollcall/
+repo_url: https://github.com/tronyx/rollcall
+repo_name: tronyx/rollcall
+edit_uri: edit/develop/docs/
+docs_dir: docs
+copyright: Rollcall is MIT licensed.
+
+theme:
+  name: material
+  logo: images/logo.svg
+  favicon: images/logo.svg
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep orange
+      accent: orange
+      toggle:
+        icon: material/weather-night
+        name: Dark
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep orange
+      accent: orange
+      toggle:
+        icon: material/weather-sunny
+        name: Light
+  features:
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+
+hooks:
+  - .github/mkdocs/hooks.py
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: README.md
+  - tour.md
+  - features.md
+  - Installing:
+      - installation.md
+      - native-install.md
+      - docker.md
+      - configuration.md
+      - reverse-proxy.md
+  - Using Rollcall:
+      - usage.md
+      - spools.md
+      - labels-and-tags.md
+      - filament-care.md
+      - prints.md
+      - printers.md
+      - models.md
+      - notifications.md
+      - accounts.md
+      - settings.md
+      - api.md
+  - Reference:
+      - metrics-and-webhooks.md
+      - link-parser.md
+      - architecture.md
+      - testing.md
+      - troubleshooting.md

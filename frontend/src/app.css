@@ -98,6 +98,21 @@ textarea {
 	}
 }
 
+/* While a dialog is open the page behind it stays put: on a phone a swipe
+   on the dialog or the dim backdrop otherwise scrolls the page underneath. */
+html:has(dialog:modal) {
+	overflow: hidden;
+}
+
+/* Safari on iPhone gives a date field a fixed width of its own, wider than
+   half a phone, so in a two-column form it pushed the dialog sideways. */
+input[type='date'] {
+	min-width: 0;
+}
+input[type='date']::-webkit-date-and-time-value {
+	text-align: left;
+}
+
 /* Bigger tap targets on touch screens next to the printer, and 16px text in
    fields so iOS doesn't zoom the page each time one is tapped. Checkboxes,
    radio buttons, sliders and color pickers keep their own shape. */
@@ -207,6 +222,19 @@ textarea {
 		#000 calc(100% - var(--fade-end, 0px)),
 		transparent
 	);
+}
+
+/* How wide pages are (Settings › Appearance, `data-width` on <html>): the
+   layout and the bar along the bottom use it. Wide is three quarters of the
+   screen, never narrower than standard; full is the whole screen. */
+:root {
+	--page-width: 72rem;
+}
+html[data-width='wide'] {
+	--page-width: max(72rem, 75vw);
+}
+html[data-width='full'] {
+	--page-width: none;
 }
 
 /* How much filament is left: fills that stand out from the bar's track (3:1)

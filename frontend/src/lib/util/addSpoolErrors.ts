@@ -47,6 +47,35 @@ export function readProblem(err: unknown): Problem {
 	};
 }
 
+/** Reading photos of a label failed. */
+export function labelProblem(err: unknown): Problem {
+	const next = 'Try a closer, sharper photo of the label, or press Enter manually.';
+	if (err instanceof ApiError) {
+		if (err.code === 'network')
+			return {
+				message: "Rollcall's server didn't answer.",
+				next: 'Check your connection and try again, or press Enter manually.'
+			};
+		if (err.status >= 500 && err.code !== 'unavailable')
+			return {
+				message: "Rollcall couldn't read the label: something went wrong on the server.",
+				next: 'Try again in a moment, or press Enter manually.'
+			};
+		// The server's message is a whole sentence: no AI model, a photo it
+		// can't take, or what the model said.
+		return { message: sentence(err.message), next };
+	}
+	// A photo the browser couldn't open, with its name.
+	if (err instanceof Error && err.message) return { message: sentence(err.message), next };
+	return { message: "Rollcall couldn't read the label.", next };
+}
+
+function sentence(s: string): string {
+	const t = s.trim();
+	const c = t.charAt(0).toUpperCase() + t.slice(1);
+	return /[.!?]$/.test(c) ? c : `${c}.`;
+}
+
 /** Saving the new spool failed. */
 export function saveProblem(err: unknown): Problem {
 	if (err instanceof ApiError) {

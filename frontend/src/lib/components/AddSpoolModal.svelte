@@ -3,7 +3,15 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 	import { api } from '#lib/api/client.ts';
-	import { readProblem, saveProblem, type Problem } from '#lib/util/addSpoolErrors.ts';
+	import {
+		labelProblem,
+		readProblem,
+		saveProblem,
+		type Problem
+	} from '#lib/util/addSpoolErrors.ts';
+	import { MAX_LABEL_PHOTOS, shrinkPhoto } from '#lib/util/labelPhoto.ts';
+	import { labelMatches, labelQueries, labelSize } from '#lib/util/labelMatch.ts';
+	import ColorSwatch from './ColorSwatch.svelte';
 	import type {
 		FieldSource,
 		Location,
@@ -127,13 +135,30 @@
 		notes: ''
 	});
 
-	let step = $state<'url' | 'review' | 'duplicate'>('url');
+	let step = $state<'url' | 'match' | 'review' | 'duplicate'>('url');
 	// A saved spool that matches others, while we ask whether to merge.
 	let created = $state<Spool | null>(null);
 	let catalogOff = $state(false);
 	let duplicates = $state<Spool[]>([]);
 	let url = $state('');
 	let parsing = $state(false);
+	// Read a label: offered when there is an AI step.
+	let readsLabels = $state(false);
+	let readingLabel = $state(false);
+	let labelError = $state<Problem | null>(null);
+	let labelInput = $state<HTMLInputElement>();
+	// What the label said, and the catalog entries that may be it.
+	let labelRead = $state<ParseResult | null>(null);
+	let labelFound = $state<CatalogEntry[]>([]);
+	// Nothing in the catalog was this label's filament.
+	let labelNew = $state(false);
+	$effect(() => {
+		if (!open) return;
+		api
+			.aiStatus()
+			.then((r) => (readsLabels = r.reads_labels))
+			.catch(() => (readsLabels = false));
+	});
 	let saving = $state(false);
 	let error = $state<Problem | null>(null);
 	let parsed = $state<ParseResult | null>(null);
@@ -164,6 +189,10 @@
 		url = '';
 		parsed = null;
 		error = null;
+		labelError = null;
+		labelRead = null;
+		labelFound = [];
+		labelNew = false;
 		finishSet = false;
 		multiSet = false;
 		fromCatalog = null;
@@ -211,6 +240,74 @@
 		}
 	}
 
+	async function readLabel(files: FileList | null) {
+		const picked = Array.from(files ?? []).slice(0, MAX_LABEL_PHOTOS);
+		if (labelInput) labelInput.value = '';
+		if (!picked.length) return;
+		readingLabel = true;
+		labelError = null;
+		error = null;
+		try {
+			const photos = await Promise.all(picked.map(shrinkPhoto));
+			const res = await api.readLabel(photos);
+			labelRead = res;
+			labelFound = await catalogFor(res.draft);
+			if (labelFound.length) step = 'match';
+			else useLabel(true);
+		} catch (err) {
+			labelError = labelProblem(err);
+		} finally {
+			readingLabel = false;
+		}
+	}
+
+	// The catalog entries that are the label's filament: the most exact search
+	// that finds any. A catalog that is off or can't be reached finds none.
+	async function catalogFor(d: ParseDraft): Promise<CatalogEntry[]> {
+		for (const q of labelQueries(d)) {
+			try {
+				const r = await api.catalog(q, 50);
+				if (!r.enabled) return [];
+				const found = labelMatches(r.results, d);
+				if (found.length) return found;
+			} catch {
+				return [];
+			}
+		}
+		return [];
+	}
+
+	// A new filament, filled in from what the label said.
+	function useLabel(nothingFound: boolean) {
+		if (!labelRead) return;
+		parsed = labelRead;
+		fromCatalog = null;
+		applyDraft(labelRead.draft, null);
+		form.lot_number = labelRead.draft.lot_number ?? '';
+		labelNew = nothingFound;
+		step = 'review';
+	}
+
+	// The catalog's record, with what only the label knows: the lot number,
+	// and any setting the catalog leaves out.
+	function useMatch(e: CatalogEntry, size: CatalogSize | null) {
+		const d = labelRead?.draft;
+		applyCatalog(e, size);
+		if (!d) return;
+		form.lot_number = d.lot_number ?? '';
+		const fill = [
+			'nozzle_temp_min_c',
+			'nozzle_temp_max_c',
+			'bed_temp_min_c',
+			'bed_temp_max_c',
+			'drying_temp_c'
+		] as const;
+		for (const k of fill) if (form[k] == null && d[k] != null) form[k] = d[k];
+		if (form.drying_time_h == null && d.drying_time_min != null)
+			form.drying_time_h = Math.round((d.drying_time_min / 60) * 10) / 10;
+		if (!size && d.nominal_weight_g) form.initial_weight_g = d.nominal_weight_g;
+	}
+
 	function applyDraft(d: ParseDraft & FilamentLook, finalUrl: string | null) {
 		const f = emptyForm();
 		form = {
@@ -253,7 +350,8 @@
 				diameter_mm: size?.diameter_mm ?? null,
 				nominal_weight_g: size?.weight_g ?? null,
 				price: null,
-				currency: null
+				currency: null,
+				lot_number: null
 			},
 			null
 		);
@@ -400,7 +498,13 @@
 
 <Modal
 	bind:open
-	title={step === 'url' ? 'Add spool' : step === 'duplicate' ? 'Spool saved' : 'Review and save'}
+	title={step === 'url'
+		? 'Add spool'
+		: step === 'match'
+			? 'Is it one of these?'
+			: step === 'duplicate'
+				? 'Spool saved'
+				: 'Review and save'}
 	width="2xl"
 	padded={false}
 	onclose={close}
@@ -415,6 +519,51 @@
 				</div>
 			{/if}
 		</div>
+		{#if readsLabels}
+			<div class="space-y-2 px-4 pb-4">
+				<button
+					type="button"
+					disabled={readingLabel || parsing}
+					class="flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 disabled:opacity-60 dark:text-slate-200 dark:ring-slate-700"
+					onclick={() => labelInput?.click()}
+				>
+					<svg
+						viewBox="0 0 24 24"
+						class="h-5 w-5"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="1.8"
+						aria-hidden="true"
+					>
+						<path
+							d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"
+						/><circle cx="12" cy="13" r="3.5" />
+					</svg>
+					{readingLabel ? 'Reading the label…' : 'Read a label'}
+				</button>
+				<input
+					bind:this={labelInput}
+					type="file"
+					accept="image/*"
+					multiple
+					class="hidden"
+					data-testid="label-photos"
+					onchange={(e) => readLabel(e.currentTarget.files)}
+				/>
+				<p class="text-xs text-slate-500 dark:text-slate-400">
+					Take or pick a photo of the spool's label or its box, up to {MAX_LABEL_PHOTOS}. The AI
+					model reads the brand, material, color, temperatures and lot number, and you check them
+					before saving.
+				</p>
+				{#if labelError}{@render problem(labelError)}{/if}
+			</div>
+			<div
+				class="flex items-center gap-3 px-4 pb-4 text-xs text-slate-500 uppercase dark:text-slate-400"
+			>
+				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>or
+				<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>
+			</div>
+		{/if}
 		<form onsubmit={parse} class="space-y-4 px-4 pb-4">
 			<label class="block">
 				<span class="field-label">Product link (Amazon or manufacturer page)</span>
@@ -463,6 +612,55 @@
 				</p>
 			{/if}
 		</form>
+	{:else if step === 'match' && labelRead}
+		{@const d = labelRead.draft}
+		<div class="space-y-4 p-4">
+			<p class="text-sm">
+				The label says
+				<span class="font-medium">
+					{[d.brand_name, d.product_name || d.material_code, d.color_name]
+						.filter(Boolean)
+						.join(' · ')}
+				</span>{#if d.lot_number}, lot {d.lot_number}{/if}. These are in the catalog. Pick the one
+				it is, and the lot number comes along.
+			</p>
+			<ul
+				class="divide-y divide-slate-200 rounded-xl bg-white ring-1 ring-slate-200 dark:divide-slate-700 dark:bg-slate-800 dark:ring-slate-700"
+			>
+				{#each labelFound as e, i (i)}
+					<li class="flex items-start gap-3 px-3 py-2">
+						<ColorSwatch of={e} size="sm" label="{e.color_name} swatch" />
+						<div class="min-w-0 flex-1">
+							<button
+								type="button"
+								class="block text-left text-sm hover:underline"
+								onclick={() => useMatch(e, labelSize(e, d))}
+							>
+								<span class="font-medium">{e.color_name}</span>
+								<span class="text-slate-500 dark:text-slate-400">
+									· {e.brand_name}
+									{e.product_name}{e.discontinued ? ' · discontinued' : ''} · {catalogName(
+										e.source
+									)}
+								</span>
+							</button>
+						</div>
+					</li>
+				{/each}
+			</ul>
+			<div class="flex flex-col gap-2 sm:flex-row-reverse">
+				<button type="button" class="btn-primary py-2.5 text-base" onclick={() => useLabel(false)}>
+					None of these: add a new filament from the label
+				</button>
+				<button
+					type="button"
+					class="rounded-lg px-4 py-2.5 font-medium text-slate-700 ring-1 ring-slate-300 dark:text-slate-200 dark:ring-slate-700"
+					onclick={reset}
+				>
+					Back
+				</button>
+			</div>
+		</div>
 	{:else if step === 'duplicate' && created}
 		<div class="p-4">
 			<DuplicateMerge
@@ -479,6 +677,12 @@
 		</div>
 	{:else}
 		<form onsubmit={save} class="space-y-5 p-4">
+			{#if labelNew}
+				<Notice kind="info">
+					Nothing in the catalog matches this label, so it's a new filament, filled in from what the
+					label says. Check it before saving.
+				</Notice>
+			{/if}
 			{#if parsed}
 				<div
 					class="flex gap-3 rounded-xl bg-white p-3 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
@@ -516,8 +720,8 @@
 					class="rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
 				>
 					Filled in from {catalogName(fromCatalog.source)}: {fromCatalog.brand_name}
-					{fromCatalog.product_name}, {fromCatalog.color_name}. Check the weight and add what you
-					paid.
+					{fromCatalog.product_name}, {fromCatalog.color_name}{#if labelRead}, with the lot number
+						from the label{/if}. Check the weight and add what you paid.
 				</p>
 			{/if}
 

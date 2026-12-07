@@ -90,9 +90,11 @@
 					class="block size-11 cursor-pointer rounded-lg bg-transparent"
 					aria-label="Color {i + 1}"
 				/>
+				<!-- A small badge, not a full-size touch button: the wider tap area
+				     comes from its ::after, so it doesn't cover the color. -->
 				<button
 					type="button"
-					class="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-slate-700 text-sm leading-none text-white ring-2 ring-slate-50 hover:bg-red-700 dark:bg-slate-200 dark:text-slate-900 dark:ring-slate-900"
+					class="absolute -top-2 -right-2 flex !size-5 !min-h-0 !min-w-0 items-center justify-center rounded-full bg-slate-700 p-0 text-xs leading-none text-white ring-2 ring-slate-50 after:absolute after:-inset-2.5 after:content-[''] hover:bg-red-700 dark:bg-slate-600 dark:ring-slate-900"
 					aria-label="Remove color {i + 1}"
 					onclick={() => remove(i)}
 				>

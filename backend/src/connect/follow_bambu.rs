@@ -155,7 +155,7 @@ async fn needing_grams(
     tracker: &bambu::Tracker,
     printer_id: Uuid,
     owner: Uuid,
-    key: &str,
+    (key, run): (&str, &str),
     name: &str,
     finished: bool,
 ) -> Result<bool, String> {
@@ -186,7 +186,7 @@ async fn needing_grams(
     } else {
         name
     };
-    match prints::create_needing_grams(pool, owner, printer_id, key, title, &trays, finished)
+    match prints::create_needing_grams(pool, owner, printer_id, run, title, &trays, finished)
         .await
         .map_err(|e| e.to_string())?
     {
@@ -366,7 +366,7 @@ impl Link for Bambu {
                         gcode_file,
                     } => {
                         *settling = None;
-                        if let Err(e) = connections::set_job(pool, printer_id, &key, false).await {
+                        if let Err(e) = connections::start_job(pool, printer_id, &key).await {
                             tracing::warn!("printer {printer_id}: {e}");
                         }
                         // What the AMS says is left on each spool, to
@@ -414,9 +414,15 @@ impl Link for Bambu {
                         )
                         .await;
                         let start = start_remains(pool, printer_id, &key).await;
+                        // The run just logged: the AMS's count goes on it.
+                        let run = prints::runs(pool, owner, printer_id, &key)
+                            .await
+                            .ok()
+                            .and_then(|r| r.last().map(|(run, _)| run.clone()))
+                            .unwrap_or_else(|| key.clone());
                         if !start.is_empty() {
                             *settling = Some(Settling {
-                                key: key.clone(),
+                                key: run,
                                 start,
                                 seen: tracker.remains(),
                                 since: Instant::now(),
@@ -478,6 +484,14 @@ async fn finish(
         );
         return Ok(false);
     }
+    // The same job printed again is a print of its own.
+    let runs = retried(printer_id, LOG_WAIT, || async {
+        prints::runs(pool, owner, printer_id, key)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    let run = prints::next_run(key, &runs);
     let mut sliced = fetched
         .lock()
         .await
@@ -498,13 +512,46 @@ async fn finish(
             }
         }
     }
+    // A reprint whose file the printer doesn't share took what its last
+    // whole run took: a run of this job, else a print of a job of the same
+    // name, which a print sent again gets as a new task.
+    if sliced.is_none() {
+        // Not when the slicer script has it: a new slice has its own grams.
+        let earlier = if runs.is_empty() {
+            match prints::slicer_has(pool, owner, printer_id, name).await {
+                Ok(false) => prints::same_name_runs(pool, owner, printer_id, name)
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("printer {printer_id}: {e}");
+                        Vec::new()
+                    }),
+                Ok(true) => Vec::new(),
+                Err(e) => {
+                    tracing::warn!("printer {printer_id}: {e}");
+                    Vec::new()
+                }
+            }
+        } else {
+            runs.clone()
+        };
+        match prints::reprint_of(pool, owner, &earlier).await {
+            Ok(Some(p)) => {
+                tracing::info!(
+                    "printer {printer_id}: {name:?} printed again; its grams are the last run's"
+                );
+                sliced = Some(p);
+            }
+            Ok(None) => {}
+            Err(e) => tracing::warn!("printer {printer_id}: {e}"),
+        }
+    }
     let result = log_bambu_job(
         pool,
         tracker,
         printer_id,
         owner,
         sliced,
-        (key, name, finished, percent),
+        (key, &run, name, finished, percent),
     )
     .await;
     job_done(pool, printer_id, key).await;
@@ -518,11 +565,11 @@ async fn log_bambu_job(
     printer_id: Uuid,
     owner: Uuid,
     sliced: Option<SlicedPrint>,
-    (key, name, finished, percent): (&str, &str, bool, u8),
+    (key, run, name, finished, percent): (&str, &str, &str, bool, u8),
 ) -> Result<bool, String> {
     let Some(sliced) = sliced else {
         return retried(printer_id, LOG_WAIT, || async {
-            needing_grams(pool, tracker, printer_id, owner, key, name, finished).await
+            needing_grams(pool, tracker, printer_id, owner, (key, run), name, finished).await
         })
         .await;
     };
@@ -558,7 +605,7 @@ async fn log_bambu_job(
             })
             .collect();
         prints::create_from_printer(
-            pool, owner, printer_id, key, &title, &used, &spools, finished,
+            pool, owner, printer_id, run, &title, &used, &spools, finished,
         )
         .await
         .map_err(|e| e.to_string())?;

@@ -1,0 +1,230 @@
+//! Reading a filament's details from photos of its label or box, for
+//! `POST /api/filaments/read-label`. Only the AI step can do this, and only
+//! with a model that takes pictures: Claude, or a vision model on a local
+//! server (such as Qwen2.5-VL, Llama 3.2 Vision or Gemma 3).
+
+use crate::error::{AppError, AppResult};
+use base64::Engine as _;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// Photos in one request: the spool's label, the box, and one more side.
+pub const MAX_PHOTOS: usize = 3;
+/// The largest photo, decoded. Claude takes up to 5 MB an image; the page
+/// shrinks photos to well under this before sending them.
+pub const MAX_PHOTO_BYTES: usize = 5 * 1024 * 1024;
+/// The request body: every photo as base64 (4 characters for 3 bytes), with
+/// room for the JSON around them.
+pub const MAX_BODY_BYTES: usize = MAX_PHOTOS * (MAX_PHOTO_BYTES / 3 * 4 + 1024) + 64 * 1024;
+
+/// One photo, as the page sends it.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[schema(as = LabelPhoto)]
+pub struct Photo {
+    /// `image/jpeg`, `image/png`, `image/webp` or `image/gif`.
+    pub media_type: String,
+    /// The picture, in base64.
+    pub data: String,
+}
+
+/// A photo that has been checked: a picture of a kind the models take, not
+/// too large.
+#[derive(Debug, Clone)]
+pub struct Checked {
+    pub media_type: &'static str,
+    pub data: String,
+}
+
+/// Checks the photos: how many, what kind (by their first bytes, not only
+/// what the page says) and how large.
+pub fn check(photos: Vec<Photo>) -> AppResult<Vec<Checked>> {
+    if photos.is_empty() {
+        return Err(AppError::BadRequest("Add a photo of the label.".into()));
+    }
+    if photos.len() > MAX_PHOTOS {
+        return Err(AppError::BadRequest(format!(
+            "Up to {MAX_PHOTOS} photos at a time."
+        )));
+    }
+    photos
+        .into_iter()
+        .map(|p| {
+            let data: String = p.data.chars().filter(|c| !c.is_whitespace()).collect();
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(data.as_bytes())
+                .map_err(|_| AppError::BadRequest("A photo couldn't be read.".into()))?;
+            if bytes.len() > MAX_PHOTO_BYTES {
+                return Err(AppError::TooLarge(
+                    "A photo can be up to 5 MB. Try a smaller one.".into(),
+                ));
+            }
+            let Some(media_type) = sniff(&bytes) else {
+                return Err(AppError::BadRequest(
+                    "A photo has to be a JPEG, PNG, WebP or GIF picture.".into(),
+                ));
+            };
+            Ok(Checked { media_type, data })
+        })
+        .collect()
+}
+
+/// The kind of picture, from its first bytes.
+fn sniff(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
+/// What the model is told. Like the product page prompt, it asks for codes
+/// from this install's material list.
+pub fn system_prompt(known: &[String]) -> String {
+    let codes = if known.is_empty() {
+        "its usual short code in capitals, such as PLA, PETG-CF or PCTG".to_string()
+    } else {
+        format!(
+            "one of these codes when one fits: {}. For a material that isn't among them, give \
+             its usual short code in capitals (letters, digits, + and -, such as PCTG or PPS-CF)",
+            known.join(", ")
+        )
+    };
+    format!(
+        "You read 3D printer filament labels. The photos show one filament's spool label, box \
+         or bag. Return only what is printed on them or clearly shown; use null for anything \
+         that isn't, and do not guess typical values for the material. \
+         brand_name is the maker. product_name is the product line without the brand, color \
+         or material when the label names one (such as \"PolyTerra\" or \"PLA Basic\"). \
+         color_name is the color as the label names it; color_hex is a hex guess of that color \
+         from the photo (#RRGGBB), or null when the filament isn't visible and the name gives no \
+         clear color. material_code is the filament's material: {codes}, or null. \
+         Temperatures are in °C, speeds in mm/s, drying_time_min in minutes, nominal_weight_g \
+         is the net filament weight in grams, diameter_mm is the filament's diameter. \
+         lot_number is the batch, lot or production number printed on the label, exactly as \
+         printed, or null."
+    )
+}
+
+/// The answer's shape: the product page fields that a label can show, and
+/// the lot number.
+pub fn schema() -> Value {
+    let s = json!({ "type": ["string", "null"] });
+    let i = json!({ "type": ["integer", "null"] });
+    let n = json!({ "type": ["number", "null"] });
+    let props = json!({
+        "brand_name": s, "material_code": s, "product_name": s,
+        "color_name": s, "color_hex": s,
+        "diameter_mm": n, "nominal_weight_g": n,
+        "nozzle_temp_min_c": i, "nozzle_temp_max_c": i,
+        "bed_temp_min_c": i, "bed_temp_max_c": i,
+        "print_speed_min_mm_s": i, "print_speed_max_mm_s": i,
+        "drying_temp_c": i, "drying_time_min": i,
+        "lot_number": s
+    });
+    let required: Vec<&String> = props.as_object().unwrap().keys().collect();
+    json!({
+        "type": "object",
+        "properties": props,
+        "required": required,
+        "additionalProperties": false
+    })
+}
+
+/// What the user message asks, after the photos.
+pub const ASK: &str = "Read the filament's details from these photos.";
+
+/// The user message for Claude: each photo as an image block, then the ask.
+pub fn claude_content(photos: &[Checked]) -> Value {
+    let mut blocks: Vec<Value> = photos
+        .iter()
+        .map(|p| {
+            json!({
+                "type": "image",
+                "source": { "type": "base64", "media_type": p.media_type, "data": p.data }
+            })
+        })
+        .collect();
+    blocks.push(json!({ "type": "text", "text": ASK }));
+    Value::Array(blocks)
+}
+
+/// The user message for an OpenAI-compatible server: the ask, then each
+/// photo as a data URL.
+pub fn openai_content(photos: &[Checked]) -> Value {
+    let mut parts = vec![json!({ "type": "text", "text": ASK })];
+    parts.extend(photos.iter().map(|p| {
+        json!({
+            "type": "image_url",
+            "image_url": { "url": format!("data:{};base64,{}", p.media_type, p.data) }
+        })
+    }));
+    Value::Array(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn photo(bytes: &[u8]) -> Photo {
+        Photo {
+            media_type: "image/jpeg".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(bytes),
+        }
+    }
+
+    #[test]
+    fn photos_are_checked_by_their_bytes() {
+        let ok = check(vec![
+            photo(&[0xFF, 0xD8, 0xFF, 0xE0, 1, 2]),
+            photo(b"\x89PNG\r\n\x1a\n...."),
+        ])
+        .unwrap();
+        assert_eq!(ok[0].media_type, "image/jpeg");
+        assert_eq!(ok[1].media_type, "image/png");
+        // Called a JPEG, but it isn't a picture.
+        assert!(check(vec![photo(b"<html>")]).is_err());
+        assert!(check(vec![]).is_err());
+        assert!(check(vec![photo(&[0xFF, 0xD8, 0xFF]); 4]).is_err());
+        let bad = Photo {
+            media_type: "image/jpeg".into(),
+            data: "not base64!".into(),
+        };
+        assert!(check(vec![bad]).is_err());
+        let big = vec![0xFF; MAX_PHOTO_BYTES + 1];
+        assert!(matches!(
+            check(vec![photo(&big)]),
+            Err(AppError::TooLarge(_))
+        ));
+    }
+
+    #[test]
+    fn the_schema_asks_for_the_lot_number() {
+        let s = schema();
+        assert!(
+            s["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("lot_number"))
+        );
+        assert!(system_prompt(&["PLA".into()]).contains("one of these codes when one fits: PLA"));
+    }
+
+    #[test]
+    fn each_photo_goes_in_the_message() {
+        let p = Checked {
+            media_type: "image/png",
+            data: "AAAA".into(),
+        };
+        let c = claude_content(&[p.clone(), p.clone()]);
+        assert_eq!(c.as_array().unwrap().len(), 3);
+        assert_eq!(c[0]["source"]["media_type"], "image/png");
+        let o = openai_content(&[p]);
+        assert_eq!(o[1]["image_url"]["url"], "data:image/png;base64,AAAA");
+    }
+}

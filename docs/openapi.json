@@ -290,6 +290,23 @@
         ],
         "type": "object"
       },
+      "AiStatus": {
+        "properties": {
+          "provider": {
+            "description": "`none`, `claude` or `local`: the AI step in use.",
+            "type": "string"
+          },
+          "reads_labels": {
+            "description": "Photos of a label can be read. True whenever there is an AI step; a\nlocal model also has to be one that takes pictures, which only trying\ntells.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "reads_labels"
+        ],
+        "type": "object"
+      },
       "AiTest": {
         "properties": {
           "draft": {
@@ -2634,6 +2651,24 @@
         ],
         "type": "object"
       },
+      "LabelPhoto": {
+        "description": "One photo, as the page sends it.",
+        "properties": {
+          "data": {
+            "description": "The picture, in base64.",
+            "type": "string"
+          },
+          "media_type": {
+            "description": "`image/jpeg`, `image/png`, `image/webp` or `image/gif`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_type",
+          "data"
+        ],
+        "type": "object"
+      },
       "LabelTemplate": {
         "description": "A label design an account saved. The web interface owns the design's\nshape; the server checks only that it's a small JSON object.",
         "properties": {
@@ -4352,6 +4387,13 @@
               "null"
             ]
           },
+          "lot_number": {
+            "description": "The lot or batch number, read from a photo of the label. Product\npages don't have one, so it is never \"missing\" either.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "material_code": {
             "type": [
               "string",
@@ -4425,6 +4467,7 @@
           "drying_time_min",
           "finish",
           "image_url",
+          "lot_number",
           "material_code",
           "nominal_weight_g",
           "nozzle_temp_max_c",
@@ -4477,6 +4520,7 @@
             "type": "object"
           },
           "url": {
+            "description": "The link that was read; empty for photos of a label.",
             "type": "string"
           },
           "warnings": {
@@ -5354,6 +5398,21 @@
           "power_cost",
           "power_currency",
           "print_count"
+        ],
+        "type": "object"
+      },
+      "ReadLabel": {
+        "properties": {
+          "photos": {
+            "description": "Up to three photos: the spool's label, its box or bag. The page\nshrinks them first; each can be up to 5 MB.",
+            "items": {
+              "$ref": "#/components/schemas/LabelPhoto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "photos"
         ],
         "type": "object"
       },
@@ -8343,7 +8402,7 @@
       "name": "MIT"
     },
     "title": "Rollcall API",
-    "version": "0.2.1"
+    "version": "0.2.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -9431,6 +9490,42 @@
         "summary": "Change server settings",
         "tags": [
           "Accounts"
+        ]
+      }
+    },
+    "/api/ai": {
+      "get": {
+        "operationId": "ai_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Whether an AI step is set up",
+        "tags": [
+          "AI"
         ]
       }
     },
@@ -10535,6 +10630,52 @@
           }
         ],
         "summary": "Read a filament's details from a product page",
+        "tags": [
+          "Filaments"
+        ]
+      }
+    },
+    "/api/filaments/read-label": {
+      "post": {
+        "operationId": "filaments_read_label",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseResult"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Read a filament's details from photos of its label",
         "tags": [
           "Filaments"
         ]

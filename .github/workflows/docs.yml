@@ -1,0 +1,75 @@
+name: Docs site
+
+# Builds the documentation site from docs/ with Material for MkDocs
+# (mkdocs.yml) and publishes it on GitHub Pages, at
+# https://tronyx.github.io/rollcall/. A release (a push to main) publishes
+# it, so the site documents the released version; Run workflow on develop
+# publishes what develop has. Pull requests and develop pushes only build it,
+# with --strict, so a broken link or anchor fails the check.
+#
+# Pages has to be turned on once: Settings › Pages › Source: GitHub Actions.
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - docs/**
+      - mkdocs.yml
+      - .github/mkdocs/**
+      - .github/workflows/docs.yml
+  pull_request:
+    paths:
+      - docs/**
+      - mkdocs.yml
+      - .github/mkdocs/**
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install MkDocs
+        run: pip install -r .github/mkdocs/requirements.txt
+      - name: Build
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+        run: mkdocs build --strict
+      - uses: actions/upload-pages-artifact@v5
+        if: github.repository == 'tronyx/rollcall' && github.event_name != 'pull_request'
+        with:
+          path: site
+
+  deploy:
+    name: Publish on GitHub Pages
+    needs: build
+    if: >-
+      github.repository == 'tronyx/rollcall'
+      && (github.event_name == 'workflow_dispatch'
+          || (github.event_name == 'push' && github.ref_name == 'main'))
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

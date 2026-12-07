@@ -1,0 +1,47 @@
+# 💧 Tuned settings, humidity and drying
+
+[← Usage](usage.md) · [All documentation](README.md)
+
+## 🎯 Tuned settings
+
+The filament's temperatures and speeds are the maker's ranges. **Tuned settings**, on the spool page, hold what actually works for you: nozzle and first-layer temperature, bed, speed, max volumetric speed, flow ratio, pressure advance, retraction, fan, and drying.
+
+![Tuned settings for a filament on two printers](images/tuned-settings.png)
+
+- Select **+ Add** and choose a printer, or **Any printer** for settings that apply everywhere. Add your printers on the [equipment page](printers.md#-printers-and-equipment) first.
+- **Nozzle size** is **Any nozzle** unless you pick one. Pick a size when the settings differ by nozzle, such as a higher temperature and volumetric speed with a 0.6 mm nozzle. A printer gets one set for each nozzle size, and one for any.
+- Fill in only what you changed. Empty fields fall back to the filament's values, which the form shows in grey and the summary shows as "maker".
+- Tick **I've printed with these settings and they work** to mark them tested. The date you first marked them is kept until you untick it.
+- The settings belong to the filament, so every spool of it shows them. Deleting a printer deletes its settings too.
+
+### 📤 Export to your slicer
+
+Select **Export** on a set of tuned settings to download it as a filament preset for **OrcaSlicer** or **Bambu Studio**. Then, in the slicer, choose **File › Import › Import Configs…** and pick the file.
+
+- **Preset name**: the filament and the printer, and the nozzle size for settings that have one ("@X1C 0.6 nozzle"), ending in "(Rollcall)". Change it if you like. The preset's notes say which nozzle it was dialed in with.
+- **Based on**: the slicer's own generic preset for the material, such as `Generic PLA @System` in OrcaSlicer, or `Generic PLA @BBL A1` in Bambu Studio for an A1. The preset keeps everything else from it, such as cooling and start G-code. Rollcall suggests one from the material and the printer's name or model. If your slicer doesn't have that preset, it skips the import, so pick one it has, or leave the field empty for a standalone preset.
+- The preset gets the nozzle and first-layer temperatures, the bed temperature for the textured and smooth PEI plates, max volumetric speed, flow ratio, pressure advance, retraction, fan, the maker's temperature range, the brand, type, color, diameter, and density. Empty tuned values use the maker's, as the summary shows. Print speed and drying have no filament setting in the slicers, so they aren't exported.
+- Rollcall remembers which slicer you picked last.
+- Rollcall also remembers the preset name, so [prints](prints.md#-prints-from-your-slicer) made with it are taken from this filament's spool.
+
+## 💧 Humidity
+
+If you keep a hygrometer in a dry box or dryer, log its readings on the spool page under **Humidity**: select **+ Add reading**, and enter the humidity, and optionally the temperature and a note. The time starts out as now.
+
+The newest 200 readings show at first; **Load older readings** brings in more. The latest reading shows a tag: **Dry** under 20%, **OK** up to 40%, and **Humid: dry it soon** above that. A line shows the trend of the last 30 readings.
+
+![Humidity readings with a trend line](images/humidity.png)
+
+A hygrometer usually measures a place, not one spool. Under **Settings › Locations**, each location shows its newest reading and a trend line; select it (or **+ Humidity reading**) to log one by hand and to look through or delete the past ones. A reading for a location goes for every spool kept there and in the locations inside it, so the spool page shows it too, marked with the place. A spool in a box that has no reading of its own uses the nearest place around it that has one.
+
+To hear about damp filament, set **Humidity alert above (%)** under **Settings › General**, and tick **Humidity over your limit** on a [notification](notifications.md#-notifications) channel. You're told once when a spool's latest reading (from the last day) is over the limit, and again only after it has dropped three points under it and risen back. A location over the limit is told once for the place, with how many open spools are in it, not once for each spool.
+
+A sensor can also write the readings by itself, over MQTT. See [sensors over MQTT](notifications.md#-sensors-over-mqtt).
+
+## ♨️ Drying
+
+When a spool goes in the dryer, select **Dry it…** under **Drying** on its page. Give the temperature, the hours, and the dryer (any [equipment](printers.md#-printers-and-equipment) item with "dryer" in its name or kind); the first two start from what the filament or its material says. To dry several spools at once, use **Select** above the spool list and then **Dry…**; leave temperature and hours empty there to use each filament's own.
+
+The spool's status becomes **Drying**, and its page shows how long is left. When the time is up Rollcall sets it back to **Active**, notes the time as **Last dried**, and tells you if a [notification](notifications.md#-notifications) channel has **Drying finished** ticked. **End now** does the same early. A run without hours goes on until you end it. Changing the status by hand ends the run too.
+
+Each run stays in the spool's **Drying** history, with how long it ran, how hot, and in which dryer. You can still set the status to **Drying** by hand without a run, as before.

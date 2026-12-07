@@ -1,6 +1,6 @@
 [package]
 name = "rollcall"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.94"
 description = "Self-hosted 3D printer filament inventory"
@@ -41,6 +41,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 csv = "1"
+base64 = "0.22"
 flate2 = "1"
 # HTTP Digest sign-in for PrusaLink
 md-5 = "0.11"

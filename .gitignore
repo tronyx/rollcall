@@ -31,3 +31,4 @@ backend/uploads/
 # Made by running the backend locally
 /backend/backups/
 /backend/catalog.json.gz
+site/

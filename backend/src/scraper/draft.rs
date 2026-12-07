@@ -58,6 +58,10 @@ pub struct Draft {
     /// is read. No extractor fills it, so it is never "missing".
     #[serde(default)]
     pub finish: Option<crate::models::Finish>,
+    /// The lot or batch number, read from a photo of the label. Product
+    /// pages don't have one, so it is never "missing" either.
+    #[serde(default)]
+    pub lot_number: Option<String>,
 }
 
 /// Lists every field once so merge/missing logic cannot drift from the struct.
@@ -165,11 +169,20 @@ impl Draft {
             &mut self.brand_name,
             &mut self.product_name,
             &mut self.color_name,
+            &mut self.lot_number,
         ] {
             if let Some(v) = s {
                 let t = v.split_whitespace().collect::<Vec<_>>().join(" ");
                 *s = (!t.is_empty()).then_some(t);
             }
+        }
+        // A model that read the fine print as a "lot number" is wrong.
+        if self
+            .lot_number
+            .as_ref()
+            .is_some_and(|l| l.chars().count() > 64)
+        {
+            self.lot_number = None;
         }
     }
 }
