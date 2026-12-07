@@ -36,7 +36,7 @@ Dark mode uses neutral greys with a hint of the theme's color, in three steps: t
 
 Messages such as **prints need a spool picked**, errors and confirmations take a tint of the theme's color, and an icon says which kind each one is, in the same shape and color in every theme: an amber triangle for a warning, a red octagon with an × for an error, a green circle with a check mark when something worked, and a circle with an *i*, in the theme's color, for information.
 
-### ↔️ Page width
+### 📐 Page width
 
 **Page width** under **Settings › Appearance** sets how much of a big screen Rollcall's pages use. **Standard** keeps them at a width that is easy to read; **Wide** uses three quarters of the screen and **Full** all of it, and the dashboard, equipment and model pages fit more cards to a row. Phones and small windows look the same with each. Like the theme, it's kept in the browser.
 
