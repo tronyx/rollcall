@@ -56,5 +56,5 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Backups**: scheduled and on-demand, of everything including photos and uploaded models, restorable on any supported database. Each one is checked by restoring it on the side, and can be encrypted with a password and copied to S3-compatible storage.
 - **One container, or none**: one image for `amd64` and `arm64`, or a service on Linux or FreeBSD [without Docker](native-install.md). Serve it under a sub-path, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
 - **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](configuration.md#%EF%B8%8F-the-database).
-- **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, and keyboard shortcuts (`?` lists them).
+- **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, a standard, wide or full page width, and keyboard shortcuts (`?` lists them).
 - **Updates**: admins are told when a newer release or preview is out, and **Settings › About Rollcall** shows the version, build, Docker tags and the software it is built with.

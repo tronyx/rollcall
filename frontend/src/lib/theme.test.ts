@@ -4,10 +4,12 @@ import {
 	THEMES,
 	apply,
 	choose,
+	chooseWidth,
 	hexColor,
 	isDark,
 	savedMode,
 	savedTheme,
+	savedWidth,
 	savedWorkshop,
 	themeById
 } from './theme.ts';
@@ -160,6 +162,20 @@ describe('what is saved in the browser', () => {
 		expect(savedMode()).toBe('system');
 		expect(savedWorkshop()).toBe(false);
 		expect(savedTheme().id).toBe('rollcall');
+	});
+
+	it('keeps a page width, and standard takes it off again', () => {
+		expect(savedWidth()).toBe('standard');
+		chooseWidth('full');
+		expect(savedWidth()).toBe('full');
+		expect(root.dataset.width).toBe('full');
+		expect(html).toContain("localStorage.getItem('rollcall-width')");
+		expect(html).toContain("width === 'full'");
+		chooseWidth('standard');
+		expect(stored.has('rollcall-width')).toBe(false);
+		expect(root.dataset.width).toBeUndefined();
+		stored.set('rollcall-width', 'huge');
+		expect(savedWidth()).toBe('standard');
 	});
 
 	// app.html reads the same keys before the page paints.

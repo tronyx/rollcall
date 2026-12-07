@@ -9,7 +9,7 @@ Select **Settings** in the bar at the top (on a phone, under **More**). The menu
 ![The settings page](images/settings.png)
 
 - **General**: the weight under which a spool counts as low stock (200 g by default), the currency for new spools that don't name one, the humidity over which you're told about a spool or a location, the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own), and how many days ahead you're [warned that a filament runs out](spools.md#-time-to-reorder).
-- **Appearance**: the color [theme](#-themes), light or dark, [workshop mode](#-workshop-mode), and how to [install Rollcall as an app](#-install-as-an-app). These are kept in the browser, not in your account.
+- **Appearance**: the color [theme](#-themes), light or dark, [workshop mode](#-workshop-mode), the [page width](#-page-width), and how to [install Rollcall as an app](#-install-as-an-app). These are kept in the browser, not in your account.
 - **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Each shows its newest [humidity reading](filament-care.md#-humidity). Lower order numbers come first in lists. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
 - **Your account**: change your password, sign out, and manage [API tokens](accounts.md#-api-tokens). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](notifications.md#-sensors-over-mqtt). See [notifications](notifications.md#-notifications).
@@ -35,6 +35,10 @@ Under **Settings › Appearance**, pick a color theme and whether Rollcall is li
 Dark mode uses neutral greys with a hint of the theme's color, in three steps: the page, the cards on it, and fields and other raised things on a card. Lines around cards, buttons and fields are strong enough to see in a dim room.
 
 Messages such as **prints need a spool picked**, errors and confirmations take a tint of the theme's color, and an icon says which kind each one is, in the same shape and color in every theme: an amber triangle for a warning, a red octagon with an × for an error, a green circle with a check mark when something worked, and a circle with an *i*, in the theme's color, for information.
+
+### ↔️ Page width
+
+**Page width** under **Settings › Appearance** sets how much of a big screen Rollcall's pages use. **Standard** keeps them at a width that is easy to read; **Wide** uses three quarters of the screen and **Full** all of it, and the dashboard, equipment and model pages fit more cards to a row. Phones and small windows look the same with each. Like the theme, it's kept in the browser.
 
 ### 🧤 Workshop mode
 

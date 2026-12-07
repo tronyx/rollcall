@@ -224,6 +224,19 @@ input[type='date']::-webkit-date-and-time-value {
 	);
 }
 
+/* How wide pages are (Settings › Appearance, `data-width` on <html>): the
+   layout and the bar along the bottom use it. Wide is three quarters of the
+   screen, never narrower than standard; full is the whole screen. */
+:root {
+	--page-width: 72rem;
+}
+html[data-width='wide'] {
+	--page-width: max(72rem, 75vw);
+}
+html[data-width='full'] {
+	--page-width: none;
+}
+
 /* How much filament is left: fills that stand out from the bar's track (3:1)
    on light and dark pages. */
 :root {

@@ -637,7 +637,9 @@
 		{models.length}
 		{models.length === 1 ? 'model' : 'models'}
 	</p>
-	<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+	<ul
+		class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]"
+	>
 		{#each models as m (m.id)}
 			{@const isSelected = selected.includes(m.id)}
 			<li
