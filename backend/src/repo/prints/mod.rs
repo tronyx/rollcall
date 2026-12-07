@@ -8,9 +8,10 @@ use by_hand::BY_HAND;
 pub use by_hand::{log_by_hand, log_several_by_hand};
 pub use from_printer::{
     UsedTray, create_from_printer, create_needing_grams, estimate, next_run, reprint_of, runs,
+    same_name_runs,
 };
 pub use queries::{DEFAULT_PAGE, MAX_PAGE, get, list, page};
-pub use slices::{again, create, printed, temp_name};
+pub use slices::{again, create, printed, slicer_has, temp_name};
 use slices::{drop_old_slices, insert, same_job, waiting_slice};
 use slots::{MAX_SLOTS, Taking, log_slot, undo_slot};
 pub use slots::{add_slot, assign, match_spool, remove_slot, undo, undo_event};

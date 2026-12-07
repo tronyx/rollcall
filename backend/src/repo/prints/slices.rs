@@ -178,6 +178,28 @@ pub(super) async fn waiting_slice(
     job_name: &str,
 ) -> AppResult<Option<Uuid>> {
     drop_old_slices(pool, me).await?;
+    let Some((id, temp)) = find_waiting(pool, me, printer_id, job_name).await? else {
+        return Ok(None);
+    };
+    if temp && !job_name.trim().is_empty() {
+        pool.run(
+            q("UPDATE prints SET name = $2 WHERE id = $1")
+                .bind(id)
+                .bind(job_name.trim()),
+        )
+        .await?;
+    }
+    Ok(Some(id))
+}
+
+/// The slice waiting for a job, as [`waiting_slice`] picks it, and whether
+/// it has a temporary name. Changes nothing.
+async fn find_waiting(
+    pool: &Db,
+    me: Uuid,
+    printer_id: Uuid,
+    job_name: &str,
+) -> AppResult<Option<(Uuid, bool)>> {
     let waiting: Vec<(Uuid, String, Option<String>, chrono::DateTime<chrono::Utc>)> = pool
         .all(
             q("SELECT id, name, printer_preset, created_at FROM prints \
@@ -186,7 +208,7 @@ pub(super) async fn waiting_slice(
         )
         .await?;
     if let Some((id, ..)) = waiting.iter().find(|(_, n, ..)| same_job(job_name, n)) {
-        return Ok(Some(*id));
+        return Ok(Some((*id, false)));
     }
     let since = now() - chrono::Duration::hours(TEMP_HOURS);
     let temps: Vec<_> = waiting
@@ -221,15 +243,31 @@ pub(super) async fn waiting_slice(
     else {
         return Ok(None);
     };
-    if !job_name.trim().is_empty() {
-        pool.run(
-            q("UPDATE prints SET name = $2 WHERE id = $1")
-                .bind(*id)
-                .bind(job_name.trim()),
+    Ok(Some((*id, true)))
+}
+
+/// Whether the slicer script has this print: a slice waiting for it on
+/// this printer, as [`waiting_slice`] would take it, or one logged as
+/// printed straight away in the last day. Changes nothing.
+pub async fn slicer_has(pool: &Db, me: Uuid, printer_id: Uuid, job_name: &str) -> AppResult<bool> {
+    if find_waiting(pool, me, printer_id, job_name)
+        .await?
+        .is_some()
+    {
+        return Ok(true);
+    }
+    let recent: Vec<String> = pool
+        .column(
+            q(format!(
+                "SELECT p.name FROM prints p WHERE p.owner_id = $1 AND p.printer_id IS NULL \
+                 AND NOT p.awaiting_print AND p.fingerprint NOT LIKE 'by-hand:%' \
+                 AND {PRINTED_AT} > $2"
+            ))
+            .bind(me)
+            .bind(now() - chrono::Duration::hours(TEMP_HOURS)),
         )
         .await?;
-    }
-    Ok(Some(*id))
+    Ok(recent.iter().any(|n| same_job(job_name, n)))
 }
 
 /// Marks a waiting slice printed, now: each slot takes its grams from the

@@ -513,9 +513,28 @@ async fn finish(
         }
     }
     // A reprint whose file the printer doesn't share took what its last
-    // whole run took.
-    if sliced.is_none() && !runs.is_empty() {
-        match prints::reprint_of(pool, owner, &runs).await {
+    // whole run took: a run of this job, else a print of a job of the same
+    // name, which a print sent again gets as a new task.
+    if sliced.is_none() {
+        // Not when the slicer script has it: a new slice has its own grams.
+        let earlier = if runs.is_empty() {
+            match prints::slicer_has(pool, owner, printer_id, name).await {
+                Ok(false) => prints::same_name_runs(pool, owner, printer_id, name)
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("printer {printer_id}: {e}");
+                        Vec::new()
+                    }),
+                Ok(true) => Vec::new(),
+                Err(e) => {
+                    tracing::warn!("printer {printer_id}: {e}");
+                    Vec::new()
+                }
+            }
+        } else {
+            runs.clone()
+        };
+        match prints::reprint_of(pool, owner, &earlier).await {
             Ok(Some(p)) => {
                 tracing::info!(
                     "printer {printer_id}: {name:?} printed again; its grams are the last run's"
