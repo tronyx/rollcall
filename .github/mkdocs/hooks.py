@@ -80,6 +80,8 @@ def home_page(docs_index):
     # A small logo in the title in place of the README's emoji, and not the
     # large one under it.
     readme = re.sub(r"^!\[Rollcall logo\]\(frontend/static/logo\.svg\)\n\n?", "", readme, count=1, flags=re.MULTILINE)
+    # The site's footer already says it's MIT licensed.
+    readme = re.sub(r"^\[!\[License[^\n]*\n", "", readme, count=1, flags=re.MULTILINE)
     readme = re.sub(
         r"^# \S+ Rollcall$",
         '# ![](docs/images/logo.svg){ width="48" style="vertical-align: middle; margin-right: 0.25em" } Rollcall',
