@@ -393,6 +393,16 @@ async fn prints_from_a_bambu_printer() {
         send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     }
+    // Sent again from the slicer or started from the printer's list, it's
+    // a new job to the printer (here a new start time, with no task); the
+    // same name still finds its grams.
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Santa Puzzle_Face", "task_id": "0",
+        "gcode_start_time": "1764600000"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     let list = prints().await;
     let again: Vec<&Value> = list
         .as_array()
@@ -400,7 +410,7 @@ async fn prints_from_a_bambu_printer() {
         .iter()
         .filter(|p| p["name"] == "Santa Puzzle_Face")
         .collect();
-    assert_eq!(again.len(), 3, "{list}");
+    assert_eq!(again.len(), 4, "{list}");
     for p in &again {
         assert_eq!(p["slots"][0]["grams"].as_f64(), Some(6.0), "{p}");
         assert_eq!(p["slots"][0]["status"], "logged", "{p}");
@@ -409,7 +419,7 @@ async fn prints_from_a_bambu_printer() {
     assert_eq!(
         before["remaining_weight_g"].as_f64().unwrap()
             - after["remaining_weight_g"].as_f64().unwrap(),
-        12.0
+        18.0
     );
     task.abort();
 
