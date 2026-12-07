@@ -368,6 +368,12 @@ async fn apply_update(tx: &mut Tx, id: Uuid, input: UpdateSpool) -> AppResult<()
         target = input.initial_weight_g;
         notes.push("cut down to the new net weight".into());
     }
+    // Marking a spool empty means nothing is left on it: whatever the
+    // weight still said goes, logged as a correction like any other.
+    if input.status == SpoolStatus::Empty && cur.status != SpoolStatus::Empty && !target.is_zero() {
+        target = Decimal::ZERO;
+        notes.push("marked empty".into());
+    }
     let delta = target - cur.remaining_weight_g;
     // Whole spools coming or going don't open a sealed one.
     let status = match input.status {
