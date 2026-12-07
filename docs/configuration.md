@@ -14,7 +14,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `LOG_DIR` | unset (`/app/data/logs` in the image) | Where Rollcall also writes its log, one file a day (`rollcall.YYYY-MM-DD.log`), keeping the last 14. Unset, it logs only to the console |
 | `BACKUP_DIR` | `backups` (`/app/data/backups` in the image) | Where backups are saved. Copying them to S3-compatible storage, checking them and protecting them with a password are settings under **Settings › Backups**, not environment variables. See [Docker](docker.md#-backups) |
 | `UPLOAD_DIR` | `uploads` (`/app/uploads` in the image) | Where uploaded photos and model files are saved. Created if it's missing |
-| `LIBRARY_DIR` | `library` (`/app/library` in the image) | A folder of your model files that **Scan library folder** on the Models page reads. Rollcall never changes it, so it can be mounted read-only. See [the model library](usage.md#-model-library) |
+| `LIBRARY_DIR` | `library` (`/app/library` in the image) | A folder of your model files that **Scan library folder** on the Models page reads. Rollcall never changes it, so it can be mounted read-only. See [the model library](models.md#-model-library) |
 | `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site. Its pages may also change things with your sign-in (see [requests from other sites](#-requests-from-other-sites)) |
 | `TRUSTED_PROXIES` | unset | The addresses of your reverse proxy: addresses or ranges separated by commas, such as `127.0.0.1` or `172.18.0.0/16`. Rollcall believes `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto` and `X-Forwarded-Host` only from these. Unset, it believes them from no one and goes by the connection itself. See [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy) |
 | `BASE_PATH` | unset | Serve Rollcall under a sub-path, such as `/rollcall`. See [a sub-path](#-a-sub-path) |
@@ -176,7 +176,7 @@ The search works as long as one source loads. With both set to `off`, the search
 An optional AI model helps in two places, and you check the form before saving either way:
 
 - **Links**: when a product page still leaves important fields empty, it reads the page text and fills only those gaps (it never overwrites a value the parser found; see [Link parser](link-parser.md)).
-- **Labels**: **Read a label** in **Add spool** sends photos of a spool's label or box, and the model reads the filament's details and lot number from them (see [reading a label](usage.md#-reading-a-label)). Without an AI step the button doesn't show.
+- **Labels**: **Read a label** in **Add spool** sends photos of a spool's label or box, and the model reads the filament's details and lot number from them (see [reading a label](spools.md#-reading-a-label)). Without an AI step the button doesn't show.
 
 An admin picks the model in **Settings › AI**:
 

@@ -1,0 +1,233 @@
+# 🧵 Spools
+
+[← Usage](usage.md) · [All documentation](README.md)
+
+## 📊 Dashboard
+
+The top of the page shows how many spools you have (each roll counts, so a `2 × 1 kg` entry is two), how many are open and sealed, the kilograms left, and the entries that are low (under 200 g by default). Search takes several words in any order, such as `red petg` or `bambu red`, and finds the spools that have every word somewhere in their brand, material, color, product name, label code, lot number, notes or location (for your own spools, the locations it is inside count too). Filter by material, brand, color, finish, location and [custom fields](settings.md#-custom-fields), sort by brand, least left, recently changed or color, and tick **Show empty spools** to include used-up ones. The server does the searching, filtering and sorting, and the page shows the first 60 spools and loads more as you reach the end of the list (or when you select **Load more**), so a large inventory opens as fast as a small one; the count beside the filters is of every spool that matches, loaded or not. Your own spools always come first, then the ones each other person shares with you. The filters and sort stay in the page's address, so going back to the dashboard or bookmarking it keeps them. On a phone, **Filters** opens them.
+
+The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories, with each spool's status, how much is left in grams and percent and, where there's room, in metres; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
+
+The bar at the top of every page links to your spools, printers and equipment, prints, models, stats, activity, labels and settings. On a phone it shows the first four, and **More** opens the rest.
+
+If the list can't be loaded, for example when the server is restarting, Rollcall says so and keeps showing the spools it loaded last. **Retry** loads them again.
+
+A request that gets no answer doesn't leave a button spinning for good. After a few seconds a note at the top says **Taking longer than usual**, with **Retry** (for loading) or **Stop waiting** (for a change that was sent). After 20 seconds the request is given up and an error says so; uploads, backups and reading a product page get longer. Searching while you type only shows the answer to what you typed last.
+
+### ⌨️ Keyboard shortcuts
+
+Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `u`, `a`, `w`, `l` or `t` goes to spools, printers and equipment, prints, stats, activity, the wall view, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
+
+![The dashboard](images/dashboard.png)
+
+On a phone, the cards stack in one column:
+
+<img src="images/phone-dashboard.png" alt="The dashboard on a phone" width="300">
+
+## ➕ Adding a spool
+
+Select **+ Add spool**. The quickest way is **Search the community catalog**: type the brand, material and color, such as `Polymaker PETG blue`, and pick the color (or one of its sizes, when it comes in several). Rollcall fills in the brand, material, color, temperatures, drying, weight, diameter, and the empty spool's weight when it's known, and you check the form before saving.
+
+![The Add spool form, filled in from the community catalog](images/add-spool.png)
+
+The catalog combines two community lists: the [Open Filament Database](https://openfilamentdatabase.org/), about 16,000 colors from almost 200 brands, and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), about 6,600 colors from almost 90 brands. Results from SpoolmanDB say so. A color in both shows once, with the details of both. Rollcall downloads them the first time someone searches, keeps a copy, and refreshes them once a day. See [configuration](configuration.md#-the-filament-catalog) to point them somewhere else or turn either off.
+
+You can also paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
+
+- Fields that Rollcall guessed are amber and say **check**.
+- Fields it needs but did not find are red and say **not found**. Optional ones it didn't find just say **not found, optional**.
+- Nothing is saved until you select **Save spool**.
+
+You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location. When what you typed is a filament you already have, the form says how many spools of it you have and offers **Buy it again instead**, which skips the rest of the form.
+
+**Material** lists the materials Rollcall knows. For one that isn't there, such as wood-filled PLA or PEEK, pick **Add a material…** and type its code as the box has it (`PLA-WOOD`, `PEEK`). It joins the list when you save the spool, for every account, with starting values taken from what its code says: `PLA-WOOD` is filed with PLA and starts with PLA's temperatures and drying settings, and a code with `CF` or `GF` in it is marked abrasive. A catalog entry, a product page or an imported file that names a new material adds it the same way. Admins tidy the list under **Settings › Materials** (see [the spool page](#-the-spool-page)).
+
+Under **Colors**, pick the filament's color, or several for a dual-color, tri-color or rainbow filament (up to eight, in order). **Pick a color** opens your device's color picker, **+ Color** adds another, the **×** on a color removes it, and you can type or paste hex codes instead. With more than one color, **The colors are** says how the filament carries them: **Side by side** for dual and tri-color filament that shows every color at once, or **Changing along the spool** for rainbow and gradient filament.
+
+**Finish** is how the filament looks: glossy, matte, silk, translucent, sparkle, glow in the dark, marble, wood or carbon fiber, or **Not set**. Rollcall fills it in from the catalog when the entry says, and otherwise goes by the names, so "Silk Gold" starts as silk and "Galaxy Black" as sparkle. The form says when it did, and you can change it.
+
+The swatch next to the colors shows how the filament will look everywhere in Rollcall: silk has a sheen, matte is flat, translucent looks like tinted glass (thinner the higher the filament's TD value), sparkle has flecks, and several colors sit side by side or blend from the hub outwards. A filament with no color set that is called natural or clear gets an off-white or a see-through swatch instead of the "no color" checker. Printed labels keep to the plain colors, so they print well on any label printer.
+
+Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. A refill is filament sold without a spool of its own, to put on a reusable spool. For a refill, the empty spool weight is that reusable spool's, for weighing it on one, and the catalog's spool weight isn't filled in. Refills have a **refill** tag on their card.
+
+For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Bambu Lab's reusable spool at 255 g (with its cardboard core), Marswork's at 203 g and Sunlu's at 180 g. These are typical weights; a maker can change its spools, so weigh one of yours and correct the entry if it differs.
+
+![Settings › Reusable spools, with the Bambu Lab, Marswork and Sunlu spools and their empty weights](images/reusable-spools.png)
+
+For a regular spool, Rollcall suggests the empty weights other people measured for that brand's spools, under **Empty spool weight (g)**. Tap one to fill it in. The weights come from [spoolz](https://github.com/jtrmal/spoolz), a public domain list built into Rollcall; weighing one of your own empty spools is still the surest.
+
+**Lot number** keeps the batch printed on the box or spool, so you can tell two batches of one color apart. Labels and search show it.
+
+### 📷 Reading a label
+
+When an admin has set up [the AI step](configuration.md#-the-ai-step), **Read a label** in **Add spool** takes or picks up to three photos of the spool's label, its box or its bag. The AI model reads the brand, material, product line, color, temperatures, drying, net weight, diameter and lot number from them, and every field it filled is marked **check** in the form. A field the label doesn't show stays empty; nothing is guessed from the material. On a phone, the button offers the camera.
+
+Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool) (the Open Filament Database and SpoolmanDB), by the brand, material and color the label shows:
+
+- **Found**: **Is it one of these?** lists up to five records of that brand and material whose color fits, best first. Pick one, and the form is filled in from the catalog's record, in the size the label shows, with the lot number from the label and any temperature the catalog leaves out. **None of these: add a new filament from the label** fills it in from the label instead.
+- **Not found**: the form is filled in from the label as a new filament, and says so.
+
+Either way, if you already have that filament, the form says so and offers **Buy it again instead** (see [below](#%EF%B8%8F-buying-a-filament-again)).
+
+![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
+
+The page shrinks each photo to a JPEG of at most 1568 pixels on its long side before sending it, so a photo of several MB goes as about 200 KB. The photos go to the model and are not kept. With Claude, reading a label costs about as much as reading a product page. A model on your own server has to be one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`; a text-only model answers with an error, which the form shows. Sharp, straight-on photos in good light read best, and the label's small print (temperatures, lot number) is where a closer photo helps.
+
+Two more ways in: **Paste the order email** adds everything in an order confirmation at once (see [below](#-from-an-order-email)), and scanning a box's barcode that Rollcall doesn't know offers **Add a new spool**, which links the barcode to the filament when you save (see [barcode scanning](labels-and-tags.md#-barcode-scanning)).
+
+If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
+
+![A spool card for an entry with two 1 kg spools](images/card-several-spools.png)
+
+### 🛍️ Buying a filament again
+
+**Buy again** adds new sealed spools of a filament you already have. It's on the card of a used-up or archived spool (tick **Show empty spools** to see them), on every spool's page, and next to each filament under **Time to reorder**.
+
+It asks only what changes from one purchase to the next: how many spools, the weight of each, the price, the date and the lot number. The filament, the empty spool weight, the shop and the currency come from the spool you started from.
+
+For filament that came as a refill the button says **Refill**: the new entry is a refill too, for the same reusable spool and its empty weight.
+
+Several spools stay one entry with a count. If you already have a sealed entry of that filament, Rollcall asks whether to add the new spools to it, as under [duplicates](#-duplicates), so sealed stock of one filament stays one card.
+
+### 🛒 Time to reorder
+
+**Time to reorder**, above the spool list, is your shopping list. A filament gets on it in two ways, and each line says why:
+
+- **By count**: you have fewer spools left than you keep. Set **Keep at least** on the [spool page](#-the-spool-page), under **Filament**.
+- **By use**: it runs out soon at the pace you use it, such as "about 9 days left at 32 g a day". Rollcall works out the grams a day from your prints, quick deducts and weigh-ins over the last 30 and 90 days, with the last 30 counting double. A filament you haven't used in the last 30 days isn't suggested this way.
+
+How soon is "soon" is yours to set: **Warn me this many days ahead**, under **Settings › General › Reorder suggestions** (14 days to start with; each account has its own). Set it to 0 to go by the spool count only. The same place lists what you're using with how long each lasts, and the same for each material with all its colours together.
+
+For a filament you don't want to buy again, select **Not this one** on its line (or **Don't suggest** in the settings, or on the spool page next to **Reorder**). It stays off the list for running out, and still shows when you set a count for it. **Suggest again** puts it back.
+
+With a [notification](notifications.md#-notifications) channel that's told about low stock, you hear about each filament once when it gets on the list, and not again until you've restocked it and it runs low once more.
+
+![A Discord message from Rollcall: time to reorder HATCHBOX PLA True Black, about 14 days left at 37.7 g a day](images/notify-discord.png)
+
+### 🔁 Duplicates
+
+When you save a sealed spool and you already have a sealed entry of the same filament, kind (spool or refill) and spool size, Rollcall asks whether to **Add to the existing entry** or **Keep separate**. A spool's page also lists your other entries like it, with **Merge into this one**. Merging makes one entry: the spools, weights and prices add up, the furthest status wins (an opened spool stays opened), and photos, humidity readings, custom field values and prints move over. The merged entries' weight history becomes one line, **Merged in 1 spool**, which has no Undo. Only sealed entries are offered, since an open spool is tracked by itself, and only the owner can merge.
+
+To track one spool of an entry by itself, such as the one you put on a reusable spool and in the dryer, use **Take one out** under **This spool**. It gets an entry of its own for the same filament: the spool in use, with what's left of it, or else a sealed one. The rest stay in their entry, sealed, with the weights and price shared out and a line in each weight history. Its label code, tags, photos and printer slots stay with the entry, and custom field values are copied. Setting one spool of a sealed entry to **Active** or **Drying**, or picking an entry of several for a printer slot, takes one out by itself, and the page moves to the new entry. A spool's page lists your other entries of the same filament.
+
+![A spool's page listing another entry of the same filament, with Merge into this one](images/duplicates.png)
+
+[Link parser](link-parser.md) explains how a page is read.
+
+### 🛒 From an order email
+
+**Paste the order email** under **+ Add spool** adds everything you bought at once. Paste the email's text (Amazon, a maker's store and most shops work), and Rollcall reads each line that names a filament material, with the brand, color, weight, how many and the price it finds near it. A 2-pack counts as two spools at half the price each, and a store's own email (such as the Bambu Lab store's) gives its brand to items that don't name one.
+
+Check each one, untick what isn't filament, pick a location and the day you bought them, and **Add** puts each in as one entry of sealed spools. Nothing in the email is sent anywhere else, and no AI is used.
+
+## ⚖️ Updating the weight
+
+Each spool card has these buttons:
+
+| Button | What it does |
+| --- | --- |
+| `−10g`, `−50g` | Subtract that amount. Set your own two amounts under **Settings › General**, **Quick deduct buttons** |
+| `−…` | Subtract an amount you type |
+| **Log print** | Subtract the grams that a print used |
+| **Undo** | Reverse the last change |
+
+Every change is written to the spool's history.
+
+Rollcall asks before a change uses a spool up. If you take more than is left, it says how much is left and offers **Take the rest**, which sets the spool to 0 g and marks it `empty`. Nothing changes until you confirm. An amount of more than the spool ever held (its full weight and a tenth over) is refused, since that is a slip such as `2500` for `25.00`.
+
+For a print that used several filaments, select **Log print** and then **More than one filament? Log them together**. The form has a row for each filament, with its spool and grams, and **+ Another filament** adds a row. All of them are taken together as one print, or none are if something is wrong with one. **Log by hand** on the Prints page opens the same form.
+
+### ⚖️ A scale that reads NFC tags
+
+A scale you build (an ESP32 with a load cell and an NFC reader, say) can send its reading straight to Rollcall. Put the spool on it, and it sends what the spool's [NFC tag](labels-and-tags.md#-nfc-tags) holds with the weight:
+
+```sh
+curl -X POST https://rollcall.example.com/api/spools/scale \
+  -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" \
+  -d '{"spool": "<what the tag holds>", "tag_uid": "04:A2:3B:4C:5D:6E:70", "weight_g": 1043.5}'
+```
+
+- `weight_g` is the reading with the spool on it. Rollcall takes off the empty spool's weight, as for **Weigh**, and logs a weigh-in "From the scale". The spool needs its empty weight set.
+- `spool` is what the tag holds: an OpenSpool tag's JSON (or just its `rollcall_id`), a link tag's address, or the spool's label code.
+- `tag_uid` is the tag's serial number. Send it with `spool` once, and Rollcall remembers it, so after that a reader that only sees serial numbers can send `tag_uid` alone.
+- The same reading again, within a gram, logs nothing, so the scale can send every few seconds. The answer has the spool and `changed`.
+- Make an [API token](accounts.md#-api-tokens) under **Settings › Your account** for the scale. It needs **Read and write**, which is what a new token gets.
+
+## 🛒 How you got a spool
+
+Every spool records how you got it. You fill this in when you add the spool, or later on its page:
+
+- **Acquired**: **Bought** (the default), **Gift**, or **Other**.
+- **On**: the date you got it.
+- **From**: the store, website, or person. When you add a spool from a link, this starts out as the link's site, such as `amazon.com`.
+- **Price, if known**: leave it empty for gifts or when you don't remember.
+- **Bought at a discount**: tick it and describe the deal, such as "Black Friday, 30% off". The spool page shows it next to the price.
+
+## 🧵 The spool page
+
+Select a spool's color name to open its page. It has:
+
+![A spool's page](images/spool-page.png)
+
+- The same weight buttons, plus **Weigh** and **Set remaining**:
+  - **Weigh**: enter what the scale shows for the whole spool. Rollcall subtracts the empty-spool weight and shows what's left before you save. It also says what it expects the scale to show (the filament it thinks is left plus the empty spool), so a wrong reading stands out. A reading under the empty spool's weight, or one that leaves nothing, gets a warning and has to be confirmed before the spool is marked `empty`. A reading of more than a full spool of that size weighs isn't saved; check it, or correct the net weight under **This spool** first. If the spool has no empty-spool weight yet, Weigh asks for it once and keeps it. For an entry with several spools, weigh the one in use; the others count as full.
+  - **Set remaining**: type the remaining weight directly. Rollcall logs the difference as a correction.
+- **Status** and **Location**, which save as soon as you pick one. If the location is full, Rollcall asks first (see [locations](#-locations-and-status)).
+- The weight history, latest first, with **Undo** on the latest change and **Show all** for older ones.
+- **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number (which you can also enter when adding the spool), last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
+- **Filament**: edit the brand, material (or add a new one), color name, colors, how several colors sit together, finish, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
+- **Humidity**: hygrometer readings for this spool. See below.
+- **Dry by**: for an open spool, when its material says it's due for drying, counted from when it was opened or last dried. Past that, the spool gets a **needs drying** tag; **Dried it today** starts the count again, and so does taking a spool out of the dryer: changing its status from **Drying** to anything else sets its last drying date to that moment, unless you set the date yourself. Admins set the days per material under **Settings › Materials**, along with the default temperatures, drying settings and density that new filaments start from.
+- **Settings › Materials** is also where admins look after the list of materials, which every account shares. Anyone adds a material by using it on a spool; only admins add one there directly, rename it (its name, its code, and the **group** the dashboard's material filter files it under), or **Remove** it. A material can be removed only while no filament of any account uses it, and the list says how many do.
+- **Abrasive**: carbon and glass fibre filaments wear out brass nozzles. They're marked from their material (change it under the filament's **Abrasive**), and Rollcall warns when one goes in a printer slot of a printer without **Hardened nozzle** ticked.
+- How many metres are left, worked out from the filament's density and diameter.
+- **Tuned settings**: what you've dialed in for this filament on each printer. See below.
+- **Reorder**: the fewest spools of this filament you like to keep. When fewer are left (empty and archived spools don't count), the dashboard lists it under [**Time to reorder**](#-time-to-reorder), and a low stock notification says so. Under it is how long what you have lasts at the pace you use it.
+- **Delete spool…** (**Delete entry…** for several spools): removes it and its history, after asking. To keep the history, set the status to `archived` instead.
+
+The page has its own address, `/spools/<id>`, so you can bookmark it.
+
+### 🎨 Colors that go with it
+
+For a multi-color print, a spool's page lists your other spools in stock whose colors go with it, by the color wheel: the opposite color, the ones next to it, a three-way split and a split opposite. It only pairs spools that print together: the same material family (PLA with PLA+ and silk PLA, ABS with ASA), and not support materials. Black, white and greys go with anything, so they get no suggestions.
+
+Near a holiday (two weeks before it, or all of Pride Month), a spool whose color is one of the holiday's also shows your spools of its other colors, such as green and gold next to a red in December, and which colors you don't have.
+
+### 📸 Share images
+
+**Share image** on a spool's page makes a picture of it, with its color, what's left and its tags; **Share your stock** on the Stats page makes one of everything you have in stock, with its colors, weight, worth and materials. A phone opens its share sheet; a computer saves the PNG.
+
+## 📍 Locations and status
+
+A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`.
+
+A location can sit inside another, such as a dry box on a shelf in the garage, and can say how many spools it holds. Pickers then show the whole path (`Garage › Top rack › Dry box A`) and how many spots are free, or **full**. Each roll counts, and empty and archived spools don't take a spot. Filtering the dashboard by a location includes the locations inside it.
+
+Moving a spool into a location that is full asks what to do:
+
+- **A location that holds one spool**, such as an AMS slot, with a spool in it: **Swap them** puts that spool where yours came from, and **Move it out to** sends it to a location you pick (or to no location). Both spools move in one step, so there is never a moment with two in the slot.
+- **A shelf or box that is full**: Rollcall says how many it holds and how many are in it, and **Put it there anyway** moves the spool in.
+
+Moving several spools at once asks the same way. A full location is never a hard stop, because the count can be off when a spool was used up without being logged.
+
+### ⭐ Stars and changing several spools at once
+
+The star on a spool's card or page marks the spools you use most, and **Starred only** above the list shows just those.
+
+**Select** above the list lets you tap several spools, or **Select all** that the filters show, then move them to a location, set their status, star them, [dry them](filament-care.md#%EF%B8%8F-drying), or delete them in one go. Each spool changes as it would on its own: opening one of a sealed entry of several takes it out into its own entry, and the changes are in the activity feed. A spool shared with you to view only is left as it is, and the bar says why.
+
+## 📷 Photos
+
+Add your own photos to a spool, to a filament, or to a piece of equipment or an accessory. Select **+ Add photos** and pick one or more JPEG, PNG, WebP, GIF, or AVIF images, up to 20 MB each. On a phone, you can take the photo right away. If the admin set a [storage limit](accounts.md#-accounts-and-signing-in), a photo that doesn't fit in what the spool's owner has left is refused.
+
+- **Photos of this spool**, on the spool page: the label, the box, a print you made with it.
+- **Filament photos**, on the spool page too: shared by every spool of that filament, so add a swatch or a benchy once.
+- **Equipment and accessories**: edit an item to add photos. The first one shows on its card.
+
+Select a photo to see it larger, add a caption, go to the next one with the arrow keys, or delete it. Deleting a spool or an item deletes its photos too. Photos are saved as files in the `UPLOAD_DIR` folder (see [Configuration](configuration.md)), so include that folder in your [backups](docker.md#-backups).
+
+## 🕑 Activity
+
+The **Activity** page (on a phone, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
+
+![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)

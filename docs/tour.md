@@ -1,0 +1,158 @@
+# 🧭 Tour of the app
+
+[← All documentation](README.md)
+
+A walk through Rollcall, page by page: what each one shows and what you do there. Each stop links to the part of [Usage](usage.md) that explains it in full, and the [feature list](features.md) has everything in one place.
+
+The bar at the top of every page leads to **Spools**, **Printers**, **Prints**, **Models**, **Stats**, **Activity**, **Labels** and **Settings**. On a phone it shows the first four, and **More** opens the rest. Press `?` on any page for the keyboard shortcuts.
+
+## 🔐 Signing in
+
+The first account you create is the admin. The admin decides whether others can register, and whether each account is an admin, a member, or view only. Each account has its own inventory, and you can share a location, such as a dry box, with other accounts.
+
+![The sign-in page](images/login.png)
+
+More: [accounts and signing in](accounts.md#-accounts-and-signing-in), [your inventory and sharing](accounts.md#-your-inventory-and-sharing).
+
+## 🧵 Spools: the dashboard
+
+The home page is your filament. Each card shows a spool's color, brand, material and product line, its status and tags (such as **abrasive** or **needs drying**), where it is, its label code, and what the filament left on it is worth. A bar shows how much is left, in grams, metres and percent. The tiles at the top count your spools, the filament left, and the spools under your low-stock weight. A notice says when prints need a spool picked, and **Time to reorder** is your shopping list.
+
+Search finds spools by any word. The color chips and filters narrow the list by material, brand, location, color and finish. Switch between cards and a list, star the spools you reach for, and **Select** several to move, dry or change them at once. On each card, `−10g`, `−50g`, the menu for weighing or setting what's left, and **Log print** update the weight in a tap. **Scan** reads a QR label or a barcode, and **Add spool** adds one.
+
+![The dashboard](images/dashboard.png)
+
+Several spools of the same filament are one entry, such as `2 × 1,000 g`, with the weight left across them:
+
+![A spool card for an entry with two 1 kg spools](images/card-several-spools.png)
+
+On a phone, the same page:
+
+<img src="images/phone-dashboard.png" alt="The dashboard on a phone" width="300">
+
+More: [the dashboard](spools.md#-dashboard), [updating the weight](spools.md#%EF%B8%8F-updating-the-weight), [locations and status](spools.md#-locations-and-status), [time to reorder](spools.md#-time-to-reorder).
+
+## ➕ Adding a spool
+
+**Add spool** gives you several ways in:
+
+- **Search the community catalog**: the Open Filament Database and SpoolmanDB, over 20,000 colors. Pick one and the form is filled in.
+- **Read a label**: take a photo of the label or the box. The AI step reads it, looks for the filament in the catalog, and fills in the form.
+- **Paste a product link**: Rollcall reads the store page.
+- **Enter it by hand.**
+
+Every way ends on **Review and save**. There you check the details, set how many spools, the weights, where it goes and what you paid.
+
+![The Add spool form, filled in from the community catalog](images/add-spool.png)
+
+![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
+
+When you already have the filament, the form says so and offers **Buy it again instead**. After saving, a spool that matches another entry can be merged into it.
+
+![A spool's page listing another entry of the same filament, with Merge into this one](images/duplicates.png)
+
+Scanning a barcode Rollcall doesn't know offers to add it. Once the barcode is linked, the next box of the same filament takes just a scan and a save.
+
+![A scan of a barcode Rollcall doesn't know yet, offering Add a new spool or a filament to link it to](images/scan-unknown.png)
+
+More: [adding a spool](spools.md#-adding-a-spool), [reading a label](spools.md#-reading-a-label), [barcode scanning](labels-and-tags.md#-barcode-scanning), [from an order email](spools.md#-from-an-order-email).
+
+## 🔎 A spool's page
+
+Everything about one spool: the filament, the maker's temperatures and drying, the weight history, photos, the printer slot it's in, and colors from your stock that go with it. From here you weigh it, set what's left, log a print, move it, dry it, take one spool out of an entry, write an NFC tag, or print its label.
+
+![A spool's page](images/spool-page.png)
+
+**Tuned settings** keeps what prints well for this filament on each printer, and exports it as an OrcaSlicer or Bambu Studio preset:
+
+![Tuned settings for a filament on two printers](images/tuned-settings.png)
+
+Hygrometer readings, for a spool or a whole dry box, get a trend line:
+
+![Humidity readings with a trend line](images/humidity.png)
+
+More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-care.md#-tuned-settings), [humidity](filament-care.md#-humidity), [drying](filament-care.md#%EF%B8%8F-drying), [NFC tags](labels-and-tags.md#-nfc-tags).
+
+## 🧰 Printers and equipment
+
+Your printers, and for each one its nozzles, AMS units, dryers, build plates, tools and spares. Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
+
+![The printers and equipment page, showing one printer's items](images/equipment.png)
+
+The **wall view** shows your connected printers and the spool in each slot, full screen, for a tablet on the workshop wall.
+
+More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#%EF%B8%8F-wall-view).
+
+## 🧾 Prints
+
+Every print, newest first: where it came from, which spools it took from and how much, and what it cost in filament and power. Prints from a connected printer show up by themselves. Prints from the slicer script wait as **sliced, not printed yet** until a printer reports them. A print that needs you, to pick a spool or enter its grams, is under **Needs a spool**.
+
+On each print you can pick or change a spool, add a filament, mark it failed, **Print again**, link it to a model, put it in a project, or undo it.
+
+![The Prints page with prints two connected Bambu Lab printers logged, each filament taken from a spool with its cost](images/prints.png)
+
+More: [prints from your slicer](prints.md#-prints-from-your-slicer), [how Rollcall picks the spool](prints.md#-how-rollcall-picks-the-spool), [projects and failed prints](prints.md#-projects-and-failed-prints), [power costs](prints.md#-power-costs).
+
+## 🧊 Models
+
+Your model library: STL, 3MF, OBJ and STEP files you upload or keep in a folder Rollcall scans. Search, filter by tag, designer or file type, find duplicates, or let **Surprise me** pick something to print.
+
+![The Models page, with a grid of model pictures](images/models.png)
+
+A model's page shows its files in 3D. It also has **What it takes**: each filament the model needs, the spool in your stock that matches, and what a print costs in filament and electricity. **Open in Bambu Studio** or **OrcaSlicer** hands the file to your slicer.
+
+![A model's page: its file in 3D, What it takes with the spool for each color, and what its last print cost in filament and electricity](images/model-page.png)
+
+More: [model library](models.md#-model-library).
+
+## 📊 Stats
+
+What you printed over the last 3, 6, 12 or 24 months: prints, filament used, filament and electricity cost, and failed prints. It also shows grams by month, and by material, brand, printer and project. **Share your stock** makes a picture of your collection.
+
+![The Stats page: prints, filament used and costs, filament by month, and grams by material, brand and printer](images/stats.png)
+
+More: [stats](prints.md#-stats), [share images](spools.md#-share-images).
+
+## 🕑 Activity
+
+Who added, changed, moved, weighed or printed with what, newest first. It covers your inventory and the locations shared with you. Prints that a connected printer logged show as **A printer**.
+
+![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)
+
+More: [activity](spools.md#-activity).
+
+## 🏷️ Labels
+
+Pick spools and print QR labels for them, one per page on a label printer or a sheet on paper. Scanning a label opens the spool on your phone. Set **QR codes open** to the address your phone uses for Rollcall.
+
+![The Labels page with nine spools chosen and a preview of their labels](images/labels-page.png)
+
+**Design your own** sets the size, where the QR code goes, and which lines the label shows:
+
+![The label designer, with the lines of a label and a preview](images/label-designer.png)
+
+More: [QR labels](labels-and-tags.md#%EF%B8%8F-qr-labels), [designing labels](labels-and-tags.md#-designing-labels).
+
+## ⚙️ Settings
+
+Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, custom fields and spreadsheets. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant.
+
+![The settings page](images/settings.png)
+
+**Appearance** sets the theme, light or dark, and workshop mode, for each browser:
+
+![Settings › Appearance: light, dark or match device, the seven themes, and workshop mode](images/appearance.png)
+
+**Reusable spools** lists the spools refills go on, with what each weighs empty:
+
+![Settings › Reusable spools, with the Bambu Lab, Marswork and Sunlu spools and their empty weights](images/reusable-spools.png)
+
+**Notifications** sends alerts where you want them, such as this reorder reminder in Discord:
+
+![A Discord message from Rollcall: time to reorder HATCHBOX PLA True Black, about 14 days left at 37.7 g a day](images/notify-discord.png)
+
+**About Rollcall** shows the version you run and whether a newer one is out:
+
+![Settings › About Rollcall](images/about.png)
+
+More: [settings](settings.md#%EF%B8%8F-settings), [themes](settings.md#-themes), [notifications](notifications.md#-notifications), [backups](docker.md#-backups).
