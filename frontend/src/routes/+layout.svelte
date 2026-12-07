@@ -87,7 +87,7 @@
 <div
 	class={wall
 		? 'min-h-dvh'
-		: 'mx-auto min-h-dvh max-w-6xl px-4 pt-4 pb-24 sm:px-6 print:max-w-none print:p-0'}
+		: 'mx-auto min-h-dvh max-w-(--page-width) px-4 pt-4 pb-24 sm:px-6 print:max-w-none print:p-0'}
 >
 	{#if loadError}
 		<Notice kind="error">

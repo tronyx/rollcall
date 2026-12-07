@@ -19,16 +19,18 @@
 		<meta name="apple-mobile-web-app-title" content="Rollcall" />
 		<title>Rollcall</title>
 		<script>
-			// The saved theme, light or dark mode and workshop mode, before the
+			// The saved theme, light or dark mode, workshop mode and page width, before the
 			// page paints (src/lib/theme.ts keeps it up to date after that).
 			(function () {
 				var theme = null,
 					mode = null,
-					contrast = null;
+					contrast = null,
+					width = null;
 				try {
 					theme = localStorage.getItem('rollcall-theme');
 					mode = localStorage.getItem('rollcall-mode');
 					contrast = localStorage.getItem('rollcall-contrast');
+					width = localStorage.getItem('rollcall-width');
 				} catch (e) {}
 				var root = document.documentElement;
 				var dark =
@@ -38,6 +40,7 @@
 				if (/^(bambu|prusa|snapmaker|elegoo|creality|anycubic)$/.test(theme))
 					root.dataset.theme = theme;
 				if (contrast === 'high') root.dataset.contrast = 'high';
+				if (width === 'wide' || width === 'full') root.dataset.width = width;
 				if (dark) root.classList.add('dark');
 				root.style.colorScheme = dark ? 'dark' : 'light';
 				// The browser's bar, light or dark to match: Rollcall's own page

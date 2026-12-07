@@ -28,9 +28,23 @@ export const MODES: { id: Mode; label: string }[] = [
 	{ id: 'dark', label: 'Dark' }
 ];
 
+/**
+ * How wide the pages are on a big screen. Standard keeps lines easy to read;
+ * wide and full use more of the screen, with more spool cards to a row.
+ * Phones and small windows are the same in each.
+ */
+export type Width = 'standard' | 'wide' | 'full';
+
+export const WIDTHS: { id: Width; label: string }[] = [
+	{ id: 'standard', label: 'Standard' },
+	{ id: 'wide', label: 'Wide' },
+	{ id: 'full', label: 'Full' }
+];
+
 const THEME_KEY = 'rollcall-theme';
 const MODE_KEY = 'rollcall-mode';
 const CONTRAST_KEY = 'rollcall-contrast';
+const WIDTH_KEY = 'rollcall-width';
 
 function read(key: string): string | null {
 	try {
@@ -75,6 +89,23 @@ export function savedMode(): Mode {
  */
 export function savedWorkshop(): boolean {
 	return read(CONTRAST_KEY) === 'high';
+}
+
+export function savedWidth(): Width {
+	const w = read(WIDTH_KEY);
+	return w === 'wide' || w === 'full' ? w : 'standard';
+}
+
+/** Keeps a page width and puts it on the page (`data-width` on <html>, read by app.css). */
+export function chooseWidth(width: Width) {
+	const root = document.documentElement;
+	if (width === 'standard') {
+		remove(WIDTH_KEY);
+		delete root.dataset.width;
+	} else {
+		write(WIDTH_KEY, width);
+		root.dataset.width = width;
+	}
 }
 
 /** Whether a mode ends up dark, given whether the device prefers dark. */

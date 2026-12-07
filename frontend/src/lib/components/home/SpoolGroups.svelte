@@ -93,7 +93,9 @@
 					</ul>
 				</div>
 			{:else}
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+				<div
+					class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(19.5rem,1fr))]"
+				>
 					{#each g.spools as spool (spool.id)}
 						<SpoolCard
 							{spool}
