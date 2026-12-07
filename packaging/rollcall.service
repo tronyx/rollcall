@@ -2,7 +2,7 @@
 # /etc/systemd/system/rollcall.service. Settings go in /etc/rollcall/rollcall.env.
 [Unit]
 Description=Rollcall, a self-hosted filament inventory
-Documentation=https://github.com/tronyx/rollcall/wiki
+Documentation=https://tronyx.github.io/rollcall/
 # Start after a database on the same machine, when there is one.
 After=network-online.target postgresql.service postgresql-18.service mariadb.service mysql.service mysqld.service
 Wants=network-online.target

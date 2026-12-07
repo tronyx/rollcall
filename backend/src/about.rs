@@ -8,6 +8,8 @@ use std::sync::OnceLock;
 
 /// Where Rollcall's source, changes and documentation are.
 pub const REPOSITORY: &str = "https://github.com/tronyx/rollcall";
+/// The documentation site, built from docs/ (mkdocs.yml).
+pub const DOCS_SITE: &str = "https://tronyx.github.io/rollcall/";
 
 /// When this process started.
 static STARTED: OnceLock<DateTime<Utc>> = OnceLock::new();
@@ -96,7 +98,7 @@ pub async fn about(pool: &Db, admin: bool) -> About {
         image_tags,
         repository_url: REPOSITORY.into(),
         changelog_url: format!("{REPOSITORY}/blob/main/CHANGELOG.md"),
-        docs_url: format!("{REPOSITORY}/wiki"),
+        docs_url: DOCS_SITE.into(),
         license: env!("CARGO_PKG_LICENSE").into(),
         details,
     }
