@@ -141,7 +141,9 @@
 			}
 			ok = await weighIn(reading, false);
 		} else if (mode === 'set') {
-			const delta = Math.round((amount - spool.remaining_weight_g) * 10) / 10;
+			// To the hundredth, as weights are kept: rounding to a tenth left
+			// 0.03 g on a spool set to 0.
+			const delta = Math.round((amount - spool.remaining_weight_g) * 100) / 100;
 			if (delta === 0) {
 				mode = null;
 				return;
