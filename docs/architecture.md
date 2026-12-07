@@ -46,10 +46,9 @@ rollcall/
 │   │   ├── tests.yml            # lint, backend, frontend, Docker image (amd64 + arm64), native downloads, publish
 │   │   ├── scan.yml             # midweek Trivy scan of the published images
 │   │   ├── sync-develop.yml     # fast-forwards develop after a merge into main
-│   │   ├── sync-wiki.yml        # copies docs/ to the wiki (main, or develop before the first release)
 │   │   ├── docs.yml             # builds the docs site (MkDocs) and publishes it on GitHub Pages
 │   │   └── dockerhub-description.yml
-│   ├── scripts/                 # docs_to_wiki.py, test-native-install.sh
+│   ├── scripts/                 # test-native-install.sh
 │   ├── mkdocs/                  # the docs site's hooks (GitHub-style anchors) and requirements
 │   ├── ISSUE_TEMPLATE/          # bug report and feature request forms
 │   └── CONTRIBUTING.md, SECURITY.md, SPONSORS.md, CODE_OF_CONDUCT.md, FUNDING.yml, dependabot.yml
@@ -170,7 +169,7 @@ rollcall/
 ├── packaging/                   # native install: install.sh, systemd unit, FreeBSD rc.d script, settings file, `rollcall` command
 ├── scripts/seed-dev.sh          # sample data through the API
 ├── scripts/package-native.sh    # packs a native download (server + web interface + packaging/)
-├── docs/                        # these pages (also published as the docs site and the wiki), and openapi.json, the API's description
+├── docs/                        # these pages (also published as the docs site), and openapi.json, the API's description
 ├── mkdocs.yml                   # the docs site: theme, navigation, checks
 ├── CHANGELOG.md
 └── README.md

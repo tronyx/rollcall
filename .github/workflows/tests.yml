@@ -736,7 +736,7 @@ jobs:
         working-directory: dist
         run: |
           sha256sum -- *.tar.gz | tee SHA256SUMS
-          notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://github.com/$GH_REPO/wiki/native-install"
+          notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://tronyx.github.io/rollcall/native-install/"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Move the tag to this commit, then replace the files.
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true >/dev/null
@@ -765,8 +765,8 @@ jobs:
           ' ../src/CHANGELOG.md > notes.md
           test -s notes.md || echo "Rollcall $version." > notes.md
           image="ghcr.io/$GH_REPO:$version"
-          printf '\nDocker: %s. Native downloads are below; see the [install guide](https://github.com/%s/wiki/native-install).\n' \
-            "\`$image\`" "$GH_REPO" >> notes.md
+          printf '\nDocker: %s. Native downloads are below; see the [install guide](https://tronyx.github.io/rollcall/native-install/).\n' \
+            "\`$image\`" >> notes.md
           flags=(--latest=false)
           title="Rollcall $version"
           case "$version" in 0.*) flags+=(--prerelease); title="$title (beta)" ;; esac

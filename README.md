@@ -64,7 +64,7 @@ Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing 
 | [🔀 Reverse proxy](docs/reverse-proxy.md) | HTTPS, your own address, and sub-paths |
 | [🩺 Troubleshooting](docs/troubleshooting.md) | Common problems, and what to do |
 
-[All documentation](docs/README.md) also covers webhooks and metrics, the link parser, the architecture and how it is tested.
+The same pages are on the [documentation site](https://tronyx.github.io/rollcall/). [All documentation](docs/README.md) also covers webhooks and metrics, the link parser, the architecture and how it is tested.
 
 ## 🤝 Contributing
 
