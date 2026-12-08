@@ -151,7 +151,7 @@
 	>
 		<img src={asset('logo-mark.svg')} alt="" width="32" height="32" class="h-8 w-8 shrink-0" />
 		<!-- The name needs the room the pages take on a narrow bar. -->
-		<span class="hidden md:inline">Rollcall</span>
+		<span class="hidden md:inline lg:hidden xl:inline">Rollcall</span>
 	</a>
 	<nav aria-label="Pages" class="min-w-0 flex-1">
 		<ul class="flex items-stretch justify-end gap-0.5 sm:gap-1 xl:gap-2">
@@ -234,20 +234,26 @@
 				</ul>
 			</li>
 			{#if session.user}
-				<!-- With room for it: who is signed in, on the bar itself. The
-				     pages keep their width; a long name is what gives way. -->
-				<li class="relative hidden max-w-36 min-w-12 sm:block" use:dismissable={'account'}>
+				<!-- With room for it: the account, as an icon at the end of the
+				     bar, set apart from the pages. The name is in its menu and
+				     tooltip, so a long one never squeezes the pages. -->
+				<li
+					class="relative hidden border-l border-slate-200 pl-1 sm:block xl:pl-2 dark:border-slate-700"
+					use:dismissable={'account'}
+				>
 					<button
 						bind:this={accountButton}
 						type="button"
 						aria-expanded={accountOpen}
 						aria-controls="nav-account"
 						aria-label="Signed in as {session.user.username}. Account menu"
+						title="Signed in as {session.user.username}"
 						onclick={() => (open = accountOpen ? null : 'account')}
-						class="{item} w-full {accountOpen ? on : off}"
+						class="flex min-h-11 min-w-11 items-center justify-center rounded-full {accountOpen
+							? on
+							: off}"
 					>
 						<MenuIcon name="user" class="size-5 shrink-0" />
-						<span class="max-w-full min-w-0 truncate">{session.user.username}</span>
 					</button>
 					<ul
 						id="nav-account"

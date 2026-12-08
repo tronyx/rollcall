@@ -13,6 +13,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- The account is a profile icon at the far right of the bar, set apart from the pages; your name is in its menu and tooltip, so a long one no longer gets cut off. Between 1024 and 1280 pixels wide the bar shows the logo without the word Rollcall, so it doesn't run into Spools.
 - With more than one spool, the price field says it's for all of them (**Price, all 3**) in Add spool and Edit, as Add spool(s) already did.
 - Spool cards show **spool** for filament that comes on its own spool, as they show **refill** for refills.
 - **Buy again** is now **Add spool(s)** (and **Buy it again instead** is **Add spool(s) to it instead**). It and **Refill** add the new spools to your sealed entry of that filament without asking whether to merge.
