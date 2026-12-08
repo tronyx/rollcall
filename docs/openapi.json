@@ -2541,6 +2541,18 @@
           "spools_sealed": {
             "format": "int64",
             "type": "integer"
+          },
+          "unpriced_spools": {
+            "description": "Your spools in stock without a price, so not in `value_left`.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "value_left": {
+            "description": "What the filament left on your own spools in stock is worth, from\nwhat you paid: one amount per currency, largest first. Spools\nwithout a price aren't in it.",
+            "items": {
+              "$ref": "#/components/schemas/ValueLeft"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -2553,7 +2565,9 @@
           "spools_drying",
           "spools_empty",
           "spools_in_stock",
-          "spools_sealed"
+          "spools_sealed",
+          "unpriced_spools",
+          "value_left"
         ],
         "type": "object"
       },
@@ -8156,6 +8170,23 @@
           "is_admin",
           "role",
           "username"
+        ],
+        "type": "object"
+      },
+      "ValueLeft": {
+        "description": "An amount of money in one currency.",
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
         ],
         "type": "object"
       },
