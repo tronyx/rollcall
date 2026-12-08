@@ -9,7 +9,8 @@
 		from = $bindable(),
 		price = $bindable(),
 		discounted = $bindable(),
-		discountNote = $bindable()
+		discountNote = $bindable(),
+		count = 1
 	}: {
 		acquisition: AcquisitionKind;
 		date: string;
@@ -17,6 +18,8 @@
 		price: number | null;
 		discounted: boolean;
 		discountNote: string;
+		/** Spools in the entry: the price is for all of them. */
+		count?: number;
 	} = $props();
 </script>
 
@@ -42,7 +45,7 @@
 	/>
 </label>
 <label>
-	<span class="field-label">Price, if known</span>
+	<span class="field-label">Price{count > 1 ? `, all ${count}` : ''}, if known</span>
 	<input
 		type="number"
 		inputmode="decimal"

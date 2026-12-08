@@ -75,7 +75,7 @@ The page shrinks each photo to a JPEG of at most 1568 pixels on its long side be
 
 Two more ways in: **Paste the order email** adds everything in an order confirmation at once (see [below](#-from-an-order-email)), and scanning a box's barcode that Rollcall doesn't know offers **Add a new spool**, which links the barcode to the filament when you save (see [barcode scanning](labels-and-tags.md#-barcode-scanning)).
 
-If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
+If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. The price is for all of them together (the field says **Price, all 2**). They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
 
 ![A spool card for an entry with two 1 kg spools](images/card-several-spools.png)
 
