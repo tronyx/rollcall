@@ -71,7 +71,7 @@ Either way, if you already have that filament, the form says so and offers **Buy
 
 ![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
 
-The page shrinks each photo to a JPEG of at most 1568 pixels on its long side before sending it, so a photo of several MB goes as about 200 KB. The photos go to the model and are not kept. With Claude, reading a label costs about as much as reading a product page. A model on your own server has to be one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`; a text-only model answers with an error, which the form shows. Sharp, straight-on photos in good light read best, and the label's small print (temperatures, lot number) is where a closer photo helps.
+The page shrinks each photo to a JPEG of at most 1568 pixels on its long side before sending it, so a photo of several MB goes as about 200 KB. The photos go to the model and are not kept. With Claude, reading a label costs about as much as reading a product page. A model on your own server has to be one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`; a text-only model answers with an error, which the form shows. [Running your own AI model](local-ai.md) sets one up with Ollama. Sharp, straight-on photos in good light read best, and the label's small print (temperatures, lot number) is where a closer photo helps.
 
 Two more ways in: **Paste the order email** adds everything in an order confirmation at once (see [below](#-from-an-order-email)), and scanning a box's barcode that Rollcall doesn't know offers **Add a new spool**, which links the barcode to the filament when you save (see [barcode scanning](labels-and-tags.md#-barcode-scanning)).
 

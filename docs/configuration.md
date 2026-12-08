@@ -204,4 +204,4 @@ To run Ollama next to Rollcall with Docker Compose, add it as a service and pull
 docker compose exec ollama ollama pull qwen2.5:7b
 ```
 
-Then pick **A model on your own server** with the address `http://ollama:11434` and the model `qwen2.5:7b`, and add `ollama:` under `volumes:` at the bottom of the file. A 7B model wants roughly 6 GB of memory, and is much faster on a GPU than on a CPU. To read labels too, pull a vision model such as `qwen2.5vl:7b` instead and use it for both; it reads pages as well as photos.
+Then pick **A model on your own server** with the address `http://ollama:11434` and the model `qwen2.5:7b`, and add `ollama:` under `volumes:` at the bottom of the file. A 7B model wants roughly 6 GB of memory, and is much faster on a GPU than on a CPU. To read labels too, pull a vision model such as `qwen2.5vl:7b` instead and use it for both; it reads pages as well as photos. For Ollama on another computer (Windows or Linux), the model to pick and the context length labels need, see [Running your own AI model](local-ai.md).

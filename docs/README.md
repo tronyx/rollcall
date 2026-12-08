@@ -13,6 +13,7 @@ The [README](../README.md) tells you what Rollcall does and how to start. These 
 | [⚙️ Configuration](configuration.md) | Every environment variable |
 | [📡 Webhooks, MQTT and metrics](metrics-and-webhooks.md) | The body of each webhook and how to check its signature, the MQTT topics Rollcall publishes and reads, and the Prometheus metrics |
 | [🔀 Reverse proxy](reverse-proxy.md) | HTTPS and your own address with nginx, Nginx Proxy Manager, Apache, Caddy, Traefik, HAProxy or Cloudflare Tunnel, and under a sub-path |
+| [🤖 Running your own AI model](local-ai.md) | Ollama on Windows or Linux with Docker, the model for reading labels, and connecting Rollcall to it |
 | [🔗 Link parser](link-parser.md) | How Rollcall reads a product page, and what it does when a store blocks it |
 | [🏗️ Architecture](architecture.md) | The stack, the repository layout, and the data model |
 | [🧪 How it is tested](testing.md) | The tests, and the checks that GitHub runs on each change |
