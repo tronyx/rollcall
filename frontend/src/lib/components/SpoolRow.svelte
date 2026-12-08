@@ -86,9 +86,11 @@
 		</p>
 		<p class="truncate text-xs text-slate-500 dark:text-slate-400">
 			<span class="sm:hidden">{spool.status} ·</span>
-			{spool.brand_name} · {spool.material_code}{spool.location_name
-				? ` · ${spool.location_name}`
-				: ''}{spool.label_code ? ` · #${spool.label_code}` : ''}
+			{spool.brand_name} · {spool.material_code}{spool.in_printers.length > 0
+				? ` · in ${spool.in_printers.map((p) => p.printer_name).join(', ')}`
+				: spool.location_name
+					? ` · ${spool.location_name}`
+					: ''}{spool.label_code ? ` · #${spool.label_code}` : ''}
 		</p>
 	</div>
 	<!-- With room for them: the status and the length left, in columns of their own. -->

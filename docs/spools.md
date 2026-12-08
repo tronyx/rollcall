@@ -203,6 +203,7 @@ A spool is either **in a printer** or **on the shelf**. On the shelf means in no
 
 - **Add spool** puts a new spool on your **Shelf**, a location of the shelf kind that Rollcall makes the first time you add one (`POST /api/locations/shelf`). Pick another location in the form if you like. Make your dry boxes locations inside the Shelf to keep them together.
 - **Put in printer**, under **This spool** on a spool's page, picks a printer and its slot. From an entry of several spools, one goes in as its own entry and the rest stay on the shelf. You can also pick spools for slots on the printer's connection, as before.
+- A spool in a printer shows the printer's name on its card, where a spool on the shelf shows its location. Hover over it for the slot.
 - **Back to shelf** takes it out of its printer slot and puts it on the Shelf (`POST /api/spools/{id}/shelf`, with a `location_id` to put it somewhere else, such as a dry box).
 - **−10g**, **−50g**, a custom amount and **Log print** on a spool on the shelf say to put it in a printer first. **Weigh** and **Set remaining** work anywhere, for correcting a weight. Without any printers there are no slots, so this doesn't apply.
 - A print from the slicer script only comes off a spool in that printer's slots (any printer's, before a printer reports it). When the filament it needs is only on the shelf, the print waits under **Needs a spool**, and its notification says what to check out and which printer to put it in.

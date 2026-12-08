@@ -247,7 +247,17 @@
 					: ''}
 			</p>
 			<p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
-				{#if spool.location_name}<span class="inline-flex items-center gap-1">
+				{#if spool.in_printers.length > 0}<span
+						class="inline-flex items-center gap-1"
+						title="In {spool.in_printers
+							.map((p) => `${p.printer_name}, slot ${p.slot + 1}`)
+							.join('; ')}"
+					>
+						<MenuIcon name="printer" class="size-3.5 shrink-0" /><span class="sr-only">
+							In printer:
+						</span>
+						{spool.in_printers.map((p) => p.printer_name).join(', ')}
+					</span>{:else if spool.location_name}<span class="inline-flex items-center gap-1">
 						<MenuIcon name="pin" class="size-3.5 shrink-0" /><span class="sr-only">Location:</span>
 						{spool.location_name}
 					</span>{/if}
