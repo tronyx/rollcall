@@ -69,6 +69,8 @@ ollama ps
 
 `ollama ps` should show the model with **100% GPU** and a **CONTEXT** of **16384**. If it says a mix such as `25%/75% CPU/GPU`, the model doesn't fit in the graphics card: pick a smaller one from the table, or close games and other programs that use the card.
 
+![PowerShell: ollama ps shows gemma3:12b loaded, 100% GPU, context 16384](images/ollama-ps.png)
+
 Your computer's address on the network is in `ipconfig` under **IPv4 Address**, such as `192.168.1.50`. Give it a fixed address (a DHCP reservation in your router), so Rollcall can always find it.
 
 Ollama starts when you sign in to Windows. The computer has to be on and signed in for **Read a label** to work.
