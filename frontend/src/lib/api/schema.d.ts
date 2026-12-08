@@ -4726,7 +4726,7 @@ export interface components {
             /**
              * Format: uuid
              * @description A spool of yours of that filament, used up ones included, that
-             *     **Add another** ("Buy again") starts from: your newest one.
+             *     **Add another** ("Add spool(s)") starts from: your newest one.
              */
             restock_from: string | null;
             /**

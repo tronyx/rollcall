@@ -37,7 +37,7 @@
 		selecting?: boolean;
 		selected?: boolean;
 		onSelect?: (id: string) => void;
-		/** Opens "Buy again" for a used-up spool of yours. Without it, the button isn't offered. */
+		/** Opens "Add spool(s)" for a used-up spool of yours. Without it, the button isn't offered. */
 		onBuyAgain?: (s: Spool) => void;
 		/** Opens the form for a print of several filaments, starting with this spool. */
 		onLogSeveral?: (s: Spool) => void;

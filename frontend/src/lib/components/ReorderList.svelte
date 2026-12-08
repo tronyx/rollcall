@@ -15,7 +15,7 @@
 		onchanged
 	}: {
 		reorders: Reorder[];
-		/** The filament whose "Buy again" is opening. */
+		/** The filament whose "Add spool(s)" is opening. */
 		busy?: string | null;
 		onbuy: (r: Reorder) => void;
 		/** After a filament was taken off the list. */
