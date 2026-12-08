@@ -38,7 +38,7 @@ You can also paste a product link from Amazon or a manufacturer's store and sele
 - Fields it needs but did not find are red and say **not found**. Optional ones it didn't find just say **not found, optional**.
 - Nothing is saved until you select **Save spool**.
 
-You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location. When what you typed is a filament you already have, the form says how many spools of it you have and offers **Buy it again instead**, which skips the rest of the form.
+You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location. When what you typed is a filament you already have, the form says how many spools of it you have and offers **Add spool(s) to it instead**, which skips the rest of the form.
 
 **Material** lists the materials Rollcall knows. For one that isn't there, such as wood-filled PLA or PEEK, pick **Add a material…** and type its code as the box has it (`PLA-WOOD`, `PEEK`). It joins the list when you save the spool, for every account, with starting values taken from what its code says: `PLA-WOOD` is filed with PLA and starts with PLA's temperatures and drying settings, and a code with `CF` or `GF` in it is marked abrasive. A catalog entry, a product page or an imported file that names a new material adds it the same way. Admins tidy the list under **Settings › Materials** (see [the spool page](#-the-spool-page)).
 
@@ -67,7 +67,7 @@ Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool
 - **Found**: **Is it one of these?** lists up to five records of that brand and material whose color fits, best first. Pick one, and the form is filled in from the catalog's record, in the size the label shows, with the lot number from the label and any temperature the catalog leaves out. **None of these: add a new filament from the label** fills it in from the label instead.
 - **Not found**: the form is filled in from the label as a new filament, and says so.
 
-Either way, if you already have that filament, the form says so and offers **Buy it again instead** (see [below](#%EF%B8%8F-buying-a-filament-again)).
+Either way, if you already have that filament, the form says so and offers **Add spool(s) to it instead** (see [below](#%EF%B8%8F-adding-more-of-a-filament)).
 
 ![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
 
@@ -79,15 +79,15 @@ If you have several of the same spool, such as two 1 kg rolls, set **How many sp
 
 ![A spool card for an entry with two 1 kg spools](images/card-several-spools.png)
 
-### 🛍️ Buying a filament again
+### 🛍️ Adding more of a filament
 
-**Buy again** adds new sealed spools of a filament you already have. It's on the card of a used-up or archived spool (tick **Show empty spools** to see them), on every spool's page, and next to each filament under **Time to reorder**.
+**Add spool(s)** adds new sealed spools of a filament you already have, such as a new box of one you buy often. It's on the card of a used-up or archived spool (tick **Show empty spools** to see them), on every spool's page, and next to each filament under **Time to reorder**.
 
 It asks only what changes from one purchase to the next: how many spools, the weight of each, the price, the date and the lot number. The filament, the empty spool weight, the shop and the currency come from the spool you started from.
 
 For filament that came as a refill the button says **Refill**: the new entry is a refill too, for the same reusable spool and its empty weight.
 
-Several spools stay one entry with a count. If you already have a sealed entry of that filament, Rollcall asks whether to add the new spools to it, as under [duplicates](#-duplicates), so sealed stock of one filament stays one card.
+Several spools stay one entry with a count. If you already have a sealed entry of that filament, the new spools join it without asking, so sealed stock of one filament stays one card: the entry you started from when it's sealed, otherwise your oldest sealed entry of it. Their price adds to that entry's. Opened spools stay entries of their own.
 
 ### 🛒 Time to reorder
 

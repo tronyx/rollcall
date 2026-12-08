@@ -232,13 +232,14 @@
 						abrasive
 					</span>
 				{/if}
-				{#if spool.is_refill}
-					<span
-						class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
-					>
-						refill
-					</span>
-				{/if}
+				<span
+					class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
+					title={spool.is_refill
+						? 'Filament without a spool, on a reusable one'
+						: 'Comes on its own spool'}
+				>
+					{spool.is_refill ? 'refill' : 'spool'}
+				</span>
 			</div>
 			<p class="truncate text-sm text-slate-600 dark:text-slate-400">
 				{spool.brand_name} · {spool.material_code}{spool.product_name
@@ -423,10 +424,10 @@
 		<button
 			type="button"
 			onclick={() => onBuyAgain(spool)}
-			aria-label="{spool.is_refill ? 'Refill' : 'Buy again'}: {spool.color_name}"
+			aria-label="{spool.is_refill ? 'Refill' : 'Add spool(s)'}: {spool.color_name}"
 			class="{btn} relative z-10 btn-strong"
 		>
-			{spool.is_refill ? 'Refill' : 'Buy again'}
+			{spool.is_refill ? 'Refill' : 'Add spool(s)'}
 		</button>
 	{:else}
 		<div class="flex gap-1.5">

@@ -96,7 +96,7 @@
 							disabled={busy !== null}
 							onclick={() => onbuy(r)}
 						>
-							{busy === r.filament_id ? 'Opening…' : 'Buy again'}
+							{busy === r.filament_id ? 'Opening…' : 'Add spool(s)'}
 						</button>
 					</span>
 					<span class="w-full pl-6 {quiet}">{r.reason}</span>

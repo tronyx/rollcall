@@ -128,7 +128,8 @@
 		acquisition: 'bought',
 		discounted: false,
 		discount_note: '',
-		location_id: '',
+		// The Shelf, once it's known; a link, catalog pick or label keeps it.
+		location_id: shelf?.id ?? '',
 		status: 'sealed',
 		label_code: '',
 		lot_number: '',
