@@ -579,7 +579,10 @@
 			{/if}
 
 			<section class="card text-sm" aria-labelledby="needs-title">
-				<h2 id="needs-title" class="mb-2 font-semibold">What it takes</h2>
+				<div class="mb-2 flex items-baseline justify-between gap-2">
+					<h2 id="needs-title" class="font-semibold">What it takes</h2>
+					<a href="{resolve('/calculator')}?model={model.id}" class="text-sm {link}">Price it</a>
+				</div>
 				{#if !source}
 					<p class="text-slate-600 dark:text-slate-300">
 						Add a 3MF saved from Bambu Studio or OrcaSlicer (sliced, for the grams), or print it
