@@ -87,7 +87,7 @@ It asks only what changes from one purchase to the next: how many spools, the we
 
 For filament that came as a refill the button says **Refill**: the new entry is a refill too, for the same reusable spool and its empty weight.
 
-Several spools stay one entry with a count. If you already have a sealed entry of that filament, Rollcall asks whether to add the new spools to it, as under [duplicates](#-duplicates), so sealed stock of one filament stays one card.
+Several spools stay one entry with a count. If you already have a sealed entry of that filament, the new spools join it without asking, so sealed stock of one filament stays one card: the entry you started from when it's sealed, otherwise your oldest sealed entry of it. Their price adds to that entry's. Opened spools stay entries of their own.
 
 ### 🛒 Time to reorder
 
