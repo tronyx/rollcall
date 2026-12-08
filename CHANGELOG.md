@@ -21,6 +21,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Fixed
 
+- Clicking the empty space beside a checkbox's words (such as **Bought at a discount**) ticked it. A checkbox's label now ends where its words do.
 - The barcode **Scan** button's icon sat off-center on phones; its bars are evenly spaced now too.
 - **Add spool** put new spools on the Shelf only when you typed everything in: filling the form from a link, the catalog or a label left the location empty.
 - A printer's slots showed an empty heading above each AMS HT, which holds one spool. Its slot is named once now, with the unit's humidity in its row.
