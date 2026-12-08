@@ -81,7 +81,7 @@ Two scheduled tasks do it: **Ollama Server** runs Ollama when the PC starts, and
 
 Before you start:
 
-- **Use System variables.** The SYSTEM account doesn't see your own account's variables, so `OLLAMA_HOST`, `OLLAMA_CONTEXT_LENGTH` and `OLLAMA_KEEP_ALIVE` go under **System variables** in the Environment Variables window. Add `OLLAMA_MODELS` there too, set to the models folder you already downloaded into, such as `C:\Users\<you>\.ollama\models`. Otherwise SYSTEM looks in its own profile, finds no models, and downloads them again.
+- **Use System variables.** The SYSTEM account doesn't see your own account's variables, so `OLLAMA_HOST`, `OLLAMA_CONTEXT_LENGTH` and `OLLAMA_KEEP_ALIVE` go under **System variables** in the Environment Variables window. Add `OLLAMA_MODELS` there too, set to the models folder you already downloaded into, such as `C:\Users\<you>\.ollama\models`. Otherwise SYSTEM looks in its own profile, finds no models, and the preload fails with "model not found".
 - **Stop the app from starting its own copy.** Quit Ollama from the tray, then turn **Ollama** off in **Settings › Apps › Startup**, so the tray app doesn't start a second server on the same port when you sign in.
 
 Save the preload script as `C:\ProgramData\Ollama\preload.ps1` (a folder every account can read), with your model's name in it:
