@@ -26,6 +26,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - Clicking the empty space beside a checkbox's words (such as **Bought at a discount**) ticked it. A checkbox's label now ends where its words do.
 - The barcode **Scan** button's icon sat off-center on phones; its bars are evenly spaced now too.
 - **Add spool** put new spools on the Shelf only when you typed everything in: filling the form from a link, the catalog or a label left the location empty.
+- The filament fields in the price calculator were plain text boxes. They're spool pickers you can search now, and picking a spool fills in its price per kg.
 - A spool in a printer slot showed its location (such as Shelf) on its card and in the list. It shows the printer now, with the slot in its tooltip.
 - From 1280 pixels wide, the word Rollcall in the bar ran into Spools. The bar's items no longer widen there.
 - The README and documentation screenshots show the current app: the Pricing page, the profile icon, the Shelf, and the Page width setting.
