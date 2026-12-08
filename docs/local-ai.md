@@ -124,6 +124,10 @@ Or make them by hand in **Task Scheduler › Create Task…**, once for each:
 | **Actions** | **Start a program**: the `ollama.exe` path above, arguments `serve` | **Start a program**: `powershell.exe`, arguments `-NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\Ollama\preload.ps1"` |
 | **Settings** | Untick **Stop the task if it runs longer than** | The same |
 
+![Ollama Server's General tab: runs as SYSTEM, whether signed in or not, with highest privileges](images/ollama-task-general.png)
+
+![Ollama Server's action: start ollama.exe with the argument serve](images/ollama-task-actions.png)
+
 To start them now without restarting, right-click each task and pick **Run**, Ollama Server first. A minute later `ollama ps` shows the model with **Forever** under **UNTIL**.
 
 When you change a variable or the model later, right-click **Ollama Server** › **End**, then **Run** both tasks again. Update Ollama by running the new installer; it may put Ollama back in the Startup apps, so turn it off there again.
