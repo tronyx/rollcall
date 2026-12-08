@@ -14,7 +14,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Changed
 
 - Spool cards show **spool** for filament that comes on its own spool, as they show **refill** for refills.
-- **Buy again** and **Refill** add the new spools to your sealed entry of that filament without asking whether to merge.
+- **Buy again** is now **Add spool(s)** (and **Buy it again instead** is **Add spool(s) to it instead**). It and **Refill** add the new spools to your sealed entry of that filament without asking whether to merge.
 - Quick deducts and **Log print** on a spool that isn't in a printer slot ask you to put it in one first, when you have printers. **Weigh** and **Set remaining** still work anywhere.
 - A print from the slicer script takes only from spools in a printer slot, that printer's when it's known. When the filament is only on the shelf, the print waits for a spool, and its notification says which filament to check out and which printer to put it in.
 - Starting Rollcall splits up an entry of several spools left in a printer slot, once, so each slot holds one spool, and moves the rest of an entry at a printer's location to the Shelf.

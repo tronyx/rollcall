@@ -1,5 +1,5 @@
 <script lang="ts">
-	// "Buy again" (or "Refill" for filament that comes without a spool): more
+	// "Add spool(s)" (or "Refill" for filament that comes without a spool): more
 	// of a filament you already have, as new sealed spools. The filament, the
 	// kind, the empty spool weight, the shop and the currency come from the
 	// spool it starts from; only what differs from one purchase to the next
@@ -87,7 +87,7 @@
 	}
 </script>
 
-<Modal bind:open title={refill ? 'Refill' : 'Buy again'}>
+<Modal bind:open title={refill ? 'Refill' : 'Add spool(s)'}>
 	{#if spool}
 		<div class="mb-4 flex items-center gap-3">
 			<ColorSwatch

@@ -47,7 +47,7 @@ Every way ends on **Review and save**. There you check the details, set how many
 
 ![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
 
-When you already have the filament, the form says so and offers **Buy it again instead**. After saving, a spool that matches another entry can be merged into it.
+When you already have the filament, the form says so and offers **Add spool(s) to it instead**. After saving, a spool that matches another entry can be merged into it.
 
 ![A spool's page listing another entry of the same filament, with Merge into this one](images/duplicates.png)
 

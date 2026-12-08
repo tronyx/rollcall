@@ -424,10 +424,10 @@
 		<button
 			type="button"
 			onclick={() => onBuyAgain(spool)}
-			aria-label="{spool.is_refill ? 'Refill' : 'Buy again'}: {spool.color_name}"
+			aria-label="{spool.is_refill ? 'Refill' : 'Add spool(s)'}: {spool.color_name}"
 			class="{btn} relative z-10 btn-strong"
 		>
-			{spool.is_refill ? 'Refill' : 'Buy again'}
+			{spool.is_refill ? 'Refill' : 'Add spool(s)'}
 		</button>
 	{:else}
 		<div class="flex gap-1.5">
