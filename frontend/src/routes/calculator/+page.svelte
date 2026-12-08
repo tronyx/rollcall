@@ -11,7 +11,9 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { money } from '#lib/util/format.ts';
-	import { checkStock, needsOf, needsSources, powerOf } from '#lib/util/modelNeeds.ts';
+	import { checkStock, needsOf, needsSources, perGram, powerOf } from '#lib/util/modelNeeds.ts';
+	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
+	import { spoolLabel } from '#lib/util/prints.ts';
 	import { isSliced } from '#lib/util/modelNeeds.ts';
 	import {
 		DEFAULT_RATES,
@@ -37,8 +39,9 @@
 	let loadingModel = $state(false);
 
 	// The form.
-	let filaments = $state<(FilamentLine & { color: string | null })[]>([
-		{ label: 'Filament', grams: 0, perKg: 20, color: null }
+	type Line = FilamentLine & { color: string | null; spoolId: string | null };
+	let filaments = $state<Line[]>([
+		{ label: 'Filament', grams: 0, perKg: 20, color: null, spoolId: null }
 	]);
 	let hours = $state(0);
 	let minutes = $state(0);
@@ -130,6 +133,26 @@
 		}
 	}
 
+	/** Spools to pick a filament from: the ones in stock, then used-up ones. */
+	const pickable = $derived(
+		[...spools].sort((a, b) => Number(a.status === 'empty') - Number(b.status === 'empty'))
+	);
+
+	/** A spool picked for a filament line: its name, color and price per kg. */
+	function pickSpool(f: Line, id: string | null) {
+		f.spoolId = id;
+		const s = id ? spools.find((x) => x.id === id) : null;
+		if (!s) {
+			f.label = 'Filament';
+			f.color = null;
+			return;
+		}
+		f.label = spoolLabel(s);
+		f.color = s.color_hex;
+		const g = perGram(s);
+		if (g != null) f.perKg = Math.round(g * 1000 * 100) / 100;
+	}
+
 	/** Fills the filament and time from a source: grams, and the price of a matching spool. */
 	function fillFrom(index: number) {
 		sourceIndex = index;
@@ -144,7 +167,8 @@
 					n.cost && n.grams
 						? Math.round((n.cost.amount / n.grams) * 1000 * 100) / 100
 						: (filaments[0]?.perKg ?? 20),
-				color: n.color_hex
+				color: n.color_hex,
+				spoolId: n.spools[0]?.id ?? null
 			}));
 		}
 		const power = powerOf(src, printers, ratePerKwh, printerId || null);
@@ -228,7 +252,14 @@
 					{#each filaments as f, i (i)}
 						<li class="flex flex-wrap items-center gap-2">
 							{#if f.color}<ColorSwatch hex={f.color} size="sm" />{/if}
-							<input class="field min-w-0 flex-1" aria-label="Filament" bind:value={f.label} />
+							<SpoolPicker
+								class="min-w-48 flex-1"
+								label="Filament"
+								spools={pickable}
+								value={f.spoolId}
+								none="Not from my spools"
+								onpick={(id) => pickSpool(f, id)}
+							/>
 							<label class="flex items-center gap-1 text-sm">
 								<input
 									class="field w-24 text-right"
@@ -265,7 +296,14 @@
 				<button
 					type="button"
 					class="mt-2 text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
-					onclick={() => filaments.push({ label: 'Filament', grams: 0, perKg: 20, color: null })}
+					onclick={() =>
+						filaments.push({
+							label: 'Filament',
+							grams: 0,
+							perKg: filaments[0]?.perKg ?? 20,
+							color: null,
+							spoolId: null
+						})}
 				>
 					+ Add filament
 				</button>
