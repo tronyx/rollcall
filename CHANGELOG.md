@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Price calculator** (Pricing in the menu, and **Price it** on a model's page): pick a model for its filament, grams and print time, then add electricity, printer wear, your time, failed prints, extras, marketplace fees, profit and tax for what to charge per order and per piece. Rates are kept in the browser.
 - **The shelf and the printers**: filament only comes off a spool that's in a printer slot; everything else is on the shelf. **Add spool** puts new spools on a **Shelf** location, made the first time (`POST /api/locations/shelf`). A spool's page has **Put in printer** (one spool of an entry goes in as its own entry) and **Back to shelf** (`POST /api/spools/{id}/shelf`), and spools show the printer slots they're in (`in_printers`).
 
 ### Changed

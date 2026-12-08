@@ -50,6 +50,13 @@
 			more: true
 		},
 		{
+			href: resolve('/calculator'),
+			icon: 'calculator',
+			label: 'Pricing',
+			match: (id: string) => id === '/calculator',
+			more: true
+		},
+		{
 			href: resolve('/activity'),
 			icon: 'clock',
 			label: 'Activity',
