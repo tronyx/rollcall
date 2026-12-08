@@ -34,7 +34,7 @@ Out of the box Ollama only answers programs on the same computer, and uses a sho
 
 1. Right-click the llama icon by the clock and pick **Quit Ollama**.
 2. Open **Start**, type `environment`, and pick **Edit environment variables for your account**.
-3. Under **User variables**, click **New…** and add each of these:
+3. Under **User variables** (or **System variables**, for every account on the PC, which needs admin rights), click **New…** and add each of these:
 
     | Variable name | Variable value | What it does |
     | --- | --- | --- |
@@ -43,6 +43,8 @@ Out of the box Ollama only answers programs on the same computer, and uses a sho
     | `OLLAMA_KEEP_ALIVE` | `24h` | Optional: keeps the model loaded, so a label doesn't wait for it to load. Use `-1` to keep it loaded until Ollama stops. |
 
 4. Click **OK**, then start **Ollama** again from the Start menu.
+
+    ![The three Ollama variables in Windows' Environment Variables window](images/ollama-windows-env.png)
 
 Recent versions of the Ollama app also have these in its own **Settings** window (**Expose Ollama to the network** and **Context length**); either way works.
 
@@ -147,11 +149,11 @@ Add the `ollama` service above to Rollcall's own `compose.yaml` (and `ollama:` u
 3. **Model**: the name you pulled, such as `gemma3:12b`.
 4. **Save**, then **Test**. It reads a short sample and says **It works** with what it read.
 
-![Settings › AI with A model on your own server picked, the address of the computer running Ollama and gemma3:12b](images/ai-local-model.png)
+![Settings › AI with A model on your own server picked, the address of the Windows PC running Ollama, gemma3:12b, and Test saying It works](images/ai-local-model.png)
 
 Now **Add spool** has **Read a label**: take a photo of the label or box (up to 3 photos), and Rollcall offers the matching catalog filaments, or fills in a new one from the label, for you to check before saving. See [reading a label](spools.md#-reading-a-label).
 
-![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
+![On a phone: Read a label found the filament in the Open Filament Database and filled in the form with the lot number from the label](images/read-a-label-result.png)
 
 The request goes from Rollcall's server to Ollama, not from your browser. So it works the same from your phone, or from outside your home through a [reverse proxy](reverse-proxy.md), and Ollama never needs to be reachable from the internet. Don't forward port 11434 on your router.
 
@@ -163,6 +165,7 @@ The request goes from Rollcall's server to Ollama, not from your browser. So it 
 | **calling the local model** (connection refused or timed out) | Rollcall's server can't reach Ollama. Check `OLLAMA_HOST` is `0.0.0.0:11434` on Windows, the firewall rule names the right server address, and the computer is on. From the Rollcall server, `curl http://192.168.1.50:11434/api/version` should answer. |
 | **the local model returned 404 … not found** | The model name doesn't match. `ollama list` shows the exact names; copy one, tag included. |
 | An error about images, or an answer with nothing from the label | The model can't take pictures. Use one from the table above. |
+| `ollama ps` shows a **CONTEXT** of 4096 although `OLLAMA_CONTEXT_LENGTH` is 16384 | Something else picked the context. The Ollama app's own **Settings › Context length** wins over the variable on recent versions: set it to 16k there too. A script or task that loads the model through the API with its own `num_ctx` sets it as well. Then quit Ollama from the tray, start it again, and check `ollama ps` once Rollcall has read a label. |
 | It works but takes minutes | The model runs (partly) on the processor. `ollama ps` shows how much is on the graphics card; pick a smaller model if it isn't 100% GPU. |
 | The first label after a while is slow | The model was unloaded. Set `OLLAMA_KEEP_ALIVE` (above). |
 
