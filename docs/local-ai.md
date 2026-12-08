@@ -69,9 +69,68 @@ ollama ps
 
 `ollama ps` should show the model with **100% GPU** and a **CONTEXT** of **16384**. If it says a mix such as `25%/75% CPU/GPU`, the model doesn't fit in the graphics card: pick a smaller one from the table, or close games and other programs that use the card.
 
+![PowerShell: ollama ps shows gemma3:12b loaded, 100% GPU, context 16384](images/ollama-ps.png)
+
 Your computer's address on the network is in `ipconfig` under **IPv4 Address**, such as `192.168.1.50`. Give it a fixed address (a DHCP reservation in your router), so Rollcall can always find it.
 
-Ollama starts when you sign in to Windows. The computer has to be on and signed in for **Read a label** to work.
+Out of the box, Ollama starts when you sign in to Windows, so the computer has to be on and signed in for **Read a label** to work. To have it ready as soon as the PC starts, signed in or not, run it from Task Scheduler instead (next).
+
+### Start it with Windows, without signing in
+
+Two scheduled tasks do it: **Ollama Server** runs Ollama when the PC starts, and **Ollama Preload Model** loads the model into the graphics card and keeps it there, so the first label doesn't wait for it. Both run as the SYSTEM account, whether anyone is signed in or not.
+
+Before you start:
+
+- **Use System variables.** The SYSTEM account doesn't see your own account's variables, so `OLLAMA_HOST`, `OLLAMA_CONTEXT_LENGTH` and `OLLAMA_KEEP_ALIVE` go under **System variables** in the Environment Variables window. Add `OLLAMA_MODELS` there too, set to the models folder you already downloaded into, such as `C:\Users\<you>\.ollama\models`. Otherwise SYSTEM looks in its own profile, finds no models, and the preload fails with "model not found".
+- **Stop the app from starting its own copy.** Quit Ollama from the tray, then turn **Ollama** off in **Settings › Apps › Startup**, so the tray app doesn't start a second server on the same port when you sign in.
+
+Save the preload script as `C:\ProgramData\Ollama\preload.ps1` (a folder every account can read), with your model's name in it:
+
+```powershell
+# Wait until the Ollama API is listening
+while (-not (Test-NetConnection -ComputerName 127.0.0.1 -Port 11434 -InformationLevel Quiet)) {
+    Start-Sleep -Seconds 2
+}
+
+# Preload gemma3:12b into GPU memory and keep it loaded indefinitely
+$body = '{"model": "gemma3:12b", "keep_alive": -1}'
+Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/generate" -Method Post -Body $body -ContentType "application/json"
+```
+
+Then make both tasks. In **PowerShell as administrator**, signed in as the account that installed Ollama (so the path to `ollama.exe` is right):
+
+```powershell
+$ollama    = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
+$startup   = New-ScheduledTaskTrigger -AtStartup
+$system    = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+# No time limit: Task Scheduler stops a task after 3 days by default.
+$settings  = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
+               -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+
+Register-ScheduledTask -TaskName "Ollama Server" -Trigger $startup -Principal $system -Settings $settings `
+  -Action (New-ScheduledTaskAction -Execute $ollama -Argument "serve")
+
+Register-ScheduledTask -TaskName "Ollama Preload Model" -Trigger $startup -Principal $system -Settings $settings `
+  -Action (New-ScheduledTaskAction -Execute "powershell.exe" `
+    -Argument '-NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\Ollama\preload.ps1"')
+```
+
+Or make them by hand in **Task Scheduler › Create Task…**, once for each:
+
+| Tab | Ollama Server | Ollama Preload Model |
+| --- | --- | --- |
+| **General** | **Change User or Group…** › `SYSTEM`; tick **Run with highest privileges** | The same |
+| **Triggers** | **New…** › **At startup** | The same |
+| **Actions** | **Start a program**: the `ollama.exe` path above, arguments `serve` | **Start a program**: `powershell.exe`, arguments `-NoProfile -ExecutionPolicy Bypass -File "C:\ProgramData\Ollama\preload.ps1"` |
+| **Settings** | Untick **Stop the task if it runs longer than** | The same |
+
+![Ollama Server's General tab: runs as SYSTEM, whether signed in or not, with highest privileges](images/ollama-task-general.png)
+
+![Ollama Server's action: start ollama.exe with the argument serve](images/ollama-task-actions.png)
+
+To start them now without restarting, right-click each task and pick **Run**, Ollama Server first. A minute later `ollama ps` shows the model with **Forever** under **UNTIL**.
+
+When you change a variable or the model later, right-click **Ollama Server** › **End**, then **Run** both tasks again. Update Ollama by running the new installer; it may put Ollama back in the Startup apps, so turn it off there again.
 
 ## 🐧 Linux with Docker
 
