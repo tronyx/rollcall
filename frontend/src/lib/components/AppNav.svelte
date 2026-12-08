@@ -137,7 +137,7 @@
 	}
 
 	const item =
-		'flex min-h-11 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 lg:flex-row lg:gap-1.5 lg:text-sm xl:px-3';
+		'flex min-h-11 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 lg:flex-row lg:gap-1.5 lg:text-sm';
 	const on =
 		'bg-orange-50 text-orange-800 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-800';
 	const off = 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800';
@@ -154,7 +154,7 @@
 		<span class="hidden md:inline lg:hidden xl:inline">Rollcall</span>
 	</a>
 	<nav aria-label="Pages" class="min-w-0 flex-1">
-		<ul class="flex items-stretch justify-end gap-0.5 sm:gap-1 xl:gap-2">
+		<ul class="flex items-stretch justify-end gap-0.5 sm:gap-1">
 			{#each links as l (l.href)}
 				{@const active = l.match(current)}
 				<li class={l.more ? 'hidden sm:block' : 'min-w-0 flex-1 sm:flex-none'}>

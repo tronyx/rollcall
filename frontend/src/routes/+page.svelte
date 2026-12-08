@@ -171,7 +171,7 @@
 		if (!picked.delete(id)) picked.add(id);
 	}
 
-	// "Buy again" for a used-up spool, from its card or the reorder list.
+	// "Add spool(s)" for a used-up spool, from its card or the reorder list.
 	let refillFor = $state<Spool | null>(null);
 	let refillOpen = $state(false);
 	let reorderBusy = $state<string | null>(null);

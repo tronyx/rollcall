@@ -58,7 +58,7 @@
 		onMerged: (s: Spool) => void;
 		/** Opens the order import instead. */
 		onImportOrder?: () => void;
-		/** Opens "Buy again" for a filament that's already here, instead of this form. */
+		/** Opens "Add spool(s)" for a filament that's already here, instead of this form. */
 		onBuyAgain?: (s: Spool) => void;
 	} = $props();
 

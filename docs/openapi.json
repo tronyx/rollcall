@@ -6352,7 +6352,7 @@
             ]
           },
           "restock_from": {
-            "description": "A spool of yours of that filament, used up ones included, that\n**Add another** (\"Buy again\") starts from: your newest one.",
+            "description": "A spool of yours of that filament, used up ones included, that\n**Add another** (\"Add spool(s)\") starts from: your newest one.",
             "format": "uuid",
             "type": [
               "string",

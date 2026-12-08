@@ -89,7 +89,7 @@
 		error = null;
 	}
 
-	// "Add another": Buy again, from your newest spool of the linked filament.
+	// "Add another": Add spool(s), from your newest spool of the linked filament.
 	let restock = $state<Spool | null>(null);
 	let restockOpen = $state(false);
 	async function addAnother() {
