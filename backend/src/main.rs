@@ -115,6 +115,14 @@ async fn run() -> anyhow::Result<()> {
     if let Err(e) = rollcall::repo::snapshots::backfill(&pool).await {
         tracing::warn!("could not record costs for older history: {e}");
     }
+    // An entry of several spools left in a printer from before a printer
+    // slot held one spool is split up, once: one spool per slot, the rest
+    // on the shelf.
+    match rollcall::repo::spools::tidy(&pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("took {n} spools out of their entries for the printers they're in"),
+        Err(e) => tracing::warn!("could not tidy spools in printers: {e}"),
+    }
 
     // Commands: `rollcall reset-password USERNAME` for a locked-out account,
     // `rollcall backup`, and `rollcall restore FILE`.

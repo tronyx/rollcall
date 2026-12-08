@@ -952,6 +952,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/locations/shelf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Your shelf location, made if you have none */
+        post: operations["locations_shelf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/locations/{id}": {
         parameters: {
             query?: never;
@@ -2292,6 +2309,23 @@ export interface paths {
         post?: never;
         /** Forget the printer RFID tag linked to a spool */
         delete: operations["spools_unlink_printer_tag"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/shelf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a spool out of its printer and put it on the shelf */
+        post: operations["spools_shelve"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4748,6 +4782,15 @@ export interface components {
              */
             locations: number;
         };
+        /** @description Where a spool taken out of a printer goes. */
+        Shelve: {
+            /**
+             * Format: uuid
+             * @description A location of the spool's owner, such as a dry box. The shelf when
+             *     left out.
+             */
+            location_id?: string | null;
+        };
         SlicedFilament: {
             color_hex: string | null;
             filament_type: string | null;
@@ -4798,6 +4841,14 @@ export interface components {
             /** @description Newest first; the first is the one running, if one is. */
             sessions: components["schemas"]["DryingSession"][];
             suggested: components["schemas"]["Suggested"];
+        };
+        /** @description A printer slot a spool is in. */
+        SpoolInPrinter: {
+            /** Format: uuid */
+            printer_id: string;
+            printer_name: string;
+            /** Format: int32 */
+            slot: number;
         };
         /** @enum {string} */
         SpoolStatus: "sealed" | "active" | "drying" | "empty" | "archived";
@@ -4867,6 +4918,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             image_url: string | null;
+            /**
+             * @description The printer slots it's in. Filament only comes off a spool that's
+             *     in one; one in none is on the shelf. Computed.
+             */
+            in_printers: components["schemas"]["SpoolInPrinter"][];
             /** Format: double */
             initial_weight_g: number;
             /** @description Abrasive filament: the filament's own flag, else its material's. */
@@ -7197,6 +7253,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_shelf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -10089,6 +10166,33 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_shelve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Shelve"];
+            };
+        };
         responses: {
             /** @description OK. */
             200: {

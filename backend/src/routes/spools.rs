@@ -43,6 +43,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(duplicates))
             .routes(routes!(merge))
             .routes(routes!(split))
+            .routes(routes!(shelve))
             .routes(routes!(unlink_printer_tag))
             .routes(routes!(export_csv))
             .routes(routes!(scale_reading))
@@ -451,6 +452,46 @@ async fn split(
     )
     .await;
     Ok((StatusCode::CREATED, Json(new)))
+}
+
+/// Where a spool taken out of a printer goes.
+#[derive(Debug, Default, serde::Deserialize, utoipa::ToSchema)]
+pub struct Shelve {
+    /// A location of the spool's owner, such as a dry box. The shelf when
+    /// left out.
+    pub location_id: Option<Uuid>,
+}
+
+/// Takes a spool out of every printer slot it's in and puts it back on the
+/// shelf (or in the location given). Filament only comes off a spool
+/// that's in a printer slot.
+#[utoipa::path(
+    post,
+    path = "/spools/{id}/shelf",
+    summary = "Take a spool out of its printer and put it on the shelf",
+    request_body = Shelve,
+    responses((status = 200, body = SpoolView)),
+)]
+async fn shelve(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    body: Option<Json<Shelve>>,
+) -> AppResult<Json<SpoolView>> {
+    let body = body.map(|b| b.0).unwrap_or_default();
+    let spool = spools::shelve(&s.pool, me.id, id, body.location_id).await?;
+    activity::spool(
+        &s.pool,
+        Some(me.id),
+        &spool,
+        Action::Moved,
+        Some(match &spool.location_name {
+            Some(n) => format!("took it out of its printer, to {n}"),
+            None => "took it out of its printer".into(),
+        }),
+    )
+    .await;
+    Ok(Json(spool))
 }
 
 #[utoipa::path(

@@ -152,6 +152,19 @@
 	let labelFound = $state<CatalogEntry[]>([]);
 	// Nothing in the catalog was this label's filament.
 	let labelNew = $state(false);
+	// New spools go on the shelf unless another location is picked. It's made
+	// the first time it's needed.
+	let shelf = $state<Location | null>(null);
+	$effect(() => {
+		if (!open) return;
+		api
+			.shelf()
+			.then((l) => {
+				shelf = l;
+				if (!form.location_id) form.location_id = l.id;
+			})
+			.catch(() => (shelf = null));
+	});
 	$effect(() => {
 		if (!open) return;
 		api
@@ -933,6 +946,9 @@
 					<span class="field-label">Location</span>
 					<select bind:value={form.location_id} class="field mt-1 w-full">
 						<option value="">None</option>
+						{#if shelf && !locations.some((l) => l.id === shelf?.id)}
+							<option value={shelf.id}>{shelf.name}</option>
+						{/if}
 						{#each inTreeOrder(placeable(locations)) as { location: l } (l.id)}<option value={l.id}>
 								{locationLabel(l, locations)}{roomNote(l)}
 							</option>{/each}

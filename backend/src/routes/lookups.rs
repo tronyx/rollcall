@@ -38,6 +38,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             OpenApiRouter::default()
                 .routes(routes!(locations, create_location))
                 .routes(routes!(create_locations))
+                .routes(routes!(shelf))
                 .routes(routes!(update_location, delete_location))
                 .routes(routes!(shares, share))
                 .routes(routes!(unshare))
@@ -240,6 +241,25 @@ async fn create_locations(
         StatusCode::CREATED,
         Json(lookups::create_locations(&s.pool, me.id, body).await?),
     ))
+}
+
+/// Your shelf: where the app puts a new spool, and where a spool taken
+/// out of a printer goes back to. Your oldest top-level location of the
+/// shelf kind, else the one named "Shelf"; made when you have neither.
+#[utoipa::path(
+    post,
+    path = "/locations/shelf",
+    summary = "Your shelf location, made if you have none",
+    responses((status = 200, body = Location)),
+)]
+async fn shelf(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Location>> {
+    let mut tx = s.pool.begin().await?;
+    let id = lookups::shelf_in(&mut tx, me.id).await?;
+    tx.commit().await?;
+    Ok(Json(lookups::get_location(&s.pool, me.id, id).await?))
 }
 
 #[utoipa::path(

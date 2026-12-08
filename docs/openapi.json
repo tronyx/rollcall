@@ -6494,6 +6494,20 @@
         ],
         "type": "object"
       },
+      "Shelve": {
+        "description": "Where a spool taken out of a printer goes.",
+        "properties": {
+          "location_id": {
+            "description": "A location of the spool's owner, such as a dry box. The shelf when\nleft out.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "SlicedFilament": {
         "properties": {
           "color_hex": {
@@ -6629,6 +6643,28 @@
         "required": [
           "sessions",
           "suggested"
+        ],
+        "type": "object"
+      },
+      "SpoolInPrinter": {
+        "description": "A printer slot a spool is in.",
+        "properties": {
+          "printer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "printer_name": {
+            "type": "string"
+          },
+          "slot": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "printer_id",
+          "printer_name",
+          "slot"
         ],
         "type": "object"
       },
@@ -6789,6 +6825,13 @@
               "string",
               "null"
             ]
+          },
+          "in_printers": {
+            "description": "The printer slots it's in. Filament only comes off a spool that's\nin one; one in none is on the shelf. Computed.",
+            "items": {
+              "$ref": "#/components/schemas/SpoolInPrinter"
+            },
+            "type": "array"
           },
           "initial_weight_g": {
             "format": "double",
@@ -7001,6 +7044,7 @@
           "finish",
           "id",
           "image_url",
+          "in_printers",
           "initial_weight_g",
           "is_abrasive",
           "is_low_stock",
@@ -11652,6 +11696,42 @@
           }
         ],
         "summary": "Stop sharing all your locations with an account",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
+    "/api/locations/shelf": {
+      "post": {
+        "operationId": "locations_shelf",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Location"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Your shelf location, made if you have none",
         "tags": [
           "Locations"
         ]
@@ -17680,6 +17760,63 @@
           }
         ],
         "summary": "Forget the printer RFID tag linked to a spool",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
+    "/api/spools/{id}/shelf": {
+      "post": {
+        "operationId": "spools_shelve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Shelve"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take a spool out of its printer and put it on the shelf",
         "tags": [
           "Spools"
         ]

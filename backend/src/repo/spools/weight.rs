@@ -44,6 +44,12 @@ pub async fn adjust_weight(
     input: WeightAdjustment,
 ) -> AppResult<WeightChange> {
     require_edit(pool, me, spool_id).await?;
+    if matches!(
+        input.kind,
+        WeightEventKind::QuickAdjust | WeightEventKind::Print
+    ) {
+        check_in_printer(pool, spool_id).await?;
+    }
     let mut tx = pool.begin().await?;
     let event = adjust_weight_in(&mut tx, spool_id, input).await?;
     // No print explains this change, so the usage stats count it as
@@ -55,6 +61,34 @@ pub async fn adjust_weight(
         spool: get_spool(pool, me, spool_id).await?,
         event,
     })
+}
+
+/// Filament comes off a spool only while it's in a printer: one on the
+/// shelf (in no printer slot) has to be put in one first, so a deduction
+/// can't come off a box of sealed spools or one in a dry box. Weighing it
+/// and setting what's left still work anywhere. Someone with no printers
+/// at all has no slots to put a spool in, so it doesn't apply to them.
+pub(crate) async fn check_in_printer(pool: &Db, spool_id: Uuid) -> AppResult<()> {
+    let has_printers: bool = pool
+        .scalar(
+            q(
+                "SELECT EXISTS (SELECT 1 FROM printers p JOIN spools s ON s.owner_id = p.owner_id \
+                              WHERE s.id = $1)",
+            )
+            .bind(spool_id),
+        )
+        .await?;
+    let in_slot: bool = pool
+        .scalar(q("SELECT EXISTS (SELECT 1 FROM printer_slots WHERE spool_id = $1)").bind(spool_id))
+        .await?;
+    if has_printers && !in_slot {
+        return Err(AppError::Conflict(
+            "This spool is on the shelf. Put it in a printer slot first: filament only comes \
+             off a spool that's in a printer. To correct its weight, weigh it or set what's left."
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Locks a spool's row until the transaction ends, by writing it. A

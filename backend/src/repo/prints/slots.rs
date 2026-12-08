@@ -22,29 +22,49 @@ use uuid::Uuid;
 /// color comes first. Failing that, a preset remembered for any color only
 /// picks a spool of that color, so one preset used for many colors never takes
 /// from the wrong one.
+///
+/// Filament only comes off a spool that's in a printer slot: the printer's
+/// own when `printer` is known, else any of yours. Spools on the shelf
+/// don't count, so a print waits for one to be put in the printer. Without
+/// any printers, every spool counts.
 pub async fn match_spool(
     pool: &Db,
     me: Uuid,
     profile: &str,
     color: Option<&str>,
+    printer: Option<Uuid>,
 ) -> AppResult<Option<Uuid>> {
-    let rows: Vec<(String, Option<String>, Uuid, SpoolStatus)> = pool
-        .all(
-            q(format!(
-                r#"
+    let has_printers: bool = pool
+        .scalar(q("SELECT EXISTS (SELECT 1 FROM printers WHERE owner_id = $1)").bind(me))
+        .await?;
+    let in_printer = match (has_printers, printer) {
+        (false, _) => "",
+        (true, Some(_)) => {
+            " AND EXISTS (SELECT 1 FROM printer_slots ps WHERE ps.spool_id = s.id \
+               AND ps.printer_id = $3)"
+        }
+        (true, None) => {
+            " AND EXISTS (SELECT 1 FROM printer_slots ps JOIN printers p ON p.id = ps.printer_id \
+               WHERE ps.spool_id = s.id AND p.owner_id = $2)"
+        }
+    };
+    let mut query = q(format!(
+        r#"
         SELECT sp.color_hex, f.color_hex, s.id, s.status
         FROM slicer_profiles sp
         JOIN spools s ON s.filament_id = sp.filament_id
         JOIN filaments f ON f.id = s.filament_id
         WHERE sp.owner_id = $2 AND sp.name = $1 AND s.status IN ('active', 'drying', 'sealed')
-          AND {} IN ('owner', 'edit')
+          AND {} IN ('owner', 'edit'){in_printer}
         "#,
-                crate::repo::spool_access("s.owner_id", "s.location_id", "$2")
-            ))
-            .bind(profile)
-            .bind(me),
-        )
-        .await?;
+        crate::repo::spool_access("s.owner_id", "s.location_id", "$2")
+    ))
+    .bind(profile)
+    .bind(me);
+    if has_printers && let Some(p) = printer {
+        query = query.bind(p);
+    }
+    let rows: Vec<(String, Option<String>, Uuid, SpoolStatus)> = pool.all(query).await?;
     let candidates: Vec<(Uuid, SpoolStatus)> = match color.and_then(crate::gcode::hex_color) {
         Some(color) => {
             // The preset remembered in this color wins; one remembered for

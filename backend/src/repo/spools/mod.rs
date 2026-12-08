@@ -1,6 +1,7 @@
 mod change;
 mod groups;
 mod listing;
+mod shelf;
 mod weight;
 
 pub use change::{
@@ -16,6 +17,7 @@ pub use groups::{
 };
 pub(super) use listing::{ListKey, SPOOL_FROM_ORDERED, dry_by, spool_where, yours_first};
 pub use listing::{get_spool, get_spools, list_spools};
+pub use shelf::{shelve, tidy};
 use weight::CurrentWeight;
 pub use weight::{WeightChange, adjust_weight, compute_new_weight, weight_history};
 pub(crate) use weight::{adjust_weight_in, lock, log_event, weight_event};
