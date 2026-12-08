@@ -966,3 +966,38 @@ async fn weigh_ins_and_deducts_count_as_other_use() {
     let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
     assert_eq!(theirs["totals"]["other_grams"], 0.0);
 }
+
+/// The value panel: price times the share left, per currency, own spools in
+/// stock only; spools without a price are counted apart.
+#[tokio::test]
+async fn value_left_is_the_price_times_the_share_left() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut half = new_spool("Black", "#000000", 500.0);
+    half["initial_weight_g"] = json!(1000);
+    half["purchase_price"] = json!(20);
+    half["currency"] = json!("USD");
+    let mut full = new_spool("White", "#ffffff", 1000.0);
+    full["initial_weight_g"] = json!(1000);
+    full["purchase_price"] = json!(15.5);
+    full["currency"] = json!("USD");
+    let mut euro = new_spool("Red", "#ff0000", 250.0);
+    euro["initial_weight_g"] = json!(1000);
+    euro["purchase_price"] = json!(30);
+    euro["currency"] = json!("EUR");
+    let mut unpriced = new_spool("Blue", "#0000ff", 800.0);
+    unpriced["purchase_price"] = Value::Null;
+    for body in [half, full, euro, unpriced] {
+        let (status, made) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    let (_, stats) = call(&app, Method::GET, "/stats", None).await;
+    assert_eq!(
+        stats["value_left"],
+        json!([
+            { "currency": "USD", "amount": 25.5 },
+            { "currency": "EUR", "amount": 7.5 }
+        ])
+    );
+    assert_eq!(stats["unpriced_spools"], 1);
+}

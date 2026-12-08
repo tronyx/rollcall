@@ -3410,6 +3410,17 @@ export interface components {
             spools_in_stock: number;
             /** Format: int64 */
             spools_sealed: number;
+            /**
+             * Format: int64
+             * @description Your spools in stock without a price, so not in `value_left`.
+             */
+            unpriced_spools: number;
+            /**
+             * @description What the filament left on your own spools in stock is worth, from
+             *     what you paid: one amount per currency, largest first. Spools
+             *     without a price aren't in it.
+             */
+            value_left: components["schemas"]["ValueLeft"][];
         };
         /** @description A background job, as the API gives it. */
         Job: {
@@ -5405,6 +5416,12 @@ export interface components {
             is_admin: boolean;
             role: components["schemas"]["Role"];
             username: string;
+        };
+        /** @description An amount of money in one currency. */
+        ValueLeft: {
+            /** Format: double */
+            amount: number;
+            currency: string;
         };
         /** @description What an item has been through, and whether it's due. */
         Wear: {

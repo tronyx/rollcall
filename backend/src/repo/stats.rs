@@ -2,7 +2,9 @@ use super::{prints::PRINTED_AT, spool_access, spools};
 use crate::{
     db::{Db, Dec, OptDec, q},
     error::{AppError, AppResult},
-    models::{InventoryStats, PrintOutcome, UsageGroup, UsageMonth, UsageStats, UsageTotals},
+    models::{
+        InventoryStats, PrintOutcome, UsageGroup, UsageMonth, UsageStats, UsageTotals, ValueLeft,
+    },
 };
 use chrono::{DateTime, Datelike, FixedOffset, TimeZone, Utc};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -70,11 +72,53 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
             stats.shared_spools_in_stock += extra;
         }
     }
+    // What your own filament is worth: the price times the share left.
+    let priced: Vec<Priced> = pool
+        .all(
+            q(
+                "SELECT s.purchase_price, s.initial_weight_g, s.remaining_weight_g, s.currency \
+               FROM spools s \
+               WHERE s.owner_id = $1 AND s.status NOT IN ('empty', 'archived')",
+            )
+            .bind(me),
+        )
+        .await?;
+    let mut worth: BTreeMap<String, Decimal> = BTreeMap::new();
+    for p in priced {
+        match p.purchase_price {
+            Some(price) if p.initial_weight_g > Decimal::ZERO => {
+                let left = p.remaining_weight_g.max(Decimal::ZERO);
+                *worth.entry(p.currency).or_default() += price * left / p.initial_weight_g;
+            }
+            _ => stats.unpriced_spools += 1,
+        }
+    }
+    let mut value_left: Vec<ValueLeft> = worth
+        .into_iter()
+        .map(|(currency, amount)| ValueLeft {
+            currency,
+            amount: amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero),
+        })
+        .collect();
+    value_left.sort_by_key(|v| std::cmp::Reverse(v.amount));
+    stats.value_left = value_left;
+
     stats.remaining_kg = (stats.remaining_kg / Decimal::ONE_THOUSAND)
         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
     stats.shared_remaining_kg = (stats.shared_remaining_kg / Decimal::ONE_THOUSAND)
         .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
     Ok(stats)
+}
+
+#[derive(sqlx::FromRow)]
+struct Priced {
+    #[sqlx(try_from = "OptDec")]
+    purchase_price: Option<Decimal>,
+    #[sqlx(try_from = "Dec")]
+    initial_weight_g: Decimal,
+    #[sqlx(try_from = "Dec")]
+    remaining_weight_g: Decimal,
+    currency: String,
 }
 
 #[derive(sqlx::FromRow)]
