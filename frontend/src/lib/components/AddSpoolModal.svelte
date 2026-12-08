@@ -934,6 +934,7 @@
 					bind:price={form.purchase_price}
 					bind:discounted={form.discounted}
 					bind:discountNote={form.discount_note}
+					count={Math.max(1, Math.floor(num(form.spool_count) ?? 1))}
 				/>
 				<label>
 					<span class="field-label">Status</span>

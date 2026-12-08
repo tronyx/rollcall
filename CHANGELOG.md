@@ -13,6 +13,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- With more than one spool, the price field says it's for all of them (**Price, all 3**) in Add spool and Edit, as Add spool(s) already did.
 - Spool cards show **spool** for filament that comes on its own spool, as they show **refill** for refills.
 - **Buy again** is now **Add spool(s)** (and **Buy it again instead** is **Add spool(s) to it instead**). It and **Refill** add the new spools to your sealed entry of that filament without asking whether to merge.
 - Quick deducts and **Log print** on a spool that isn't in a printer slot ask you to put it in one first, when you have printers. **Weigh** and **Set remaining** still work anywhere.
