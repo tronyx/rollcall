@@ -78,6 +78,13 @@ async fn power_costs_and_planned_filaments() {
     )
     .await;
     let red_filament = red["filament_id"].as_str().unwrap().to_string();
+    put_in_printer(
+        &app,
+        printer["id"].as_str().unwrap(),
+        0,
+        red["id"].as_str().unwrap(),
+    )
+    .await;
     call(
         &app,
         Method::PUT,
@@ -456,6 +463,22 @@ async fn priced_spool(app: &Router, color: &str, hex: &str, price: Value, preset
     body["purchase_price"] = price;
     let (status, spool) = call(app, Method::POST, "/spools", Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{spool}");
+    // In the printer, a slot of its own, so prints take from it.
+    let (_, printers) = call(app, Method::GET, "/printers", None).await;
+    if let Some(p) = printers.as_array().and_then(|a| a.first()) {
+        let (_, all) = call(app, Method::GET, "/spools", None).await;
+        let n = all["items"]
+            .as_array()
+            .or(all.as_array())
+            .map_or(1, |a| a.len()) as i64;
+        put_in_printer(
+            app,
+            p["id"].as_str().unwrap(),
+            n - 1,
+            spool["id"].as_str().unwrap(),
+        )
+        .await;
+    }
     call(
         app,
         Method::PUT,

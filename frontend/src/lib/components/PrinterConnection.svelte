@@ -385,7 +385,10 @@
 			{#each trays as t, i (t.slot)}
 				{@const current = connection.slots.find((s) => s.slot === t.slot)?.spool_id}
 				{@const unit = t.unit != null && trays[i - 1]?.unit !== t.unit ? unitOf(t.unit) : null}
-				{#if unit && (multiUnit || unit.air)}
+				<!-- A unit of one slot, like an AMS HT, is named by its slot: no
+				     heading above it, and its air goes in the slot's row. -->
+				{@const alone = t.unit != null && trays.filter((x) => x.unit === t.unit).length === 1}
+				{#if unit && !alone && (multiUnit || unit.air)}
 					<li class="flex flex-wrap items-baseline gap-x-2 pt-3 pb-1 text-xs">
 						<span class="font-semibold tracking-wide text-slate-700 uppercase dark:text-slate-200">
 							{unit.label}
@@ -405,6 +408,11 @@
 						{#if t.name}<span class="block text-xs text-slate-500 dark:text-slate-400">
 								{t.name}
 							</span>{/if}
+						{#if alone && t.unit != null && unitOf(t.unit).air}
+							<span class="block text-xs text-slate-500 dark:text-slate-400">
+								{unitOf(t.unit).air}
+							</span>
+						{/if}
 						{#if t.remain_pct != null}
 							<span
 								class="block text-xs text-slate-500 dark:text-slate-400"

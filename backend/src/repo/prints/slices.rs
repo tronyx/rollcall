@@ -362,10 +362,16 @@ async fn log_known_slots(
             .bind(id),
         )
         .await?;
+    let printer: Option<Uuid> = pool
+        .scalar_opt::<Option<Uuid>>(q("SELECT printer_id FROM prints WHERE id = $1").bind(id))
+        .await?
+        .flatten();
     for (slot, profile, color) in slots {
         let spool = match (spools.get(&slot), &profile) {
             (Some(id), _) => Some(*id),
-            (None, Some(profile)) => match_spool(pool, me, profile, color.as_deref()).await?,
+            (None, Some(profile)) => {
+                match_spool(pool, me, profile, color.as_deref(), printer).await?
+            }
             (None, None) => None,
         };
         if let Some(spool_id) = spool {

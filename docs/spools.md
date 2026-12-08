@@ -197,6 +197,18 @@ Near a holiday (two weeks before it, or all of Pride Month), a spool whose color
 
 **Share image** on a spool's page makes a picture of it, with its color, what's left and its tags; **Share your stock** on the Stats page makes one of everything you have in stock, with its colors, weight, worth and materials. A phone opens its share sheet; a computer saves the PNG.
 
+## 🗄️ The shelf and the printers
+
+A spool is either **in a printer** or **on the shelf**. On the shelf means in no printer slot, wherever it is: sealed boxes and opened spools in a dry box alike. Filament only comes off a spool that's in a printer, so a print or a quick deduct never takes from a box of sealed spools.
+
+- **Add spool** puts a new spool on your **Shelf**, a location of the shelf kind that Rollcall makes the first time you add one (`POST /api/locations/shelf`). Pick another location in the form if you like. Make your dry boxes locations inside the Shelf to keep them together.
+- **Put in printer**, under **This spool** on a spool's page, picks a printer and its slot. From an entry of several spools, one goes in as its own entry and the rest stay on the shelf. You can also pick spools for slots on the printer's connection, as before.
+- **Back to shelf** takes it out of its printer slot and puts it on the Shelf (`POST /api/spools/{id}/shelf`, with a `location_id` to put it somewhere else, such as a dry box).
+- **−10g**, **−50g**, a custom amount and **Log print** on a spool on the shelf say to put it in a printer first. **Weigh** and **Set remaining** work anywhere, for correcting a weight. Without any printers there are no slots, so this doesn't apply.
+- A print from the slicer script only comes off a spool in that printer's slots (any printer's, before a printer reports it). When the filament it needs is only on the shelf, the print waits under **Needs a spool**, and its notification says what to check out and which printer to put it in.
+
+Updating from an older Rollcall splits up an entry of several spools left in a printer slot, once: one spool per slot, as its own entry. An entry of several at a printer's location keeps one spool there and the rest go to the Shelf.
+
 ## 📍 Locations and status
 
 A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`.

@@ -38,6 +38,7 @@ mod printers_bambu;
 mod prints;
 mod security;
 mod sharing;
+mod shelf;
 mod spools;
 mod stats;
 
@@ -232,6 +233,29 @@ pub(crate) async fn upload(
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+/// Puts a spool in a printer's slot: filament only comes off a spool that's
+/// in one. Returns the spool that went in (one of an entry of several goes
+/// in as its own entry).
+pub(crate) async fn put_in_printer(app: &Router, printer: &str, slot: i64, spool: &str) -> String {
+    let (status, slots) = call(
+        app,
+        Method::PUT,
+        &format!("/printers/{printer}/slots/{slot}"),
+        Some(json!({ "spool_id": spool })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{slots}");
+    slots
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["slot"] == slot)
+        .unwrap()["spool_id"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
 pub(crate) async fn post_gcode(app: &Router, name: &str, gcode: &str) -> (StatusCode, Value) {
