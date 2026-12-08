@@ -211,7 +211,10 @@
 	}
 
 	function onCreated(created: Spool) {
-		list.add(created);
+		// With a search or filter on, the server decides whether the new
+		// spool belongs in the list; otherwise it goes straight to the top.
+		if (filtering(filter)) list.reload();
+		else list.add(created);
 		refreshStats();
 		loadReorders();
 		linkScanned(created);
