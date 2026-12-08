@@ -53,6 +53,7 @@ export function makeSpool(over: Partial<Spool> = {}): Spool {
 		material_code: 'PLA',
 		location_id: null,
 		location_name: null,
+		in_printers: [],
 		location_kind: null,
 		access: 'owner',
 		owner_username: null,
