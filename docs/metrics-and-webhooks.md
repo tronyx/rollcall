@@ -156,7 +156,7 @@ The token is only for this endpoint. It isn't an API token and opens nothing els
 | `rollcall_start_time_seconds` | gauge | When this process started (Unix time) |
 | `rollcall_spools{status,material}` | gauge | Spools, across all accounts |
 | `rollcall_filament_grams{status,material}` | gauge | Filament left on them, in grams |
-| `rollcall_low_stock_spools` | gauge | Spools under their owner's low-stock weight |
+| `rollcall_low_stock_spools` | gauge | Spools whose filament, all its owner's spools of it together, is under the owner's low-stock weight |
 | `rollcall_accounts` | gauge | Accounts |
 | `rollcall_prints{result}`, `rollcall_print_grams{result}` | gauge | Prints logged and the filament they used, by result (`success`, `failed`) |
 | `rollcall_prints_waiting` | gauge | Prints that wait for a spool or grams |

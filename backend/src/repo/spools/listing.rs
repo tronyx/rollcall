@@ -166,14 +166,14 @@ pub(in crate::repo) async fn spool_where(
           AND ($4 IS NULL OR f.brand_id = $4)
           AND ($5 IS NULL OR s.filament_id = $5)
           AND ($7 IS NULL OR {color_like})
-          AND (NOT $8 OR (s.status NOT IN ('empty', 'archived')
-                          AND s.remaining_weight_g < st.low_stock_threshold_g))
+          AND (NOT $8 OR {low})
           AND ($9 OR $1 IS NOT NULL OR $6
                OR s.status NOT IN ('empty', 'archived'))
           AND (NOT $11 OR s.favorite)
           AND ($12 IS NULL OR f.finish = $12)
         "#,
         color_like = ilike("f.color_name", "$7"),
+        low = crate::repo::LOW_STOCK,
     );
     for term in terms {
         args.push(term.into());
@@ -254,14 +254,14 @@ async fn query_spools_among(
 ) -> AppResult<Vec<SpoolView>> {
     let (conditions, args) = spool_where(pool, me, id, among, f).await?;
     let access = spool_access("s.owner_id", "s.location_id", "$10");
+    let low = crate::repo::LOW_STOCK;
     let sql = format!(
         r#"
         SELECT
             s.id, s.label_code, s.status,
             s.initial_weight_g, s.remaining_weight_g, s.tare_weight_g, s.is_refill, s.spool_count,
             s.favorite,
-            (s.status NOT IN ('empty', 'archived')
-                AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock,
+            {low} AS is_low_stock,
             s.purchase_price, s.currency, s.purchase_date, s.vendor,
             s.acquisition, s.discounted, s.discount_note,
             s.lot_number, s.printer_tag,

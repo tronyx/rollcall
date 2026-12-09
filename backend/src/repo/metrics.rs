@@ -20,19 +20,20 @@ pub struct SpoolGroup {
 
 pub async fn spools(pool: &Db) -> AppResult<Vec<SpoolGroup>> {
     Ok(pool
-        .all(q(r#"
+        .all(q(format!(
+            r#"
         SELECT s.status AS status, m.code AS material, count(*) AS spools,
                coalesce(sum(s.remaining_weight_g), 0) AS grams,
-               count(CASE WHEN s.status NOT IN ('empty', 'archived')
-                           AND s.remaining_weight_g < st.low_stock_threshold_g
-                          THEN 1 END) AS low
+               count(CASE WHEN {low} THEN 1 END) AS low
         FROM spools s
         JOIN filaments f ON f.id = s.filament_id
         JOIN materials m ON m.id = f.material_id
         LEFT JOIN user_settings st ON st.user_id = s.owner_id
         GROUP BY s.status, m.code
         ORDER BY s.status, m.code
-        "#))
+        "#,
+            low = super::LOW_STOCK
+        )))
         .await?)
 }
 
