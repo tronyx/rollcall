@@ -103,6 +103,15 @@ pub async fn find_or_create(tx: &mut Tx, owner: Uuid, mut input: NewFilament) ->
         )
         .await?;
     if let Some(existing) = existing {
+        // A product page given now is kept when the filament has none yet.
+        if let Some(url) = &input.source_url {
+            tx.run(
+                q("UPDATE filaments SET source_url = $1 WHERE id = $2 AND source_url IS NULL")
+                    .bind(url)
+                    .bind(existing),
+            )
+            .await?;
+        }
         return Ok(existing);
     }
 
