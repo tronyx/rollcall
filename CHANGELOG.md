@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Orders**, for selling what you print, off until you turn it on in Settings › General: customers, orders with items, prices, discount, shipping and tax, a status from quote to completed with its history, prints counted toward an order with their cost and what you made, and a quote or invoice page to print or save as a PDF. See [orders](docs/orders.md). API: `/api/orders`, `/api/customers`.
 - A **Status** filter on the Spools page (sealed, open, drying, empty, archived).
 - The Spools page's **Material**, **Brand**, **Location**, **Status** and **Finish** filters each pick several values, such as Bambu Lab and Elegoo spools that are open or drying. `GET /api/spools` takes comma-separated values for `material`, `material_family`, `brand_id`, `location_id`, `status` and `finish`.
 

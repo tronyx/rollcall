@@ -12,6 +12,7 @@ How to use Rollcall, one part at a time. The [tour of the app](tour.md) shows ea
 | [🧾 Prints and stats](prints.md) | Prints logged by your printers or slicer, how the spool is picked, costs, projects, and stats. |
 | [🧰 Printers](printers.md) | Printers, their equipment and wear, and the wall view. |
 | [🧊 Models](models.md) | Your model files, the 3D view, and what each model takes to print. |
+| [🛍️ Orders](orders.md) | Orders and customers if you sell what you print: status, prints counted toward an order, what you made, and quotes and invoices. |
 | [🔔 Notifications and Home Assistant](notifications.md) | Where Rollcall tells you things, Home Assistant sensors, and AI assistants. |
 | [🔐 Accounts and sharing](accounts.md) | Signing in, roles, API tokens, and sharing locations. |
 | [⚙️ Settings and more](settings.md) | The settings pages, themes and workshop mode, installing as an app, custom fields, spreadsheets and live updates. |

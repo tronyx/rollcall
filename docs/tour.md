@@ -105,6 +105,14 @@ A model's page shows its files in 3D. It also has **What it takes**: each filame
 
 More: [model library](models.md#-model-library).
 
+## 🛍️ Orders
+
+Off until you turn it on in Settings. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF.
+
+![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
+
+More: [orders](orders.md).
+
 ## 📊 Stats
 
 What you printed over the last 3, 6, 12 or 24 months: prints, filament used, filament and electricity cost, and failed prints. It also shows grams by month, and by material, brand, printer and project. **Share your stock** makes a picture of your collection.

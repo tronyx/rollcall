@@ -502,6 +502,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your customers */
+        get: operations["orders_customers"];
+        put?: never;
+        /** Add a customer */
+        post: operations["orders_create_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One customer */
+        get: operations["orders_customer"];
+        /** Change a customer */
+        put: operations["orders_update_customer"];
+        post?: never;
+        /** Delete a customer; their orders stay */
+        delete: operations["orders_remove_customer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/equipment": {
         parameters: {
             query?: never;
@@ -1478,6 +1515,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your orders, newest first */
+        get: operations["orders_list"];
+        put?: never;
+        /** Add an order */
+        post: operations["orders_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/parse": {
         parameters: {
             query?: never;
@@ -1489,6 +1544,94 @@ export interface paths {
         put?: never;
         /** Find the filament in a pasted order email */
         post: operations["filaments_parse_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether Orders is turned on for you */
+        get: operations["orders_get_settings"];
+        /** Turn Orders on or off for you */
+        put: operations["orders_put_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One order, with its history */
+        get: operations["orders_show"];
+        /** Change an order and its items */
+        put: operations["orders_update"];
+        post?: never;
+        /** Delete an order */
+        delete: operations["orders_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{item_id}/prints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count a print toward an order's item */
+        post: operations["orders_link_print"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{item_id}/prints/{print_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop counting a print toward an order's item */
+        delete: operations["orders_unlink_print"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move an order to another status, with a note */
+        post: operations["orders_set_status"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3136,6 +3279,31 @@ export interface components {
             name: string;
             value: string | null;
         };
+        /** @description Someone you sell to. */
+        Customer: {
+            /** @description Where to ship to, as you'd write it on a label. */
+            address: string | null;
+            /** Format: date-time */
+            created_at: string;
+            email: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            notes: string | null;
+            /**
+             * Format: int64
+             * @description Their orders, quotes and cancelled ones included.
+             */
+            order_count: number;
+            phone: string | null;
+            /**
+             * @description What their orders came to, by currency, leaving out quotes and
+             *     cancelled orders.
+             */
+            spent: {
+                [key: string]: number;
+            };
+        };
         /** @description One spool's stay in the dryer. */
         DryingSession: {
             /**
@@ -3576,6 +3744,16 @@ export interface components {
             /** Format: uuid */
             filament_id: string;
         };
+        /** @description `POST /api/orders/{id}/items/{item_id}/prints`. */
+        LinkOrderPrint: {
+            /**
+             * Format: int32
+             * @description How many of the item it made: 1 unless given.
+             */
+            pieces?: number;
+            /** Format: uuid */
+            print_id: string;
+        };
         /**
          * @description Whether Rollcall is connected to the printer right now.
          * @enum {string}
@@ -3839,6 +4017,14 @@ export interface components {
         NewApiToken: components["schemas"]["ApiToken"] & {
             secret: string;
         };
+        /** @description `POST /api/customers`, `PUT /api/customers/{id}`. */
+        NewCustomer: {
+            address?: string | null;
+            email?: string | null;
+            name: string;
+            notes?: string | null;
+            phone?: string | null;
+        };
         /**
          * @description Inline filament definition used when adding a spool of a product that is
          *     not in the catalog yet. Brand and material are matched case-insensitively
@@ -3934,6 +4120,51 @@ export interface components {
             dry_after_days?: number | null;
             family?: string | null;
             is_abrasive?: boolean | null;
+        };
+        /**
+         * @description `POST /api/orders`, `PUT /api/orders/{id}`. The items replace the
+         *     order's: ones left out are deleted.
+         */
+        NewOrder: {
+            carrier?: string | null;
+            /** @description Your default currency unless given. */
+            currency?: string | null;
+            /** Format: uuid */
+            customer_id?: string | null;
+            /** Format: double */
+            discount?: number;
+            /** Format: date */
+            due_date?: string | null;
+            external_ref?: string | null;
+            items?: components["schemas"]["NewOrderLine"][];
+            notes?: string | null;
+            /** @description Whether it's paid: it keeps the time it was first marked paid. */
+            paid?: boolean;
+            /** Format: double */
+            shipping?: number;
+            source?: string | null;
+            status?: components["schemas"]["OrderStatus"] | null;
+            /** Format: double */
+            tax?: number;
+            tracking?: string | null;
+        };
+        /**
+         * @description An order's line, as sent. With the `id` of one of the order's items it
+         *     changes that item; without one it's a new item.
+         */
+        NewOrderLine: {
+            description: string;
+            /** Format: uuid */
+            filament_id?: string | null;
+            /** Format: uuid */
+            id?: string | null;
+            /** Format: uuid */
+            model_id?: string | null;
+            notes?: string | null;
+            /** Format: int32 */
+            quantity?: number;
+            /** Format: double */
+            unit_price?: number;
         };
         /** @description `POST /api/printers` and `PUT /api/printers/{id}`. */
         NewPrinter: {
@@ -4034,6 +4265,93 @@ export interface components {
             /** @description `/api/open/{token}/{file name}`. */
             url: string;
         };
+        /** @description An order, with its items and what they came to. */
+        Order: {
+            carrier: string | null;
+            /**
+             * Format: double
+             * @description What the linked prints cost in filament and electricity, in the
+             *     order's currency; None until a print is linked.
+             */
+            cost: number | null;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            /** Format: uuid */
+            customer_id: string | null;
+            customer_name: string | null;
+            /** Format: double */
+            discount: number;
+            /** Format: date */
+            due_date: string | null;
+            /** @description Its status changes, oldest first. Only on `GET /api/orders/{id}`. */
+            events: components["schemas"]["OrderEvent"][];
+            external_ref: string | null;
+            /**
+             * Format: double
+             * @description The filament (in grams) the linked prints took.
+             */
+            grams: number;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["OrderLine"][];
+            notes: string | null;
+            /**
+             * Format: int32
+             * @description 1, 2, 3 for each account: what the order is called, as "#12".
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description When it was paid; None while unpaid.
+             */
+            paid_at: string | null;
+            /**
+             * Format: int32
+             * @description How many pieces the items ask for, and how many are printed.
+             */
+            pieces: number;
+            /** Format: int32 */
+            printed: number;
+            /**
+             * Format: double
+             * @description subtotal - discount - cost: what the order makes before shipping
+             *     and tax, which pass through. None without a cost.
+             */
+            profit: number | null;
+            /** Format: date-time */
+            shipped_at: string | null;
+            /**
+             * Format: double
+             * @description What the customer pays for shipping.
+             */
+            shipping: number;
+            /** @description Where it came from, such as Etsy, and its number there. */
+            source: string | null;
+            status: components["schemas"]["OrderStatus"];
+            /**
+             * Format: double
+             * @description The items' prices added up.
+             */
+            subtotal: number;
+            /** Format: double */
+            tax: number;
+            /**
+             * Format: double
+             * @description subtotal - discount + shipping + tax.
+             */
+            total: number;
+            tracking: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description One change of an order's status. */
+        OrderEvent: {
+            /** Format: date-time */
+            created_at: string;
+            note: string | null;
+            status: components["schemas"]["OrderStatus"];
+        };
         /** @description One filament in an order. */
         OrderItem: {
             brand_name: string | null;
@@ -4065,6 +4383,70 @@ export interface components {
         OrderItems: {
             items: components["schemas"]["OrderItem"][];
         };
+        /** @description One line of an order. */
+        OrderLine: {
+            color_hex: string | null;
+            description: string;
+            /**
+             * Format: uuid
+             * @description The filament to print it in, if chosen.
+             */
+            filament_id: string | null;
+            /** @description Brand, material and color, such as "Bambu Lab PLA Jade White". */
+            filament_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The model from the library it is, if any.
+             */
+            model_id: string | null;
+            model_name: string | null;
+            notes: string | null;
+            /**
+             * Format: int32
+             * @description Pieces the linked prints made, leaving out failed ones and ones
+             *     still waiting to be printed.
+             */
+            printed: number;
+            prints: components["schemas"]["OrderPrint"][];
+            /** Format: int32 */
+            quantity: number;
+            /** Format: double */
+            unit_price: number;
+        };
+        /** @description A print made for an order's item. */
+        OrderPrint: {
+            failed: boolean;
+            /**
+             * Format: date-time
+             * @description When it finished; None while it waits to be printed.
+             */
+            finished_at: string | null;
+            /**
+             * Format: double
+             * @description The filament it took, in grams.
+             */
+            grams: number;
+            name: string;
+            /**
+             * Format: int32
+             * @description How many of the item it made.
+             */
+            pieces: number;
+            /** Format: uuid */
+            print_id: string;
+        };
+        /** @description `GET`, `PUT /api/orders/settings`. */
+        OrderSettings: {
+            /** @description Whether Orders shows in the menu for this account. */
+            enabled: boolean;
+        };
+        /**
+         * @description Where an order is up to.
+         * @enum {string}
+         */
+        OrderStatus: "quote" | "confirmed" | "printing" | "ready" | "shipped" | "completed" | "cancelled";
         OrderText: {
             text: string;
         };
@@ -4794,6 +5176,12 @@ export interface components {
             spool_id: string | null;
             /** @description Your spools of that filament that aren't used up, fullest first. */
             spools: components["schemas"]["SpoolView"][];
+        };
+        /** @description `POST /api/orders/{id}/status`. */
+        SetOrderStatus: {
+            /** @description Kept with the change in the order's history. */
+            note?: string | null;
+            status: components["schemas"]["OrderStatus"];
         };
         SetPassword: {
             password: string;
@@ -6486,6 +6874,123 @@ export interface operations {
         };
     };
     custom_fields_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_create_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCustomer"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCustomer"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_customer: {
         parameters: {
             query?: never;
             header?: never;
@@ -8403,6 +8908,58 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_list: {
+        parameters: {
+            query?: {
+                /** @description Statuses, comma-separated, such as `confirmed,printing`. */
+                status?: string;
+                customer_id?: string;
+                /** @description Words in the number, customer, items, source or its number there. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOrder"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     filaments_parse_order: {
         parameters: {
             query?: never;
@@ -8423,6 +8980,203 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrderItems"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_link_print: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkOrderPrint"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_unlink_print: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+                print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_set_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetOrderStatus"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
                 };
             };
             default: components["responses"]["Error"];

@@ -1,0 +1,147 @@
+import type { NewOrder, Order, OrderStatus } from '#lib/api/types.ts';
+
+/** The statuses in the order an order goes through them. */
+export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = [
+	{
+		value: 'quote',
+		label: 'Quote',
+		badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+	},
+	{
+		value: 'confirmed',
+		label: 'Confirmed',
+		badge: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200'
+	},
+	{
+		value: 'printing',
+		label: 'Printing',
+		badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+	},
+	{
+		value: 'ready',
+		label: 'Ready',
+		badge: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200'
+	},
+	{
+		value: 'shipped',
+		label: 'Shipped',
+		badge: 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200'
+	},
+	{
+		value: 'completed',
+		label: 'Completed',
+		badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+	},
+	{
+		value: 'cancelled',
+		label: 'Cancelled',
+		badge: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200'
+	}
+];
+
+export function statusOf(s: OrderStatus) {
+	return STATUSES.find((x) => x.value === s) ?? STATUSES[0];
+}
+
+/** The tabs of the Orders page, each a set of statuses. */
+export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
+	{ id: 'open', label: 'Open', statuses: ['confirmed', 'printing', 'ready'] },
+	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
+	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
+	{ id: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
+	{ id: 'all', label: 'All', statuses: [] }
+];
+
+/**
+ * The next step for an order, as a button: confirm a quote, start
+ * printing, and so on. None once it's done or cancelled.
+ */
+export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label: string } | null {
+	switch (o.status) {
+		case 'quote':
+			return { status: 'confirmed', label: 'Confirm order' };
+		case 'confirmed':
+			return { status: 'printing', label: 'Start printing' };
+		case 'printing':
+			return { status: 'ready', label: 'Mark ready' };
+		case 'ready':
+			return { status: 'shipped', label: 'Mark shipped' };
+		case 'shipped':
+			return { status: 'completed', label: 'Mark completed' };
+		default:
+			return null;
+	}
+}
+
+/** "#12". */
+export function orderName(o: Pick<Order, 'number'>): string {
+	return `#${o.number}`;
+}
+
+/** Whether it's due before today and still to be sent. */
+export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date()): boolean {
+	if (!o.due_date || !['confirmed', 'printing', 'ready'].includes(o.status)) return false;
+	const t = today.toISOString().slice(0, 10);
+	return o.due_date < t;
+}
+
+/** An empty order to fill in. */
+export function blankOrder(currency: string): NewOrder {
+	return {
+		customer_id: null,
+		status: 'quote',
+		source: '',
+		external_ref: '',
+		currency,
+		discount: 0,
+		shipping: 0,
+		tax: 0,
+		due_date: null,
+		paid: false,
+		carrier: '',
+		tracking: '',
+		notes: '',
+		items: [{ id: null, description: '', quantity: 1, unit_price: 0 }]
+	};
+}
+
+/** What the order form starts from for an order that exists. */
+export function toDraft(o: Order): NewOrder {
+	return {
+		customer_id: o.customer_id,
+		status: o.status,
+		source: o.source ?? '',
+		external_ref: o.external_ref ?? '',
+		currency: o.currency,
+		discount: o.discount,
+		shipping: o.shipping,
+		tax: o.tax,
+		due_date: o.due_date,
+		paid: !!o.paid_at,
+		carrier: o.carrier ?? '',
+		tracking: o.tracking ?? '',
+		notes: o.notes ?? '',
+		items: o.items.map((i) => ({
+			id: i.id,
+			description: i.description,
+			model_id: i.model_id,
+			filament_id: i.filament_id,
+			quantity: i.quantity,
+			unit_price: i.unit_price,
+			notes: i.notes ?? ''
+		}))
+	};
+}
+
+/** The items' prices added up, then the discount, shipping and tax: as the server works it out. */
+export function totals(d: NewOrder): { subtotal: number; total: number } {
+	const cents = (n: number) => Math.round((Number(n) || 0) * 100);
+	const subtotal =
+		(d.items ?? []).reduce(
+			(sum, i) => sum + cents(i.unit_price ?? 0) * (Number(i.quantity) || 0),
+			0
+		) / 100;
+	const total =
+		(cents(subtotal) - cents(d.discount ?? 0) + cents(d.shipping ?? 0) + cents(d.tax ?? 0)) / 100;
+	return { subtotal, total };
+}

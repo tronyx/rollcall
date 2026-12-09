@@ -7,6 +7,7 @@
 	import ViewOnlyChip from '#lib/components/ViewOnlyChip.svelte';
 	import { roleLabel } from '#lib/util/auth.ts';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
 
 	// The same bar on every page, so each page is one tap from the others.
 	// `more`: on a phone there is room for four pages, so these sit one more
@@ -17,6 +18,8 @@
 		label: string;
 		match: (id: string) => boolean;
 		more?: boolean;
+		/** Only for an account that turned Orders on. */
+		orders?: boolean;
 	}[] = [
 		{
 			href: resolve('/'),
@@ -41,6 +44,14 @@
 			icon: 'cube',
 			label: 'Models',
 			match: (id: string) => id.startsWith('/models')
+		},
+		{
+			href: resolve('/orders'),
+			icon: 'bag',
+			label: 'Orders',
+			match: (id: string) => id.startsWith('/orders') || id === '/customers',
+			more: true,
+			orders: true
 		},
 		{
 			href: resolve('/stats'),
@@ -79,7 +90,8 @@
 		}
 	];
 	const current = $derived(page.route.id ?? '');
-	const extras = links.filter((l) => l.more);
+	const shown = $derived(links.filter((l) => !l.orders || prefs.orders));
+	const extras = $derived(shown.filter((l) => l.more));
 	// The page you're on, when it's one of those under More.
 	const inMore = $derived(extras.find((l) => l.match(current)));
 
@@ -155,7 +167,7 @@
 	</a>
 	<nav aria-label="Pages" class="min-w-0 flex-1">
 		<ul class="flex items-stretch justify-end gap-0.5 sm:gap-1">
-			{#each links as l (l.href)}
+			{#each shown as l (l.href)}
 				{@const active = l.match(current)}
 				<li class={l.more ? 'hidden sm:block' : 'min-w-0 flex-1 sm:flex-none'}>
 					<a

@@ -31,6 +31,7 @@ mod locations;
 mod misc;
 mod notifications;
 mod openapi;
+mod orders;
 mod paging;
 mod photos;
 mod printers;
