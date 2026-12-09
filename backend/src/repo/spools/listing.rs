@@ -143,17 +143,19 @@ pub(in crate::repo) async fn spool_where(
     // ids and the locations follow, numbered as they are added.
     let mut args: Vec<Arg> = vec![
         id.into(),
-        f.material.as_deref().into(),
-        f.material_family.as_deref().into(),
-        f.brand_id.into(),
+        // $2, $3, $4 and $12 are kept as empty slots: the lists of
+        // materials, brands and finishes follow the fixed values.
+        Option::<&str>::None.into(),
+        Option::<&str>::None.into(),
+        Option::<Uuid>::None.into(),
         f.filament_id.into(),
-        f.status.into(),
+        (!f.status.is_empty()).into(),
         color.into(),
         f.low_stock.into(),
         f.include_empty.into(),
         me.into(),
         f.favorite.into(),
-        f.finish.into(),
+        Option::<&str>::None.into(),
     ];
     let mut sql = format!(
         r#"
@@ -163,11 +165,10 @@ pub(in crate::repo) async fn spool_where(
           AND ($3 IS NULL OR m.family = upper($3) OR m.code = upper($3))
           AND ($4 IS NULL OR f.brand_id = $4)
           AND ($5 IS NULL OR s.filament_id = $5)
-          AND ($6 IS NULL OR s.status = $6)
           AND ($7 IS NULL OR {color_like})
           AND (NOT $8 OR (s.status NOT IN ('empty', 'archived')
                           AND s.remaining_weight_g < st.low_stock_threshold_g))
-          AND ($9 OR $1 IS NOT NULL OR $6 IS NOT NULL
+          AND ($9 OR $1 IS NOT NULL OR $6
                OR s.status NOT IN ('empty', 'archived'))
           AND (NOT $11 OR s.favorite)
           AND ($12 IS NULL OR f.finish = $12)
@@ -202,9 +203,44 @@ pub(in crate::repo) async fn spool_where(
     if let Some(ids) = among {
         any_of("s.id", ids);
     }
-    if let Some(location) = f.location_id {
-        any_of("s.location_id", &locations_inside(pool, location).await?);
+    if !f.location_id.is_empty() {
+        let mut inside = Vec::new();
+        for location in &f.location_id {
+            inside.extend(locations_inside(pool, *location).await?);
+        }
+        inside.sort_unstable();
+        inside.dedup();
+        any_of("s.location_id", &inside);
     }
+    // Each list keeps the spools that match any one of its values.
+    let mut one_of = |values: Vec<Arg>, test: &dyn Fn(&str) -> String| {
+        if values.is_empty() {
+            return;
+        }
+        let tests: Vec<String> = values
+            .into_iter()
+            .map(|v| {
+                args.push(v);
+                test(&format!("${}", args.len()))
+            })
+            .collect();
+        sql.push_str(&format!(" AND ({})", tests.join(" OR ")));
+    };
+    one_of(f.material.iter().map(Arg::from).collect(), &|p| {
+        format!("m.code = upper({p})")
+    });
+    one_of(f.material_family.iter().map(Arg::from).collect(), &|p| {
+        format!("m.family = upper({p}) OR m.code = upper({p})")
+    });
+    one_of(f.brand_id.iter().map(|&b| b.into()).collect(), &|p| {
+        format!("f.brand_id = {p}")
+    });
+    one_of(f.status.iter().map(|&v| v.into()).collect(), &|p| {
+        format!("s.status = {p}")
+    });
+    one_of(f.finish.iter().map(|&v| v.into()).collect(), &|p| {
+        format!("f.finish = {p}")
+    });
     Ok((sql, args))
 }
 

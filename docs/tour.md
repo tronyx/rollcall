@@ -18,7 +18,7 @@ More: [accounts and signing in](accounts.md#-accounts-and-signing-in), [your inv
 
 The home page is your filament. Each card shows a spool's color, brand, material and product line, its status and tags (such as **abrasive** or **needs drying**), where it is, its label code, and what the filament left on it is worth. A bar shows how much is left, in grams, metres and percent. The tiles at the top count your spools, the filament left, what that filament is worth (from what you paid, for the share left on each spool; spools without a price aren't in it), and the spools under your low-stock weight. A notice says when prints need a spool picked, and **Time to reorder** is your shopping list.
 
-Search finds spools by any word. The color chips and filters narrow the list by material, brand, location, color and finish. Switch between cards and a list, star the spools you reach for, and **Select** several to move, dry or change them at once. On each card, `−10g`, `−50g`, the menu for weighing or setting what's left, and **Log print** update the weight in a tap. **Scan** reads a QR label or a barcode, and **Add spool** adds one.
+Search finds spools by any word. The color chips and filters narrow the list by material, brand, location, status, color and finish, and each drop-down can pick several at once. Switch between cards and a list, star the spools you reach for, and **Select** several to move, dry or change them at once. On each card, `−10g`, `−50g`, the menu for weighing or setting what's left, and **Log print** update the weight in a tap. **Scan** reads a QR label or a barcode, and **Add spool** adds one.
 
 ![The dashboard](images/dashboard.png)
 
