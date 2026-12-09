@@ -1001,3 +1001,31 @@ async fn value_left_is_the_price_times_the_share_left() {
     );
     assert_eq!(stats["unpriced_spools"], 1);
 }
+
+/// Where you've got things from is suggested back, once each, most used first.
+#[tokio::test]
+async fn stores_you_have_used_are_suggested_once_each() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    for (color, vendor) in [
+        ("Black", Some("Micro Center")),
+        ("White", Some(" micro center ")),
+        ("Red", Some("Amazon")),
+        ("Blue", None),
+    ] {
+        let mut body = new_spool(color, "#000000", 1000.0);
+        body["vendor"] = json!(vendor);
+        let (status, made) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    let (status, made) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({ "category": "equipment", "kind": "Nozzle", "name": "0.4 hardened", "acquired_from": "Bambu Lab" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (_, stores) = call(&app, Method::GET, "/stats/stores", None).await;
+    assert_eq!(stores, json!(["Micro Center", "Amazon", "Bambu Lab"]));
+}

@@ -547,6 +547,7 @@ export const api = {
 	/** Where the browser downloads a backup from. */
 	backupUrl: (name: string) => serverUrl(`/api/admin/backups/${encodeURIComponent(name)}`),
 	stats: () => request<InventoryStats>('GET', '/stats'),
+	stores: () => request<string[]>('GET', '/stats/stores'),
 	spools: (filter: SpoolFilter = {}, opts?: RequestOptions) =>
 		request<Spool[]>('GET', `/spools${toQuery(filter)}`, undefined, opts),
 	/** One page of spools, filtered and sorted by the server. */

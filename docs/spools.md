@@ -159,7 +159,7 @@ Every spool records how you got it. You fill this in when you add the spool, or 
 
 - **Acquired**: **Bought** (the default), **Gift**, or **Other**.
 - **On**: the date you got it.
-- **From**: the store, website, or person. When you add a spool from a link, this starts out as the link's site, such as `amazon.com`.
+- **From**: the store, website, or person. Typing in it suggests the stores you've used before, then popular places to buy filament (Amazon, Bambu Lab, Micro Center, eSun, Hatchbox, MatterHackers and many more); any other name can be typed in, and is suggested from then on. When you add a spool from a link, this starts out as the link's site, such as `amazon.com`.
 - **Price, if known**: leave it empty for gifts or when you don't remember.
 - **Bought at a discount**: tick it and describe the deal, such as "Black Friday, 30% off". The spool page shows it next to the price.
 

@@ -18052,6 +18052,46 @@
         ]
       }
     },
+    "/api/stats/stores": {
+      "get": {
+        "description": "Each name you've typed in a spool's or an equipment item's From, once, most used first. Forms suggest these beside a built-in list of stores.",
+        "operationId": "statistics_stores",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The stores and people you've got filament or equipment from",
+        "tags": [
+          "Statistics"
+        ]
+      }
+    },
     "/api/stats/usage": {
       "get": {
         "operationId": "statistics_usage",
