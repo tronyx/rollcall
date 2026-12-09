@@ -665,6 +665,7 @@ export const api = {
 	},
 	createLocation: (body: NewLocation) => request<Location>('POST', '/locations', body),
 	createLocations: (body: NewLocations) => request<Location[]>('POST', '/locations/batch', body),
+	orderLocations: (ids: string[]) => request<Location[]>('PUT', '/locations/order', { ids }),
 	updateLocation: (id: string, body: NewLocation) =>
 		request<Location>('PUT', `/locations/${id}`, body),
 	deleteLocation: (id: string) => request<void>('DELETE', `/locations/${id}`),

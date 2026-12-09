@@ -136,6 +136,7 @@ The main endpoints are:
 | `GET`, `POST /api/reusable-spools`; `PUT`, `DELETE /api/reusable-spools/{id}` | The reusable spools refills go on, with their empty weight (admins change them) |
 | `GET /api/spool-weights` | The empty weights of regular spools by brand, which new spools start with |
 | `GET`, `POST /api/locations`; `PUT`, `DELETE /api/locations/{id}` | Storage locations, with `parent_id` (the one it sits in), `capacity` (spools it holds) and `spools_here` |
+| `PUT /api/locations/order` | Put your locations in order: `{ "ids": [...] }` lists your own locations, first to last, and gives each its place (`sort_order` 1, 2, 3 and so on). Send the ones that share a parent; returns every location |
 | `POST /api/locations/batch` | Add `count` locations (at most 100) named "`name` 1", "`name` 2" and so on, from `start` (1 by default), otherwise like `POST /api/locations`; names you have are skipped |
 | `GET /api/activity?before=&spool_id=&limit=50` | Who changed what, newest first; `before` takes the last entry's id to page back |
 | `GET`, `POST /api/printers`; `PUT`, `DELETE /api/printers/{id}` | Printers, with `power_w` (watts while printing) and `extra_nozzles`: `[{ "tool", "diameter_mm" }]` for tools 1 to 15 (`nozzle_diameter_mm` is tool 0's; left out of a `PUT`, they stay) |

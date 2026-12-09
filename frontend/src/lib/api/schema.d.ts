@@ -918,6 +918,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/locations/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put your locations in order
+         * @description Each location in `ids` gets its place in the list as its sort order, such as the ones inside one place after one was dragged. Answers the locations you can see, in their new order.
+         */
+        put: operations["locations_order_locations"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/locations/shares": {
         parameters: {
             query?: never;
@@ -3623,6 +3643,13 @@ export interface components {
         };
         /** @enum {string} */
         LocationKind: "dry_box" | "ams_slot" | "printer" | "dryer" | "shelf" | "other";
+        /**
+         * @description `PUT /api/locations/order`: your locations in the order to show them.
+         *     Usually the ones that share a parent, after one was dragged.
+         */
+        LocationOrder: {
+            ids: string[];
+        };
         /** @description An account a location is shared with. */
         LocationShare: {
             access: components["schemas"]["ShareAccess"];
@@ -7243,6 +7270,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LocationHumidity"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_order_locations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"][];
                 };
             };
             default: components["responses"]["Error"];

@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Changed
+
+- **Locations** are put in order by dragging them by their handle in Settings › Locations (or with the arrow keys on the handle), instead of typing an order number. The Order box is gone, and a new location goes at the end of the ones beside it (`PUT /api/locations/order`).
+
 ## 0.3.0 (beta), 2026-12-09
 
 ### Added

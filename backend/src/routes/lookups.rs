@@ -4,8 +4,8 @@ use crate::{
     auth::{Admin, CurrentUser},
     error::AppResult,
     models::{
-        Brand, KnownSpool, Location, LocationShare, Material, MaterialDefaults, NewLocation,
-        NewLocations, NewMaterial, NewReusableSpool, ReusableSpool, ShareLocation,
+        Brand, KnownSpool, Location, LocationOrder, LocationShare, Material, MaterialDefaults,
+        NewLocation, NewLocations, NewMaterial, NewReusableSpool, ReusableSpool, ShareLocation,
     },
     repo::lookups,
 };
@@ -39,6 +39,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(locations, create_location))
                 .routes(routes!(create_locations))
                 .routes(routes!(shelf))
+                .routes(routes!(order_locations))
                 .routes(routes!(update_location, delete_location))
                 .routes(routes!(shares, share))
                 .routes(routes!(unshare))
@@ -260,6 +261,25 @@ async fn shelf(
     let id = lookups::shelf_in(&mut tx, me.id).await?;
     tx.commit().await?;
     Ok(Json(lookups::get_location(&s.pool, me.id, id).await?))
+}
+
+#[utoipa::path(
+    put,
+    path = "/locations/order",
+    summary = "Put your locations in order",
+    description = "Each location in `ids` gets its place in the list as its sort order, \
+                   such as the ones inside one place after one was dragged. Answers the \
+                   locations you can see, in their new order.",
+    responses((status = 200, body = [Location])),
+)]
+async fn order_locations(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<LocationOrder>,
+) -> AppResult<Json<Vec<Location>>> {
+    Ok(Json(
+        lookups::order_locations(&s.pool, me.id, &body.ids).await?,
+    ))
 }
 
 #[utoipa::path(
