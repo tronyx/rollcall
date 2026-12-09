@@ -509,6 +509,41 @@ fn insert_location(id: Uuid, me: Uuid, name: &str, kind: LocationKind) -> crate:
     .bind(now())
 }
 
+/// The shelf: where a new spool goes when it's given no location, and where
+/// one taken out of a printer goes back to. It's your oldest top-level
+/// location of the shelf kind, else the one named "Shelf", else a new
+/// "Shelf". Everything that isn't in a printer slot is "on the shelf",
+/// dry boxes included, wherever it is.
+pub(crate) async fn shelf_in(tx: &mut Tx, me: Uuid) -> AppResult<Uuid> {
+    let found: Option<Uuid> = tx
+        .scalar_opt(
+            q("SELECT id FROM locations WHERE owner_id = $1 \
+               AND ((kind = 'shelf' AND parent_id IS NULL) OR lower(name) = 'shelf') \
+               ORDER BY CASE WHEN kind = 'shelf' AND parent_id IS NULL THEN 0 ELSE 1 END, \
+                        created_at, id LIMIT 1")
+            .bind(me),
+        )
+        .await?;
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    let id = new_id();
+    tx.run(
+        insert_location(id, me, SHELF, LocationKind::Shelf)
+            .bind(Some(
+                "Where new spools go, and spools out of a printer go back to.",
+            ))
+            .bind(0i32)
+            .bind(None::<Uuid>)
+            .bind(None::<i32>),
+    )
+    .await?;
+    Ok(id)
+}
+
+/// The name of the shelf Rollcall makes when you have none.
+pub const SHELF: &str = "Shelf";
+
 /// Adds a plain location of yours by name inside the caller's transaction
 /// (an import names ones you don't have yet), and returns its id.
 pub(crate) async fn create_location_in(tx: &mut Tx, me: Uuid, name: &str) -> AppResult<Uuid> {

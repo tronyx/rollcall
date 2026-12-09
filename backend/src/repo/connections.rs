@@ -448,10 +448,12 @@ async fn place(
         let mut count: i32 = tx
             .scalar(q("SELECT spool_count FROM spools WHERE id = $1").bind(spool_id))
             .await?;
-        // Picking an entry of several spools for a slot takes one of them
+        // Putting an entry of several spools in a slot takes one of them
         // out into its own entry, in use: the one in use when it isn't in a
-        // printer yet, else a sealed one.
-        if !moved && count > 1 && was != Some(spool_id) {
+        // printer yet, else a sealed one. A slot holds one spool, and the
+        // rest stay on the shelf. One placed by its RFID tag takes the tag
+        // along, since the tag is on the spool in the slot.
+        if count > 1 && was != Some(spool_id) {
             let in_a_slot: bool = tx
                 .scalar(
                     q("SELECT EXISTS (SELECT 1 FROM printer_slots WHERE spool_id = $1)")
@@ -466,6 +468,9 @@ async fn place(
             if let Some(new) =
                 spools::split_off(&mut tx, spool_id, take, Some(SpoolStatus::Active)).await?
             {
+                if moved {
+                    move_tag(&mut tx, spool_id, new).await?;
+                }
                 spool_id = new;
                 count = 1;
             }
@@ -511,6 +516,25 @@ async fn place(
     }
     tx.commit().await?;
     slots(pool, printer_id).await
+}
+
+/// Moves a spool's RFID tag to the spool just taken out of its entry.
+async fn move_tag(tx: &mut crate::db::Tx, from: Uuid, to: Uuid) -> AppResult<()> {
+    let tag: Option<String> = tx
+        .scalar_opt::<Option<String>>(q("SELECT printer_tag FROM spools WHERE id = $1").bind(from))
+        .await?
+        .flatten();
+    if let Some(tag) = tag {
+        tx.run(q("UPDATE spools SET printer_tag = NULL WHERE id = $1").bind(from))
+            .await?;
+        tx.run(
+            q("UPDATE spools SET printer_tag = $2 WHERE id = $1")
+                .bind(to)
+                .bind(tag),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// What a slot held, as last matched: the tag the printer read and the

@@ -26,6 +26,54 @@ fn grams(g: rust_decimal::Decimal) -> String {
 }
 
 impl Notifier {
+    /// For a print waiting for a spool: what to take off the shelf and
+    /// which printer to put it in, since filament only comes off a spool
+    /// that's in a printer slot. "Check out Bambu PLA Basic · Ivory White
+    /// from the shelf into P3C".
+    async fn check_out_hint(&self, p: &crate::models::Print) -> AppResult<Option<String>> {
+        let mut wanted: Vec<String> = Vec::new();
+        for s in p
+            .slots
+            .iter()
+            .filter(|s| s.status == crate::models::PrintSlotStatus::Pending && s.spool_id.is_none())
+        {
+            let name = match s.profile_filament_id {
+                Some(id) => self
+                    .pool
+                    .opt::<(String, String, String)>(
+                        crate::db::q(
+                            "SELECT b.name, coalesce(f.product_name, m.code), f.color_name \
+                             FROM filaments f JOIN brands b ON b.id = f.brand_id \
+                             JOIN materials m ON m.id = f.material_id WHERE f.id = $1",
+                        )
+                        .bind(id),
+                    )
+                    .await?
+                    .map(|(b, product, color)| format!("{b} {product} · {color}")),
+                None => None,
+            };
+            let name = name
+                .or_else(|| s.profile_name.clone())
+                .or_else(|| s.filament_type.clone());
+            if let Some(n) = name
+                && !wanted.contains(&n)
+            {
+                wanted.push(n);
+            }
+        }
+        if wanted.is_empty() {
+            return Ok(None);
+        }
+        let into = match &p.printer_name {
+            Some(n) => format!("into {n}"),
+            None => "into the printer".to_string(),
+        };
+        Ok(Some(format!(
+            "Check out {} from the shelf {into}",
+            wanted.join(" and ")
+        )))
+    }
+
     /// What's true now for an account. `since` is how far back things that
     /// happened at a moment still count; `told` is what was told already.
     pub(super) async fn current(
@@ -132,10 +180,15 @@ impl Notifier {
             } else {
                 Event::PrintPending
             };
+            let detail = if grams {
+                None
+            } else {
+                self.check_out_hint(&p).await?
+            };
             now.put(
                 format!("print:{}", p.id),
                 event,
-                item("print", p.id, p.name, None),
+                item("print", p.id, p.name, detail),
             );
         }
         for p in notifications::recent_prints(&self.pool, owner, since).await? {

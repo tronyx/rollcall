@@ -6,6 +6,38 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+## 0.3.0 (beta), 2026-12-09
+
+### Added
+
+- **Product page** in Add spool's review step, so a spool picked from the catalog or read from a label can get its store link before saving. A link given for a filament you already have is kept when it had none.
+- **Find it** on a spool's page and under **Time to reorder**: shop for more of a filament on its product page, Amazon (pick your country's in Settings › General), the maker's own store, the store you bought it from, or Google Shopping. Plain search links, no affiliate tags.
+- **From** (where a spool or an equipment item came from) suggests the stores you've used before, then a list of popular places to buy filament, from Amazon, Micro Center and Costco to Bambu Lab, eSun, Hatchbox and MatterHackers. Any other name can still be typed, and is suggested from then on (`GET /api/stats/stores`).
+- A **Value** tile on the Spools page: what the filament left on your spools in stock is worth, from what you paid for the share left on each. Other currencies show under it, and spools without a price are counted. `GET /api/stats` adds `value_left` (per currency) and `unpriced_spools`.
+- **Price calculator** (Pricing in the menu, and **Price it** on a model's page): pick a model for its filament, grams and print time, then add electricity, printer wear, your time, failed prints, extras, marketplace fees, profit and tax for what to charge per order and per piece. Rates are kept in the browser.
+- **The shelf and the printers**: filament only comes off a spool that's in a printer slot; everything else is on the shelf. **Add spool** puts new spools on a **Shelf** location, made the first time (`POST /api/locations/shelf`). A spool's page has **Put in printer** (one spool of an entry goes in as its own entry) and **Back to shelf** (`POST /api/spools/{id}/shelf`), and spools show the printer slots they're in (`in_printers`).
+
+### Changed
+
+- The account is a profile icon at the far right of the bar, set apart from the pages; your name is in its menu and tooltip, so a long one no longer gets cut off. Between 1024 and 1280 pixels wide the bar shows the logo without the word Rollcall, so it doesn't run into Spools.
+- With more than one spool, the price field says it's for all of them (**Price, all 3**) in Add spool and Edit, as Add spool(s) already did.
+- **Buy again** is now **Add spool(s)** (and **Buy it again instead** is **Add spool(s) to it instead**). It and **Refill** add the new spools to your sealed entry of that filament without asking whether to merge.
+- Quick deducts and **Log print** on a spool that isn't in a printer slot ask you to put it in one first, when you have printers. **Weigh** and **Set remaining** still work anywhere.
+- A print from the slicer script takes only from spools in a printer slot, that printer's when it's known. When the filament is only on the shelf, the print waits for a spool, and its notification says which filament to check out and which printer to put it in.
+- Starting Rollcall splits up an entry of several spools left in a printer slot, once, so each slot holds one spool, and moves the rest of an entry at a printer's location to the Shelf.
+
+### Fixed
+
+- A spool added while the list was searched or filtered showed up in it even when it didn't match. The list now asks again, so it only shows what matches.
+- Clicking the empty space beside a checkbox's words (such as **Bought at a discount**) ticked it. A checkbox's label now ends where its words do.
+- The barcode **Scan** button's icon sat off-center on phones; its bars are evenly spaced now too.
+- **Add spool** put new spools on the Shelf only when you typed everything in: filling the form from a link, the catalog or a label left the location empty.
+- The filament fields in the price calculator were plain text boxes. They're spool pickers you can search now, and picking a spool fills in its price per kg.
+- A spool in a printer slot showed its location (such as Shelf) on its card and in the list. It shows the printer now, with the slot in its tooltip.
+- From 1280 pixels wide, the word Rollcall in the bar ran into Spools. The bar's items no longer widen there.
+- The README and documentation screenshots show the current app: the Pricing page, the profile icon, the Shelf, and the Page width setting.
+- A printer's slots showed an empty heading above each AMS HT, which holds one spool. Its slot is named once now, with the unit's humidity in its row.
+
 ## 0.2.2 (beta), 2026-12-07
 
 Reading a spool's label with AI, a page width setting, the documentation as its own site, and fixes for Bambu Lab prints that follow one another or are printed again. There are no database changes, so upgrading is a pull and a restart, and going back to 0.2.1 works too.

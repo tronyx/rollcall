@@ -74,6 +74,7 @@ nav:
       - docker.md
       - configuration.md
       - reverse-proxy.md
+      - local-ai.md
   - Using Rollcall:
       - usage.md
       - spools.md

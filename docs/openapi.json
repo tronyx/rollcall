@@ -2541,6 +2541,18 @@
           "spools_sealed": {
             "format": "int64",
             "type": "integer"
+          },
+          "unpriced_spools": {
+            "description": "Your spools in stock without a price, so not in `value_left`.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "value_left": {
+            "description": "What the filament left on your own spools in stock is worth, from\nwhat you paid: one amount per currency, largest first. Spools\nwithout a price aren't in it.",
+            "items": {
+              "$ref": "#/components/schemas/ValueLeft"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -2553,7 +2565,9 @@
           "spools_drying",
           "spools_empty",
           "spools_in_stock",
-          "spools_sealed"
+          "spools_sealed",
+          "unpriced_spools",
+          "value_left"
         ],
         "type": "object"
       },
@@ -6352,7 +6366,7 @@
             ]
           },
           "restock_from": {
-            "description": "A spool of yours of that filament, used up ones included, that\n**Add another** (\"Buy again\") starts from: your newest one.",
+            "description": "A spool of yours of that filament, used up ones included, that\n**Add another** (\"Add spool(s)\") starts from: your newest one.",
             "format": "uuid",
             "type": [
               "string",
@@ -6494,6 +6508,20 @@
         ],
         "type": "object"
       },
+      "Shelve": {
+        "description": "Where a spool taken out of a printer goes.",
+        "properties": {
+          "location_id": {
+            "description": "A location of the spool's owner, such as a dry box. The shelf when\nleft out.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "SlicedFilament": {
         "properties": {
           "color_hex": {
@@ -6629,6 +6657,28 @@
         "required": [
           "sessions",
           "suggested"
+        ],
+        "type": "object"
+      },
+      "SpoolInPrinter": {
+        "description": "A printer slot a spool is in.",
+        "properties": {
+          "printer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "printer_name": {
+            "type": "string"
+          },
+          "slot": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "printer_id",
+          "printer_name",
+          "slot"
         ],
         "type": "object"
       },
@@ -6789,6 +6839,13 @@
               "string",
               "null"
             ]
+          },
+          "in_printers": {
+            "description": "The printer slots it's in. Filament only comes off a spool that's\nin one; one in none is on the shelf. Computed.",
+            "items": {
+              "$ref": "#/components/schemas/SpoolInPrinter"
+            },
+            "type": "array"
           },
           "initial_weight_g": {
             "format": "double",
@@ -7001,6 +7058,7 @@
           "finish",
           "id",
           "image_url",
+          "in_printers",
           "initial_weight_g",
           "is_abrasive",
           "is_low_stock",
@@ -8115,6 +8173,23 @@
         ],
         "type": "object"
       },
+      "ValueLeft": {
+        "description": "An amount of money in one currency.",
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "type": "object"
+      },
       "Wear": {
         "description": "What an item has been through, and whether it's due.",
         "properties": {
@@ -8402,7 +8477,7 @@
       "name": "MIT"
     },
     "title": "Rollcall API",
-    "version": "0.2.2"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -11652,6 +11727,42 @@
           }
         ],
         "summary": "Stop sharing all your locations with an account",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
+    "/api/locations/shelf": {
+      "post": {
+        "operationId": "locations_shelf",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Location"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Your shelf location, made if you have none",
         "tags": [
           "Locations"
         ]
@@ -17685,6 +17796,63 @@
         ]
       }
     },
+    "/api/spools/{id}/shelf": {
+      "post": {
+        "operationId": "spools_shelve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Shelve"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take a spool out of its printer and put it on the shelf",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
     "/api/spools/{id}/split": {
       "post": {
         "operationId": "spools_split",
@@ -17879,6 +18047,46 @@
           }
         ],
         "summary": "What you have: totals by material, brand and location",
+        "tags": [
+          "Statistics"
+        ]
+      }
+    },
+    "/api/stats/stores": {
+      "get": {
+        "description": "Each name you've typed in a spool's or an equipment item's From, once, most used first. Forms suggest these beside a built-in list of stores.",
+        "operationId": "statistics_stores",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The stores and people you've got filament or equipment from",
         "tags": [
           "Statistics"
         ]

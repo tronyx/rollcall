@@ -58,7 +58,7 @@
 		onMerged: (s: Spool) => void;
 		/** Opens the order import instead. */
 		onImportOrder?: () => void;
-		/** Opens "Buy again" for a filament that's already here, instead of this form. */
+		/** Opens "Add spool(s)" for a filament that's already here, instead of this form. */
 		onBuyAgain?: (s: Spool) => void;
 	} = $props();
 
@@ -80,6 +80,7 @@
 		drying_temp_c: number | null;
 		drying_time_h: number | null;
 		image_url: string;
+		source_url: string;
 		spool_count: number | null;
 		initial_weight_g: number | null;
 		remaining_weight_g: number | null;
@@ -117,6 +118,7 @@
 		drying_temp_c: null,
 		drying_time_h: null,
 		image_url: '',
+		source_url: '',
 		spool_count: 1,
 		initial_weight_g: 1000,
 		remaining_weight_g: null,
@@ -128,7 +130,8 @@
 		acquisition: 'bought',
 		discounted: false,
 		discount_note: '',
-		location_id: '',
+		// The Shelf, once it's known; a link, catalog pick or label keeps it.
+		location_id: shelf?.id ?? '',
 		status: 'sealed',
 		label_code: '',
 		lot_number: '',
@@ -152,6 +155,19 @@
 	let labelFound = $state<CatalogEntry[]>([]);
 	// Nothing in the catalog was this label's filament.
 	let labelNew = $state(false);
+	// New spools go on the shelf unless another location is picked. It's made
+	// the first time it's needed.
+	let shelf = $state<Location | null>(null);
+	$effect(() => {
+		if (!open) return;
+		api
+			.shelf()
+			.then((l) => {
+				shelf = l;
+				if (!form.location_id) form.location_id = l.id;
+			})
+			.catch(() => (shelf = null));
+	});
 	$effect(() => {
 		if (!open) return;
 		api
@@ -331,6 +347,8 @@
 			drying_time_h:
 				d.drying_time_min != null ? Math.round((d.drying_time_min / 60) * 10) / 10 : null,
 			image_url: d.image_url ?? '',
+			// The page it was read from; a catalog match has none, so you can paste one.
+			source_url: finalUrl ?? f.source_url,
 			initial_weight_g: d.nominal_weight_g ?? 1000,
 			purchase_price: d.price,
 			// Where the link came from, such as "amazon.com".
@@ -405,7 +423,7 @@
 					print_speed_max_mm_s: num(form.print_speed_max_mm_s),
 					drying_temp_c: num(form.drying_temp_c),
 					drying_time_min: form.drying_time_h ? Math.round(form.drying_time_h * 60) : null,
-					source_url: parsed?.final_url ?? (text(url) || null),
+					source_url: text(form.source_url) ?? parsed?.final_url ?? (text(url) || null),
 					image_url: text(form.image_url),
 					density_g_cm3: fromCatalog?.density_g_cm3 ?? null,
 					td_value: fromCatalog?.td_value ?? null,
@@ -765,6 +783,19 @@
 						class="field mt-1 w-full {ringFor(hint('product_name'))}"
 					/>
 				</label>
+				<label class="col-span-2">
+					<span class="field-label">Product page</span>
+					<input
+						type="url"
+						inputmode="url"
+						bind:value={form.source_url}
+						onchange={() => {
+							if (!form.vendor.trim()) form.vendor = storeName(form.source_url.trim());
+						}}
+						placeholder="https://… (where you'd buy it again)"
+						class="field mt-1 w-full"
+					/>
+				</label>
 				<label class="col-span-2 sm:col-span-1">
 					<span class="field-label">Color name * {@render hintBadge(hint('color_name'))}</span>
 					<input
@@ -920,6 +951,7 @@
 					bind:price={form.purchase_price}
 					bind:discounted={form.discounted}
 					bind:discountNote={form.discount_note}
+					count={Math.max(1, Math.floor(num(form.spool_count) ?? 1))}
 				/>
 				<label>
 					<span class="field-label">Status</span>
@@ -933,6 +965,9 @@
 					<span class="field-label">Location</span>
 					<select bind:value={form.location_id} class="field mt-1 w-full">
 						<option value="">None</option>
+						{#if shelf && !locations.some((l) => l.id === shelf?.id)}
+							<option value={shelf.id}>{shelf.name}</option>
+						{/if}
 						{#each inTreeOrder(placeable(locations)) as { location: l } (l.id)}<option value={l.id}>
 								{locationLabel(l, locations)}{roomNote(l)}
 							</option>{/each}

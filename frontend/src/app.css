@@ -21,6 +21,15 @@
 	--color-line-strong: var(--line-strong);
 }
 
+/* A checkbox's label is only as wide as the box and its words, so the empty
+   space beside it on a row doesn't tick it (a utility such as w-full still
+   wins where a label should fill its row). */
+@layer base {
+	label:has(> input[type='checkbox']) {
+		width: fit-content;
+	}
+}
+
 /* A hand over everything you can click (Tailwind 4 leaves buttons with the
    arrow), and the arrow back when it's turned off. */
 @layer base {

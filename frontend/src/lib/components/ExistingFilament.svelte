@@ -57,7 +57,7 @@
 			class="tap-pad mt-1 block text-left text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
 			onclick={() => onBuyAgain(found[0])}
 		>
-			Buy it again instead
+			Add spool(s) to it instead
 		</button>
 		<p class="text-xs">That only asks how many, the price, the date and the weight.</p>
 	</Notice>

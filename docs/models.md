@@ -42,6 +42,21 @@ A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what ea
 
 ![A model's page: its file in 3D, What it takes with the spool for each color, and what its last print cost in filament and electricity](images/model-page.png)
 
+**Price it** next to What it takes opens the price calculator with that model.
+
+## 🧾 Pricing a print
+
+**Pricing** (in the menu) works out what a print costs to make and what to charge for it. Pick a model and it fills in each filament's grams and its price per kg (from a matching spool in stock) and the print time, the same way What it takes does; pick a plate or the last print when there's more than one. Or leave the model empty and pick each filament yourself: the filament fields are spool pickers you can type in to search, by brand, material, color or label, and picking a spool fills in its price per kg from what you paid. Pick **Not from my spools** to type a price instead.
+
+- **The print**: the filaments for one plate, the time, how many pieces a plate holds and how many plates the order takes.
+- **Printer and electricity**: the printer's watts and your rate per kWh come from the printer and Settings. Its wear is the printer's price over the hours it lasts, plus upkeep per hour for nozzles, plates and repairs.
+- **Your time and failed prints**: minutes of preparing and finishing per plate at your hourly rate, and the share of prints that fail. A failed print's filament, power and wear are paid for by the ones that work.
+- **Extras, fees and profit**: packaging, postage and the like for the whole order; marketplace fees and profit as shares of the price; then sales tax or VAT on top.
+
+The price is the cost to make divided by what's left after fees and profit (30% profit on a $10 cost is $14.29, so profit really is 30% of the price). The result shows the price for the order and for each piece, with every part of it. Your rates (everything except the print itself) are kept in this browser; **Reset rates** puts back the defaults.
+
+![The price calculator with two filaments picked from stock: filament, electricity, printer wear, time, failed prints, cost to make, profit and the price](images/price-calculator.png)
+
 Prints are linked to a model by name: a print called `Benchy_plate_1` from the slicer or a printer goes with the model, or the model file, called Benchy, when only one matches. Pick a model for any print on the Prints page. The model's page then says how many times it was printed and lists its prints, and **Surprise me** on the Models page opens a random model from the list when you can't decide what to print.
 
 **Edit** sets the name, designer, where it's from, license, tags, notes, and **Part of**, for a part or remix of another model, which then lists it. **Download all** gets every file in one ZIP.

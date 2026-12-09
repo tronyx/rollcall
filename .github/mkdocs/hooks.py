@@ -77,7 +77,18 @@ def home_page(docs_index):
     """The site's home: the README, with the documentation section swapped
     for docs/README.md's full list of pages."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    readme = readme.replace("](frontend/static/logo.svg)", "](docs/images/logo.svg){ width=\"160\" }")
+    # A small logo in the title in place of the README's emoji, and not the
+    # large one under it.
+    readme = re.sub(r"^!\[Rollcall logo\]\(frontend/static/logo\.svg\)\n\n?", "", readme, count=1, flags=re.MULTILINE)
+    # The site's footer already says it's MIT licensed.
+    readme = re.sub(r"^\[!\[License[^\n]*\n", "", readme, count=1, flags=re.MULTILINE)
+    readme = re.sub(
+        r"^# \S+ Rollcall$",
+        '# ![](docs/images/logo.svg){ width="48" style="vertical-align: middle; margin-right: 0.25em" } Rollcall',
+        readme,
+        count=1,
+        flags=re.MULTILINE,
+    )
     # Material shows #only-light and #only-dark pictures in that mode.
     readme = PICTURE.sub(
         "![The Rollcall dashboard](docs/images/dashboard.png#only-light)\n"

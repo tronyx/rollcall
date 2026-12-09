@@ -171,7 +171,7 @@
 		if (!picked.delete(id)) picked.add(id);
 	}
 
-	// "Buy again" for a used-up spool, from its card or the reorder list.
+	// "Add spool(s)" for a used-up spool, from its card or the reorder list.
 	let refillFor = $state<Spool | null>(null);
 	let refillOpen = $state(false);
 	let reorderBusy = $state<string | null>(null);
@@ -211,7 +211,10 @@
 	}
 
 	function onCreated(created: Spool) {
-		list.add(created);
+		// With a search or filter on, the server decides whether the new
+		// spool belongs in the list; otherwise it goes straight to the top.
+		if (filtering(filter)) list.reload();
+		else list.add(created);
 		refreshStats();
 		loadReorders();
 		linkScanned(created);
@@ -278,11 +281,11 @@
 	<div class="flex items-center gap-2">
 		<CameraScanButton
 			autostart={scanAtOnce}
-			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		/>
 		<NfcScanButton
 			onLocation={(id) => (filter = { ...filter, location_id: id })}
-			class="flex items-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+			class="flex items-center justify-center rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
 		/>
 		<button
 			type="button"

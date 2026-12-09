@@ -4,6 +4,8 @@
 	import type { Filament, Spool } from '#lib/api/types.ts';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import NfcWriteButton from '#lib/components/NfcWriteButton.svelte';
+	import FindItMenu from '#lib/components/FindItMenu.svelte';
+	import { spoolTerms } from '#lib/util/findIt.ts';
 	import { openSpoolTag } from '#lib/util/openspool.ts';
 	import { shareImage, spoolCard } from '#lib/util/shareCard.ts';
 
@@ -35,6 +37,14 @@
 		</span>{/if}
 	{#if spool}
 		<span class="flex flex-wrap justify-end gap-2">
+			<FindItMenu
+				what={{
+					terms: spoolTerms(spool),
+					brand: spool.brand_name,
+					vendor: spool.vendor,
+					sourceUrl: filament?.source_url
+				}}
+			/>
 			<NfcWriteButton
 				url={window.location.origin + resolve('/spools/[id]', { id: spool.id })}
 				tag={openSpoolTag({

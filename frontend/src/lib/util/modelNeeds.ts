@@ -94,7 +94,7 @@ function sameMaterial(type: string | null, s: Spool): boolean {
 	return m === t || m.startsWith(t + '+') || m.startsWith(t + '-') || m.startsWith(t + ' ');
 }
 
-function perGram(s: Spool): number | null {
+export function perGram(s: Spool): number | null {
 	return s.purchase_price != null && s.initial_weight_g > 0
 		? s.purchase_price / s.initial_weight_g
 		: null;

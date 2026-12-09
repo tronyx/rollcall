@@ -6,6 +6,7 @@
 	import type { MaterialForecast, Reorder } from '#lib/api/types.ts';
 	import { daysWords, onlyByPace } from '#lib/util/care.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
+	import FindItMenu from './FindItMenu.svelte';
 	import NoticeIcon, { NOTICE_TINT } from './NoticeIcon.svelte';
 
 	let {
@@ -15,7 +16,7 @@
 		onchanged
 	}: {
 		reorders: Reorder[];
-		/** The filament whose "Buy again" is opening. */
+		/** The filament whose "Add spool(s)" is opening. */
 		busy?: string | null;
 		onbuy: (r: Reorder) => void;
 		/** After a filament was taken off the list. */
@@ -77,6 +78,7 @@
 						<span>{r.name}</span>
 					{/if}
 					<span class="ml-auto flex shrink-0 items-center gap-3">
+						<FindItMenu what={{ terms: r.name }} class={action} />
 						{#if onlyByPace(r)}
 							<button
 								type="button"
@@ -96,7 +98,7 @@
 							disabled={busy !== null}
 							onclick={() => onbuy(r)}
 						>
-							{busy === r.filament_id ? 'Opening…' : 'Buy again'}
+							{busy === r.filament_id ? 'Opening…' : 'Add spool(s)'}
 						</button>
 					</span>
 					<span class="w-full pl-6 {quiet}">{r.reason}</span>

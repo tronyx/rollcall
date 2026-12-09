@@ -175,6 +175,7 @@
 		bind:price={form.purchase_price}
 		bind:discounted={form.discounted}
 		bind:discountNote={form.discount_note}
+		count={countNow}
 	/>
 	<label>
 		<span class="field-label">Currency</span>

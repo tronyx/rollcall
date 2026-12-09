@@ -78,6 +78,13 @@ async fn power_costs_and_planned_filaments() {
     )
     .await;
     let red_filament = red["filament_id"].as_str().unwrap().to_string();
+    put_in_printer(
+        &app,
+        printer["id"].as_str().unwrap(),
+        0,
+        red["id"].as_str().unwrap(),
+    )
+    .await;
     call(
         &app,
         Method::PUT,
@@ -456,6 +463,22 @@ async fn priced_spool(app: &Router, color: &str, hex: &str, price: Value, preset
     body["purchase_price"] = price;
     let (status, spool) = call(app, Method::POST, "/spools", Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{spool}");
+    // In the printer, a slot of its own, so prints take from it.
+    let (_, printers) = call(app, Method::GET, "/printers", None).await;
+    if let Some(p) = printers.as_array().and_then(|a| a.first()) {
+        let (_, all) = call(app, Method::GET, "/spools", None).await;
+        let n = all["items"]
+            .as_array()
+            .or(all.as_array())
+            .map_or(1, |a| a.len()) as i64;
+        put_in_printer(
+            app,
+            p["id"].as_str().unwrap(),
+            n - 1,
+            spool["id"].as_str().unwrap(),
+        )
+        .await;
+    }
     call(
         app,
         Method::PUT,
@@ -942,4 +965,67 @@ async fn weigh_ins_and_deducts_count_as_other_use() {
     let (bob, _) = as_user(&pool, "bob").await;
     let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
     assert_eq!(theirs["totals"]["other_grams"], 0.0);
+}
+
+/// The value panel: price times the share left, per currency, own spools in
+/// stock only; spools without a price are counted apart.
+#[tokio::test]
+async fn value_left_is_the_price_times_the_share_left() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut half = new_spool("Black", "#000000", 500.0);
+    half["initial_weight_g"] = json!(1000);
+    half["purchase_price"] = json!(20);
+    half["currency"] = json!("USD");
+    let mut full = new_spool("White", "#ffffff", 1000.0);
+    full["initial_weight_g"] = json!(1000);
+    full["purchase_price"] = json!(15.5);
+    full["currency"] = json!("USD");
+    let mut euro = new_spool("Red", "#ff0000", 250.0);
+    euro["initial_weight_g"] = json!(1000);
+    euro["purchase_price"] = json!(30);
+    euro["currency"] = json!("EUR");
+    let mut unpriced = new_spool("Blue", "#0000ff", 800.0);
+    unpriced["purchase_price"] = Value::Null;
+    for body in [half, full, euro, unpriced] {
+        let (status, made) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    let (_, stats) = call(&app, Method::GET, "/stats", None).await;
+    assert_eq!(
+        stats["value_left"],
+        json!([
+            { "currency": "USD", "amount": 25.5 },
+            { "currency": "EUR", "amount": 7.5 }
+        ])
+    );
+    assert_eq!(stats["unpriced_spools"], 1);
+}
+
+/// Where you've got things from is suggested back, once each, most used first.
+#[tokio::test]
+async fn stores_you_have_used_are_suggested_once_each() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    for (color, vendor) in [
+        ("Black", Some("Micro Center")),
+        ("White", Some(" micro center ")),
+        ("Red", Some("Amazon")),
+        ("Blue", None),
+    ] {
+        let mut body = new_spool(color, "#000000", 1000.0);
+        body["vendor"] = json!(vendor);
+        let (status, made) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+    }
+    let (status, made) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({ "category": "equipment", "kind": "Nozzle", "name": "0.4 hardened", "acquired_from": "Bambu Lab" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (_, stores) = call(&app, Method::GET, "/stats/stores", None).await;
+    assert_eq!(stores, json!(["Micro Center", "Amazon", "Bambu Lab"]));
 }

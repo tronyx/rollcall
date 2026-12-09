@@ -221,7 +221,7 @@ async fn backup_and_restore() {
         &app,
         Method::POST,
         &format!("/spools/{id}/weight"),
-        Some(json!({ "kind": "quick_adjust", "delta_g": -1 })),
+        Some(json!({ "kind": "correction", "delta_g": -1 })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{w}");

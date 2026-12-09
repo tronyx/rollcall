@@ -17,7 +17,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         "Statistics",
         OpenApiRouter::default()
             .routes(routes!(inventory))
-            .routes(routes!(usage)),
+            .routes(routes!(usage))
+            .routes(routes!(stores)),
     )
 }
 
@@ -50,4 +51,19 @@ async fn usage(
     Ok(Json(
         stats::usage(&s.pool, me.id, q.months.unwrap_or(12), tz).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/stats/stores",
+    summary = "The stores and people you've got filament or equipment from",
+    description = "Each name you've typed in a spool's or an equipment item's From, \
+                   once, most used first. Forms suggest these beside a built-in list of stores.",
+    responses((status = 200, body = [String])),
+)]
+async fn stores(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Vec<String>>> {
+    Ok(Json(stats::stores(&s.pool, me.id).await?))
 }

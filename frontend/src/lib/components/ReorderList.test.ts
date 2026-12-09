@@ -45,12 +45,12 @@ describe('the reorder list', () => {
 		expect(screen.getByText('1 of 2 spools left')).toBeTruthy();
 	});
 
-	it('hands the filament to "Buy again"', async () => {
+	it('hands the filament to "Add spool(s)"', async () => {
 		fakeServer(() => outlook());
 		const onbuy = vi.fn();
 		const r = makeReorder();
 		render(ReorderList, { reorders: [r], onbuy, onchanged: () => {} });
-		await fireEvent.click(screen.getByRole('button', { name: 'Buy again' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add spool(s)' }));
 		expect(onbuy).toHaveBeenCalledWith(r);
 	});
 

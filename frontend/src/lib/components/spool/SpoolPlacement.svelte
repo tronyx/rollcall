@@ -4,6 +4,7 @@
 	import type { Location, MovedSpools, Spool } from '#lib/api/types.ts';
 	import MoveDialog from '#lib/components/MoveDialog.svelte';
 	import NfcMoveButton from '#lib/components/NfcMoveButton.svelte';
+	import SpoolPrinterSlot from '#lib/components/spool/SpoolPrinterSlot.svelte';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
 
@@ -88,6 +89,7 @@
 			{/each}
 		</select>
 	</label>
+	<SpoolPrinterSlot {view} {spool} />
 	<NfcMoveButton
 		class="col-span-full justify-self-start text-sm font-medium text-orange-700 hover:underline dark:text-orange-400"
 		onLocation={moveTo}

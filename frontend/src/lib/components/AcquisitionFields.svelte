@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { AcquisitionKind } from '#lib/api/types.ts';
+	import { STORES, storeSuggestions } from '#lib/util/stores.ts';
+	import { onMount } from 'svelte';
 
 	// How something was acquired: shared by spools and equipment forms. Sits
 	// inside a two-column grid.
@@ -9,7 +11,8 @@
 		from = $bindable(),
 		price = $bindable(),
 		discounted = $bindable(),
-		discountNote = $bindable()
+		discountNote = $bindable(),
+		count = 1
 	}: {
 		acquisition: AcquisitionKind;
 		date: string;
@@ -17,7 +20,17 @@
 		price: number | null;
 		discounted: boolean;
 		discountNote: string;
+		/** Spools in the entry: the price is for all of them. */
+		count?: number;
 	} = $props();
+
+	// Stores to pick from: the ones you've typed before, then popular ones.
+	// Any other name can be typed in.
+	const uid = $props.id();
+	let stores = $state<string[]>([...STORES]);
+	onMount(() => {
+		storeSuggestions().then((s) => (stores = s));
+	});
 </script>
 
 <label>
@@ -37,12 +50,17 @@
 	<input
 		type="text"
 		bind:value={from}
+		list={acquisition === 'gift' ? undefined : `stores-${uid}`}
+		autocomplete="off"
 		placeholder={acquisition === 'gift' ? 'Who gave it' : 'Store or person'}
 		class="field mt-1 w-full"
 	/>
+	<datalist id="stores-{uid}">
+		{#each stores as store (store)}<option value={store}></option>{/each}
+	</datalist>
 </label>
 <label>
-	<span class="field-label">Price, if known</span>
+	<span class="field-label">Price{count > 1 ? `, all ${count}` : ''}, if known</span>
 	<input
 		type="number"
 		inputmode="decimal"

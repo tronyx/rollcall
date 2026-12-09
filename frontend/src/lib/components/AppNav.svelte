@@ -50,6 +50,13 @@
 			more: true
 		},
 		{
+			href: resolve('/calculator'),
+			icon: 'calculator',
+			label: 'Pricing',
+			match: (id: string) => id === '/calculator',
+			more: true
+		},
+		{
 			href: resolve('/activity'),
 			icon: 'clock',
 			label: 'Activity',
@@ -130,7 +137,7 @@
 	}
 
 	const item =
-		'flex min-h-11 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 lg:flex-row lg:gap-1.5 lg:text-sm xl:px-3';
+		'flex min-h-11 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 lg:flex-row lg:gap-1.5 lg:text-sm';
 	const on =
 		'bg-orange-50 text-orange-800 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-800';
 	const off = 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800';
@@ -144,10 +151,10 @@
 	>
 		<img src={asset('logo-mark.svg')} alt="" width="32" height="32" class="h-8 w-8 shrink-0" />
 		<!-- The name needs the room the pages take on a narrow bar. -->
-		<span class="hidden md:inline">Rollcall</span>
+		<span class="hidden md:inline lg:hidden xl:inline">Rollcall</span>
 	</a>
 	<nav aria-label="Pages" class="min-w-0 flex-1">
-		<ul class="flex items-stretch justify-end gap-0.5 sm:gap-1 xl:gap-2">
+		<ul class="flex items-stretch justify-end gap-0.5 sm:gap-1">
 			{#each links as l (l.href)}
 				{@const active = l.match(current)}
 				<li class={l.more ? 'hidden sm:block' : 'min-w-0 flex-1 sm:flex-none'}>
@@ -227,20 +234,26 @@
 				</ul>
 			</li>
 			{#if session.user}
-				<!-- With room for it: who is signed in, on the bar itself. The
-				     pages keep their width; a long name is what gives way. -->
-				<li class="relative hidden max-w-36 min-w-12 sm:block" use:dismissable={'account'}>
+				<!-- With room for it: the account, as an icon at the end of the
+				     bar, set apart from the pages. The name is in its menu and
+				     tooltip, so a long one never squeezes the pages. -->
+				<li
+					class="relative hidden border-l border-slate-200 pl-1 sm:block xl:pl-2 dark:border-slate-700"
+					use:dismissable={'account'}
+				>
 					<button
 						bind:this={accountButton}
 						type="button"
 						aria-expanded={accountOpen}
 						aria-controls="nav-account"
 						aria-label="Signed in as {session.user.username}. Account menu"
+						title="Signed in as {session.user.username}"
 						onclick={() => (open = accountOpen ? null : 'account')}
-						class="{item} w-full {accountOpen ? on : off}"
+						class="flex min-h-11 min-w-11 items-center justify-center rounded-full {accountOpen
+							? on
+							: off}"
 					>
 						<MenuIcon name="user" class="size-5 shrink-0" />
-						<span class="max-w-full min-w-0 truncate">{session.user.username}</span>
 					</button>
 					<ul
 						id="nav-account"

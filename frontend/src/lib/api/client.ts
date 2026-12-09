@@ -547,6 +547,7 @@ export const api = {
 	/** Where the browser downloads a backup from. */
 	backupUrl: (name: string) => serverUrl(`/api/admin/backups/${encodeURIComponent(name)}`),
 	stats: () => request<InventoryStats>('GET', '/stats'),
+	stores: () => request<string[]>('GET', '/stats/stores'),
 	spools: (filter: SpoolFilter = {}, opts?: RequestOptions) =>
 		request<Spool[]>('GET', `/spools${toQuery(filter)}`, undefined, opts),
 	/** One page of spools, filtered and sorted by the server. */
@@ -567,6 +568,9 @@ export const api = {
 	spoolDuplicates: (id: string) => request<Spool[]>('GET', `/spools/${id}/duplicates`),
 	/** Folds `from` into spool `id` and deletes them; returns the merged spool. */
 	splitSpool: (id: string) => request<Spool>('POST', `/spools/${id}/split`),
+	/** Out of its printer slots and back on the shelf, or into `locationId`. */
+	shelveSpool: (id: string, locationId: string | null = null) =>
+		request<Spool>('POST', `/spools/${id}/shelf`, { location_id: locationId }),
 	setFavorite: (id: string, favorite: boolean) =>
 		request<Spool>('PUT', `/spools/${id}/favorite`, { favorite }),
 	batchSpools: (body: SpoolBatch) => request<BatchResult>('POST', '/spools/batch', body),
@@ -675,6 +679,8 @@ export const api = {
 	/** Stops sharing every location you own with an account. */
 	unshareAllLocations: (username: string) =>
 		request<void>('DELETE', `/locations/shares/${encodeURIComponent(username)}`),
+	/** Your shelf, where new spools go; made the first time it's asked for. */
+	shelf: () => request<Location>('POST', '/locations/shelf'),
 	printers: () => request<Printer[]>('GET', '/printers'),
 	createPrinter: (body: NewPrinter) => request<Printer>('POST', '/printers', body),
 	updatePrinter: (id: string, body: NewPrinter) => request<Printer>('PUT', `/printers/${id}`, body),

@@ -54,7 +54,7 @@ pub struct ScanResult {
     /// Your spools of that filament that aren't used up, fullest first.
     pub spools: Vec<SpoolView>,
     /// A spool of yours of that filament, used up ones included, that
-    /// **Add another** ("Buy again") starts from: your newest one.
+    /// **Add another** ("Add spool(s)") starts from: your newest one.
     pub restock_from: Option<Uuid>,
 }
 

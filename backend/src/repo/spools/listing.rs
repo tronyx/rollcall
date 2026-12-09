@@ -265,6 +265,7 @@ async fn query_spools_among(
         )
     });
     crate::repo::custom::attach(pool, &mut rows).await?;
+    attach_printers(pool, &mut rows).await?;
     Ok(rows
         .into_iter()
         .map(|mut s| {
@@ -294,6 +295,47 @@ async fn query_spools_among(
             s
         })
         .collect())
+}
+
+/// Fills in the printer slots each spool is in, in one read of the slots
+/// of the printers of the spools' owners.
+async fn attach_printers(pool: &Db, rows: &mut [SpoolView]) -> AppResult<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mut owners: Vec<Uuid> = rows.iter().map(|s| s.owner_id).collect();
+    owners.sort_unstable();
+    owners.dedup();
+    let mut by_spool: std::collections::HashMap<Uuid, Vec<crate::models::SpoolInPrinter>> =
+        std::collections::HashMap::new();
+    for owner in owners {
+        let slots: Vec<(Uuid, Uuid, String, i16)> = pool
+            .all(
+                q(
+                    "SELECT ps.spool_id, p.id, p.name, ps.slot FROM printer_slots ps \
+                   JOIN printers p ON p.id = ps.printer_id \
+                   WHERE p.owner_id = $1 ORDER BY lower(p.name), ps.slot",
+                )
+                .bind(owner),
+            )
+            .await?;
+        for (spool_id, printer_id, printer_name, slot) in slots {
+            by_spool
+                .entry(spool_id)
+                .or_default()
+                .push(crate::models::SpoolInPrinter {
+                    printer_id,
+                    printer_name,
+                    slot,
+                });
+        }
+    }
+    for s in rows.iter_mut() {
+        if let Some(v) = by_spool.remove(&s.id) {
+            s.in_printers = v;
+        }
+    }
+    Ok(())
 }
 
 /// The most words of a search that count. Each adds a condition over every

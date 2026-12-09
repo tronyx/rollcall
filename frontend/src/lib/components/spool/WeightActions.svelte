@@ -37,7 +37,7 @@
 	let printName = $state('');
 	let refillOpen = $state(false);
 	let severalOpen = $state(false);
-	// What "Buy again" added, to say so with a way there.
+	// What "Add spool(s)" added, to say so with a way there.
 	let added = $state<Spool | null>(null);
 	// Whether it joined a sealed entry that was already there.
 	let addedTo = $state(false);
@@ -256,7 +256,7 @@
 				: 'btn-press'}
 			onclick={() => (refillOpen = true)}
 		>
-			{spool.is_refill ? 'Refill' : 'Buy again'}
+			{spool.is_refill ? 'Refill' : 'Add spool(s)'}
 		</button>
 	{/if}
 </div>

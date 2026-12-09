@@ -177,3 +177,23 @@ describe('quick deduct on a spool card', () => {
 		expect(screen.getByText(/kim shared this spool with you to look at/)).toBeTruthy();
 	});
 });
+
+describe('where a spool card says the spool is', () => {
+	it('names the printer for a spool in a printer slot, not its location', () => {
+		const spool = makeSpool({
+			location_name: 'Shelf',
+			in_printers: [{ printer_id: 'p1', printer_name: 'P1S', slot: 0 }]
+		});
+		render(SpoolCard, { spool, onChanged: () => {} });
+		expect(screen.getByText('P1S')).toBeTruthy();
+		expect(screen.queryByText('Shelf')).toBeNull();
+	});
+
+	it('names the location for a spool on the shelf', () => {
+		render(SpoolCard, {
+			spool: makeSpool({ location_name: 'Dry box 1', in_printers: [] }),
+			onChanged: () => {}
+		});
+		expect(screen.getByText('Dry box 1')).toBeTruthy();
+	});
+});

@@ -37,7 +37,7 @@
 		selecting?: boolean;
 		selected?: boolean;
 		onSelect?: (id: string) => void;
-		/** Opens "Buy again" for a used-up spool of yours. Without it, the button isn't offered. */
+		/** Opens "Add spool(s)" for a used-up spool of yours. Without it, the button isn't offered. */
 		onBuyAgain?: (s: Spool) => void;
 		/** Opens the form for a print of several filaments, starting with this spool. */
 		onLogSeveral?: (s: Spool) => void;
@@ -235,6 +235,7 @@
 				{#if spool.is_refill}
 					<span
 						class="rounded-full px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
+						title="Filament without a spool, on a reusable one"
 					>
 						refill
 					</span>
@@ -246,7 +247,17 @@
 					: ''}
 			</p>
 			<p class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
-				{#if spool.location_name}<span class="inline-flex items-center gap-1">
+				{#if spool.in_printers.length > 0}<span
+						class="inline-flex items-center gap-1"
+						title="In {spool.in_printers
+							.map((p) => `${p.printer_name}, slot ${p.slot + 1}`)
+							.join('; ')}"
+					>
+						<MenuIcon name="printer" class="size-3.5 shrink-0" /><span class="sr-only">
+							In printer:
+						</span>
+						{spool.in_printers.map((p) => p.printer_name).join(', ')}
+					</span>{:else if spool.location_name}<span class="inline-flex items-center gap-1">
 						<MenuIcon name="pin" class="size-3.5 shrink-0" /><span class="sr-only">Location:</span>
 						{spool.location_name}
 					</span>{/if}
@@ -423,10 +434,10 @@
 		<button
 			type="button"
 			onclick={() => onBuyAgain(spool)}
-			aria-label="{spool.is_refill ? 'Refill' : 'Buy again'}: {spool.color_name}"
+			aria-label="{spool.is_refill ? 'Refill' : 'Add spool(s)'}: {spool.color_name}"
 			class="{btn} relative z-10 btn-strong"
 		>
-			{spool.is_refill ? 'Refill' : 'Buy again'}
+			{spool.is_refill ? 'Refill' : 'Add spool(s)'}
 		</button>
 	{:else}
 		<div class="flex gap-1.5">

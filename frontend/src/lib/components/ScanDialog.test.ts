@@ -71,9 +71,9 @@ describe('the scan dialog', () => {
 		);
 		expect(await screen.findByText('You have none of it left.')).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Add another' }));
-		// "Buy again" opens for the newest spool of that filament.
+		// "Add spool(s)" opens for the newest spool of that filament.
 		await waitFor(() => expect(screen.queryByRole('button', { name: 'Add another' })).toBeNull());
-		// "Buy again" asks only what changes from one purchase to the next.
+		// "Add spool(s)" asks only what changes from one purchase to the next.
 		expect(await screen.findByLabelText('How many')).toBeTruthy();
 	});
 

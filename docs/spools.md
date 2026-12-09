@@ -38,7 +38,9 @@ You can also paste a product link from Amazon or a manufacturer's store and sele
 - Fields it needs but did not find are red and say **not found**. Optional ones it didn't find just say **not found, optional**.
 - Nothing is saved until you select **Save spool**.
 
-You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location. When what you typed is a filament you already have, the form says how many spools of it you have and offers **Buy it again instead**, which skips the rest of the form.
+**Product page** on the form is the link to buy it again, for [Find it](#-find-it). A fetched link fills it in; after picking from the catalog or reading a label, paste the store's page there before saving. When **From** is empty, it starts out as the link's site. Adding a spool of a filament you already have, with a product page, gives that filament the link if it had none.
+
+You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location. When what you typed is a filament you already have, the form says how many spools of it you have and offers **Add spool(s) to it instead**, which skips the rest of the form.
 
 **Material** lists the materials Rollcall knows. For one that isn't there, such as wood-filled PLA or PEEK, pick **Add a material…** and type its code as the box has it (`PLA-WOOD`, `PEEK`). It joins the list when you save the spool, for every account, with starting values taken from what its code says: `PLA-WOOD` is filed with PLA and starts with PLA's temperatures and drying settings, and a code with `CF` or `GF` in it is marked abrasive. A catalog entry, a product page or an imported file that names a new material adds it the same way. Admins tidy the list under **Settings › Materials** (see [the spool page](#-the-spool-page)).
 
@@ -67,27 +69,41 @@ Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool
 - **Found**: **Is it one of these?** lists up to five records of that brand and material whose color fits, best first. Pick one, and the form is filled in from the catalog's record, in the size the label shows, with the lot number from the label and any temperature the catalog leaves out. **None of these: add a new filament from the label** fills it in from the label instead.
 - **Not found**: the form is filled in from the label as a new filament, and says so.
 
-Either way, if you already have that filament, the form says so and offers **Buy it again instead** (see [below](#%EF%B8%8F-buying-a-filament-again)).
+Either way, if you already have that filament, the form says so and offers **Add spool(s) to it instead** (see [below](#%EF%B8%8F-adding-more-of-a-filament)).
 
 ![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
 
-The page shrinks each photo to a JPEG of at most 1568 pixels on its long side before sending it, so a photo of several MB goes as about 200 KB. The photos go to the model and are not kept. With Claude, reading a label costs about as much as reading a product page. A model on your own server has to be one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`; a text-only model answers with an error, which the form shows. Sharp, straight-on photos in good light read best, and the label's small print (temperatures, lot number) is where a closer photo helps.
+The page shrinks each photo to a JPEG of at most 1568 pixels on its long side before sending it, so a photo of several MB goes as about 200 KB. The photos go to the model and are not kept. With Claude, reading a label costs about as much as reading a product page. A model on your own server has to be one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`; a text-only model answers with an error, which the form shows. [Running your own AI model](local-ai.md) sets one up with Ollama. Sharp, straight-on photos in good light read best, and the label's small print (temperatures, lot number) is where a closer photo helps.
 
 Two more ways in: **Paste the order email** adds everything in an order confirmation at once (see [below](#-from-an-order-email)), and scanning a box's barcode that Rollcall doesn't know offers **Add a new spool**, which links the barcode to the filament when you save (see [barcode scanning](labels-and-tags.md#-barcode-scanning)).
 
-If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
+If you have several of the same spool, such as two 1 kg rolls, set **How many spools** and enter one spool's net weight. The price is for all of them together (the field says **Price, all 2**). They stay one entry: the card shows `2 × 1,000 g` and the weight left across all of them, and, once some are used up, how many spools are left. The dashboard counts each spool. To add or take off spools later, change **Spools** when you edit it. Rollcall adds or takes off full spools of filament and logs that in the history.
 
 ![A spool card for an entry with two 1 kg spools](images/card-several-spools.png)
 
-### 🛍️ Buying a filament again
+### 🛍️ Adding more of a filament
 
-**Buy again** adds new sealed spools of a filament you already have. It's on the card of a used-up or archived spool (tick **Show empty spools** to see them), on every spool's page, and next to each filament under **Time to reorder**.
+**Add spool(s)** adds new sealed spools of a filament you already have, such as a new box of one you buy often. It's on the card of a used-up or archived spool (tick **Show empty spools** to see them), on every spool's page, and next to each filament under **Time to reorder**.
 
 It asks only what changes from one purchase to the next: how many spools, the weight of each, the price, the date and the lot number. The filament, the empty spool weight, the shop and the currency come from the spool you started from.
 
 For filament that came as a refill the button says **Refill**: the new entry is a refill too, for the same reusable spool and its empty weight.
 
-Several spools stay one entry with a count. If you already have a sealed entry of that filament, Rollcall asks whether to add the new spools to it, as under [duplicates](#-duplicates), so sealed stock of one filament stays one card.
+Several spools stay one entry with a count. If you already have a sealed entry of that filament, the new spools join it without asking, so sealed stock of one filament stays one card: the entry you started from when it's sealed, otherwise your oldest sealed entry of it. Their price adds to that entry's. Opened spools stay entries of their own.
+
+### 🔎 Find it
+
+**Find it**, at the top of a spool's page and next to each filament under **Time to reorder**, is where to shop for more. It opens a short list, each in a new tab:
+
+- **The product page**, when the filament was added from a link.
+- **Amazon**, searching for the brand, product line, material and color. Pick your country's Amazon under **Settings › General** (kept in this browser).
+- **The maker's own store**, for makers with one Rollcall knows (Bambu Lab, Polymaker, eSun, Sunlu, Elegoo, Creality, Anycubic, Overture, Hatchbox, Prusa, Inland at Micro Center, and others).
+- **The store you bought it from**, when it's one with a search page (Micro Center, Best Buy, Walmart, Target, Costco, Newegg, eBay, AliExpress, MatterHackers, 3DJake).
+- **Compare prices**, on Google Shopping.
+
+These are plain links to each store's search: Rollcall doesn't look anything up, and adds no affiliate tags.
+
+![Find it on a spool's page: Amazon, the Bambu Lab store and Compare prices](images/find-it.png)
 
 ### 🛒 Time to reorder
 
@@ -159,7 +175,7 @@ Every spool records how you got it. You fill this in when you add the spool, or 
 
 - **Acquired**: **Bought** (the default), **Gift**, or **Other**.
 - **On**: the date you got it.
-- **From**: the store, website, or person. When you add a spool from a link, this starts out as the link's site, such as `amazon.com`.
+- **From**: the store, website, or person. Typing in it suggests the stores you've used before, then popular places to buy filament (Amazon, Bambu Lab, Micro Center, eSun, Hatchbox, MatterHackers and many more); any other name can be typed in, and is suggested from then on. When you add a spool from a link, this starts out as the link's site, such as `amazon.com`.
 - **Price, if known**: leave it empty for gifts or when you don't remember.
 - **Bought at a discount**: tick it and describe the deal, such as "Black Friday, 30% off". The spool page shows it next to the price.
 
@@ -196,6 +212,19 @@ Near a holiday (two weeks before it, or all of Pride Month), a spool whose color
 ### 📸 Share images
 
 **Share image** on a spool's page makes a picture of it, with its color, what's left and its tags; **Share your stock** on the Stats page makes one of everything you have in stock, with its colors, weight, worth and materials. A phone opens its share sheet; a computer saves the PNG.
+
+## 🗄️ The shelf and the printers
+
+A spool is either **in a printer** or **on the shelf**. On the shelf means in no printer slot, wherever it is: sealed boxes and opened spools in a dry box alike. Filament only comes off a spool that's in a printer, so a print or a quick deduct never takes from a box of sealed spools.
+
+- **Add spool** puts a new spool on your **Shelf**, a location of the shelf kind that Rollcall makes the first time you add one (`POST /api/locations/shelf`). Pick another location in the form if you like. Make your dry boxes locations inside the Shelf to keep them together.
+- **Put in printer**, under **This spool** on a spool's page, picks a printer and its slot. From an entry of several spools, one goes in as its own entry and the rest stay on the shelf. You can also pick spools for slots on the printer's connection, as before.
+- A spool in a printer shows the printer's name on its card, where a spool on the shelf shows its location. Hover over it for the slot.
+- **Back to shelf** takes it out of its printer slot and puts it on the Shelf (`POST /api/spools/{id}/shelf`, with a `location_id` to put it somewhere else, such as a dry box).
+- **−10g**, **−50g**, a custom amount and **Log print** on a spool on the shelf say to put it in a printer first. **Weigh** and **Set remaining** work anywhere, for correcting a weight. Without any printers there are no slots, so this doesn't apply.
+- A print from the slicer script only comes off a spool in that printer's slots (any printer's, before a printer reports it). When the filament it needs is only on the shelf, the print waits under **Needs a spool**, and its notification says what to check out and which printer to put it in.
+
+Updating from an older Rollcall splits up an entry of several spools left in a printer slot, once: one spool per slot, as its own entry. An entry of several at a printer's location keeps one spool there and the rest go to the Shelf.
 
 ## 📍 Locations and status
 

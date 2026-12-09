@@ -114,6 +114,18 @@ pub struct SpoolView {
     /// Metres of filament left, from the density and diameter. Computed.
     #[sqlx(skip)]
     pub remaining_length_m: Option<Decimal>,
+    /// The printer slots it's in. Filament only comes off a spool that's
+    /// in one; one in none is on the shelf. Computed.
+    #[sqlx(skip)]
+    pub in_printers: Vec<SpoolInPrinter>,
+}
+
+/// A printer slot a spool is in.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct SpoolInPrinter {
+    pub printer_id: Uuid,
+    pub printer_name: String,
+    pub slot: i16,
 }
 
 /// Query-string filters for `GET /api/spools`.
