@@ -6,6 +6,7 @@
 	import type { MaterialForecast, Reorder } from '#lib/api/types.ts';
 	import { daysWords, onlyByPace } from '#lib/util/care.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
+	import FindItMenu from './FindItMenu.svelte';
 	import NoticeIcon, { NOTICE_TINT } from './NoticeIcon.svelte';
 
 	let {
@@ -77,6 +78,7 @@
 						<span>{r.name}</span>
 					{/if}
 					<span class="ml-auto flex shrink-0 items-center gap-3">
+						<FindItMenu what={{ terms: r.name }} class={action} />
 						{#if onlyByPace(r)}
 							<button
 								type="button"
