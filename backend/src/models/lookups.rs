@@ -169,6 +169,13 @@ pub struct NewLocations {
     pub start: Option<i32>,
 }
 
+/// `PUT /api/locations/order`: your locations in the order to show them.
+/// Usually the ones that share a parent, after one was dragged.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct LocationOrder {
+    pub ids: Vec<Uuid>,
+}
+
 fn default_location_kind() -> LocationKind {
     LocationKind::Other
 }

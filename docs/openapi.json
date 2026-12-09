@@ -3073,6 +3073,22 @@
         ],
         "type": "string"
       },
+      "LocationOrder": {
+        "description": "`PUT /api/locations/order`: your locations in the order to show them.\nUsually the ones that share a parent, after one was dragged.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "LocationShare": {
         "description": "An account a location is shared with.",
         "properties": {
@@ -11644,6 +11660,56 @@
         "summary": "The newest reading and the trend of each location that has one",
         "tags": [
           "Humidity"
+        ]
+      }
+    },
+    "/api/locations/order": {
+      "put": {
+        "description": "Each location in `ids` gets its place in the list as its sort order, such as the ones inside one place after one was dragged. Answers the locations you can see, in their new order.",
+        "operationId": "locations_order_locations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Location"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Put your locations in order",
+        "tags": [
+          "Locations"
         ]
       }
     },

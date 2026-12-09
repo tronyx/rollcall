@@ -441,3 +441,68 @@ async fn nested_locations_and_activity() {
     let (_, locs) = call(&alice, Method::GET, "/locations", None).await;
     assert!(find(&locs, &box_id)["parent_id"].is_null());
 }
+
+/// Dragging a location puts it in place: the ids given get their place in
+/// the list as their sort order, all or nothing, and only your own.
+#[tokio::test]
+async fn locations_are_put_in_the_order_given() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let mut ids = Vec::new();
+    for name in ["Shelf A", "Shelf B", "Shelf C"] {
+        let (status, l) = call(
+            &app,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{l}");
+        ids.push(l["id"].as_str().unwrap().to_string());
+    }
+    let (_, theirs) = call(
+        &bob,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Bob's" })),
+    )
+    .await;
+
+    let (status, list) = call(
+        &app,
+        Method::PUT,
+        "/locations/order",
+        Some(json!({ "ids": [ids[2], ids[0], ids[1]] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Shelf C", "Shelf A", "Shelf B"]);
+
+    // Someone else's location stops the whole change.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/locations/order",
+        Some(json!({ "ids": [ids[0], theirs["id"]] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, list) = call(&app, Method::GET, "/locations", None).await;
+    assert_eq!(list[0]["name"], "Shelf C");
+
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/locations/order",
+        Some(json!({ "ids": [ids[0], ids[0]] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
