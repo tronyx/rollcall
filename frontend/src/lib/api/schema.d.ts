@@ -2399,6 +2399,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/stores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The stores and people you've got filament or equipment from
+         * @description Each name you've typed in a spool's or an equipment item's From, once, most used first. Forms suggest these beside a built-in list of stores.
+         */
+        get: operations["statistics_stores"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stats/usage": {
         parameters: {
             query?: never;
@@ -10314,6 +10334,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryStats"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    statistics_stores: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
             default: components["responses"]["Error"];

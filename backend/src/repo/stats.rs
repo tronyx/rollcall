@@ -110,6 +110,35 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
     Ok(stats)
 }
 
+/// The names you've typed as where a spool or an equipment item came from,
+/// each once (ignoring case and spaces around it), most used first.
+pub async fn stores(pool: &Db, me: Uuid) -> AppResult<Vec<String>> {
+    let names: Vec<(String,)> = pool
+        .all(
+            q("SELECT vendor FROM spools WHERE owner_id = $1 AND vendor IS NOT NULL \
+               UNION ALL \
+               SELECT acquired_from FROM equipment WHERE owner_id = $1 AND acquired_from IS NOT NULL")
+            .bind(me),
+        )
+        .await?;
+    let mut seen: HashMap<String, (String, usize)> = HashMap::new();
+    for (name,) in names {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        seen.entry(name.to_lowercase())
+            .or_insert_with(|| (name.clone(), 0))
+            .1 += 1;
+    }
+    let mut out: Vec<(String, usize)> = seen.into_values().collect();
+    out.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+    });
+    Ok(out.into_iter().map(|(n, _)| n).collect())
+}
+
 #[derive(sqlx::FromRow)]
 struct Priced {
     #[sqlx(try_from = "OptDec")]
