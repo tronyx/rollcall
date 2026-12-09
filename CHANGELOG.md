@@ -6,7 +6,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
-## 0.3.0 (beta), 2026-12-08
+## 0.3.0 (beta), 2026-12-09
 
 ### Added
 
