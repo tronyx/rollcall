@@ -422,7 +422,10 @@ async fn call(
                 .map_err(Problem::Tool)?;
             let f = SpoolFilter {
                 q: text_arg(args, "query").map(Into::into),
-                material_family: text_arg(args, "material").map(str::to_uppercase),
+                material_family: text_arg(args, "material")
+                    .map(str::to_uppercase)
+                    .into_iter()
+                    .collect(),
                 color: text_arg(args, "color").map(Into::into),
                 finish: text_arg(args, "finish")
                     .map(|v| v.parse::<crate::models::Finish>())
@@ -433,11 +436,13 @@ async fn call(
                              marble, wood, carbon"
                                 .into(),
                         )
-                    })?,
+                    })?
+                    .into_iter()
+                    .collect(),
                 low_stock: args["low_stock"].as_bool().unwrap_or(false),
                 include_empty: args["include_empty"].as_bool().unwrap_or(false)
                     || matches!(status, Some(SpoolStatus::Empty | SpoolStatus::Archived)),
-                status,
+                status: status.into_iter().collect(),
                 ..Default::default()
             };
             let dry = args["needs_drying"].as_bool().unwrap_or(false);

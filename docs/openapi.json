@@ -16333,7 +16333,7 @@
             }
           },
           {
-            "description": "Material code, e.g. `PETG`. Matches the exact code.",
+            "description": "Material codes, e.g. `PETG`. Each matches the exact code.",
             "in": "query",
             "name": "material",
             "required": false,
@@ -16342,7 +16342,7 @@
             }
           },
           {
-            "description": "Matches either the material code or its family (`PLA` also finds `PLA-SILK`).",
+            "description": "Material codes or families (`PLA` also finds `PLA-SILK`), comma-separated.",
             "in": "query",
             "name": "material_family",
             "required": false,
@@ -16351,11 +16351,11 @@
             }
           },
           {
+            "description": "Brand ids, comma-separated.",
             "in": "query",
             "name": "brand_id",
             "required": false,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -16370,27 +16370,20 @@
             }
           },
           {
-            "description": "In this location, or in a location inside it.",
+            "description": "In these locations, or in a location inside one of them; comma-separated ids.",
             "in": "query",
             "name": "location_id",
             "required": false,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
           {
+            "description": "`sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.\nNaming `empty` or `archived` shows those without `include_empty`.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "enum": [
-                "sealed",
-                "active",
-                "drying",
-                "empty",
-                "archived"
-              ],
               "type": "string"
             }
           },
@@ -16430,23 +16423,11 @@
             }
           },
           {
-            "description": "Only filaments with this finish, e.g. `silk`.",
+            "description": "Only filaments with one of these finishes, e.g. `silk,matte`.",
             "in": "query",
             "name": "finish",
             "required": false,
             "schema": {
-              "description": "How a filament looks once printed, which the swatch draws. A filament\nwithout one (`None`) is drawn plain.",
-              "enum": [
-                "matte",
-                "glossy",
-                "silk",
-                "translucent",
-                "sparkle",
-                "glow",
-                "marble",
-                "wood",
-                "carbon"
-              ],
               "type": "string"
             }
           },
@@ -16974,7 +16955,7 @@
             }
           },
           {
-            "description": "Material code, e.g. `PETG`. Matches the exact code.",
+            "description": "Material codes, e.g. `PETG`. Each matches the exact code.",
             "in": "query",
             "name": "material",
             "required": false,
@@ -16983,7 +16964,7 @@
             }
           },
           {
-            "description": "Matches either the material code or its family (`PLA` also finds `PLA-SILK`).",
+            "description": "Material codes or families (`PLA` also finds `PLA-SILK`), comma-separated.",
             "in": "query",
             "name": "material_family",
             "required": false,
@@ -16992,11 +16973,11 @@
             }
           },
           {
+            "description": "Brand ids, comma-separated.",
             "in": "query",
             "name": "brand_id",
             "required": false,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -17011,27 +16992,20 @@
             }
           },
           {
-            "description": "In this location, or in a location inside it.",
+            "description": "In these locations, or in a location inside one of them; comma-separated ids.",
             "in": "query",
             "name": "location_id",
             "required": false,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
           {
+            "description": "`sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.\nNaming `empty` or `archived` shows those without `include_empty`.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "enum": [
-                "sealed",
-                "active",
-                "drying",
-                "empty",
-                "archived"
-              ],
               "type": "string"
             }
           },
@@ -17071,23 +17045,11 @@
             }
           },
           {
-            "description": "Only filaments with this finish, e.g. `silk`.",
+            "description": "Only filaments with one of these finishes, e.g. `silk,matte`.",
             "in": "query",
             "name": "finish",
             "required": false,
             "schema": {
-              "description": "How a filament looks once printed, which the swatch draws. A filament\nwithout one (`None`) is drawn plain.",
-              "enum": [
-                "matte",
-                "glossy",
-                "silk",
-                "translucent",
-                "sparkle",
-                "glow",
-                "marble",
-                "wood",
-                "carbon"
-              ],
               "type": "string"
             }
           },

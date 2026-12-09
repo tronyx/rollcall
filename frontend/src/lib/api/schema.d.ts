@@ -9620,16 +9620,21 @@ export interface operations {
                  *     label code, lot number, notes or location, in any order.
                  */
                 q?: string;
-                /** @description Material code, e.g. `PETG`. Matches the exact code. */
+                /** @description Material codes, e.g. `PETG`. Each matches the exact code. */
                 material?: string;
-                /** @description Matches either the material code or its family (`PLA` also finds `PLA-SILK`). */
+                /** @description Material codes or families (`PLA` also finds `PLA-SILK`), comma-separated. */
                 material_family?: string;
+                /** @description Brand ids, comma-separated. */
                 brand_id?: string;
                 /** @description Only spools of this filament. */
                 filament_id?: string;
-                /** @description In this location, or in a location inside it. */
+                /** @description In these locations, or in a location inside one of them; comma-separated ids. */
                 location_id?: string;
-                status?: "sealed" | "active" | "drying" | "empty" | "archived";
+                /**
+                 * @description `sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.
+                 *     Naming `empty` or `archived` shows those without `include_empty`.
+                 */
+                status?: string;
                 /** @description Substring match on color name. */
                 color?: string;
                 low_stock?: boolean;
@@ -9637,8 +9642,8 @@ export interface operations {
                 include_empty?: boolean;
                 /** @description Only starred spools. */
                 favorite?: boolean;
-                /** @description Only filaments with this finish, e.g. `silk`. */
-                finish?: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
+                /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
+                finish?: string;
                 /**
                  * @description How many to return, at most 5000 (`MAX_PAGE`). Left out: all of
                  *     them, up to that many.
@@ -9899,16 +9904,21 @@ export interface operations {
                  *     label code, lot number, notes or location, in any order.
                  */
                 q?: string;
-                /** @description Material code, e.g. `PETG`. Matches the exact code. */
+                /** @description Material codes, e.g. `PETG`. Each matches the exact code. */
                 material?: string;
-                /** @description Matches either the material code or its family (`PLA` also finds `PLA-SILK`). */
+                /** @description Material codes or families (`PLA` also finds `PLA-SILK`), comma-separated. */
                 material_family?: string;
+                /** @description Brand ids, comma-separated. */
                 brand_id?: string;
                 /** @description Only spools of this filament. */
                 filament_id?: string;
-                /** @description In this location, or in a location inside it. */
+                /** @description In these locations, or in a location inside one of them; comma-separated ids. */
                 location_id?: string;
-                status?: "sealed" | "active" | "drying" | "empty" | "archived";
+                /**
+                 * @description `sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.
+                 *     Naming `empty` or `archived` shows those without `include_empty`.
+                 */
+                status?: string;
                 /** @description Substring match on color name. */
                 color?: string;
                 low_stock?: boolean;
@@ -9916,8 +9926,8 @@ export interface operations {
                 include_empty?: boolean;
                 /** @description Only starred spools. */
                 favorite?: boolean;
-                /** @description Only filaments with this finish, e.g. `silk`. */
-                finish?: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
+                /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
+                finish?: string;
                 /**
                  * @description How many to return, at most 5000 (`MAX_PAGE`). Left out: all of
                  *     them, up to that many.

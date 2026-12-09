@@ -6,8 +6,14 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- A **Status** filter on the Spools page (sealed, open, drying, empty, archived).
+- The Spools page's **Material**, **Brand**, **Location**, **Status** and **Finish** filters each pick several values, such as Bambu Lab and Elegoo spools that are open or drying. `GET /api/spools` takes comma-separated values for `material`, `material_family`, `brand_id`, `location_id`, `status` and `finish`.
+
 ### Changed
 
+- The Spools page's sort moved beside the Cards and List switch (on a phone it stays under **Filters**).
 - **Locations** are put in order by dragging them by their handle in Settings › Locations (or with the arrow keys on the handle), instead of typing an order number. The Order box is gone, and a new location goes at the end of the ones beside it (`PUT /api/locations/order`).
 
 ## 0.3.0 (beta), 2026-12-09

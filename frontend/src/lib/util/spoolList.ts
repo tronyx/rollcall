@@ -1,4 +1,4 @@
-import type { Finish, Spool, SpoolFilter } from '#lib/api/types.ts';
+import type { Spool, SpoolFilter } from '#lib/api/types.ts';
 import { FINISHES } from './finish.ts';
 
 /** How the dashboard orders spools. `default` is the server's order. */
@@ -13,6 +13,22 @@ export const SORTS: { value: SpoolSort; label: string }[] = [
 
 const TEXT = ['q', 'material_family', 'brand_id', 'location_id', 'color'] as const;
 const FLAGS = ['low_stock', 'include_empty', 'favorite'] as const;
+
+/** The spool statuses, as the Status filter lists them. */
+export const STATUSES = [
+	{ value: 'sealed', label: 'Sealed' },
+	{ value: 'active', label: 'Open' },
+	{ value: 'drying', label: 'Drying' },
+	{ value: 'empty', label: 'Empty' },
+	{ value: 'archived', label: 'Archived' }
+] as const;
+
+/** The known values of a comma-separated list, in the list's own order; undefined for none. */
+function known(raw: string | null, allowed: readonly { value: string }[]): string | undefined {
+	const got = new Set((raw ?? '').split(',').map((v) => v.trim()));
+	const kept = allowed.map((a) => a.value).filter((v) => got.has(v));
+	return kept.length ? kept.join(',') : undefined;
+}
 
 /** The color chips on the dashboard, each a family of hues. */
 export const COLOR_FAMILIES = [
@@ -76,8 +92,10 @@ export function fromParams(p: { get(name: string): string | null }): {
 		if (v) filter[k] = v;
 	}
 	for (const k of FLAGS) if (p.get(k) === '1') filter[k] = true;
-	const finish = p.get('finish');
-	if (FINISHES.some((f) => f.value === finish)) filter.finish = finish as Finish;
+	const finish = known(p.get('finish'), FINISHES);
+	if (finish) filter.finish = finish;
+	const status = known(p.get('status'), STATUSES);
+	if (status) filter.status = status;
 	const s = p.get('sort');
 	const sort = SORTS.some((x) => x.value === s) ? (s as SpoolSort) : 'default';
 	const h = p.get('hue');
@@ -93,6 +111,7 @@ export function toParams(filter: SpoolFilter, sort: SpoolSort, hue: ColorFamily 
 		if (v) p.set(k, v);
 	}
 	if (filter.finish) p.set('finish', filter.finish);
+	if (filter.status) p.set('status', filter.status);
 	for (const k of FLAGS) if (filter[k]) p.set(k, '1');
 	if (hue) p.set('hue', hue);
 	if (sort !== 'default') p.set('sort', sort);

@@ -446,6 +446,65 @@ async fn finds_and_merges_duplicates() {
 }
 
 #[tokio::test]
+async fn filters_take_several_values() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let add = async |color: &str, brand: &str, material: &str, status: &str| {
+        let mut body = new_spool(color, "#336699", 900.0);
+        body["filament"]["brand_name"] = json!(brand);
+        body["filament"]["material_code"] = json!(material);
+        body["status"] = json!(status);
+        let (code, s) = call(&app, Method::POST, "/spools", Some(body)).await;
+        assert_eq!(code, StatusCode::CREATED, "{s}");
+        s
+    };
+    let bambu = add("Blue", "Bambu Lab", "PLA", "active").await;
+    let elegoo = add("Grey", "Elegoo", "PETG", "drying").await;
+    add("Green", "Sunlu", "PLA", "sealed").await;
+    add("Black", "Elegoo", "PLA", "sealed").await;
+    add("White", "Bambu Lab", "ABS", "empty").await;
+
+    let colors = async |query: &str| {
+        let (code, r) = call(&app, Method::GET, &format!("/spools?{query}"), None).await;
+        assert_eq!(code, StatusCode::OK, "{query}: {r}");
+        let mut c: Vec<String> = r
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["color_name"].as_str().unwrap().to_string())
+            .collect();
+        c.sort();
+        c
+    };
+    assert_eq!(colors("status=active,drying").await, ["Blue", "Grey"]);
+    let brands = format!(
+        "brand_id={},{}",
+        bambu["brand_id"].as_str().unwrap(),
+        elegoo["brand_id"].as_str().unwrap()
+    );
+    // Empty spools stay hidden unless asked for.
+    assert_eq!(colors(&brands).await, ["Black", "Blue", "Grey"]);
+    // Bambu Lab and Elegoo that are open or drying.
+    assert_eq!(
+        colors(&format!("{brands}&status=active,drying")).await,
+        ["Blue", "Grey"]
+    );
+    assert_eq!(colors(&format!("{brands}&status=sealed")).await, ["Black"]);
+    assert_eq!(
+        colors("material_family=petg,abs&include_empty=true").await,
+        ["Grey", "White"]
+    );
+    // Naming the empty status is enough to see them.
+    assert_eq!(colors("status=empty,drying").await, ["Grey", "White"]);
+    // One value still works, and a blank list filters nothing.
+    assert_eq!(colors("status=drying").await, ["Grey"]);
+    assert_eq!(colors("status=&material=").await.len(), 4);
+
+    let (code, _) = call(&app, Method::GET, "/spools?status=active,lost", None).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn filters_and_search() {
     let pool = test_db().await;
     let app = app(pool).await;

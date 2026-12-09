@@ -32,6 +32,23 @@ describe('dashboard address', () => {
 		expect(fromParams(new URLSearchParams('finish=shiny')).filter).toEqual({});
 		expect(filtering({ finish: 'matte' })).toBe(true);
 	});
+	it('keeps several statuses, finishes and brands, dropping unknown ones', () => {
+		const q = toParams(
+			{ status: 'active,drying', finish: 'silk,matte', brand_id: 'b1,b2' },
+			'default'
+		);
+		expect(fromParams(new URLSearchParams(q)).filter).toEqual({
+			status: 'active,drying',
+			finish: 'matte,silk',
+			brand_id: 'b1,b2'
+		});
+		// Known values come back in the list's own order.
+		expect(fromParams(new URLSearchParams('status=drying,lost,active')).filter).toEqual({
+			status: 'active,drying'
+		});
+		expect(fromParams(new URLSearchParams('status=lost')).filter).toEqual({});
+		expect(filtering({ status: 'sealed' })).toBe(true);
+	});
 	it('is empty with nothing set, and ignores unknown sorts', () => {
 		expect(toParams({ include_empty: false }, 'default')).toBe('');
 		expect(fromParams(new URLSearchParams('sort=nope')).sort).toBe('default');
