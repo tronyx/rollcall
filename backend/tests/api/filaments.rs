@@ -771,3 +771,34 @@ async fn filament_catalog_keeps_a_copy() {
     assert_eq!(r.results.len(), 1);
     assert_eq!(r.status.name, "SpoolmanDB");
 }
+
+/// A spool of a filament you already have, added with its product page,
+/// gives the filament that page when it has none, and never replaces one.
+#[tokio::test]
+async fn a_product_page_is_kept_on_a_filament_that_had_none() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, first) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Teal", "#008080", 1000.0)),
+    )
+    .await;
+    let filament = first["filament_id"].as_str().unwrap().to_string();
+
+    let mut again = new_spool("Teal", "#008080", 1000.0);
+    again["filament"]["source_url"] = json!("https://example.com/petg-hf-teal");
+    let (status, second) = call(&app, Method::POST, "/spools", Some(again)).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    assert_eq!(second["filament_id"], filament);
+    let (_, f) = call(&app, Method::GET, &format!("/filaments/{filament}"), None).await;
+    assert_eq!(f["source_url"], "https://example.com/petg-hf-teal");
+
+    let mut other = new_spool("Teal", "#008080", 1000.0);
+    other["filament"]["source_url"] = json!("https://example.org/somewhere-else");
+    let (_, third) = call(&app, Method::POST, "/spools", Some(other)).await;
+    assert_eq!(third["filament_id"], filament);
+    let (_, f) = call(&app, Method::GET, &format!("/filaments/{filament}"), None).await;
+    assert_eq!(f["source_url"], "https://example.com/petg-hf-teal");
+}

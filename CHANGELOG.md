@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Product page** in Add spool's review step, so a spool picked from the catalog or read from a label can get its store link before saving. A link given for a filament you already have is kept when it had none.
 - **Find it** on a spool's page and under **Time to reorder**: shop for more of a filament on its product page, Amazon (pick your country's in Settings › General), the maker's own store, the store you bought it from, or Google Shopping. Plain search links, no affiliate tags.
 - **From** (where a spool or an equipment item came from) suggests the stores you've used before, then a list of popular places to buy filament, from Amazon, Micro Center and Costco to Bambu Lab, eSun, Hatchbox and MatterHackers. Any other name can still be typed, and is suggested from then on (`GET /api/stats/stores`).
 - A **Value** tile on the Spools page: what the filament left on your spools in stock is worth, from what you paid for the share left on each. Other currencies show under it, and spools without a price are counted. `GET /api/stats` adds `value_left` (per currency) and `unpriced_spools`.

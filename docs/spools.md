@@ -38,6 +38,8 @@ You can also paste a product link from Amazon or a manufacturer's store and sele
 - Fields it needs but did not find are red and say **not found**. Optional ones it didn't find just say **not found, optional**.
 - Nothing is saved until you select **Save spool**.
 
+**Product page** on the form is the link to buy it again, for [Find it](#-find-it). A fetched link fills it in; after picking from the catalog or reading a label, paste the store's page there before saving. When **From** is empty, it starts out as the link's site. Adding a spool of a filament you already have, with a product page, gives that filament the link if it had none.
+
 You can also select **Enter manually** and fill in the form by hand. A second spool of the same brand, material, and color reuses the filament's details, so you only enter the weights, price, and location. When what you typed is a filament you already have, the form says how many spools of it you have and offers **Add spool(s) to it instead**, which skips the rest of the form.
 
 **Material** lists the materials Rollcall knows. For one that isn't there, such as wood-filled PLA or PEEK, pick **Add a material…** and type its code as the box has it (`PLA-WOOD`, `PEEK`). It joins the list when you save the spool, for every account, with starting values taken from what its code says: `PLA-WOOD` is filed with PLA and starts with PLA's temperatures and drying settings, and a code with `CF` or `GF` in it is marked abrasive. A catalog entry, a product page or an imported file that names a new material adds it the same way. Admins tidy the list under **Settings › Materials** (see [the spool page](#-the-spool-page)).
