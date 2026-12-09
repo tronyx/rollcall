@@ -6,6 +6,8 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+## 0.3.0 (beta), 2026-12-08
+
 ### Added
 
 - **Product page** in Add spool's review step, so a spool picked from the catalog or read from a label can get its store link before saving. A link given for a filament you already have is kept when it had none.
