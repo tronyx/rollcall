@@ -14,6 +14,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- A spool counts as low stock only when everything you have left of its filament is under your low-stock weight, so a spool taken out of a group, or one with other spools of the same filament, isn't low while they make up the weight. This covers the Low stock tile and filter, the card's **low** tag, notifications, Home Assistant and metrics.
 - The Spools page's sort moved beside the Cards and List switch (on a phone it stays under **Filters**).
 - **Locations** are put in order by dragging them by their handle in Settings › Locations (or with the arrow keys on the handle), instead of typing an order number. The Order box is gone, and a new location goes at the end of the ones beside it (`PUT /api/locations/order`).
 

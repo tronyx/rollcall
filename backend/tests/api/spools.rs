@@ -3,6 +3,79 @@
 use super::*;
 
 #[tokio::test]
+async fn low_stock_goes_by_all_of_a_filament() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let low = |app: &Router| {
+        let app = app.clone();
+        async move {
+            let (_, stats) = call(&app, Method::GET, "/stats", None).await;
+            let (_, list) = call(&app, Method::GET, "/spools?low_stock=true", None).await;
+            (
+                stats["low_stock_count"].clone(),
+                list.as_array().unwrap().len(),
+            )
+        }
+    };
+
+    let (_, first) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Black", "000", 1000.0)),
+    )
+    .await;
+    let id = first["id"].as_str().unwrap().to_string();
+    // 400 g gross less 250 g tare: 150 g, under the 200 g default.
+    let (_, change) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/weight"),
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 400 })),
+    )
+    .await;
+    assert_eq!(change["spool"]["is_low_stock"], true);
+    assert_eq!(low(&app).await, (json!(1), 1));
+
+    // Another spool of the same filament: the first one isn't low any more.
+    let (_, second) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Black", "000", 1000.0)),
+    )
+    .await;
+    assert_eq!(second["filament_id"], first["filament_id"]);
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(spool["is_low_stock"], false);
+    assert_eq!(low(&app).await, (json!(0), 0));
+
+    // A spool of another filament doesn't count.
+    call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("White", "fff", 1000.0)),
+    )
+    .await;
+    let second_id = second["id"].as_str().unwrap();
+    // Once the other Black spool is used up, the first is low again.
+    let (_, change) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{second_id}/weight"),
+        Some(
+            json!({ "kind": "print", "delta_g": -1000, "print_name": "Big", "allow_empty": true }),
+        ),
+    )
+    .await;
+    assert_eq!(change["spool"]["status"], "empty");
+    let (_, spool) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(spool["is_low_stock"], true);
+    assert_eq!(low(&app).await, (json!(1), 1));
+}
+
+#[tokio::test]
 async fn spool_lifecycle() {
     let pool = test_db().await;
     let app = app(pool).await;
@@ -57,11 +130,12 @@ async fn spool_lifecycle() {
     )
     .await;
     assert_eq!(change["spool"]["remaining_weight_g"], 150.0);
-    assert_eq!(change["spool"]["is_low_stock"], true);
+    // Not low: the other spool of the same filament holds 400 g more.
+    assert_eq!(change["spool"]["is_low_stock"], false);
 
     let (_, stats) = call(&app, Method::GET, "/stats", None).await;
     assert_eq!(stats["spools_in_stock"], 2);
-    assert_eq!(stats["low_stock_count"], 1);
+    assert_eq!(stats["low_stock_count"], 0);
     assert_eq!(stats["remaining_kg"], 0.55);
 
     // Logging a print larger than what's left empties the spool.
