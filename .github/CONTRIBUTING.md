@@ -99,3 +99,9 @@ Found a security vulnerability? Please don't open an issue: see the [security po
 - **Add or update tests** for any change in behavior: unit tests next to the code, API tests in `backend/tests/api/`, next to related tests in the module for that area, frontend helpers and components with Vitest (see [How it is tested](../docs/testing.md)).
 - **Update the docs** if you add a setting or change what Rollcall does. The details are in `docs/`; the README only has what a newcomer needs. The [docs site](https://tronyx.github.io/rollcall/) is built from `docs/` (`mkdocs.yml`), and its home page from the README; preview it with `pip install -r .github/mkdocs/requirements.txt && mkdocs serve`, and `mkdocs build --strict` fails on a broken link or anchor.
 - **Add a line to the changelog** under **Unreleased** in `CHANGELOG.md`, saying what changes for someone using Rollcall.
+
+## 🚀 Releasing
+
+1. On `develop`, bump the version in `backend/Cargo.toml` and `frontend/package.json` (and their lock files), regenerate `docs/openapi.json` and the frontend types (the spec carries the version), and move the **Unreleased** changelog entries under a `## X.Y.Z (beta), YYYY-MM-DD` heading.
+2. Open a pull request from `develop` to `main` and merge it with a merge commit once its checks pass. That publishes the GitHub release, the `:X.Y.Z` and `:latest` images and the docs site, and fast-forwards `develop`.
+3. The `develop` → `main` pull request must run the full checks. GitHub runs no checks for a pull request whose newest commit has `[skip ci]` anywhere in its message, and `main` won't take the merge without them. So merge the version bump into `develop` without it.
