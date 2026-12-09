@@ -20,6 +20,7 @@ pub mod lookups;
 pub mod metrics;
 pub mod mqtt_inputs;
 pub mod notifications;
+pub mod orders;
 pub mod page;
 pub mod photos;
 pub mod power;

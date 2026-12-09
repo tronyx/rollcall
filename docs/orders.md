@@ -1,0 +1,60 @@
+# 🛍️ Orders
+
+[← Usage](usage.md) · [All documentation](README.md)
+
+## 🛍️ Orders and customers
+
+If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › General**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone, under **More**). Each account turns it on for itself and has its own orders and customers.
+
+![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
+
+The **Orders** page lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing or ready), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The line above them counts your open orders, the pieces still to print and the orders past their due date. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+
+## 📝 An order
+
+**New order** opens an empty order. Fill in:
+
+- **Customer**: pick one, or **New customer** to add one without leaving the order.
+- **Due**: the day it should go out. An open order past it shows its date in red.
+- **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
+- **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses.
+- **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with).
+- **Carrier** and **Tracking number**, **Notes**, and **Paid**.
+
+![An order's page: the customer, items, prices, totals with what was made, its status and history, and the prints counted toward it](images/order-page.png)
+
+The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, and **Made** is the items, less the discount and that cost. Shipping and tax pass through, so they don't count toward what you made.
+
+## 🚦 Status
+
+An order goes through these steps:
+
+| Status | Means |
+| --- | --- |
+| Quote | A price you gave, not yet agreed. New orders start here |
+| Confirmed | The customer said yes |
+| Printing | You've started on it |
+| Ready | Everything is printed and packed |
+| Shipped | On its way. Rollcall notes the day |
+| Completed | Done |
+| Cancelled | Not going ahead |
+
+The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note. Ticking **Paid** notes the day it was paid.
+
+## 🧾 Prints for an order
+
+Under the order, **Prints for this order** counts [prints](prints.md) toward its items. Pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. Failed prints, and prints still waiting for a spool, don't count as printed pieces.
+
+## 🖨️ Quotes and invoices
+
+**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items, the totals, and whether and when it was paid. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The order's notes stay off it.
+
+![An invoice ready to print, with the customer's address, items and total](images/order-invoice.png)
+
+## 👥 Customers
+
+**Customers** on the Orders page lists the people and shops you sell to: name, email, phone, address and notes, with how many orders each has and what they spent. **New order** starts an order for that customer, and the order count opens their orders. Deleting a customer keeps their orders, without a customer.
+
+## 🔌 In the API
+
+Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`. The setting only shows or hides the pages: the API works either way.

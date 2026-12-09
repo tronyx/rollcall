@@ -38,6 +38,7 @@ mod labels;
 mod library;
 mod lookups;
 mod notifications;
+mod orders;
 mod paged;
 mod photos;
 mod prints;
@@ -127,6 +128,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(equipment::routes())
         .merge(photos::routes())
         .merge(prints::routes())
+        .merge(orders::routes())
         .merge(projects::routes())
         .merge(labels::routes())
         .merge(library::routes())

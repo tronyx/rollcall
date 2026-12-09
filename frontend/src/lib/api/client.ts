@@ -69,6 +69,12 @@ import type {
 	Reorder,
 	Project,
 	NewProject,
+	Customer,
+	NewCustomer,
+	Order,
+	OrderFilter,
+	OrderStatus,
+	NewOrder,
 	PlannedFilament,
 	UsageStats,
 	StorageUse,
@@ -807,6 +813,30 @@ export const api = {
 		request<{ url: string; expires_at: string }>('POST', `/model-files/${id}/open-link`),
 	setPrintModel: (printId: string, modelId: string | null) =>
 		request<Print>('PUT', `/prints/${printId}/model`, { model_id: modelId }),
+	/** Whether Orders is turned on for this account. */
+	orderSettings: () => request<{ enabled: boolean }>('GET', '/orders/settings'),
+	setOrderSettings: (enabled: boolean) =>
+		request<{ enabled: boolean }>('PUT', '/orders/settings', { enabled }),
+	orders: (filter: OrderFilter = {}) => request<Order[]>('GET', `/orders${toQuery(filter)}`),
+	order: (id: string) => request<Order>('GET', `/orders/${id}`),
+	createOrder: (body: NewOrder) => request<Order>('POST', '/orders', body),
+	updateOrder: (id: string, body: NewOrder) => request<Order>('PUT', `/orders/${id}`, body),
+	deleteOrder: (id: string) => request<void>('DELETE', `/orders/${id}`),
+	setOrderStatus: (id: string, status: OrderStatus, note?: string | null) =>
+		request<Order>('POST', `/orders/${id}/status`, { status, note: note || null }),
+	linkOrderPrint: (id: string, itemId: string, printId: string, pieces: number) =>
+		request<Order>('POST', `/orders/${id}/items/${itemId}/prints`, {
+			print_id: printId,
+			pieces
+		}),
+	unlinkOrderPrint: (id: string, itemId: string, printId: string) =>
+		request<Order>('DELETE', `/orders/${id}/items/${itemId}/prints/${printId}`),
+	customers: () => request<Customer[]>('GET', '/customers'),
+	customer: (id: string) => request<Customer>('GET', `/customers/${id}`),
+	createCustomer: (body: NewCustomer) => request<Customer>('POST', '/customers', body),
+	updateCustomer: (id: string, body: NewCustomer) =>
+		request<Customer>('PUT', `/customers/${id}`, body),
+	deleteCustomer: (id: string) => request<void>('DELETE', `/customers/${id}`),
 	projects: () => request<Project[]>('GET', '/projects'),
 	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
 	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),

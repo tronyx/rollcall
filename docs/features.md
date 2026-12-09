@@ -42,6 +42,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 
 - **Model library**: STL, 3MF, OBJ and STEP files with a 3D view, pictures, designer, license, tags and parts, from uploads or a folder Rollcall scans, with search, duplicate finding and ZIP downloads.
 - **Ready to print**: a model's page lists the filament it needs from its sliced 3MF, whether you have each one in stock, and what it costs, and opens the file in Bambu Studio or OrcaSlicer. Prints link to their model by name.
+- **Orders**: if you sell prints, turn on orders and customers, with items, prices, discounts, shipping and tax, a status from quote to completed with its history, prints counted toward each order with what it cost and what you made, and quotes and invoices to print or save as PDF.
 - **Price calculator**: what a print costs to make and what to charge, from a model's filament, grams and print time, with electricity, printer wear, your time, failed prints, extras, marketplace fees, profit and tax.
 
 ## Keeping track

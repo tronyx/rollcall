@@ -21,6 +21,7 @@
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
 	import MqttSensorsSettings from '#lib/components/MqttSensorsSettings.svelte';
 	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
+	import OrdersSettings from '#lib/components/OrdersSettings.svelte';
 	import { onMount } from 'svelte';
 
 	let settings = $state<AppSettings | null>(null);
@@ -168,6 +169,7 @@
 					<GeneralSettings bind:settings />
 				</section>
 				<section class="card mt-4" data-write-all><ReorderSettings /></section>
+				<section class="card mt-4" data-write-all><OrdersSettings /></section>
 			{:else if active === 'appearance'}
 				<section class="card"><AppearanceSettings /></section>
 			{:else if active === 'locations'}

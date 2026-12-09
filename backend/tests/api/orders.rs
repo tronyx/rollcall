@@ -1,0 +1,340 @@
+//! Orders and customers: items, totals, status history, prints counted
+//! toward items, and keeping each account's to itself.
+
+use super::*;
+
+#[tokio::test]
+async fn orders_are_off_until_turned_on() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, s) = call(&app, Method::GET, "/orders/settings", None).await;
+    assert_eq!(s, json!({ "enabled": false }));
+    let (status, s) = call(
+        &app,
+        Method::PUT,
+        "/orders/settings",
+        Some(json!({ "enabled": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(s, json!({ "enabled": true }));
+    let (_, s) = call(&app, Method::GET, "/orders/settings", None).await;
+    assert_eq!(s["enabled"], true);
+}
+
+#[tokio::test]
+async fn an_order_from_quote_to_completed() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+
+    let (status, customer) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "  Dana Smith ", "email": "dana@example.com", "phone": "" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{customer}");
+    assert_eq!(customer["name"], "Dana Smith");
+    assert_eq!(customer["phone"], Value::Null);
+    let customer_id = customer["id"].as_str().unwrap().to_string();
+
+    let mut body = new_spool("Red", "#FF0000", 1000.0);
+    body["status"] = json!("active");
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let filament_id = spool["filament_id"].as_str().unwrap().to_string();
+
+    let (status, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({
+            "customer_id": customer_id,
+            "source": "Etsy",
+            "external_ref": "3412",
+            "discount": 2,
+            "shipping": 5.5,
+            "tax": 1.25,
+            "items": [
+                { "description": "Dragon", "quantity": 2, "unit_price": 12.5,
+                  "filament_id": filament_id },
+                { "description": "Keychain", "quantity": 3, "unit_price": 3 }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    assert_eq!(order["number"], 1);
+    assert_eq!(order["status"], "quote");
+    assert_eq!(order["currency"], "USD");
+    assert_eq!(order["customer_name"], "Dana Smith");
+    assert_eq!(order["subtotal"], 34.0);
+    assert_eq!(order["total"], 38.75);
+    assert_eq!(order["pieces"], 5);
+    assert_eq!(order["printed"], 0);
+    assert_eq!(order["cost"], Value::Null);
+    assert_eq!(order["items"][0]["filament_name"], "Bambu Lab PETG Red");
+    assert_eq!(order["events"][0]["status"], "quote");
+    let id = order["id"].as_str().unwrap().to_string();
+    let dragon = order["items"][0]["id"].as_str().unwrap().to_string();
+
+    // A second order gets the next number.
+    let (_, second) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    assert_eq!(second["number"], 2);
+    assert_eq!(second["customer_id"], Value::Null);
+
+    // Moving it on keeps a history, with notes.
+    let (status, moved) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "confirmed", "note": "Paid on Etsy" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["status"], "confirmed");
+    assert_eq!(moved["events"][1]["note"], "Paid on Etsy");
+
+    // A print made for the dragon counts toward it, and its cost toward the order.
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "name": "Dragon x2", "filaments": [{ "spool_id": spool_id, "grams": 100 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let print_id = print["id"].as_str().unwrap().to_string();
+    let (status, linked) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/items/{dragon}/prints"),
+        Some(json!({ "print_id": print_id, "pieces": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{linked}");
+    assert_eq!(linked["items"][0]["printed"], 2);
+    assert_eq!(linked["printed"], 2);
+    assert_eq!(linked["grams"], 100.0);
+    let cost = linked["cost"].as_f64().unwrap();
+    assert!(cost > 0.0, "{linked}");
+    let profit = linked["profit"].as_f64().unwrap();
+    assert!((profit - (32.0 - cost)).abs() < 0.001, "{linked}");
+
+    // Changing the order keeps the items sent with their ids (and their
+    // prints), adds new ones and drops the rest.
+    let (status, changed) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({
+            "customer_id": customer_id,
+            "source": "Etsy",
+            "external_ref": "3412",
+            "status": "ready",
+            "paid": true,
+            "items": [
+                { "id": dragon, "description": "Dragon (red)", "quantity": 2, "unit_price": 13 },
+                { "description": "Stand", "unit_price": 4 }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    let items = changed["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["id"], dragon.as_str());
+    assert_eq!(items[0]["printed"], 2);
+    assert_eq!(items[1]["description"], "Stand");
+    assert_eq!(items[1]["quantity"], 1);
+    assert_eq!(changed["subtotal"], 30.0);
+    assert!(changed["paid_at"].is_string());
+    assert_eq!(changed["events"].as_array().unwrap().len(), 3);
+
+    // Shipped notes when; the customer's total counts it.
+    let (_, shipped) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "shipped" })),
+    )
+    .await;
+    assert!(shipped["shipped_at"].is_string());
+    let (_, c) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{customer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(c["order_count"], 1);
+    assert_eq!(c["spent"]["USD"], 30.0);
+
+    // Filters: by status, by customer, by words.
+    let count = |v: &Value| v.as_array().unwrap().len();
+    let (_, l) = call(&app, Method::GET, "/orders?status=shipped,completed", None).await;
+    assert_eq!(count(&l), 1);
+    let (_, l) = call(&app, Method::GET, "/orders?status=quote", None).await;
+    assert_eq!(l[0]["number"], 2);
+    let (_, l) = call(
+        &app,
+        Method::GET,
+        &format!("/orders?customer_id={customer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(count(&l), 1);
+    let (_, l) = call(&app, Method::GET, "/orders?q=vase", None).await;
+    assert_eq!(l[0]["number"], 2);
+    let (_, l) = call(&app, Method::GET, "/orders?q=%232", None).await;
+    assert_eq!(count(&l), 1);
+    assert_eq!(l[0]["number"], 2);
+    let (_, l) = call(&app, Method::GET, "/orders?q=etsy%20dragon", None).await;
+    assert_eq!(l[0]["number"], 1);
+    let (_, l) = call(&app, Method::GET, "/orders?q=3412", None).await;
+    assert_eq!(l[0]["number"], 1);
+    let (status, _) = call(&app, Method::GET, "/orders?status=lost", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Unlinking the print takes it off; deleting the customer keeps the order.
+    let (_, unlinked) = call(
+        &app,
+        Method::DELETE,
+        &format!("/orders/{id}/items/{dragon}/prints/{print_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(unlinked["printed"], 0);
+    assert_eq!(unlinked["cost"], Value::Null);
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/customers/{customer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["customer_id"], Value::Null);
+
+    // Deleting the order keeps the print.
+    let (status, _) = call(&app, Method::DELETE, &format!("/orders/{id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn orders_are_checked() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let bad = [
+        json!({ "items": [{ "description": " " }] }),
+        json!({ "items": [{ "description": "A", "quantity": 0 }] }),
+        json!({ "items": [{ "description": "A", "unit_price": -1 }] }),
+        json!({ "discount": -5 }),
+        json!({ "currency": "dollars" }),
+        json!({ "customer_id": "01890000-0000-7000-8000-000000000000" }),
+    ];
+    for body in bad {
+        let (status, r) = call(&app, Method::POST, "/orders", Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {r}");
+    }
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "currency": "eur", "items": [] })),
+    )
+    .await;
+    assert_eq!(o["currency"], "EUR");
+    assert_eq!(o["total"], 0.0);
+}
+
+#[tokio::test]
+async fn each_account_sees_only_its_own_orders() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, c) = call(
+        &alice,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Dana" })),
+    )
+    .await;
+    let customer = c["id"].as_str().unwrap().to_string();
+    let (_, o) = call(
+        &alice,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": customer, "items": [{ "description": "Dragon" }] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    let item = o["items"][0]["id"].as_str().unwrap().to_string();
+
+    let (_, list) = call(&bob, Method::GET, "/orders", None).await;
+    assert_eq!(list, json!([]));
+    let (_, list) = call(&bob, Method::GET, "/customers", None).await;
+    assert_eq!(list, json!([]));
+    for (method, path) in [
+        (Method::GET, format!("/orders/{id}")),
+        (Method::DELETE, format!("/orders/{id}")),
+        (Method::GET, format!("/customers/{customer}")),
+        (Method::DELETE, format!("/customers/{customer}")),
+    ] {
+        let (status, _) = call(&bob, method.clone(), &path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+    }
+    // Bob can't use Alice's customer, or count his print toward her order.
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": customer })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mut body = new_spool("Blue", "#0000FF", 800.0);
+    body["status"] = json!("active");
+    let (_, spool) = call(&bob, Method::POST, "/spools", Some(body)).await;
+    let (_, print) = call(
+        &bob,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "name": "Bob's", "filaments": [{ "spool_id": spool["id"], "grams": 5 }] })),
+    )
+    .await;
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/orders/{id}/items/{item}/prints"),
+        Some(json!({ "print_id": print["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &alice,
+        Method::POST,
+        &format!("/orders/{id}/items/{item}/prints"),
+        Some(json!({ "print_id": print["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
