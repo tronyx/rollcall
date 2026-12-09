@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Find it** on a spool's page and under **Time to reorder**: shop for more of a filament on its product page, Amazon (pick your country's in Settings › General), the maker's own store, the store you bought it from, or Google Shopping. Plain search links, no affiliate tags.
 - **From** (where a spool or an equipment item came from) suggests the stores you've used before, then a list of popular places to buy filament, from Amazon, Micro Center and Costco to Bambu Lab, eSun, Hatchbox and MatterHackers. Any other name can still be typed, and is suggested from then on (`GET /api/stats/stores`).
 - A **Value** tile on the Spools page: what the filament left on your spools in stock is worth, from what you paid for the share left on each. Other currencies show under it, and spools without a price are counted. `GET /api/stats` adds `value_left` (per currency) and `unpriced_spools`.
 - **Price calculator** (Pricing in the menu, and **Price it** on a model's page): pick a model for its filament, grams and print time, then add electricity, printer wear, your time, failed prints, extras, marketplace fees, profit and tax for what to charge per order and per piece. Rates are kept in the browser.

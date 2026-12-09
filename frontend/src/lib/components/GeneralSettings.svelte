@@ -4,8 +4,12 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings } from '#lib/api/types.ts';
 	import { applyPrefs } from '#lib/state/prefs.svelte.ts';
+	import { AMAZONS, amazonDomain, setAmazonDomain } from '#lib/util/findIt.ts';
 
 	let { settings = $bindable() }: { settings: AppSettings } = $props();
+
+	// Which Amazon "Find it" searches: kept in this browser.
+	let amazon = $state(amazonDomain());
 
 	let saving = $state(false);
 	let saved = $state(false);
@@ -137,3 +141,16 @@
 {#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">
 		{error}
 	</p>{/if}
+
+<label class="mt-4 block w-72">
+	<span class="field-label">Amazon store for Find it</span>
+	<select class="field mt-1 w-full" bind:value={amazon} onchange={() => setAmazonDomain(amazon)}>
+		{#each AMAZONS as [domain, country] (domain)}
+			<option value={domain}>{country} ({domain})</option>
+		{/each}
+	</select>
+	<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+		Where <strong>Find it</strong> on a spool searches Amazon. Kept in this browser; saved as soon as
+		you pick it.
+	</span>
+</label>

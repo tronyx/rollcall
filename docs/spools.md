@@ -89,6 +89,20 @@ For filament that came as a refill the button says **Refill**: the new entry is 
 
 Several spools stay one entry with a count. If you already have a sealed entry of that filament, the new spools join it without asking, so sealed stock of one filament stays one card: the entry you started from when it's sealed, otherwise your oldest sealed entry of it. Their price adds to that entry's. Opened spools stay entries of their own.
 
+### 🔎 Find it
+
+**Find it**, at the top of a spool's page and next to each filament under **Time to reorder**, is where to shop for more. It opens a short list, each in a new tab:
+
+- **The product page**, when the filament was added from a link.
+- **Amazon**, searching for the brand, product line, material and color. Pick your country's Amazon under **Settings › General** (kept in this browser).
+- **The maker's own store**, for makers with one Rollcall knows (Bambu Lab, Polymaker, eSun, Sunlu, Elegoo, Creality, Anycubic, Overture, Hatchbox, Prusa, Inland at Micro Center, and others).
+- **The store you bought it from**, when it's one with a search page (Micro Center, Best Buy, Walmart, Target, Costco, Newegg, eBay, AliExpress, MatterHackers, 3DJake).
+- **Compare prices**, on Google Shopping.
+
+These are plain links to each store's search: Rollcall doesn't look anything up, and adds no affiliate tags.
+
+![Find it on a spool's page: Amazon, the Bambu Lab store and Compare prices](images/find-it.png)
+
 ### 🛒 Time to reorder
 
 **Time to reorder**, above the spool list, is your shopping list. A filament gets on it in two ways, and each line says why:
