@@ -71,7 +71,6 @@ import type {
 	NewProject,
 	Customer,
 	NewCustomer,
-	Address,
 	NewAddress,
 	Order,
 	OrderFilter,
