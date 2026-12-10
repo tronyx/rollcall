@@ -701,3 +701,69 @@ async fn payments_leave_a_balance() {
     let (status, _) = call(&app, Method::DELETE, &format!("/orders/{id}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn invoices_carry_the_business() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, s) = call(&app, Method::GET, "/orders/invoice", None).await;
+    assert_eq!(
+        s,
+        json!({ "business_name": null, "business_details": null, "logo": null, "note": null })
+    );
+    let logo = "data:image/png;base64,iVBORw0KGgo=";
+    let (status, s) = call(
+        &app,
+        Method::PUT,
+        "/orders/invoice",
+        Some(json!({
+            "business_name": " Sam's Prints ",
+            "business_details": "sam@example.com",
+            "logo": logo,
+            "note": "We appreciate your business!"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["business_name"], "Sam's Prints");
+    assert_eq!(s["logo"], logo);
+    let (_, theirs) = call(&bob, Method::GET, "/orders/invoice", None).await;
+    assert!(theirs["business_name"].is_null());
+
+    for bad in [
+        "data:text/html;base64,PGI+",
+        "javascript:alert(1)",
+        "data:image/png;base64,<script>",
+    ] {
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            "/orders/invoice",
+            Some(json!({ "logo": bad })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let big = format!("data:image/png;base64,{}", "A".repeat(600 * 1024));
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/orders/invoice",
+        Some(json!({ "logo": big })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // An order's own note.
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(
+            json!({ "invoice_note": "Happy birthday, Dana!", "items": [{ "description": "Egg" }] }),
+        ),
+    )
+    .await;
+    assert_eq!(o["invoice_note"], "Happy birthday, Dana!");
+}

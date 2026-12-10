@@ -20,7 +20,7 @@ The **Orders** page lists your orders, newest first. The tabs pick which ones: *
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses.
 - **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with).
-- **Carrier** and **Tracking number**, and **Notes**.
+- **Carrier** and **Tracking number**, **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
 ![An order's page: the customer, items, prices, totals with what was made, a payment with the balance still due, its status and history, and the prints counted toward it](images/order-page.png)
 
@@ -67,7 +67,11 @@ It also counts [prints](prints.md) toward its items. Pick a print, say how many 
 
 **Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The address is the order's **Ship to**. The order's notes stay off it.
 
-![An invoice ready to print: the items, the total, a payment, the balance due and the ways to pay](images/order-invoice.png)
+Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings**, **General**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
+
+![An invoice ready to print: a logo and business name, the customer, the items, the total, a payment, the balance due, the ways to pay and a thank-you note](images/order-invoice.png)
+
+![Invoices and quotes in Settings: a logo, business name, details, the note at the bottom, and the payment methods](images/invoice-settings.png)
 
 ## 👥 Customers
 

@@ -127,6 +127,7 @@ export function blankOrder(currency: string): NewOrder {
 		carrier: '',
 		tracking: '',
 		notes: '',
+		invoice_note: '',
 		items: [{ id: null, description: '', quantity: 1, unit_price: 0 }]
 	};
 }
@@ -147,6 +148,7 @@ export function toDraft(o: Order): NewOrder {
 		carrier: o.carrier ?? '',
 		tracking: o.tracking ?? '',
 		notes: o.notes ?? '',
+		invoice_note: o.invoice_note ?? '',
 		items: o.items.map((i) => ({
 			id: i.id,
 			description: i.description,

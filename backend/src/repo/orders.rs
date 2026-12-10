@@ -5,9 +5,9 @@ use crate::{
     db::{Db, Dec, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Address, Customer, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder,
-        NewOrderLine, NewPayment, NewPaymentMethod, Order, OrderFilter, OrderLine, OrderPrint,
-        OrderSettings, OrderStatus, Payment, PaymentMethod,
+        Address, Customer, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer,
+        NewOrder, NewOrderLine, NewPayment, NewPaymentMethod, Order, OrderFilter, OrderLine,
+        OrderPrint, OrderSettings, OrderStatus, Payment, PaymentMethod,
     },
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -44,6 +44,78 @@ pub async fn set_settings(pool: &Db, me: Uuid, input: &OrderSettings) -> AppResu
     )
     .await?;
     settings(pool, me).await
+}
+
+/// The most a logo's `data:` URL can be.
+const MAX_LOGO: usize = 500 * 1024;
+
+pub async fn invoice_settings(pool: &Db, me: Uuid) -> AppResult<InvoiceSettings> {
+    Ok(pool
+        .opt(
+            q("SELECT invoice_business_name AS business_name, \
+                        invoice_business_details AS business_details, \
+                        invoice_logo AS logo, invoice_note AS note \
+                 FROM user_settings WHERE user_id = $1")
+            .bind(me),
+        )
+        .await?
+        .unwrap_or_default())
+}
+
+/// A `data:` URL of a picture a browser shows, or an error.
+fn logo(v: Option<&str>) -> AppResult<Option<String>> {
+    let Some(v) = v.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if v.len() > MAX_LOGO {
+        return Err(AppError::BadRequest(
+            "the logo is at most 500 KB; try a smaller picture".into(),
+        ));
+    }
+    let ok = ["png", "jpeg", "webp", "gif"]
+        .iter()
+        .any(|t| v.starts_with(&format!("data:image/{t};base64,")));
+    let body = v.split_once(',').map(|(_, b)| b).unwrap_or_default();
+    if !ok
+        || body.is_empty()
+        || !body
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    {
+        return Err(AppError::BadRequest(
+            "the logo is a PNG, JPEG, WebP or GIF picture".into(),
+        ));
+    }
+    Ok(Some(v.to_string()))
+}
+
+pub async fn set_invoice_settings(
+    pool: &Db,
+    me: Uuid,
+    input: &InvoiceSettings,
+) -> AppResult<InvoiceSettings> {
+    let name = text(input.business_name.as_deref(), "the business name", 200)?;
+    let details = text(
+        input.business_details.as_deref(),
+        "the business details",
+        1000,
+    )?;
+    let note = text(input.note.as_deref(), "the invoice note", 2000)?;
+    let logo = logo(input.logo.as_deref())?;
+    pool.run(
+        q(
+            "UPDATE user_settings SET invoice_business_name = $2, invoice_business_details = $3, \
+             invoice_logo = $4, invoice_note = $5, updated_at = $6 WHERE user_id = $1",
+        )
+        .bind(me)
+        .bind(name)
+        .bind(details)
+        .bind(logo)
+        .bind(note)
+        .bind(now()),
+    )
+    .await?;
+    invoice_settings(pool, me).await
 }
 
 // -----------------------------------------------------------------------------
@@ -424,6 +496,7 @@ struct OrderRow {
     carrier: Option<String>,
     tracking: Option<String>,
     notes: Option<String>,
+    invoice_note: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -530,7 +603,8 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
         SELECT o.id, o.number, o.customer_id, c.name AS customer_name, o.address_id, o.status,
                o.source,
                o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.due_date, o.paid_at,
-               o.shipped_at, o.carrier, o.tracking, o.notes, o.created_at, o.updated_at
+               o.shipped_at, o.carrier, o.tracking, o.notes, o.invoice_note, o.created_at,
+               o.updated_at
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
         WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
@@ -762,6 +836,7 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
             carrier: r.carrier,
             tracking: r.tracking,
             notes: r.notes,
+            invoice_note: r.invoice_note,
             created_at: r.created_at,
             updated_at: r.updated_at,
             items: order_items,
@@ -986,6 +1061,7 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
     let carrier = text(input.carrier.as_deref(), "the carrier", 100)?;
     let tracking = text(input.tracking.as_deref(), "the tracking number", 200)?;
     let notes = text(input.notes.as_deref(), "notes", 5000)?;
+    let invoice_note = text(input.invoice_note.as_deref(), "the invoice note", 2000)?;
     let discount = money(input.discount, "a discount")?;
     let shipping = money(input.shipping, "shipping")?;
     let tax = money(input.tax, "tax")?;
@@ -1063,9 +1139,10 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
         }
     }
     tx.run(
-        q("UPDATE orders SET address_id = $2 WHERE id = $1")
+        q("UPDATE orders SET address_id = $2, invoice_note = $3 WHERE id = $1")
             .bind(id)
-            .bind(input.address_id),
+            .bind(input.address_id)
+            .bind(invoice_note),
     )
     .await?;
 

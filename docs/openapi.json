@@ -2711,6 +2711,40 @@
         ],
         "type": "object"
       },
+      "InvoiceSettings": {
+        "description": "`GET`, `PUT /api/orders/invoice`: what your invoices and quotes carry.",
+        "properties": {
+          "business_details": {
+            "description": "Under the name: an address, an email, a website.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "business_name": {
+            "description": "Your business's name, at the top.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logo": {
+            "description": "A small image as a `data:image/...;base64,` URL (PNG, JPEG, WebP or\nGIF), at most 500 KB.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "At the bottom of every invoice and quote, unless the order has a\nnote of its own.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Job": {
         "description": "A background job, as the API gives it.",
         "properties": {
@@ -4263,6 +4297,13 @@
               "null"
             ]
           },
+          "invoice_note": {
+            "description": "In place of your usual invoice note.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/NewOrderLine"
@@ -4785,6 +4826,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "invoice_note": {
+            "description": "Printed at the bottom of its invoice, in place of your usual note.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/OrderLine"
@@ -4898,6 +4946,7 @@
           "external_ref",
           "grams",
           "id",
+          "invoice_note",
           "items",
           "notes",
           "number",
@@ -15374,6 +15423,86 @@
           }
         ],
         "summary": "Add an order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/invoice": {
+      "get": {
+        "operationId": "orders_get_invoice_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "What your invoices and quotes carry: business name, details, logo and note",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_put_invoice_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change what your invoices and quotes carry",
         "tags": [
           "Orders"
         ]

@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- Invoices and quotes carry your business: a **logo**, the **business name** and details under it, and a **note at the bottom** such as "We appreciate your business!", set under Settings, General. An order can have a **Note on the invoice** of its own.
 - Orders take **payments**: each with an amount, how and when it was paid, and a note. An order shows what's paid and the **balance due**, and invoices list each payment after the total, then the balance, even when it's nothing. Orders marked paid before became one payment of their total.
 - **Payment methods** under Settings, General: how customers can pay you, with details, an optional surcharge (a percent, a fixed amount or both), and which ones you recommend. Invoices and quotes list them under **Ways to pay**, with what each surcharge adds.
 - A **Pending pickup** order status for orders the customer collects when it suits them. **Ready for pickup** on a ready order sets it, **Mark picked up** completes it, and an order waiting for pickup is never counted as late.

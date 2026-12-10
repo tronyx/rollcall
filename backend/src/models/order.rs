@@ -164,6 +164,8 @@ pub struct Order {
     pub carrier: Option<String>,
     pub tracking: Option<String>,
     pub notes: Option<String>,
+    /// Printed at the bottom of its invoice, in place of your usual note.
+    pub invoice_note: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub items: Vec<OrderLine>,
@@ -300,6 +302,8 @@ pub struct NewOrder {
     pub carrier: Option<String>,
     pub tracking: Option<String>,
     pub notes: Option<String>,
+    /// In place of your usual invoice note.
+    pub invoice_note: Option<String>,
     #[serde(default)]
     pub items: Vec<NewOrderLine>,
 }
@@ -336,6 +340,21 @@ pub struct OrderFilter {
     pub customer_id: Option<Uuid>,
     /// Words in the number, customer, items, source or its number there.
     pub q: Option<String>,
+}
+
+/// `GET`, `PUT /api/orders/invoice`: what your invoices and quotes carry.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct InvoiceSettings {
+    /// Your business's name, at the top.
+    pub business_name: Option<String>,
+    /// Under the name: an address, an email, a website.
+    pub business_details: Option<String>,
+    /// A small image as a `data:image/...;base64,` URL (PNG, JPEG, WebP or
+    /// GIF), at most 500 KB.
+    pub logo: Option<String>,
+    /// At the bottom of every invoice and quote, unless the order has a
+    /// note of its own.
+    pub note: Option<String>,
 }
 
 /// `GET`, `PUT /api/orders/settings`.

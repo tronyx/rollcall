@@ -602,10 +602,21 @@
 						<input bind:value={draft.tracking} class="field mt-1 w-full" />
 					</label>
 				</div>
-				<label class="block">
-					<span class="field-label">Notes</span>
-					<textarea bind:value={draft.notes} rows="2" class="field mt-1 w-full"></textarea>
-				</label>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<label class="block">
+						<span class="field-label">Notes</span>
+						<textarea bind:value={draft.notes} rows="2" class="field mt-1 w-full"></textarea>
+						<span class="block {hint}">Just for you: they stay off the invoice.</span>
+					</label>
+					<label class="block">
+						<span class="field-label">Note on the invoice</span>
+						<textarea
+							bind:value={draft.invoice_note}
+							rows="2"
+							placeholder="Your usual note, from Settings"
+							class="field mt-1 w-full"></textarea>
+					</label>
+				</div>
 			</fieldset>
 
 			{#if write}

@@ -1568,6 +1568,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What your invoices and quotes carry: business name, details, logo and note */
+        get: operations["orders_get_invoice_settings"];
+        /** Change what your invoices and quotes carry */
+        put: operations["orders_put_invoice_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/parse": {
         parameters: {
             query?: never;
@@ -3770,6 +3788,23 @@ export interface components {
              */
             value_left: components["schemas"]["ValueLeft"][];
         };
+        /** @description `GET`, `PUT /api/orders/invoice`: what your invoices and quotes carry. */
+        InvoiceSettings: {
+            /** @description Under the name: an address, an email, a website. */
+            business_details?: string | null;
+            /** @description Your business's name, at the top. */
+            business_name?: string | null;
+            /**
+             * @description A small image as a `data:image/...;base64,` URL (PNG, JPEG, WebP or
+             *     GIF), at most 500 KB.
+             */
+            logo?: string | null;
+            /**
+             * @description At the bottom of every invoice and quote, unless the order has a
+             *     note of its own.
+             */
+            note?: string | null;
+        };
         /** @description A background job, as the API gives it. */
         Job: {
             /** Format: date-time */
@@ -4299,6 +4334,8 @@ export interface components {
             /** Format: date */
             due_date?: string | null;
             external_ref?: string | null;
+            /** @description In place of your usual invoice note. */
+            invoice_note?: string | null;
             items?: components["schemas"]["NewOrderLine"][];
             notes?: string | null;
             /**
@@ -4500,6 +4537,8 @@ export interface components {
             grams: number;
             /** Format: uuid */
             id: string;
+            /** @description Printed at the bottom of its invoice, in place of your usual note. */
+            invoice_note: string | null;
             items: components["schemas"]["OrderLine"][];
             notes: string | null;
             /**
@@ -9282,6 +9321,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_get_invoice_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_invoice_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceSettings"];
                 };
             };
             default: components["responses"]["Error"];

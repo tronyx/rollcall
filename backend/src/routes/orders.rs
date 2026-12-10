@@ -4,8 +4,9 @@ use crate::{
     auth::CurrentUser,
     error::AppResult,
     models::{
-        Customer, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder, NewPayment,
-        NewPaymentMethod, Order, OrderFilter, OrderSettings, PaymentMethod, SetOrderStatus,
+        Customer, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder,
+        NewPayment, NewPaymentMethod, Order, OrderFilter, OrderSettings, PaymentMethod,
+        SetOrderStatus,
     },
     repo::orders,
 };
@@ -22,6 +23,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         "Orders",
         OpenApiRouter::default()
             .routes(routes!(get_settings, put_settings))
+            .routes(routes!(get_invoice_settings, put_invoice_settings))
             .routes(routes!(list, create))
             .routes(routes!(show, update, remove))
             .routes(routes!(set_status))
@@ -37,6 +39,35 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(payment_methods, add_payment_method))
             .routes(routes!(update_payment_method, remove_payment_method)),
     )
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/invoice",
+    summary = "What your invoices and quotes carry: business name, details, logo and note",
+    responses((status = 200, body = InvoiceSettings)),
+)]
+async fn get_invoice_settings(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<InvoiceSettings>> {
+    Ok(Json(orders::invoice_settings(&s.pool, me.id).await?))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/invoice",
+    summary = "Change what your invoices and quotes carry",
+    responses((status = 200, body = InvoiceSettings)),
+)]
+async fn put_invoice_settings(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<InvoiceSettings>,
+) -> AppResult<Json<InvoiceSettings>> {
+    Ok(Json(
+        orders::set_invoice_settings(&s.pool, me.id, &body).await?,
+    ))
 }
 
 #[utoipa::path(
