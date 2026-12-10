@@ -58,6 +58,9 @@ function order(o: Partial<Order> & { items: OrderLine[] }): Order {
 		events: [],
 		subtotal,
 		total: subtotal - discount + shipping,
+		payments: [],
+		amount_paid: subtotal - discount + shipping,
+		balance: 0,
 		...o,
 		discount,
 		shipping
@@ -82,6 +85,8 @@ describe('orderStats', () => {
 				customer_name: 'Sam',
 				source: 'etsy',
 				paid_at: null,
+				amount_paid: 0,
+				balance: 12,
 				status: 'printing',
 				created_at: '2026-11-03T12:00:00Z',
 				items: [line('Red dragon', 1, 12, 'm1')]

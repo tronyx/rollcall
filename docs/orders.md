@@ -20,9 +20,9 @@ The **Orders** page lists your orders, newest first. The tabs pick which ones: *
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses.
 - **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with).
-- **Carrier** and **Tracking number**, **Notes**, and **Paid**.
+- **Carrier** and **Tracking number**, and **Notes**.
 
-![An order's page: the customer, items, prices, totals with what was made, its status and history, and the prints counted toward it](images/order-page.png)
+![An order's page: the customer, items, prices, totals with what was made, a payment with the balance still due, its status and history, and the prints counted toward it](images/order-page.png)
 
 Once an order is saved, each item has a **Printed** box: tick it when the item is done. Untick it to take that back.
 
@@ -43,7 +43,19 @@ An order goes through these steps:
 | Completed | Done |
 | Cancelled | Not going ahead |
 
-The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note. Ticking **Paid** notes the day it was paid.
+The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
+
+## 💵 Payments
+
+The **Payments** card on an order lists what the customer has paid, with the **Paid** total and the **Balance due**. **+ Add payment** records another: the amount (what's still owed, to start with), how it was paid, the day and a note. **Delete** takes one off. A customer can pay for part of an order now and the rest later, such as two items up front and a third they asked for a week after. Adding an item leaves the balance owing until it's paid.
+
+An order shows **Paid** once its payments cover the total, and **Part paid** before that, on the order and in the list. **Sales** counts what is still owed as not paid yet. Orders ticked **Paid** before payments came along became one payment of their total, on the day they were ticked.
+
+### Payment methods
+
+Under **Settings**, **General**, below **Track orders and customers**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
+
+![Payment methods in Settings: Venmo recommended, cash, and a card with a 3% + $0.30 surcharge](images/payment-methods.png)
 
 ## 🧾 What's printed
 
@@ -53,9 +65,9 @@ It also counts [prints](prints.md) toward its items. Pick a print, say how many 
 
 ## 🖨️ Quotes and invoices
 
-**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items, the totals, and whether and when it was paid. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The address is the order's **Ship to**. The order's notes stay off it.
+**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The address is the order's **Ship to**. The order's notes stay off it.
 
-![An invoice ready to print, with the customer's address, items and total](images/order-invoice.png)
+![An invoice ready to print: the items, the total, a payment, the balance due and the ways to pay](images/order-invoice.png)
 
 ## 👥 Customers
 

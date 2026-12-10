@@ -4276,7 +4276,7 @@
             ]
           },
           "paid": {
-            "description": "Whether it's paid: it keeps the time it was first marked paid.",
+            "description": "True records a payment of what is still owed, dated today. Leave\nit out (or false) to change nothing: payments are added and deleted\nunder `/api/orders/{id}/payments`.",
             "type": "boolean"
           },
           "shipping": {
@@ -4357,6 +4357,71 @@
         },
         "required": [
           "description"
+        ],
+        "type": "object"
+      },
+      "NewPayment": {
+        "description": "`POST /api/orders/{id}/payments`.",
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_on": {
+            "description": "Today unless given.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "type": "object"
+      },
+      "NewPaymentMethod": {
+        "description": "`POST /api/payment-methods`, `PUT /api/payment-methods/{id}`.",
+        "properties": {
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "on_invoices": {
+            "type": "boolean"
+          },
+          "recommended": {
+            "type": "boolean"
+          },
+          "surcharge_flat": {
+            "format": "double",
+            "type": "number"
+          },
+          "surcharge_pct": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -4643,6 +4708,16 @@
               "null"
             ]
           },
+          "amount_paid": {
+            "description": "The payments added up.",
+            "format": "double",
+            "type": "number"
+          },
+          "balance": {
+            "description": "total - amount_paid: what is still owed (below 0 when overpaid).",
+            "format": "double",
+            "type": "number"
+          },
           "carrier": {
             "type": [
               "string",
@@ -4728,12 +4803,19 @@
             "type": "integer"
           },
           "paid_at": {
-            "description": "When it was paid; None while unpaid.",
+            "description": "When the payments first covered the total; None while something is\nowed.",
             "format": "date-time",
             "type": [
               "string",
               "null"
             ]
+          },
+          "payments": {
+            "description": "What the customer paid toward it, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Payment"
+            },
+            "type": "array"
           },
           "pieces": {
             "description": "How many pieces the items ask for, and how many are printed.",
@@ -4802,6 +4884,8 @@
         "required": [
           "address",
           "address_id",
+          "amount_paid",
+          "balance",
           "carrier",
           "cost",
           "created_at",
@@ -4818,6 +4902,7 @@
           "notes",
           "number",
           "paid_at",
+          "payments",
           "pieces",
           "printed",
           "profit",
@@ -5377,6 +5462,91 @@
         },
         "required": [
           "url"
+        ],
+        "type": "object"
+      },
+      "Payment": {
+        "description": "Money paid toward an order.",
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "method": {
+            "description": "How: the name of one of your payment methods, or any text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_on": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "id",
+          "method",
+          "note",
+          "paid_on"
+        ],
+        "type": "object"
+      },
+      "PaymentMethod": {
+        "description": "A way you take payment, listed on your invoices.",
+        "properties": {
+          "details": {
+            "description": "What the customer needs to pay this way, such as a username.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Such as Cash, Venmo or Card.",
+            "type": "string"
+          },
+          "on_invoices": {
+            "description": "Listed on invoices and quotes.",
+            "type": "boolean"
+          },
+          "recommended": {
+            "description": "Marked as the way you'd rather be paid.",
+            "type": "boolean"
+          },
+          "surcharge_flat": {
+            "format": "double",
+            "type": "number"
+          },
+          "surcharge_pct": {
+            "description": "Added when paying this way: a percent of the amount, plus a fixed\namount in the order's currency.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "details",
+          "id",
+          "name",
+          "on_invoices",
+          "recommended",
+          "surcharge_flat",
+          "surcharge_pct"
         ],
         "type": "object"
       },
@@ -15672,6 +15842,119 @@
         ]
       }
     },
+    "/api/orders/{id}/payments": {
+      "post": {
+        "operationId": "orders_add_payment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPayment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Record money paid toward an order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/payments/{payment_id}": {
+      "delete": {
+        "operationId": "orders_remove_payment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a payment from an order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/{id}/status": {
       "post": {
         "operationId": "orders_set_status",
@@ -15724,6 +16007,184 @@
           }
         ],
         "summary": "Move an order to another status, with a note",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/payment-methods": {
+      "get": {
+        "operationId": "orders_payment_methods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentMethod"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The ways you take payment, as listed on invoices",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "operationId": "orders_add_payment_method",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPaymentMethod"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethod"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a way you take payment",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/payment-methods/{id}": {
+      "delete": {
+        "operationId": "orders_remove_payment_method",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a way you take payment; payments made that way keep its name",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_update_payment_method",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPaymentMethod"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethod"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a way you take payment",
         "tags": [
           "Orders"
         ]

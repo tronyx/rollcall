@@ -4,8 +4,8 @@ use crate::{
     auth::CurrentUser,
     error::AppResult,
     models::{
-        Customer, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder, Order,
-        OrderFilter, OrderSettings, SetOrderStatus,
+        Customer, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder, NewPayment,
+        NewPaymentMethod, Order, OrderFilter, OrderSettings, PaymentMethod, SetOrderStatus,
     },
     repo::orders,
 };
@@ -31,7 +31,11 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(customers, create_customer))
             .routes(routes!(customer, update_customer, remove_customer))
             .routes(routes!(add_address))
-            .routes(routes!(update_address, remove_address)),
+            .routes(routes!(update_address, remove_address))
+            .routes(routes!(add_payment))
+            .routes(routes!(remove_payment))
+            .routes(routes!(payment_methods, add_payment_method))
+            .routes(routes!(update_payment_method, remove_payment_method)),
     )
 }
 
@@ -330,4 +334,100 @@ async fn remove_address(
     Ok(Json(
         orders::delete_address(&s.pool, me.id, id, address_id).await?,
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/payments",
+    summary = "Record money paid toward an order",
+    responses((status = 201, body = Order)),
+)]
+async fn add_payment(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewPayment>,
+) -> AppResult<(StatusCode, Json<Order>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(orders::add_payment(&s.pool, me.id, id, &body).await?),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/{id}/payments/{payment_id}",
+    summary = "Delete a payment from an order",
+    responses((status = 200, body = Order)),
+)]
+async fn remove_payment(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, payment_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::delete_payment(&s.pool, me.id, id, payment_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/payment-methods",
+    summary = "The ways you take payment, as listed on invoices",
+    responses((status = 200, body = [PaymentMethod])),
+)]
+async fn payment_methods(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<Vec<PaymentMethod>>> {
+    Ok(Json(orders::payment_methods(&s.pool, me.id).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/payment-methods",
+    summary = "Add a way you take payment",
+    responses((status = 201, body = PaymentMethod)),
+)]
+async fn add_payment_method(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<NewPaymentMethod>,
+) -> AppResult<(StatusCode, Json<PaymentMethod>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(orders::add_payment_method(&s.pool, me.id, &body).await?),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/payment-methods/{id}",
+    summary = "Change a way you take payment",
+    responses((status = 200, body = PaymentMethod)),
+)]
+async fn update_payment_method(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewPaymentMethod>,
+) -> AppResult<Json<PaymentMethod>> {
+    Ok(Json(
+        orders::update_payment_method(&s.pool, me.id, id, &body).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/payment-methods/{id}",
+    summary = "Delete a way you take payment; payments made that way keep its name",
+    responses((status = 204)),
+)]
+async fn remove_payment_method(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    orders::delete_payment_method(&s.pool, me.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

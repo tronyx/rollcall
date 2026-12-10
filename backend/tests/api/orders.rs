@@ -528,3 +528,176 @@ async fn customers_have_named_addresses() {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+#[tokio::test]
+async fn payments_leave_a_balance() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+
+    // The ways to pay, with a card surcharge.
+    let (status, card) = call(
+        &app,
+        Method::POST,
+        "/payment-methods",
+        Some(json!({ "name": "Card", "surcharge_pct": 3, "surcharge_flat": 0.3 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{card}");
+    assert_eq!(card["on_invoices"], true);
+    assert_eq!(card["recommended"], false);
+    let card_id = card["id"].as_str().unwrap().to_string();
+    let (_, venmo) = call(
+        &app,
+        Method::POST,
+        "/payment-methods",
+        Some(json!({ "name": "Venmo", "details": "@maker", "recommended": true })),
+    )
+    .await;
+    let (_, methods) = call(&app, Method::GET, "/payment-methods", None).await;
+    assert_eq!(methods[0]["name"], "Card");
+    assert_eq!(methods[1]["details"], "@maker");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/payment-methods",
+        Some(json!({ "name": "Gold", "surcharge_pct": 120 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, changed) = call(
+        &app,
+        Method::PUT,
+        &format!("/payment-methods/{card_id}"),
+        Some(json!({ "name": "Card", "surcharge_pct": 2.5, "on_invoices": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["on_invoices"], false);
+    let (_, theirs) = call(&bob, Method::GET, "/payment-methods", None).await;
+    assert_eq!(theirs, json!([]));
+    let (status, _) = call(
+        &bob,
+        Method::DELETE,
+        &format!("/payment-methods/{card_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Two items paid for, then a third added a week later.
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [
+            { "description": "Dragon", "unit_price": 20 },
+            { "description": "Stand", "unit_price": 5 }
+        ] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    assert_eq!(o["balance"], 25.0);
+    assert_eq!(o["payments"], json!([]));
+    let (status, paid) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/payments"),
+        Some(json!({ "amount": 25, "method": "Venmo", "paid_on": "2026-12-01" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{paid}");
+    assert_eq!(paid["amount_paid"], 25.0);
+    assert_eq!(paid["balance"], 0.0);
+    assert!(paid["paid_at"].is_string());
+    assert_eq!(paid["payments"][0]["method"], "Venmo");
+    assert_eq!(paid["payments"][0]["paid_on"], "2026-12-01");
+
+    let mut items = paid["items"].clone();
+    items
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "description": "Egg", "unit_price": 8 }));
+    let (_, more) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "items": items })),
+    )
+    .await;
+    assert_eq!(more["total"], 33.0);
+    assert_eq!(more["amount_paid"], 25.0);
+    assert_eq!(more["balance"], 8.0);
+    assert!(more["paid_at"].is_null(), "{more}");
+
+    // "paid": true pays what's left.
+    let (_, settled) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "items": more["items"], "paid": true })),
+    )
+    .await;
+    assert_eq!(settled["balance"], 0.0);
+    assert_eq!(settled["payments"].as_array().unwrap().len(), 2);
+    assert_eq!(settled["payments"][1]["amount"], 8.0);
+    assert!(settled["paid_at"].is_string());
+
+    // Deleting one owes it again.
+    let last = settled["payments"][1]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &bob,
+        Method::DELETE,
+        &format!("/orders/{id}/payments/{last}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, owed) = call(
+        &app,
+        Method::DELETE,
+        &format!("/orders/{id}/payments/{last}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{owed}");
+    assert_eq!(owed["balance"], 8.0);
+    assert!(owed["paid_at"].is_null());
+
+    // Checked.
+    for bad in [json!({ "amount": 0 }), json!({ "amount": -5 })] {
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("/orders/{id}/payments"),
+            Some(bad),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/orders/{id}/payments"),
+        Some(json!({ "amount": 5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A deleted method's payments keep its name.
+    let venmo_id = venmo["id"].as_str().unwrap();
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/payment-methods/{venmo_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["payments"][0]["method"], "Venmo");
+
+    // Deleting the order takes its payments with it.
+    let (status, _) = call(&app, Method::DELETE, &format!("/orders/{id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}

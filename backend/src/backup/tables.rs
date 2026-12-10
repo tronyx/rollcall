@@ -682,6 +682,21 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "payment_methods",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("details", Kind::Text),
+            ("surcharge_pct", Kind::Dec),
+            ("surcharge_flat", Kind::Dec),
+            ("recommended", Kind::Bool),
+            ("on_invoices", Kind::Bool),
+            ("sort_order", Kind::I32),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "customers",
         columns: &[
             ("id", Kind::Uuid),
@@ -734,6 +749,18 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
             ("address_id", Kind::Uuid),
+        ],
+    },
+    Table {
+        name: "order_payments",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("order_id", Kind::Uuid),
+            ("amount", Kind::Dec),
+            ("method", Kind::Text),
+            ("paid_on", Kind::Date),
+            ("note", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
     Table {

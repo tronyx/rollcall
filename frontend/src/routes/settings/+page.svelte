@@ -169,7 +169,9 @@
 					<GeneralSettings bind:settings />
 				</section>
 				<section class="card mt-4" data-write-all><ReorderSettings /></section>
-				<section class="card mt-4" data-write-all><OrdersSettings /></section>
+				<section class="card mt-4" data-write-all>
+					<OrdersSettings currency={settings?.default_currency} />
+				</section>
 			{:else if active === 'appearance'}
 				<section class="card"><AppearanceSettings /></section>
 			{:else if active === 'locations'}
