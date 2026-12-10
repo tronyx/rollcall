@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankOrder, nextStep, overdue, totals } from './orders.ts';
+import { blankOrder, nextStep, otherStep, overdue, totals } from './orders.ts';
 
 describe('orders', () => {
 	it('adds up the items, then discount, shipping and tax', () => {
@@ -16,6 +16,9 @@ describe('orders', () => {
 	it('offers the next step until it is done', () => {
 		expect(nextStep({ status: 'quote' })?.status).toBe('confirmed');
 		expect(nextStep({ status: 'ready' })?.status).toBe('shipped');
+		expect(nextStep({ status: 'pickup' })?.status).toBe('completed');
+		expect(otherStep({ status: 'ready' })?.status).toBe('pickup');
+		expect(otherStep({ status: 'printing' })).toBeNull();
 		expect(nextStep({ status: 'completed' })).toBeNull();
 		expect(nextStep({ status: 'cancelled' })).toBeNull();
 	});
@@ -24,6 +27,7 @@ describe('orders', () => {
 		expect(overdue({ due_date: '2026-12-08', status: 'printing' }, today)).toBe(true);
 		expect(overdue({ due_date: '2026-12-09', status: 'printing' }, today)).toBe(false);
 		expect(overdue({ due_date: '2026-12-08', status: 'shipped' }, today)).toBe(false);
+		expect(overdue({ due_date: '2026-12-08', status: 'pickup' }, today)).toBe(false);
 		expect(overdue({ due_date: null, status: 'confirmed' }, today)).toBe(false);
 	});
 });

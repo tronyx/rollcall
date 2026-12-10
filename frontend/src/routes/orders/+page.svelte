@@ -65,7 +65,7 @@
 	});
 	// What the open orders still need: pieces left to print, and how many are late.
 	const open = $derived(
-		(orders ?? []).filter((o) => ['confirmed', 'printing', 'ready'].includes(o.status))
+		(orders ?? []).filter((o) => ['confirmed', 'printing', 'ready', 'pickup'].includes(o.status))
 	);
 	const late = $derived(open.filter((o) => overdue(o)).length);
 	const toPrint = $derived(open.reduce((n, o) => n + Math.max(0, o.pieces - o.printed), 0));

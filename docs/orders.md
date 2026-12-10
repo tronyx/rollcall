@@ -8,7 +8,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 ![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
 
-The **Orders** page lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing or ready), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The line above them counts your open orders, the pieces still to print and the orders past their due date. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+The **Orders** page lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, ready or pending pickup), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The line above them counts your open orders, the pieces still to print and the orders past their due date. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
 
 ## 📝 An order
 
@@ -38,11 +38,12 @@ An order goes through these steps:
 | Confirmed | The customer said yes |
 | Printing | You've started on it |
 | Ready | Everything is printed and packed |
+| Pending pickup | Waiting for the customer to collect it. It's never shown as late, whatever its due date |
 | Shipped | On its way. Rollcall notes the day |
 | Completed | Done |
 | Cancelled | Not going ahead |
 
-The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note. Ticking **Paid** notes the day it was paid.
+The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note. Ticking **Paid** notes the day it was paid.
 
 ## 🧾 What's printed
 

@@ -22,6 +22,7 @@
 	import {
 		blankOrder,
 		nextStep,
+		otherStep,
 		orderName,
 		STATUSES,
 		statusOf,
@@ -83,6 +84,7 @@
 
 	const sums = $derived(draft ? totals(draft) : { subtotal: 0, total: 0 });
 	const step = $derived(order ? nextStep(order) : null);
+	const other = $derived(order ? otherStep(order) : null);
 
 	function addItem() {
 		draft?.items?.push({ id: null, description: '', quantity: 1, unit_price: 0 });
@@ -313,6 +315,16 @@
 						onclick={() => setStatus(step.status)}
 					>
 						{step.label}
+					</button>
+				{/if}
+				{#if other && write}
+					<button
+						type="button"
+						class="btn-outline font-semibold"
+						disabled={busy}
+						onclick={() => setStatus(other.status)}
+					>
+						{other.label}
 					</button>
 				{/if}
 			</div>

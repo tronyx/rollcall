@@ -23,6 +23,11 @@ export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = 
 		badge: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200'
 	},
 	{
+		value: 'pickup',
+		label: 'Pending pickup',
+		badge: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'
+	},
+	{
 		value: 'shipped',
 		label: 'Shipped',
 		badge: 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200'
@@ -45,7 +50,7 @@ export function statusOf(s: OrderStatus) {
 
 /** The tabs of the Orders page, each a set of statuses. */
 export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
-	{ id: 'open', label: 'Open', statuses: ['confirmed', 'printing', 'ready'] },
+	{ id: 'open', label: 'Open', statuses: ['confirmed', 'printing', 'ready', 'pickup'] },
 	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
 	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
 	{ id: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
@@ -66,6 +71,8 @@ export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label
 			return { status: 'ready', label: 'Mark ready' };
 		case 'ready':
 			return { status: 'shipped', label: 'Mark shipped' };
+		case 'pickup':
+			return { status: 'completed', label: 'Mark picked up' };
 		case 'shipped':
 			return { status: 'completed', label: 'Mark completed' };
 		default:
@@ -73,12 +80,23 @@ export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label
 	}
 }
 
+/**
+ * The other way on from Ready: waiting for the customer to collect it
+ * instead of shipping it.
+ */
+export function otherStep(o: Pick<Order, 'status'>): { status: OrderStatus; label: string } | null {
+	return o.status === 'ready' ? { status: 'pickup', label: 'Ready for pickup' } : null;
+}
+
 /** "#12". */
 export function orderName(o: Pick<Order, 'number'>): string {
 	return `#${o.number}`;
 }
 
-/** Whether it's due before today and still to be sent. */
+/**
+ * Whether it's due before today and still to be made or sent. One waiting
+ * for its customer to pick it up isn't late.
+ */
 export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date()): boolean {
 	if (!o.due_date || !['confirmed', 'printing', 'ready'].includes(o.status)) return false;
 	const t = today.toISOString().slice(0, 10);
