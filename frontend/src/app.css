@@ -194,6 +194,15 @@ input[type='date']::-webkit-date-and-time-value {
 	@apply rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-800;
 }
 
+/* A link styled as a button lines its text up like a button's, in the
+   middle, when a row of buttons stretches it taller (a touch screen's
+   bigger buttons do). Kept at no weight, so a display class on it wins. */
+:where(a.btn-primary, a.btn-outline, a.btn-press) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
 /* An outline button that is pressed often, such as −10 g on a spool: a
    little taller, and it gives under the thumb. */
 @utility btn-press {
