@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- A **Pending pickup** order status for orders the customer collects when it suits them. **Ready for pickup** on a ready order sets it, **Mark picked up** completes it, and an order waiting for pickup is never counted as late.
 - Order items can be ticked off as **Printed**, or marked with how many are done (4 of 6), without counting a print toward them.
 - Customers have several **addresses**, each with a name such as Home or Work and a field for each part, added in a pop-up from the customer's Edit window. The Customers list stays plain: click a customer to see their details and addresses in a pop-up. An order picks the one it **ships to**, and its invoice shows it. A customer's old single address became their first one, named Address.
 - A **Sales** page for orders: sold, made, pieces, average order, open orders and quotes, sold by month, best sellers, top customers and where it sold, over 3 to 24 months or all time.

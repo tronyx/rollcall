@@ -17,6 +17,9 @@ pub enum OrderStatus {
     Printing,
     /// Printed and ready to ship or be picked up.
     Ready,
+    /// Printed and waiting for the customer to collect it. It isn't late,
+    /// whatever its due date.
+    Pickup,
     Shipped,
     /// Delivered or picked up: nothing left to do.
     Completed,
@@ -25,7 +28,7 @@ pub enum OrderStatus {
 
 crate::text_enum!(OrderStatus {
     Quote => "quote", Confirmed => "confirmed", Printing => "printing", Ready => "ready",
-    Shipped => "shipped", Completed => "completed", Cancelled => "cancelled"
+    Pickup => "pickup", Shipped => "shipped", Completed => "completed", Cancelled => "cancelled"
 });
 
 /// Someone you sell to.

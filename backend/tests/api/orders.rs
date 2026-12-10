@@ -189,6 +189,22 @@ async fn an_order_from_quote_to_completed() {
     assert!(changed["paid_at"].is_string());
     assert_eq!(changed["events"].as_array().unwrap().len(), 3);
 
+    // Waiting for the customer to pick it up: a status of its own, kept in
+    // the history, without a shipped date.
+    let (status, waiting) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "pickup" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{waiting}");
+    assert_eq!(waiting["status"], "pickup");
+    assert!(waiting["shipped_at"].is_null());
+    assert_eq!(waiting["events"].as_array().unwrap().len(), 4);
+    let (_, l) = call(&app, Method::GET, "/orders?status=pickup", None).await;
+    assert_eq!(l.as_array().unwrap().len(), 1);
+
     // Shipped notes when; the customer's total counts it.
     let (_, shipped) = call(
         &app,
