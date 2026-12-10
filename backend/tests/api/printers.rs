@@ -1560,8 +1560,14 @@ async fn klipper_over_the_websocket() {
     }
     assert_eq!(list[0]["name"], "Knob", "{list}");
     assert_eq!(live.read().await.state, rollcall::models::LinkState::Online);
-    // It keeps asking, every poll.
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // It keeps asking, every poll. A slow runner (MariaDB in CI) can take
+    // longer than one short sleep to get there, so wait for it.
+    for _ in 0..100 {
+        if sim.status_queries.load(Ordering::SeqCst) > 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     assert!(sim.status_queries.load(Ordering::SeqCst) > 1);
     assert_eq!(sim.sockets.load(Ordering::SeqCst), 0);
     task.abort();
