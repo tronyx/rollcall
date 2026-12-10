@@ -55,7 +55,6 @@ An order shows **Paid** once its payments cover the total, and **Part paid** bef
 
 Under **Settings › Orders**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
 
-
 ## 🧾 What's printed
 
 Under the order, **What's printed** lists each item with how many of it are done. Tick an item to mark it all printed, or type how many are done, such as 4 of 6.
