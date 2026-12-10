@@ -9,7 +9,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Added
 
 - Order items can be ticked off as **Printed**, or marked with how many are done (4 of 6), without counting a print toward them.
-- Customers have several **addresses**, each with a name such as Home or Work and a field for each part, added in a pop-up. An order picks the one it **ships to**, and its invoice shows it. A customer's old single address became their first one, named Address.
+- Customers have several **addresses**, each with a name such as Home or Work and a field for each part, added in a pop-up from the customer's Edit window. The Customers list stays plain: click a customer to see their details and addresses in a pop-up. An order picks the one it **ships to**, and its invoice shows it. A customer's old single address became their first one, named Address.
 - A **Sales** page for orders: sold, made, pieces, average order, open orders and quotes, sold by month, best sellers, top customers and where it sold, over 3 to 24 months or all time.
 - **Orders**, for selling what you print, off until you turn it on in Settings › General: customers, orders with items, prices, discount, shipping and tax, a status from quote to completed with its history, prints counted toward an order with their cost and what you made, and a quote or invoice page to print or save as a PDF. See [orders](docs/orders.md). API: `/api/orders`, `/api/customers`.
 - A **Status** filter on the Spools page (sealed, open, drying, empty, archived).

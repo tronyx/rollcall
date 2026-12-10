@@ -5,6 +5,7 @@
 	import type { Address, Customer, NewCustomer } from '#lib/api/types.ts';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import Modal from '#lib/components/Modal.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
 	import { costs } from '#lib/util/format.ts';
 	import { addressLines } from '#lib/util/orders.ts';
@@ -14,35 +15,24 @@
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	let q = $state('');
+
+	/** The customer whose details are showing. */
+	let viewingId = $state<string | null>(null);
+	let viewOpen = $state(false);
+	const viewing = $derived(customers?.find((c) => c.id === viewingId) ?? null);
+	let deleting = $state(false);
+
 	/** The customer being changed, or 'new'. */
-	let editing = $state<string | null>(null);
+	let editingId = $state<string | null>(null);
+	let editOpen = $state(false);
+	const editing = $derived(customers?.find((c) => c.id === editingId) ?? null);
 	let form = $state<NewCustomer>({ name: '' });
-	let deleting = $state<string | null>(null);
-	/** The address pop-up: whose, and which address (null adds one). */
-	let addressFor = $state<Customer | null>(null);
+	let formError = $state<string | null>(null);
+
+	/** The address pop-up, over the edit one (null adds an address). */
 	let addressEditing = $state<Address | null>(null);
 	let addressOpen = $state(false);
 	let deletingAddress = $state<string | null>(null);
-
-	function openAddress(c: Customer, a: Address | null) {
-		addressFor = c;
-		addressEditing = a;
-		addressOpen = true;
-	}
-	function replaced(c: Customer) {
-		customers = (customers ?? []).map((x) => (x.id === c.id ? c : x));
-	}
-	async function removeAddress(c: Customer, a: Address) {
-		busy = true;
-		try {
-			replaced(await api.deleteAddress(c.id, a.id));
-			deletingAddress = null;
-		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not delete the address.';
-		} finally {
-			busy = false;
-		}
-	}
 
 	async function load() {
 		try {
@@ -53,27 +43,45 @@
 	}
 	onMount(load);
 
-	function start(c: Customer | null) {
-		editing = c?.id ?? 'new';
+	function replaced(c: Customer) {
+		customers = (customers ?? []).map((x) => (x.id === c.id ? c : x));
+	}
+
+	function show(c: Customer) {
+		viewingId = c.id;
+		deleting = false;
+		viewOpen = true;
+	}
+
+	function edit(c: Customer | null) {
+		editingId = c?.id ?? 'new';
+		formError = null;
+		deletingAddress = null;
 		form = c
-			? { name: c.name, email: c.email, phone: c.phone, notes: c.notes }
+			? { name: c.name, email: c.email ?? '', phone: c.phone ?? '', notes: c.notes ?? '' }
 			: { name: '', email: '', phone: '', notes: '' };
+		viewOpen = false;
+		editOpen = true;
 	}
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (!form.name.trim()) return;
 		busy = true;
-		error = null;
+		formError = null;
 		try {
-			const added = editing === 'new' ? await api.createCustomer(form) : null;
-			if (editing && editing !== 'new') await api.updateCustomer(editing, form);
-			editing = null;
-			await load();
-			// Straight on to where they live.
-			if (added) openAddress(added, null);
+			if (editingId === 'new') {
+				const added = await api.createCustomer(form);
+				await load();
+				// Stay here, so their addresses can go in next.
+				editingId = added.id;
+			} else if (editingId) {
+				await api.updateCustomer(editingId, form);
+				await load();
+				editOpen = false;
+			}
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not save the customer.';
+			formError = err instanceof ApiError ? err.message : 'Could not save the customer.';
 		} finally {
 			busy = false;
 		}
@@ -83,10 +91,28 @@
 		busy = true;
 		try {
 			await api.deleteCustomer(id);
-			deleting = null;
+			deleting = false;
+			viewOpen = false;
 			await load();
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete the customer.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	function openAddress(a: Address | null) {
+		addressEditing = a;
+		addressOpen = true;
+	}
+
+	async function removeAddress(c: Customer, a: Address) {
+		busy = true;
+		try {
+			replaced(await api.deleteAddress(c.id, a.id));
+			deletingAddress = null;
+		} catch (err) {
+			formError = err instanceof ApiError ? err.message : 'Could not delete the address.';
 		} finally {
 			busy = false;
 		}
@@ -109,6 +135,13 @@
 		});
 	});
 	const write = $derived(canWrite());
+
+	function ordersHref(c: Customer) {
+		return `${resolve('/orders')}?view=all&customer=${encodeURIComponent(c.name)}`;
+	}
+	function ordersText(c: Customer) {
+		return c.order_count === 1 ? '1 order' : `${c.order_count} orders`;
+	}
 </script>
 
 <svelte:head><title>Customers · Rollcall</title></svelte:head>
@@ -117,7 +150,7 @@
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-xl font-bold tracking-tight">Customers</h1>
 	{#if write}
-		<button type="button" class="btn-primary shadow-sm" onclick={() => start(null)}>
+		<button type="button" class="btn-primary shadow-sm" onclick={() => edit(null)}>
 			+ New customer
 		</button>
 	{/if}
@@ -125,36 +158,12 @@
 
 {#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
 
-{#snippet editor()}
-	<form onsubmit={save} class="grid gap-3 sm:grid-cols-2">
-		<label class="block">
-			<span class="field-label">Name *</span>
-			<input bind:value={form.name} required class="field mt-1 w-full" />
-		</label>
-		<label class="block">
-			<span class="field-label">Email</span>
-			<input type="email" bind:value={form.email} class="field mt-1 w-full" />
-		</label>
-		<label class="block">
-			<span class="field-label">Phone</span>
-			<input type="tel" bind:value={form.phone} class="field mt-1 w-full" />
-		</label>
-		<label class="block">
-			<span class="field-label">Notes</span>
-			<input bind:value={form.notes} class="field mt-1 w-full" />
-		</label>
-		<div class="flex gap-2 sm:col-span-2">
-			<button type="submit" class="btn-primary" disabled={busy}>
-				{editing === 'new' ? 'Add customer' : 'Save'}
-			</button>
-			<button type="button" class="btn-outline" onclick={() => (editing = null)}>Cancel</button>
-		</div>
-	</form>
+{#snippet addressCard(a: Address, c: Customer)}
+	<p class="font-semibold">{a.label}</p>
+	{#each addressLines(a, c.name) as line, n (n)}
+		<p class="whitespace-pre-line text-slate-600 dark:text-slate-300">{line}</p>
+	{/each}
 {/snippet}
-
-{#if editing === 'new'}
-	<section class="card mb-4">{@render editor()}</section>
-{/if}
 
 {#if !customers}
 	{#if !error}<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>{/if}
@@ -175,120 +184,203 @@
 	/>
 	<ul class="card divide-y divide-slate-100 p-0 dark:divide-slate-800">
 		{#each shown as c (c.id)}
-			<li class="px-4 py-3">
-				{#if editing === c.id}
-					{@render editor()}
-				{:else}
-					<div class="flex flex-wrap items-start gap-x-4 gap-y-1">
-						<div class="min-w-0 flex-1">
-							<p class="font-medium">{c.name}</p>
-							<p class="text-sm text-slate-600 dark:text-slate-300">
+			<li>
+				<button
+					type="button"
+					class="flex w-full items-center gap-4 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
+					onclick={() => show(c)}
+				>
+					<span class="min-w-0 flex-1">
+						<span class="block truncate font-medium">{c.name}</span>
+						{#if c.email || c.phone}
+							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
 								{[c.email, c.phone].filter(Boolean).join(' · ')}
-							</p>
-							{#if c.addresses.length || write}
-								<ul class="mt-2 flex flex-wrap gap-2">
-									{#each c.addresses as a (a.id)}
-										<li
-											class="min-w-48 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200 dark:ring-slate-700"
-										>
-											<p class="font-semibold">{a.label}</p>
-											{#each addressLines(a, c.name) as line, n (n)}
-												<p class="whitespace-pre-line text-slate-600 dark:text-slate-300">{line}</p>
-											{/each}
-											{#if write}
-												<div class="mt-1 flex flex-wrap gap-3 text-xs">
-													{#if deletingAddress === a.id}
-														<ConfirmInline
-															message="Delete {a.label}?"
-															confirm="Delete"
-															{busy}
-															onconfirm={() => removeAddress(c, a)}
-															oncancel={() => (deletingAddress = null)}
-														/>
-													{:else}
-														<button
-															type="button"
-															class="link-action text-xs"
-															onclick={() => openAddress(c, a)}
-														>
-															Edit
-														</button>
-														<button
-															type="button"
-															class="font-medium text-red-700 hover:underline dark:text-red-400"
-															onclick={() => (deletingAddress = a.id)}
-														>
-															Delete
-														</button>
-													{/if}
-												</div>
-											{/if}
-										</li>
-									{/each}
-									{#if write}
-										<li>
-											<button
-												type="button"
-												class="btn-outline h-full min-h-12 text-sm"
-												onclick={() => openAddress(c, null)}
-											>
-												+ Add address
-											</button>
-										</li>
-									{/if}
-								</ul>
-							{/if}
-						</div>
-						<div class="text-right text-sm">
-							<a
-								class="link-action"
-								href="{resolve('/orders')}?view=all&customer={encodeURIComponent(c.name)}"
-							>
-								{c.order_count === 1 ? '1 order' : `${c.order_count} orders`}
-							</a>
-							{#if Object.keys(c.spent).length}
-								<p class="text-slate-600 tabular-nums dark:text-slate-300">{costs(c.spent)}</p>
-							{/if}
-						</div>
-						{#if write}
-							<div class="flex w-full flex-wrap gap-3 text-sm sm:w-auto">
-								<a
-									class="link-action"
-									href="{resolve('/orders/[id]', { id: 'new' })}?customer={c.id}"
-								>
-									New order
-								</a>
-								<button type="button" class="link-action" onclick={() => start(c)}>Edit</button>
-								{#if deleting === c.id}
-									<ConfirmInline
-										message="Delete {c.name}? Their orders stay."
-										confirm="Delete"
-										{busy}
-										onconfirm={() => remove(c.id)}
-										oncancel={() => (deleting = null)}
-									/>
-								{:else}
-									<button
-										type="button"
-										class="font-medium text-red-700 hover:underline dark:text-red-400"
-										onclick={() => (deleting = c.id)}
-									>
-										Delete
-									</button>
-								{/if}
-							</div>
+							</span>
 						{/if}
-					</div>
-				{/if}
+					</span>
+					<span class="shrink-0 text-right text-sm">
+						<span class="block text-slate-700 dark:text-slate-200">{ordersText(c)}</span>
+						{#if Object.keys(c.spent).length}
+							<span class="block text-slate-600 tabular-nums dark:text-slate-300">
+								{costs(c.spent)}
+							</span>
+						{/if}
+					</span>
+					<span class="text-slate-400" aria-hidden="true">›</span>
+				</button>
+			</li>
+		{:else}
+			<li class="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+				No customer matches that.
 			</li>
 		{/each}
 	</ul>
 {/if}
 
-{#if addressFor}
+<Modal bind:open={viewOpen} title={viewing?.name ?? 'Customer'} width="lg">
+	{#if viewing}
+		{@const c = viewing}
+		<dl class="grid gap-3 text-sm">
+			{#if c.email}
+				<div>
+					<dt class="field-label">Email</dt>
+					<dd><a class="link-action" href="mailto:{c.email}">{c.email}</a></dd>
+				</div>
+			{/if}
+			{#if c.phone}
+				<div>
+					<dt class="field-label">Phone</dt>
+					<dd><a class="link-action" href="tel:{c.phone}">{c.phone}</a></dd>
+				</div>
+			{/if}
+			{#if c.notes}
+				<div>
+					<dt class="field-label">Notes</dt>
+					<dd class="whitespace-pre-line">{c.notes}</dd>
+				</div>
+			{/if}
+			<div>
+				<dt class="field-label">Orders</dt>
+				<dd>
+					<a class="link-action" href={ordersHref(c)}>{ordersText(c)}</a>
+					{#if Object.keys(c.spent).length}
+						<span class="text-slate-600 tabular-nums dark:text-slate-300">
+							· {costs(c.spent)} spent
+						</span>
+					{/if}
+				</dd>
+			</div>
+			<div>
+				<dt class="field-label">{c.addresses.length === 1 ? 'Address' : 'Addresses'}</dt>
+				<dd>
+					{#if c.addresses.length}
+						<ul class="mt-1 grid gap-2 sm:grid-cols-2">
+							{#each c.addresses as a (a.id)}
+								<li class="rounded-lg px-3 py-2 ring-1 ring-slate-200 dark:ring-slate-700">
+									{@render addressCard(a, c)}
+								</li>
+							{/each}
+						</ul>
+					{:else}
+						<span class="text-slate-500 dark:text-slate-400">None yet</span>
+					{/if}
+				</dd>
+			</div>
+		</dl>
+		{#if write}
+			<div class="mt-5 flex flex-wrap items-center gap-2">
+				<a class="btn-primary" href="{resolve('/orders/[id]', { id: 'new' })}?customer={c.id}">
+					New order
+				</a>
+				<button type="button" class="btn-outline" onclick={() => edit(c)}>Edit</button>
+				{#if deleting}
+					<ConfirmInline
+						message="Delete {c.name}? Their orders stay."
+						confirm="Delete"
+						{busy}
+						onconfirm={() => remove(c.id)}
+						oncancel={() => (deleting = false)}
+					/>
+				{:else}
+					<button
+						type="button"
+						class="ml-auto font-medium text-red-700 hover:underline dark:text-red-400"
+						onclick={() => (deleting = true)}
+					>
+						Delete
+					</button>
+				{/if}
+			</div>
+		{/if}
+	{/if}
+</Modal>
+
+<Modal
+	bind:open={editOpen}
+	title={editingId === 'new' ? 'New customer' : `Edit ${editing?.name ?? 'customer'}`}
+	width="xl"
+>
+	{#if formError}<div class="mb-3"><Notice kind="error">{formError}</Notice></div>{/if}
+	<form onsubmit={save} class="grid gap-3 sm:grid-cols-2">
+		<label class="block">
+			<span class="field-label">Name *</span>
+			<input bind:value={form.name} required class="field mt-1 w-full" />
+		</label>
+		<label class="block">
+			<span class="field-label">Email</span>
+			<input type="email" bind:value={form.email} class="field mt-1 w-full" />
+		</label>
+		<label class="block">
+			<span class="field-label">Phone</span>
+			<input type="tel" bind:value={form.phone} class="field mt-1 w-full" />
+		</label>
+		<label class="block">
+			<span class="field-label">Notes</span>
+			<input bind:value={form.notes} class="field mt-1 w-full" />
+		</label>
+
+		<section class="sm:col-span-2">
+			<h3 class="field-label">Addresses</h3>
+			{#if editing}
+				{@const c = editing}
+				<ul class="mt-1 grid gap-2 text-sm sm:grid-cols-2">
+					{#each c.addresses as a (a.id)}
+						<li class="rounded-lg px-3 py-2 ring-1 ring-slate-200 dark:ring-slate-700">
+							{@render addressCard(a, c)}
+							<div class="mt-1 flex flex-wrap gap-3 text-xs">
+								{#if deletingAddress === a.id}
+									<ConfirmInline
+										message="Delete {a.label}?"
+										confirm="Delete"
+										{busy}
+										onconfirm={() => removeAddress(c, a)}
+										oncancel={() => (deletingAddress = null)}
+									/>
+								{:else}
+									<button type="button" class="link-action text-xs" onclick={() => openAddress(a)}>
+										Edit
+									</button>
+									<button
+										type="button"
+										class="font-medium text-red-700 hover:underline dark:text-red-400"
+										onclick={() => (deletingAddress = a.id)}
+									>
+										Delete
+									</button>
+								{/if}
+							</div>
+						</li>
+					{/each}
+					<li>
+						<button
+							type="button"
+							class="btn-outline h-full min-h-12 w-full text-sm"
+							onclick={() => openAddress(null)}
+						>
+							+ Add address
+						</button>
+					</li>
+				</ul>
+			{:else}
+				<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+					Add the customer first, then their addresses.
+				</p>
+			{/if}
+		</section>
+
+		<div class="mt-2 flex gap-2 sm:col-span-2">
+			<button type="submit" class="btn-primary" disabled={busy}>
+				{editingId === 'new' ? 'Add customer' : 'Save'}
+			</button>
+			<button type="button" class="btn-outline" onclick={() => (editOpen = false)}> Cancel </button>
+		</div>
+	</form>
+</Modal>
+
+{#if editing}
 	<AddressDialog
 		bind:open={addressOpen}
-		customer={addressFor}
+		customer={editing}
 		address={addressEditing}
 		onsaved={(c) => replaced(c)}
 	/>
