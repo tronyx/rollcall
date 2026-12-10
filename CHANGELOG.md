@@ -6,6 +6,8 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+## 0.3.1 (beta), 2026-12-10
+
 ### Added
 
 - Orders has its own section in **Settings**, with turning it on, what invoices carry and the payment methods.
