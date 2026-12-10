@@ -696,6 +696,22 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "customer_addresses",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("customer_id", Kind::Uuid),
+            ("label", Kind::Text),
+            ("recipient", Kind::Text),
+            ("line1", Kind::Text),
+            ("line2", Kind::Text),
+            ("city", Kind::Text),
+            ("region", Kind::Text),
+            ("postal_code", Kind::Text),
+            ("country", Kind::Text),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "orders",
         columns: &[
             ("id", Kind::Uuid),
@@ -717,6 +733,7 @@ pub const TABLES: &[Table] = &[
             ("notes", Kind::Text),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("address_id", Kind::Uuid),
         ],
     },
     Table {
@@ -731,6 +748,7 @@ pub const TABLES: &[Table] = &[
             ("quantity", Kind::I32),
             ("unit_price", Kind::Dec),
             ("notes", Kind::Text),
+            ("printed_by_hand", Kind::I32),
         ],
     },
     Table {

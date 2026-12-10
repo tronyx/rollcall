@@ -4,8 +4,8 @@ use crate::{
     auth::CurrentUser,
     error::AppResult,
     models::{
-        Customer, LinkOrderPrint, NewCustomer, NewOrder, Order, OrderFilter, OrderSettings,
-        SetOrderStatus,
+        Customer, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder, Order,
+        OrderFilter, OrderSettings, SetOrderStatus,
     },
     repo::orders,
 };
@@ -26,9 +26,12 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(show, update, remove))
             .routes(routes!(set_status))
             .routes(routes!(link_print))
+            .routes(routes!(mark_printed))
             .routes(routes!(unlink_print))
             .routes(routes!(customers, create_customer))
-            .routes(routes!(customer, update_customer, remove_customer)),
+            .routes(routes!(customer, update_customer, remove_customer))
+            .routes(routes!(add_address))
+            .routes(routes!(update_address, remove_address)),
     )
 }
 
@@ -170,6 +173,23 @@ async fn link_print(
 }
 
 #[utoipa::path(
+    put,
+    path = "/orders/{id}/items/{item_id}/printed",
+    summary = "Mark pieces of an order's item printed by hand",
+    responses((status = 200, body = Order)),
+)]
+async fn mark_printed(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, item_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<MarkPrinted>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(
+        orders::set_printed_by_hand(&s.pool, me.id, id, item_id, &body).await?,
+    ))
+}
+
+#[utoipa::path(
     delete,
     path = "/orders/{id}/items/{item_id}/prints/{print_id}",
     summary = "Stop counting a print toward an order's item",
@@ -259,4 +279,55 @@ async fn remove_customer(
 ) -> AppResult<StatusCode> {
     orders::delete_customer(&s.pool, me.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/customers/{id}/addresses",
+    summary = "Add an address to a customer",
+    responses((status = 201, body = Customer)),
+)]
+async fn add_address(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewAddress>,
+) -> AppResult<(StatusCode, Json<Customer>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(orders::add_address(&s.pool, me.id, id, &body).await?),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/customers/{id}/addresses/{address_id}",
+    summary = "Change one of a customer's addresses",
+    responses((status = 200, body = Customer)),
+)]
+async fn update_address(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, address_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<NewAddress>,
+) -> AppResult<Json<Customer>> {
+    Ok(Json(
+        orders::update_address(&s.pool, me.id, id, address_id, &body).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/customers/{id}/addresses/{address_id}",
+    summary = "Delete one of a customer's addresses",
+    responses((status = 200, body = Customer)),
+)]
+async fn remove_address(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, address_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<Customer>> {
+    Ok(Json(
+        orders::delete_address(&s.pool, me.id, id, address_id).await?,
+    ))
 }

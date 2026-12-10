@@ -107,7 +107,7 @@ More: [model library](models.md#-model-library).
 
 ## 🛍️ Orders
 
-Off until you turn it on in Settings. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF.
+Off until you turn it on in Settings. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales** shows what you sold and made by month, your best sellers, top customers and where it sold.
 
 ![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
 

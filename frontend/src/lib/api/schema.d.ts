@@ -539,6 +539,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers/{id}/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add an address to a customer */
+        post: operations["orders_add_address"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/addresses/{address_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change one of a customer's addresses */
+        put: operations["orders_update_address"];
+        post?: never;
+        /** Delete one of a customer's addresses */
+        delete: operations["orders_remove_address"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/equipment": {
         parameters: {
             query?: never;
@@ -1582,6 +1617,23 @@ export interface paths {
         post?: never;
         /** Delete an order */
         delete: operations["orders_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{item_id}/printed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark pieces of an order's item printed by hand */
+        put: operations["orders_mark_printed"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2796,6 +2848,24 @@ export interface components {
             spool_id: string | null;
             subject: string;
         };
+        /** @description One of a customer's addresses. */
+        Address: {
+            city: string | null;
+            country: string | null;
+            /** Format: uuid */
+            customer_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description What it's called, such as Home or Work. */
+            label: string;
+            line1: string;
+            line2: string | null;
+            postal_code: string | null;
+            /** @description Who it goes to, when not the customer. */
+            recipient: string | null;
+            /** @description State, province or region. */
+            region: string | null;
+        };
         AdminSettings: {
             /**
              * @description Whether non-admins may point notifications and printer connections
@@ -3281,8 +3351,8 @@ export interface components {
         };
         /** @description Someone you sell to. */
         Customer: {
-            /** @description Where to ship to, as you'd write it on a label. */
-            address: string | null;
+            /** @description Where to ship to: Home, Work and so on, oldest first. */
+            addresses: components["schemas"]["Address"][];
             /** Format: date-time */
             created_at: string;
             email: string | null;
@@ -3835,6 +3905,14 @@ export interface components {
             user_id: string;
             username: string;
         };
+        /** @description `PUT /api/orders/{id}/items/{item_id}/printed`. */
+        MarkPrinted: {
+            /**
+             * Format: int32
+             * @description Pieces of the item printed without a print counted toward it.
+             */
+            pieces: number;
+        };
         Material: {
             code: string;
             /** Format: int32 */
@@ -4013,13 +4091,23 @@ export interface components {
          * @enum {string}
          */
         MultiColor: "coextruded" | "gradient";
+        /** @description `POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`. */
+        NewAddress: {
+            city?: string | null;
+            country?: string | null;
+            label: string;
+            line1: string;
+            line2?: string | null;
+            postal_code?: string | null;
+            recipient?: string | null;
+            region?: string | null;
+        };
         /** @description A new token, with its secret. The secret is only ever returned here. */
         NewApiToken: components["schemas"]["ApiToken"] & {
             secret: string;
         };
         /** @description `POST /api/customers`, `PUT /api/customers/{id}`. */
         NewCustomer: {
-            address?: string | null;
             email?: string | null;
             name: string;
             notes?: string | null;
@@ -4126,6 +4214,11 @@ export interface components {
          *     order's: ones left out are deleted.
          */
         NewOrder: {
+            /**
+             * Format: uuid
+             * @description One of the customer's addresses.
+             */
+            address_id?: string | null;
             carrier?: string | null;
             /** @description Your default currency unless given. */
             currency?: string | null;
@@ -4267,6 +4360,12 @@ export interface components {
         };
         /** @description An order, with its items and what they came to. */
         Order: {
+            address: components["schemas"]["Address"] | null;
+            /**
+             * Format: uuid
+             * @description The customer's address it ships to.
+             */
+            address_id: string | null;
             carrier: string | null;
             /**
              * Format: double
@@ -4405,10 +4504,16 @@ export interface components {
             notes: string | null;
             /**
              * Format: int32
-             * @description Pieces the linked prints made, leaving out failed ones and ones
-             *     still waiting to be printed.
+             * @description Pieces printed: those the linked prints made (leaving out failed ones
+             *     and ones still waiting to be printed) and those marked by hand.
              */
             printed: number;
+            /**
+             * Format: int32
+             * @description Of `printed`, the pieces marked printed by hand rather than by a
+             *     counted print.
+             */
+            printed_by_hand: number;
             prints: components["schemas"]["OrderPrint"][];
             /** Format: int32 */
             quantity: number;
@@ -7011,6 +7116,85 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_add_address: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAddress"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_address: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                address_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAddress"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_address: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                address_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     equipment_list: {
         parameters: {
             query?: {
@@ -9098,6 +9282,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_mark_printed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkPrinted"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
             };
             default: components["responses"]["Error"];
         };

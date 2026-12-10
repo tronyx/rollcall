@@ -71,6 +71,8 @@ import type {
 	NewProject,
 	Customer,
 	NewCustomer,
+	Address,
+	NewAddress,
 	Order,
 	OrderFilter,
 	OrderStatus,
@@ -837,6 +839,14 @@ export const api = {
 	updateCustomer: (id: string, body: NewCustomer) =>
 		request<Customer>('PUT', `/customers/${id}`, body),
 	deleteCustomer: (id: string) => request<void>('DELETE', `/customers/${id}`),
+	addAddress: (customerId: string, body: NewAddress) =>
+		request<Customer>('POST', `/customers/${customerId}/addresses`, body),
+	updateAddress: (customerId: string, id: string, body: NewAddress) =>
+		request<Customer>('PUT', `/customers/${customerId}/addresses/${id}`, body),
+	deleteAddress: (customerId: string, id: string) =>
+		request<Customer>('DELETE', `/customers/${customerId}/addresses/${id}`),
+	markOrderPrinted: (id: string, itemId: string, pieces: number) =>
+		request<Order>('PUT', `/orders/${id}/items/${itemId}/printed`, { pieces }),
 	projects: () => request<Project[]>('GET', '/projects'),
 	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
 	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),

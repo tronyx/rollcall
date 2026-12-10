@@ -2,10 +2,12 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Customer, NewCustomer } from '#lib/api/types.ts';
+	import type { Address, Customer, NewCustomer } from '#lib/api/types.ts';
+	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
 	import { costs } from '#lib/util/format.ts';
+	import { addressLines } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
 
 	let customers = $state<Customer[] | null>(null);
@@ -16,6 +18,31 @@
 	let editing = $state<string | null>(null);
 	let form = $state<NewCustomer>({ name: '' });
 	let deleting = $state<string | null>(null);
+	/** The address pop-up: whose, and which address (null adds one). */
+	let addressFor = $state<Customer | null>(null);
+	let addressEditing = $state<Address | null>(null);
+	let addressOpen = $state(false);
+	let deletingAddress = $state<string | null>(null);
+
+	function openAddress(c: Customer, a: Address | null) {
+		addressFor = c;
+		addressEditing = a;
+		addressOpen = true;
+	}
+	function replaced(c: Customer) {
+		customers = (customers ?? []).map((x) => (x.id === c.id ? c : x));
+	}
+	async function removeAddress(c: Customer, a: Address) {
+		busy = true;
+		try {
+			replaced(await api.deleteAddress(c.id, a.id));
+			deletingAddress = null;
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not delete the address.';
+		} finally {
+			busy = false;
+		}
+	}
 
 	async function load() {
 		try {
@@ -29,8 +56,8 @@
 	function start(c: Customer | null) {
 		editing = c?.id ?? 'new';
 		form = c
-			? { name: c.name, email: c.email, phone: c.phone, address: c.address, notes: c.notes }
-			: { name: '', email: '', phone: '', address: '', notes: '' };
+			? { name: c.name, email: c.email, phone: c.phone, notes: c.notes }
+			: { name: '', email: '', phone: '', notes: '' };
 	}
 
 	async function save(e: SubmitEvent) {
@@ -39,10 +66,12 @@
 		busy = true;
 		error = null;
 		try {
-			if (editing === 'new') await api.createCustomer(form);
-			else if (editing) await api.updateCustomer(editing, form);
+			const added = editing === 'new' ? await api.createCustomer(form) : null;
+			if (editing && editing !== 'new') await api.updateCustomer(editing, form);
 			editing = null;
 			await load();
+			// Straight on to where they live.
+			if (added) openAddress(added, null);
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the customer.';
 		} finally {
@@ -66,7 +95,13 @@
 	const shown = $derived.by(() => {
 		const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 		return (customers ?? []).filter((c) => {
-			const hay = [c.name, c.email, c.phone, c.address, c.notes]
+			const hay = [
+				c.name,
+				c.email,
+				c.phone,
+				c.notes,
+				...c.addresses.flatMap((a) => [a.label, ...addressLines(a)])
+			]
 				.filter(Boolean)
 				.join(' ')
 				.toLowerCase();
@@ -103,10 +138,6 @@
 		<label class="block">
 			<span class="field-label">Phone</span>
 			<input type="tel" bind:value={form.phone} class="field mt-1 w-full" />
-		</label>
-		<label class="block sm:row-span-2">
-			<span class="field-label">Shipping address</span>
-			<textarea bind:value={form.address} rows="3" class="field mt-1 w-full"></textarea>
 		</label>
 		<label class="block">
 			<span class="field-label">Notes</span>
@@ -154,11 +185,59 @@
 							<p class="text-sm text-slate-600 dark:text-slate-300">
 								{[c.email, c.phone].filter(Boolean).join(' · ')}
 							</p>
-							{#if c.address}<p
-									class="text-sm whitespace-pre-line text-slate-500 dark:text-slate-400"
-								>
-									{c.address}
-								</p>{/if}
+							{#if c.addresses.length || write}
+								<ul class="mt-2 flex flex-wrap gap-2">
+									{#each c.addresses as a (a.id)}
+										<li
+											class="min-w-48 rounded-lg px-3 py-2 text-sm ring-1 ring-slate-200 dark:ring-slate-700"
+										>
+											<p class="font-semibold">{a.label}</p>
+											{#each addressLines(a, c.name) as line, n (n)}
+												<p class="whitespace-pre-line text-slate-600 dark:text-slate-300">{line}</p>
+											{/each}
+											{#if write}
+												<div class="mt-1 flex flex-wrap gap-3 text-xs">
+													{#if deletingAddress === a.id}
+														<ConfirmInline
+															message="Delete {a.label}?"
+															confirm="Delete"
+															{busy}
+															onconfirm={() => removeAddress(c, a)}
+															oncancel={() => (deletingAddress = null)}
+														/>
+													{:else}
+														<button
+															type="button"
+															class="link-action text-xs"
+															onclick={() => openAddress(c, a)}
+														>
+															Edit
+														</button>
+														<button
+															type="button"
+															class="font-medium text-red-700 hover:underline dark:text-red-400"
+															onclick={() => (deletingAddress = a.id)}
+														>
+															Delete
+														</button>
+													{/if}
+												</div>
+											{/if}
+										</li>
+									{/each}
+									{#if write}
+										<li>
+											<button
+												type="button"
+												class="btn-outline h-full min-h-12 text-sm"
+												onclick={() => openAddress(c, null)}
+											>
+												+ Add address
+											</button>
+										</li>
+									{/if}
+								</ul>
+							{/if}
 						</div>
 						<div class="text-right text-sm">
 							<a
@@ -204,4 +283,13 @@
 			</li>
 		{/each}
 	</ul>
+{/if}
+
+{#if addressFor}
+	<AddressDialog
+		bind:open={addressOpen}
+		customer={addressFor}
+		address={addressEditing}
+		onsaved={(c) => replaced(c)}
+	/>
 {/if}

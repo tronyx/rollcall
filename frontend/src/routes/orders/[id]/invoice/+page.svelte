@@ -7,7 +7,7 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Customer, Order } from '#lib/api/types.ts';
 	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
-	import { orderName } from '#lib/util/orders.ts';
+	import { addressLines, orderName } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
 
 	let order = $state<Order | null>(null);
@@ -65,7 +65,11 @@
 			{#if customer}
 				<div class="text-sm">
 					<p class="font-semibold">{customer.name}</p>
-					{#if customer.address}<p class="whitespace-pre-line">{customer.address}</p>{/if}
+					{#if order.address}
+						{#each addressLines(order.address).filter((l) => l !== customer?.name) as line, n (n)}
+							<p class="whitespace-pre-line">{line}</p>
+						{/each}
+					{/if}
 					{#if customer.email}<p>{customer.email}</p>{/if}
 					{#if customer.phone}<p>{customer.phone}</p>{/if}
 				</div>

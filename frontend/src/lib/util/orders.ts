@@ -1,4 +1,4 @@
-import type { NewOrder, Order, OrderStatus } from '#lib/api/types.ts';
+import type { Address, NewAddress, NewOrder, Order, OrderStatus } from '#lib/api/types.ts';
 
 /** The statuses in the order an order goes through them. */
 export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = [
@@ -89,6 +89,7 @@ export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date(
 export function blankOrder(currency: string): NewOrder {
 	return {
 		customer_id: null,
+		address_id: null,
 		status: 'quote',
 		source: '',
 		external_ref: '',
@@ -109,6 +110,7 @@ export function blankOrder(currency: string): NewOrder {
 export function toDraft(o: Order): NewOrder {
 	return {
 		customer_id: o.customer_id,
+		address_id: o.address_id,
 		status: o.status,
 		source: o.source ?? '',
 		external_ref: o.external_ref ?? '',
@@ -144,4 +146,31 @@ export function totals(d: NewOrder): { subtotal: number; total: number } {
 	const total =
 		(cents(subtotal) - cents(d.discount ?? 0) + cents(d.shipping ?? 0) + cents(d.tax ?? 0)) / 100;
 	return { subtotal, total };
+}
+
+/** An address as it goes on a label: who it's for, the street, then town, region and code. */
+export function addressLines(
+	a: Pick<Address, 'recipient' | 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'>,
+	name?: string | null
+): string[] {
+	const town = [a.city, [a.region, a.postal_code].filter(Boolean).join(' ')]
+		.filter(Boolean)
+		.join(', ');
+	return [a.recipient || name || '', a.line1, a.line2 ?? '', town, a.country ?? ''].filter(
+		(l) => l.trim() !== ''
+	);
+}
+
+/** An empty address to fill in. */
+export function blankAddress(): NewAddress {
+	return {
+		label: '',
+		recipient: '',
+		line1: '',
+		line2: '',
+		city: '',
+		region: '',
+		postal_code: '',
+		country: ''
+	};
 }

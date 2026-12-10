@@ -15,6 +15,7 @@ The **Orders** page lists your orders, newest first. The tabs pick which ones: *
 **New order** opens an empty order. Fill in:
 
 - **Customer**: pick one, or **New customer** to add one without leaving the order.
+- **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. **New address** adds one in a pop-up.
 - **Due**: the day it should go out. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses.
@@ -22,6 +23,8 @@ The **Orders** page lists your orders, newest first. The tabs pick which ones: *
 - **Carrier** and **Tracking number**, **Notes**, and **Paid**.
 
 ![An order's page: the customer, items, prices, totals with what was made, its status and history, and the prints counted toward it](images/order-page.png)
+
+Once an order is saved, each item has a **Printed** box: tick it when the item is done. Untick it to take that back.
 
 The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, and **Made** is the items, less the discount and that cost. Shipping and tax pass through, so they don't count toward what you made.
 
@@ -41,19 +44,40 @@ An order goes through these steps:
 
 The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note. Ticking **Paid** notes the day it was paid.
 
-## 🧾 Prints for an order
+## 🧾 What's printed
 
-Under the order, **Prints for this order** counts [prints](prints.md) toward its items. Pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. Failed prints, and prints still waiting for a spool, don't count as printed pieces.
+Under the order, **What's printed** lists each item with how many of it are done. Tick an item to mark it all printed, or type how many are done, such as 4 of 6.
+
+It also counts [prints](prints.md) toward its items. Pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. Failed prints, and prints still waiting for a spool, don't count as printed pieces.
 
 ## 🖨️ Quotes and invoices
 
-**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items, the totals, and whether and when it was paid. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The order's notes stay off it.
+**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items, the totals, and whether and when it was paid. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The address is the order's **Ship to**. The order's notes stay off it.
 
 ![An invoice ready to print, with the customer's address, items and total](images/order-invoice.png)
 
 ## 👥 Customers
 
-**Customers** on the Orders page lists the people and shops you sell to: name, email, phone, address and notes, with how many orders each has and what they spent. **New order** starts an order for that customer, and the order count opens their orders. Deleting a customer keeps their orders, without a customer.
+**Customers** on the Orders page lists the people and shops you sell to: name, email, phone and notes, with how many orders each has and what they spent. **New order** starts an order for that customer, and the order count opens their orders. Deleting a customer keeps their orders, without a customer.
+
+A customer can have several addresses, each with a name such as Home or Work. **Add address** opens a pop-up with a field for each part: who it goes to (the customer, unless you say otherwise), the street, apartment or suite, city, state, ZIP or postal code, and country. **Edit** and **Delete** are on each address. Orders that shipped to a deleted address keep their customer, without an address. Adding a customer takes you straight to their first address.
+
+![Customers with their named addresses](images/customers.png)
+
+## 📈 Sales
+
+**Sales** on the Orders page shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
+
+- **Sold**: what the orders came to, with shipping and tax, and how much of it isn't paid yet.
+- **Made**: the items, less the discount and what the counted prints cost, over the orders that have prints counted.
+- **Pieces sold**, **Average order**, the orders **Open now**, and the **Quotes waiting** with what they're worth.
+- **Sold by month**, as a chart or a table.
+- **Best sellers**: the items sold most, by pieces, with what they brought in. Items with the same model count together; others go by their name.
+- **Top customers** and **Where it sold**, such as Etsy or a craft fair.
+
+Amounts are in the currency most of your orders use. Orders in another currency are counted but not added in, and the page says so.
+
+![The Sales page: sold, made, pieces, average order, sold by month, best sellers, top customers and where it sold](images/sales.png)
 
 ## 🔌 In the API
 
