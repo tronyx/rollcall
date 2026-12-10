@@ -3,9 +3,6 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { resolve } from '$app/paths';
-	import PaymentMethodsSettings from '#lib/components/PaymentMethodsSettings.svelte';
-
-	let { currency = 'USD' }: { currency?: string } = $props();
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -42,4 +39,3 @@
 	{#if prefs.orders}<a class="link-action" href={resolve('/orders')}>Open Orders</a>{/if}
 </p>
 {#if error}<p class="mt-2 text-sm text-red-700 dark:text-red-400" role="alert">{error}</p>{/if}
-{#if prefs.orders}<PaymentMethodsSettings {currency} />{/if}

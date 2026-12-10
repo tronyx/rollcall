@@ -165,7 +165,7 @@
 	</form>
 {/snippet}
 
-<h3 class="mt-5 mb-1 font-semibold">Payment methods</h3>
+<h2 class="mb-1 font-semibold">Payment methods</h2>
 <p class="mb-3 text-xs text-slate-500 dark:text-slate-400">
 	How customers can pay you. The ones shown on invoices are listed at the bottom of each invoice and
 	quote, recommended ones first, with what any surcharge adds to the balance.

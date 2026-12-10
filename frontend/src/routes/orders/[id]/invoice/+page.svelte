@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Customer, Order, PaymentMethod } from '#lib/api/types.ts';
+	import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
 	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
@@ -14,17 +14,23 @@
 	let customer = $state<Customer | null>(null);
 	let error = $state<string | null>(null);
 	let methods = $state<PaymentMethod[]>([]);
+	let brand = $state<InvoiceSettings>({});
 
 	onMount(async () => {
 		try {
 			order = await api.order(page.params.id ?? '');
 			if (order.customer_id) customer = await api.customer(order.customer_id).catch(() => null);
-			methods = await api.paymentMethods().catch(() => []);
+			[methods, brand] = await Promise.all([
+				api.paymentMethods().catch(() => []),
+				api.invoiceSettings().catch(() => ({}))
+			]);
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the order.';
 		}
 	});
 
+	const branded = $derived(!!(brand.logo || brand.business_name || brand.business_details));
+	const closing = $derived(order?.invoice_note || brand.note || '');
 	const kind = $derived(order?.status === 'quote' ? 'Quote' : 'Invoice');
 	/** What's left to pay: the whole total on a quote. */
 	const due = $derived(order ? (order.status === 'quote' ? order.total : order.balance) : 0);
@@ -39,6 +45,22 @@
 <svelte:head>
 	<title>{order ? `${kind} ${orderName(order)}` : 'Invoice'} · Rollcall</title>
 </svelte:head>
+
+{#snippet billTo(c: Customer)}
+	<div class="text-sm">
+		{#if branded}<p class="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+				{kind === 'Quote' ? 'For' : 'Bill to'}
+			</p>{/if}
+		<p class="font-semibold">{c.name}</p>
+		{#if order?.address}
+			{#each addressLines(order.address).filter((l) => l !== c.name) as line, n (n)}
+				<p class="whitespace-pre-line">{line}</p>
+			{/each}
+		{/if}
+		{#if c.email}<p>{c.email}</p>{/if}
+		{#if c.phone}<p>{c.phone}</p>{/if}
+	</div>
+{/snippet}
 
 {#if error}
 	<Notice kind="error">{error}</Notice>
@@ -58,7 +80,18 @@
 		class="mx-auto max-w-3xl rounded-xl bg-white p-8 text-slate-900 shadow-sm ring-1 ring-slate-200 print:max-w-none print:p-0 print:shadow-none print:ring-0"
 	>
 		<header class="flex flex-wrap items-start justify-between gap-4">
-			<div>
+			{#if branded}
+				<div class="max-w-sm">
+					{#if brand.logo}
+						<img src={brand.logo} alt="" class="mb-2 max-h-20 max-w-56 object-contain" />
+					{/if}
+					{#if brand.business_name}<p class="text-lg font-bold">{brand.business_name}</p>{/if}
+					{#if brand.business_details}
+						<p class="text-sm whitespace-pre-line text-slate-600">{brand.business_details}</p>
+					{/if}
+				</div>
+			{/if}
+			<div class={branded ? 'text-right' : ''}>
 				<h1 class="text-2xl font-bold">{kind} {orderName(order)}</h1>
 				<p class="mt-1 text-sm text-slate-600">
 					{dayOf(order.created_at)}{#if order.due_date}
@@ -72,19 +105,13 @@
 					</p>
 				{/if}
 			</div>
-			{#if customer}
-				<div class="text-sm">
-					<p class="font-semibold">{customer.name}</p>
-					{#if order.address}
-						{#each addressLines(order.address).filter((l) => l !== customer?.name) as line, n (n)}
-							<p class="whitespace-pre-line">{line}</p>
-						{/each}
-					{/if}
-					{#if customer.email}<p>{customer.email}</p>{/if}
-					{#if customer.phone}<p>{customer.phone}</p>{/if}
-				</div>
+			{#if customer && !branded}
+				{@render billTo(customer)}
 			{/if}
 		</header>
+		{#if customer && branded}
+			<div class="mt-6">{@render billTo(customer)}</div>
+		{/if}
 
 		<table class="mt-8 w-full text-sm">
 			<thead>
@@ -196,6 +223,10 @@
 				Shipped{order.carrier ? ` with ${order.carrier}` : ''}, tracking number
 				<span class="font-mono">{order.tracking}</span>.
 			</p>
+		{/if}
+
+		{#if closing}
+			<p class="mt-10 text-center whitespace-pre-line text-slate-700 italic">{closing}</p>
 		{/if}
 	</article>
 {/if}

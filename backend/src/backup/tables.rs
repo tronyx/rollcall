@@ -180,6 +180,10 @@ pub const TABLES: &[Table] = &[
             ("quick_deduct_2_g", Kind::Dec),
             ("reorder_days_ahead", Kind::I32),
             ("orders_enabled", Kind::Bool),
+            ("invoice_business_name", Kind::Text),
+            ("invoice_business_details", Kind::Text),
+            ("invoice_logo", Kind::Text),
+            ("invoice_note", Kind::Text),
         ],
     },
     Table {
@@ -749,6 +753,7 @@ pub const TABLES: &[Table] = &[
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
             ("address_id", Kind::Uuid),
+            ("invoice_note", Kind::Text),
         ],
     },
     Table {

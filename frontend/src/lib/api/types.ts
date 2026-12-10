@@ -124,6 +124,7 @@ export type NewAddress = S['NewAddress'];
 export type Payment = S['Payment'];
 export type NewPayment = S['NewPayment'];
 export type PaymentMethod = S['PaymentMethod'];
+export type InvoiceSettings = S['InvoiceSettings'];
 export type NewPaymentMethod = S['NewPaymentMethod'];
 export type Order = S['Order'];
 export type OrderLine = S['OrderLine'];
