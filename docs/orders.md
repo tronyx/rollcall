@@ -58,11 +58,13 @@ It also counts [prints](prints.md) toward its items. Pick a print, say how many 
 
 ## 👥 Customers
 
-**Customers** on the Orders page lists the people and shops you sell to: name, email, phone and notes, with how many orders each has and what they spent. **New order** starts an order for that customer, and the order count opens their orders. Deleting a customer keeps their orders, without a customer.
+**Customers** on the Orders page lists the people and shops you sell to, with how many orders each has and what they spent. Click a customer to see everything about them in a pop-up: email, phone, notes, their orders and their addresses, with **New order**, **Edit** and **Delete**. The order count opens their orders. Deleting a customer keeps their orders, without a customer.
 
-A customer can have several addresses, each with a name such as Home or Work. **Add address** opens a pop-up with a field for each part: who it goes to (the customer, unless you say otherwise), the street, apartment or suite, city, state, ZIP or postal code, and country. **Edit** and **Delete** are on each address. Orders that shipped to a deleted address keep their customer, without an address. Adding a customer takes you straight to their first address.
+![A customer's pop-up: email, orders, and their Home and Work addresses](images/customers.png)
 
-![Customers with their named addresses](images/customers.png)
+**Edit** opens the customer's details and their addresses. A customer can have several addresses, each with a name such as Home or Work. **Add address** opens a pop-up with a field for each part: who it goes to (the customer, unless you say otherwise), the street, apartment or suite, city, state, ZIP or postal code, and country. **Edit** and **Delete** are on each address. Orders that shipped to a deleted address keep their customer, without an address. A new customer stays open after **Add customer**, so their addresses can go in straight away.
+
+![Editing a customer, with their addresses](images/customer-edit.png)
 
 ## 📈 Sales
 
