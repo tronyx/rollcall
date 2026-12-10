@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { inTreeOrder, locationLabel } from '#lib/util/locations.ts';
+	import { inTreeOrder } from '#lib/util/locations.ts';
 	import type { Brand, CustomField, Location, Material, SpoolFilter } from '#lib/api/types.ts';
 	import CustomFieldInput from './CustomFieldInput.svelte';
+	import MultiSelect from './MultiSelect.svelte';
 	import ColorSwatch from './ColorSwatch.svelte';
 	import { scrollFade } from '#lib/actions/scrollFade.ts';
 	import {
 		COLOR_FAMILIES,
 		filtering,
 		SORTS,
+		STATUSES,
 		type ColorFamily,
 		type SpoolSort
 	} from '#lib/util/spoolList.ts';
@@ -55,7 +57,17 @@
 		if (JSON.stringify(next) !== JSON.stringify(filter.fields)) filter.fields = next;
 	});
 
-	const families = $derived([...new Set(materials.map((m) => m.family))]);
+	const families = $derived(
+		[...new Set(materials.map((m) => m.family))].map((f) => ({ value: f, label: f }))
+	);
+	const brandChoices = $derived(brands.map((b) => ({ value: b.id, label: b.name })));
+	const placeChoices = $derived(
+		inTreeOrder(locations).map(({ location: l, depth }) => ({
+			value: l.id,
+			label: l.owner_username ? `${l.name} (${l.owner_username})` : l.name,
+			depth
+		}))
+	);
 	const active = $derived(filtering(filter) || !!hue);
 	const chips = $derived(COLOR_FAMILIES.filter((f) => hues.includes(f.id) || f.id === hue));
 	// How many of the drop-downs are set, for the phone's Filters button.
@@ -64,6 +76,7 @@
 			filter.material_family,
 			filter.brand_id,
 			filter.location_id,
+			filter.status,
 			filter.color,
 			filter.finish,
 			filter.fields
@@ -122,20 +135,38 @@
 		id="spool-filters"
 		class="grid-cols-2 gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-6 {open ? 'grid' : 'hidden'}"
 	>
-		<select bind:value={filter.material_family} class={field} aria-label="Material">
-			<option value={undefined}>All materials</option>
-			{#each families as f (f)}<option value={f}>{f}</option>{/each}
-		</select>
-		<select bind:value={filter.brand_id} class={field} aria-label="Brand">
-			<option value={undefined}>All brands</option>
-			{#each brands as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
-		</select>
-		<select bind:value={filter.location_id} class={field} aria-label="Location">
-			<option value={undefined}>All locations</option>
-			{#each inTreeOrder(locations) as { location: l } (l.id)}<option value={l.id}>
-					{locationLabel(l, locations)}
-				</option>{/each}
-		</select>
+		<MultiSelect
+			bind:value={filter.material_family}
+			choices={families}
+			label="Material"
+			all="All materials"
+			plural="materials"
+			class={field}
+		/>
+		<MultiSelect
+			bind:value={filter.brand_id}
+			choices={brandChoices}
+			label="Brand"
+			all="All brands"
+			plural="brands"
+			class={field}
+		/>
+		<MultiSelect
+			bind:value={filter.location_id}
+			choices={placeChoices}
+			label="Location"
+			all="All locations"
+			plural="locations"
+			class={field}
+		/>
+		<MultiSelect
+			bind:value={filter.status}
+			choices={STATUSES}
+			label="Status"
+			all="Any status"
+			plural="statuses"
+			class={field}
+		/>
 		<input
 			type="text"
 			placeholder="Color"
@@ -143,11 +174,15 @@
 			class={field}
 			aria-label="Color"
 		/>
-		<select bind:value={filter.finish} class={field} aria-label="Finish">
-			<option value={undefined}>All finishes</option>
-			{#each FINISHES as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
-		</select>
-		<select bind:value={sort} class={field} aria-label="Sort by">
+		<MultiSelect
+			bind:value={filter.finish}
+			choices={FINISHES}
+			label="Finish"
+			all="All finishes"
+			plural="finishes"
+			class={field}
+		/>
+		<select bind:value={sort} class="{field} sm:hidden" aria-label="Sort by">
 			{#each SORTS as o (o.value)}<option value={o.value}>Sort: {o.label}</option>{/each}
 		</select>
 	</div>
@@ -197,6 +232,13 @@
 			Starred only
 		</label>
 		<span class="mr-auto"></span>
+		<select
+			bind:value={sort}
+			class="hidden rounded-lg sm:block border-0 bg-white py-1 pr-8 pl-3 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+			aria-label="Sort by"
+		>
+			{#each SORTS as o (o.value)}<option value={o.value}>Sort: {o.label}</option>{/each}
+		</select>
 		{@render actions?.()}
 		<div
 			class="flex rounded-lg ring-1 ring-slate-300 dark:ring-slate-700"

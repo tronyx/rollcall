@@ -1,0 +1,101 @@
+# 🛍️ Orders
+
+[← Usage](usage.md) · [All documentation](README.md)
+
+## 🛍️ Orders and customers
+
+If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Orders**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone, under **More**). Each account turns it on for itself and has its own orders and customers.
+
+![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
+
+The **Orders** page lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, ready or pending pickup), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The line above them counts your open orders, the pieces still to print and the orders past their due date. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+
+## 📝 An order
+
+**New order** opens an empty order. Fill in:
+
+- **Customer**: pick one, or **New customer** to add one without leaving the order.
+- **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. **New address** adds one in a pop-up.
+- **Due**: the day it should go out. An open order past it shows its date in red.
+- **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
+- **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses.
+- **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with).
+- **Carrier** and **Tracking number**, **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
+
+![An order's page: the customer, items, prices, totals with what was made, a payment with the balance still due, its status and history, and the prints counted toward it](images/order-page.png)
+
+Once an order is saved, each item has a **Printed** box: tick it when the item is done. Untick it to take that back.
+
+The card on the right adds it up: the items, less the discount, plus shipping and tax, is the **Total**. Below it, **Printed** counts the pieces made so far, **Filament and power** is what the prints linked to the order cost, and **Made** is the items, less the discount and that cost. Shipping and tax pass through, so they don't count toward what you made.
+
+## 🚦 Status
+
+An order goes through these steps:
+
+| Status | Means |
+| --- | --- |
+| Quote | A price you gave, not yet agreed. New orders start here |
+| Confirmed | The customer said yes |
+| Printing | You've started on it |
+| Ready | Everything is printed and packed |
+| Pending pickup | Waiting for the customer to collect it. It's never shown as late, whatever its due date |
+| Shipped | On its way. Rollcall notes the day |
+| Completed | Done |
+| Cancelled | Not going ahead |
+
+The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
+
+## 💵 Payments
+
+The **Payments** card on an order lists what the customer has paid, with the **Paid** total and the **Balance due**. **+ Add payment** records another: the amount (what's still owed, to start with), how it was paid, the day and a note. **Delete** takes one off. A customer can pay for part of an order now and the rest later, such as two items up front and a third they asked for a week after. Adding an item leaves the balance owing until it's paid.
+
+An order shows **Paid** once its payments cover the total, and **Part paid** before that, on the order and in the list. **Sales** counts what is still owed as not paid yet. Orders ticked **Paid** before payments came along became one payment of their total, on the day they were ticked.
+
+### Payment methods
+
+Under **Settings › Orders**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
+
+## 🧾 What's printed
+
+Under the order, **What's printed** lists each item with how many of it are done. Tick an item to mark it all printed, or type how many are done, such as 4 of 6.
+
+It also counts [prints](prints.md) toward its items. Pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. Failed prints, and prints still waiting for a spool, don't count as printed pieces.
+
+## 🖨️ Quotes and invoices
+
+**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The address is the order's **Ship to**. The order's notes stay off it.
+
+Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Orders**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
+
+![An invoice ready to print: a logo and business name, the customer, the items, the total, a payment, the balance due, the ways to pay and a thank-you note](images/order-invoice.png)
+
+![Settings › Orders: tracking turned on, the invoices' logo, business name, details and note, and the payment methods](images/invoice-settings.png)
+
+## 👥 Customers
+
+**Customers** on the Orders page lists the people and shops you sell to, with how many orders each has and what they spent. Click a customer to see everything about them in a pop-up: email, phone, notes, their orders and their addresses, with **New order**, **Edit** and **Delete**. The order count opens their orders. Deleting a customer keeps their orders, without a customer.
+
+![A customer's pop-up: email, orders, and their Home and Work addresses](images/customers.png)
+
+**Edit** opens the customer's details and their addresses. A customer can have several addresses, each with a name such as Home or Work. **Add address** opens a pop-up with a field for each part: who it goes to (the customer, unless you say otherwise), the street, apartment or suite, city, state, ZIP or postal code, and country. **Edit** and **Delete** are on each address. Orders that shipped to a deleted address keep their customer, without an address. A new customer stays open after **Add customer**, so their addresses can go in straight away.
+
+![Editing a customer, with their addresses](images/customer-edit.png)
+
+## 📈 Sales
+
+**Sales** on the Orders page shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
+
+- **Sold**: what the orders came to, with shipping and tax, and how much of it isn't paid yet.
+- **Made**: the items, less the discount and what the counted prints cost, over the orders that have prints counted.
+- **Pieces sold**, **Average order**, the orders **Open now**, and the **Quotes waiting** with what they're worth.
+- **Sold by month**, as a chart or a table.
+- **Best sellers**: the items sold most, by pieces, with what they brought in. Items with the same model count together; others go by their name.
+- **Top customers** and **Where it sold**, such as Etsy or a craft fair.
+
+Amounts are in the currency most of your orders use. Orders in another currency are counted but not added in, and the page says so.
+
+![The Sales page: sold, made, pieces, average order, sold by month, best sellers, top customers and where it sold](images/sales.png)
+
+## 🔌 In the API
+
+Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`. The setting only shows or hides the pages: the API works either way.

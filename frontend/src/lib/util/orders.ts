@@ -1,0 +1,229 @@
+import type {
+	Address,
+	NewAddress,
+	NewOrder,
+	Order,
+	OrderStatus,
+	PaymentMethod
+} from '#lib/api/types.ts';
+import { money } from '#lib/util/format.ts';
+
+/** The statuses in the order an order goes through them. */
+export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = [
+	{
+		value: 'quote',
+		label: 'Quote',
+		badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+	},
+	{
+		value: 'confirmed',
+		label: 'Confirmed',
+		badge: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200'
+	},
+	{
+		value: 'printing',
+		label: 'Printing',
+		badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+	},
+	{
+		value: 'ready',
+		label: 'Ready',
+		badge: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200'
+	},
+	{
+		value: 'pickup',
+		label: 'Pending pickup',
+		badge: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'
+	},
+	{
+		value: 'shipped',
+		label: 'Shipped',
+		badge: 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200'
+	},
+	{
+		value: 'completed',
+		label: 'Completed',
+		badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+	},
+	{
+		value: 'cancelled',
+		label: 'Cancelled',
+		badge: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200'
+	}
+];
+
+export function statusOf(s: OrderStatus) {
+	return STATUSES.find((x) => x.value === s) ?? STATUSES[0];
+}
+
+/** The tabs of the Orders page, each a set of statuses. */
+export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
+	{ id: 'open', label: 'Open', statuses: ['confirmed', 'printing', 'ready', 'pickup'] },
+	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
+	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
+	{ id: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
+	{ id: 'all', label: 'All', statuses: [] }
+];
+
+/**
+ * The next step for an order, as a button: confirm a quote, start
+ * printing, and so on. None once it's done or cancelled.
+ */
+export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label: string } | null {
+	switch (o.status) {
+		case 'quote':
+			return { status: 'confirmed', label: 'Confirm order' };
+		case 'confirmed':
+			return { status: 'printing', label: 'Start printing' };
+		case 'printing':
+			return { status: 'ready', label: 'Mark ready' };
+		case 'ready':
+			return { status: 'shipped', label: 'Mark shipped' };
+		case 'pickup':
+			return { status: 'completed', label: 'Mark picked up' };
+		case 'shipped':
+			return { status: 'completed', label: 'Mark completed' };
+		default:
+			return null;
+	}
+}
+
+/**
+ * The other way on from Ready: waiting for the customer to collect it
+ * instead of shipping it.
+ */
+export function otherStep(o: Pick<Order, 'status'>): { status: OrderStatus; label: string } | null {
+	return o.status === 'ready' ? { status: 'pickup', label: 'Ready for pickup' } : null;
+}
+
+/** "#12". */
+export function orderName(o: Pick<Order, 'number'>): string {
+	return `#${o.number}`;
+}
+
+/**
+ * Whether it's due before today and still to be made or sent. One waiting
+ * for its customer to pick it up isn't late.
+ */
+export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date()): boolean {
+	if (!o.due_date || !['confirmed', 'printing', 'ready'].includes(o.status)) return false;
+	const t = today.toISOString().slice(0, 10);
+	return o.due_date < t;
+}
+
+/** An empty order to fill in. */
+export function blankOrder(currency: string): NewOrder {
+	return {
+		customer_id: null,
+		address_id: null,
+		status: 'quote',
+		source: '',
+		external_ref: '',
+		currency,
+		discount: 0,
+		shipping: 0,
+		tax: 0,
+		due_date: null,
+		carrier: '',
+		tracking: '',
+		notes: '',
+		invoice_note: '',
+		items: [{ id: null, description: '', quantity: 1, unit_price: 0 }]
+	};
+}
+
+/** What the order form starts from for an order that exists. */
+export function toDraft(o: Order): NewOrder {
+	return {
+		customer_id: o.customer_id,
+		address_id: o.address_id,
+		status: o.status,
+		source: o.source ?? '',
+		external_ref: o.external_ref ?? '',
+		currency: o.currency,
+		discount: o.discount,
+		shipping: o.shipping,
+		tax: o.tax,
+		due_date: o.due_date,
+		carrier: o.carrier ?? '',
+		tracking: o.tracking ?? '',
+		notes: o.notes ?? '',
+		invoice_note: o.invoice_note ?? '',
+		items: o.items.map((i) => ({
+			id: i.id,
+			description: i.description,
+			model_id: i.model_id,
+			filament_id: i.filament_id,
+			quantity: i.quantity,
+			unit_price: i.unit_price,
+			notes: i.notes ?? ''
+		}))
+	};
+}
+
+/** The items' prices added up, then the discount, shipping and tax: as the server works it out. */
+export function totals(d: NewOrder): { subtotal: number; total: number } {
+	const cents = (n: number) => Math.round((Number(n) || 0) * 100);
+	const subtotal =
+		(d.items ?? []).reduce(
+			(sum, i) => sum + cents(i.unit_price ?? 0) * (Number(i.quantity) || 0),
+			0
+		) / 100;
+	const total =
+		(cents(subtotal) - cents(d.discount ?? 0) + cents(d.shipping ?? 0) + cents(d.tax ?? 0)) / 100;
+	return { subtotal, total };
+}
+
+/** An address as it goes on a label: who it's for, the street, then town, region and code. */
+export function addressLines(
+	a: Pick<Address, 'recipient' | 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'>,
+	name?: string | null
+): string[] {
+	const town = [a.city, [a.region, a.postal_code].filter(Boolean).join(' ')]
+		.filter(Boolean)
+		.join(', ');
+	return [a.recipient || name || '', a.line1, a.line2 ?? '', town, a.country ?? ''].filter(
+		(l) => l.trim() !== ''
+	);
+}
+
+/** An empty address to fill in. */
+export function blankAddress(): NewAddress {
+	return {
+		label: '',
+		recipient: '',
+		line1: '',
+		line2: '',
+		city: '',
+		region: '',
+		postal_code: '',
+		country: ''
+	};
+}
+
+/** Today as "2026-12-10", in this browser's time zone. */
+export function localToday(now = new Date()): string {
+	const p = (n: number) => String(n).padStart(2, '0');
+	return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/** What paying `amount` this way adds, to the cent; 0 without a surcharge. */
+export function surchargeOn(
+	m: Pick<PaymentMethod, 'surcharge_pct' | 'surcharge_flat'>,
+	amount: number
+): number {
+	if (amount <= 0) return 0;
+	const add = (amount * Number(m.surcharge_pct)) / 100 + Number(m.surcharge_flat);
+	return Math.round(add * 100) / 100;
+}
+
+/** "3% + $0.30 surcharge", or "" without one. */
+export function surchargeText(
+	m: Pick<PaymentMethod, 'surcharge_pct' | 'surcharge_flat'>,
+	currency: string
+): string {
+	const parts: string[] = [];
+	if (Number(m.surcharge_pct)) parts.push(`${Number(m.surcharge_pct)}%`);
+	if (Number(m.surcharge_flat)) parts.push(money(Number(m.surcharge_flat), currency));
+	return parts.length ? `${parts.join(' + ')} surcharge` : '';
+}

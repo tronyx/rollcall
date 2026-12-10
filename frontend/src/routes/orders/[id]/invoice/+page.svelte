@@ -1,0 +1,232 @@
+<script lang="ts">
+	// An order as a quote or invoice to print or save as a PDF from the
+	// browser's print dialog.
+	import Notice from '#lib/components/Notice.svelte';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
+	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
+	import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
+	import { onMount } from 'svelte';
+
+	let order = $state<Order | null>(null);
+	let customer = $state<Customer | null>(null);
+	let error = $state<string | null>(null);
+	let methods = $state<PaymentMethod[]>([]);
+	let brand = $state<InvoiceSettings>({});
+
+	onMount(async () => {
+		try {
+			order = await api.order(page.params.id ?? '');
+			if (order.customer_id) customer = await api.customer(order.customer_id).catch(() => null);
+			[methods, brand] = await Promise.all([
+				api.paymentMethods().catch(() => []),
+				api.invoiceSettings().catch(() => ({}))
+			]);
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not load the order.';
+		}
+	});
+
+	const branded = $derived(!!(brand.logo || brand.business_name || brand.business_details));
+	const closing = $derived(order?.invoice_note || brand.note || '');
+	const kind = $derived(order?.status === 'quote' ? 'Quote' : 'Invoice');
+	/** What's left to pay: the whole total on a quote. */
+	const due = $derived(order ? (order.status === 'quote' ? order.total : order.balance) : 0);
+	/** The ways to pay, recommended first. */
+	const ways = $derived(
+		methods
+			.filter((m) => m.on_invoices)
+			.sort((a, b) => Number(b.recommended) - Number(a.recommended))
+	);
+</script>
+
+<svelte:head>
+	<title>{order ? `${kind} ${orderName(order)}` : 'Invoice'} · Rollcall</title>
+</svelte:head>
+
+{#snippet billTo(c: Customer)}
+	<div class="text-sm">
+		{#if branded}<p class="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+				{kind === 'Quote' ? 'For' : 'Bill to'}
+			</p>{/if}
+		<p class="font-semibold">{c.name}</p>
+		{#if order?.address}
+			{#each addressLines(order.address).filter((l) => l !== c.name) as line, n (n)}
+				<p class="whitespace-pre-line">{line}</p>
+			{/each}
+		{/if}
+		{#if c.email}<p>{c.email}</p>{/if}
+		{#if c.phone}<p>{c.phone}</p>{/if}
+	</div>
+{/snippet}
+
+{#if error}
+	<Notice kind="error">{error}</Notice>
+{:else if !order}
+	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
+{:else}
+	<div class="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
+		<a href={resolve('/orders/[id]', { id: order.id })} class="link-action text-sm">
+			← Order {orderName(order)}
+		</a>
+		<button type="button" class="btn-primary" onclick={() => window.print()}>
+			Print or save as PDF
+		</button>
+	</div>
+
+	<article
+		class="mx-auto max-w-3xl rounded-xl bg-white p-8 text-slate-900 shadow-sm ring-1 ring-slate-200 print:max-w-none print:p-0 print:shadow-none print:ring-0"
+	>
+		<header class="flex flex-wrap items-start justify-between gap-4">
+			{#if branded}
+				<div class="max-w-sm">
+					{#if brand.logo}
+						<img src={brand.logo} alt="" class="mb-2 max-h-20 max-w-56 object-contain" />
+					{/if}
+					{#if brand.business_name}<p class="text-lg font-bold">{brand.business_name}</p>{/if}
+					{#if brand.business_details}
+						<p class="text-sm whitespace-pre-line text-slate-600">{brand.business_details}</p>
+					{/if}
+				</div>
+			{/if}
+			<div class={branded ? 'text-right' : ''}>
+				<h1 class="text-2xl font-bold">{kind} {orderName(order)}</h1>
+				<p class="mt-1 text-sm text-slate-600">
+					{dayOf(order.created_at)}{#if order.due_date}
+						{' · '}Due {dateOnly(order.due_date)}{/if}
+				</p>
+				{#if order.source || order.external_ref}
+					<p class="text-sm text-slate-600">
+						{order.source ?? ''}{order.source && order.external_ref ? ' ' : ''}{order.external_ref
+							? `#${order.external_ref}`
+							: ''}
+					</p>
+				{/if}
+			</div>
+			{#if customer && !branded}
+				{@render billTo(customer)}
+			{/if}
+		</header>
+		{#if customer && branded}
+			<div class="mt-6">{@render billTo(customer)}</div>
+		{/if}
+
+		<table class="mt-8 w-full text-sm">
+			<thead>
+				<tr class="border-b border-slate-300 text-left">
+					<th class="py-2 font-semibold">Item</th>
+					<th class="py-2 text-right font-semibold">Qty</th>
+					<th class="py-2 text-right font-semibold">Price</th>
+					<th class="py-2 text-right font-semibold">Amount</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each order.items as i (i.id)}
+					<tr class="border-b border-slate-100">
+						<td class="py-2">
+							{i.description}
+							{#if i.filament_name}<span class="block text-xs text-slate-500">
+									{i.filament_name}
+								</span>{/if}
+						</td>
+						<td class="py-2 text-right tabular-nums">{i.quantity}</td>
+						<td class="py-2 text-right tabular-nums">{money(i.unit_price, order.currency)}</td>
+						<td class="py-2 text-right tabular-nums">
+							{money(i.unit_price * i.quantity, order.currency)}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+
+		<dl class="mt-4 ml-auto w-64 space-y-1 text-sm">
+			<div class="flex justify-between">
+				<dt>Subtotal</dt>
+				<dd class="tabular-nums">{money(order.subtotal, order.currency)}</dd>
+			</div>
+			{#if order.discount}
+				<div class="flex justify-between">
+					<dt>Discount</dt>
+					<dd class="tabular-nums">−{money(order.discount, order.currency)}</dd>
+				</div>
+			{/if}
+			{#if order.shipping}
+				<div class="flex justify-between">
+					<dt>Shipping</dt>
+					<dd class="tabular-nums">{money(order.shipping, order.currency)}</dd>
+				</div>
+			{/if}
+			{#if order.tax}
+				<div class="flex justify-between">
+					<dt>Tax</dt>
+					<dd class="tabular-nums">{money(order.tax, order.currency)}</dd>
+				</div>
+			{/if}
+			{#if order.payments.length && order.status !== 'quote'}
+				<div class="flex justify-between border-t border-slate-300 pt-1 font-semibold">
+					<dt>Total</dt>
+					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
+				</div>
+				{#each order.payments as p (p.id)}
+					<div class="flex justify-between gap-2">
+						<dt>
+							Paid {dateOnly(p.paid_on)}{#if p.method}<span class="text-slate-500">
+									{' · '}{p.method}
+								</span>{/if}
+						</dt>
+						<dd class="tabular-nums">−{money(p.amount, order.currency)}</dd>
+					</div>
+				{/each}
+				<div class="flex justify-between border-t border-slate-300 pt-1 text-base font-bold">
+					<dt>{order.balance < 0 ? 'Overpaid' : 'Balance due'}</dt>
+					<dd class="tabular-nums">{money(Math.abs(order.balance), order.currency)}</dd>
+				</div>
+			{:else}
+				<div class="flex justify-between border-t border-slate-300 pt-1 text-base font-bold">
+					<dt>Total</dt>
+					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
+				</div>
+			{/if}
+		</dl>
+
+		{#if ways.length && due > 0}
+			<section class="mt-8 text-sm">
+				<h2 class="font-semibold">Ways to pay</h2>
+				<ul class="mt-2 space-y-1">
+					{#each ways as m (m.id)}
+						{@const extra = surchargeOn(m, due)}
+						<li>
+							<span class="font-medium">{m.name}</span>{#if m.recommended}<span
+									class="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800"
+								>
+									Recommended
+								</span>{/if}
+							{#if m.details}<span class="text-slate-600"> · {m.details}</span>{/if}
+							{#if extra > 0}
+								<span class="block text-xs text-slate-500">
+									{surchargeText(m, order.currency)}: adds {money(extra, order.currency)}, for {money(
+										due + extra,
+										order.currency
+									)} in all
+								</span>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+
+		{#if order.tracking}
+			<p class="mt-6 text-sm">
+				Shipped{order.carrier ? ` with ${order.carrier}` : ''}, tracking number
+				<span class="font-mono">{order.tracking}</span>.
+			</p>
+		{/if}
+
+		{#if closing}
+			<p class="mt-10 text-center whitespace-pre-line text-slate-700 italic">{closing}</p>
+		{/if}
+	</article>
+{/if}

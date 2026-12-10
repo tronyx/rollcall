@@ -222,6 +222,77 @@
         ],
         "type": "object"
       },
+      "Address": {
+        "description": "One of a customer's addresses.",
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it's called, such as Home or Work.",
+            "type": "string"
+          },
+          "line1": {
+            "type": "string"
+          },
+          "line2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient": {
+            "description": "Who it goes to, when not the customer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "description": "State, province or region.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "city",
+          "country",
+          "customer_id",
+          "id",
+          "label",
+          "line1",
+          "line2",
+          "postal_code",
+          "recipient",
+          "region"
+        ],
+        "type": "object"
+      },
       "AdminSettings": {
         "properties": {
           "local_network_for_all": {
@@ -1585,6 +1656,75 @@
         ],
         "type": "object"
       },
+      "Customer": {
+        "description": "Someone you sell to.",
+        "properties": {
+          "addresses": {
+            "description": "Where to ship to: Home, Work and so on, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order_count": {
+            "description": "Their orders, quotes and cancelled ones included.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spent": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "description": "What their orders came to, by currency, leaving out quotes and\ncancelled orders.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "addresses",
+          "created_at",
+          "email",
+          "id",
+          "name",
+          "notes",
+          "order_count",
+          "phone",
+          "spent"
+        ],
+        "type": "object"
+      },
       "DryingSession": {
         "description": "One spool's stay in the dryer.",
         "properties": {
@@ -2571,6 +2711,40 @@
         ],
         "type": "object"
       },
+      "InvoiceSettings": {
+        "description": "`GET`, `PUT /api/orders/invoice`: what your invoices and quotes carry.",
+        "properties": {
+          "business_details": {
+            "description": "Under the name: an address, an email, a website.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "business_name": {
+            "description": "Your business's name, at the top.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logo": {
+            "description": "A small image as a `data:image/...;base64,` URL (PNG, JPEG, WebP or\nGIF), at most 500 KB.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "At the bottom of every invoice and quote, unless the order has a\nnote of its own.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Job": {
         "description": "A background job, as the API gives it.",
         "properties": {
@@ -2896,6 +3070,24 @@
         ],
         "type": "object"
       },
+      "LinkOrderPrint": {
+        "description": "`POST /api/orders/{id}/items/{item_id}/prints`.",
+        "properties": {
+          "pieces": {
+            "description": "How many of the item it made: 1 unless given.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "print_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "print_id"
+        ],
+        "type": "object"
+      },
       "LinkState": {
         "description": "Whether Rollcall is connected to the printer right now.",
         "enum": [
@@ -3073,6 +3265,22 @@
         ],
         "type": "string"
       },
+      "LocationOrder": {
+        "description": "`PUT /api/locations/order`: your locations in the order to show them.\nUsually the ones that share a parent, after one was dragged.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "LocationShare": {
         "description": "An account a location is shared with.",
         "properties": {
@@ -3091,6 +3299,20 @@
           "access",
           "user_id",
           "username"
+        ],
+        "type": "object"
+      },
+      "MarkPrinted": {
+        "description": "`PUT /api/orders/{id}/items/{item_id}/printed`.",
+        "properties": {
+          "pieces": {
+            "description": "Pieces of the item printed without a print counted toward it.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pieces"
         ],
         "type": "object"
       },
@@ -3622,6 +3844,58 @@
         ],
         "type": "string"
       },
+      "NewAddress": {
+        "description": "`POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`.",
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "line1": {
+            "type": "string"
+          },
+          "line2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "line1"
+        ],
+        "type": "object"
+      },
       "NewApiToken": {
         "allOf": [
           {
@@ -3640,6 +3914,36 @@
           }
         ],
         "description": "A new token, with its secret. The secret is only ever returned here."
+      },
+      "NewCustomer": {
+        "description": "`POST /api/customers`, `PUT /api/customers/{id}`.",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
       },
       "NewFilament": {
         "allOf": [
@@ -3945,6 +4249,223 @@
         ],
         "type": "object"
       },
+      "NewOrder": {
+        "description": "`POST /api/orders`, `PUT /api/orders/{id}`. The items replace the\norder's: ones left out are deleted.",
+        "properties": {
+          "address_id": {
+            "description": "One of the customer's addresses.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "carrier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "description": "Your default currency unless given.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discount": {
+            "format": "double",
+            "type": "number"
+          },
+          "due_date": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "external_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoice_note": {
+            "description": "In place of your usual invoice note.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NewOrderLine"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid": {
+            "description": "True records a payment of what is still owed, dated today. Leave\nit out (or false) to change nothing: payments are added and deleted\nunder `/api/orders/{id}/payments`.",
+            "type": "boolean"
+          },
+          "shipping": {
+            "format": "double",
+            "type": "number"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderStatus",
+                "description": "A quote unless given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax": {
+            "format": "double",
+            "type": "number"
+          },
+          "tracking": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "NewOrderLine": {
+        "description": "An order's line, as sent. With the `id` of one of the order's items it\nchanges that item; without one it's a new item.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "filament_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unit_price": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "type": "object"
+      },
+      "NewPayment": {
+        "description": "`POST /api/orders/{id}/payments`.",
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_on": {
+            "description": "Today unless given.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "type": "object"
+      },
+      "NewPaymentMethod": {
+        "description": "`POST /api/payment-methods`, `PUT /api/payment-methods/{id}`.",
+        "properties": {
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "on_invoices": {
+            "type": "boolean"
+          },
+          "recommended": {
+            "type": "boolean"
+          },
+          "surcharge_flat": {
+            "format": "double",
+            "type": "number"
+          },
+          "surcharge_pct": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "NewPrinter": {
         "description": "`POST /api/printers` and `PUT /api/printers/{id}`.",
         "properties": {
@@ -4207,6 +4728,269 @@
         ],
         "type": "object"
       },
+      "Order": {
+        "description": "An order, with its items and what they came to.",
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Address"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address_id": {
+            "description": "The customer's address it ships to.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount_paid": {
+            "description": "The payments added up.",
+            "format": "double",
+            "type": "number"
+          },
+          "balance": {
+            "description": "total - amount_paid: what is still owed (below 0 when overpaid).",
+            "format": "double",
+            "type": "number"
+          },
+          "carrier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost": {
+            "description": "What the linked prints cost in filament and electricity, in the\norder's currency; None until a print is linked.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discount": {
+            "format": "double",
+            "type": "number"
+          },
+          "due_date": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "events": {
+            "description": "Its status changes, oldest first. Only on `GET /api/orders/{id}`.",
+            "items": {
+              "$ref": "#/components/schemas/OrderEvent"
+            },
+            "type": "array"
+          },
+          "external_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grams": {
+            "description": "The filament (in grams) the linked prints took.",
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "invoice_note": {
+            "description": "Printed at the bottom of its invoice, in place of your usual note.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderLine"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "1, 2, 3 for each account: what the order is called, as \"#12\".",
+            "format": "int32",
+            "type": "integer"
+          },
+          "paid_at": {
+            "description": "When the payments first covered the total; None while something is\nowed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payments": {
+            "description": "What the customer paid toward it, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Payment"
+            },
+            "type": "array"
+          },
+          "pieces": {
+            "description": "How many pieces the items ask for, and how many are printed.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "printed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "profit": {
+            "description": "subtotal - discount - cost: what the order makes before shipping\nand tax, which pass through. None without a cost.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "shipped_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shipping": {
+            "description": "What the customer pays for shipping.",
+            "format": "double",
+            "type": "number"
+          },
+          "source": {
+            "description": "Where it came from, such as Etsy, and its number there.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "subtotal": {
+            "description": "The items' prices added up.",
+            "format": "double",
+            "type": "number"
+          },
+          "tax": {
+            "format": "double",
+            "type": "number"
+          },
+          "total": {
+            "description": "subtotal - discount + shipping + tax.",
+            "format": "double",
+            "type": "number"
+          },
+          "tracking": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "address_id",
+          "amount_paid",
+          "balance",
+          "carrier",
+          "cost",
+          "created_at",
+          "currency",
+          "customer_id",
+          "customer_name",
+          "discount",
+          "due_date",
+          "events",
+          "external_ref",
+          "grams",
+          "id",
+          "invoice_note",
+          "items",
+          "notes",
+          "number",
+          "paid_at",
+          "payments",
+          "pieces",
+          "printed",
+          "profit",
+          "shipped_at",
+          "shipping",
+          "source",
+          "status",
+          "subtotal",
+          "tax",
+          "total",
+          "tracking",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "OrderEvent": {
+        "description": "One change of an order's status.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          }
+        },
+        "required": [
+          "created_at",
+          "note",
+          "status"
+        ],
+        "type": "object"
+      },
       "OrderItem": {
         "description": "One filament in an order.",
         "properties": {
@@ -4310,6 +5094,168 @@
           "items"
         ],
         "type": "object"
+      },
+      "OrderLine": {
+        "description": "One line of an order.",
+        "properties": {
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "filament_id": {
+            "description": "The filament to print it in, if chosen.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filament_name": {
+            "description": "Brand, material and color, such as \"Bambu Lab PLA Jade White\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model_id": {
+            "description": "The model from the library it is, if any.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printed": {
+            "description": "Pieces printed: those the linked prints made (leaving out failed ones\nand ones still waiting to be printed) and those marked by hand.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "printed_by_hand": {
+            "description": "Of `printed`, the pieces marked printed by hand rather than by a\ncounted print.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "prints": {
+            "items": {
+              "$ref": "#/components/schemas/OrderPrint"
+            },
+            "type": "array"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unit_price": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "color_hex",
+          "description",
+          "filament_id",
+          "filament_name",
+          "id",
+          "model_id",
+          "model_name",
+          "notes",
+          "printed",
+          "printed_by_hand",
+          "prints",
+          "quantity",
+          "unit_price"
+        ],
+        "type": "object"
+      },
+      "OrderPrint": {
+        "description": "A print made for an order's item.",
+        "properties": {
+          "failed": {
+            "type": "boolean"
+          },
+          "finished_at": {
+            "description": "When it finished; None while it waits to be printed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grams": {
+            "description": "The filament it took, in grams.",
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pieces": {
+            "description": "How many of the item it made.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "print_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "failed",
+          "finished_at",
+          "grams",
+          "name",
+          "pieces",
+          "print_id"
+        ],
+        "type": "object"
+      },
+      "OrderSettings": {
+        "description": "`GET`, `PUT /api/orders/settings`.",
+        "properties": {
+          "enabled": {
+            "description": "Whether Orders shows in the menu for this account.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "OrderStatus": {
+        "description": "Where an order is up to.",
+        "enum": [
+          "quote",
+          "confirmed",
+          "printing",
+          "ready",
+          "pickup",
+          "shipped",
+          "completed",
+          "cancelled"
+        ],
+        "type": "string"
       },
       "OrderText": {
         "properties": {
@@ -4565,6 +5511,91 @@
         },
         "required": [
           "url"
+        ],
+        "type": "object"
+      },
+      "Payment": {
+        "description": "Money paid toward an order.",
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "method": {
+            "description": "How: the name of one of your payment methods, or any text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_on": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "id",
+          "method",
+          "note",
+          "paid_on"
+        ],
+        "type": "object"
+      },
+      "PaymentMethod": {
+        "description": "A way you take payment, listed on your invoices.",
+        "properties": {
+          "details": {
+            "description": "What the customer needs to pay this way, such as a username.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Such as Cash, Venmo or Card.",
+            "type": "string"
+          },
+          "on_invoices": {
+            "description": "Listed on invoices and quotes.",
+            "type": "boolean"
+          },
+          "recommended": {
+            "description": "Marked as the way you'd rather be paid.",
+            "type": "boolean"
+          },
+          "surcharge_flat": {
+            "format": "double",
+            "type": "number"
+          },
+          "surcharge_pct": {
+            "description": "Added when paying this way: a percent of the amount, plus a fixed\namount in the order's currency.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "details",
+          "id",
+          "name",
+          "on_invoices",
+          "recommended",
+          "surcharge_flat",
+          "surcharge_pct"
         ],
         "type": "object"
       },
@@ -6395,6 +7426,25 @@
           "restock_from",
           "spool_id",
           "spools"
+        ],
+        "type": "object"
+      },
+      "SetOrderStatus": {
+        "description": "`POST /api/orders/{id}/status`.",
+        "properties": {
+          "note": {
+            "description": "Kept with the change in the order's history.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -8477,7 +9527,7 @@
       "name": "MIT"
     },
     "title": "Rollcall API",
-    "version": "0.3.0"
+    "version": "0.3.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10137,6 +11187,406 @@
         ]
       }
     },
+    "/api/customers": {
+      "get": {
+        "operationId": "orders_customers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Customer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your customers",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "operationId": "orders_create_customer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCustomer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a customer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}": {
+      "delete": {
+        "operationId": "orders_remove_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a customer; their orders stay",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "get": {
+        "operationId": "orders_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "One customer",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_update_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCustomer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a customer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/addresses": {
+      "post": {
+        "operationId": "orders_add_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAddress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add an address to a customer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/addresses/{address_id}": {
+      "delete": {
+        "operationId": "orders_remove_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "address_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete one of a customer's addresses",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_update_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "address_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAddress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change one of a customer's addresses",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/equipment": {
       "get": {
         "operationId": "equipment_list",
@@ -11644,6 +13094,56 @@
         "summary": "The newest reading and the trend of each location that has one",
         "tags": [
           "Humidity"
+        ]
+      }
+    },
+    "/api/locations/order": {
+      "put": {
+        "description": "Each location in `ids` gets its place in the list as its sort order, such as the ones inside one place after one was dragged. Answers the locations you can see, in their new order.",
+        "operationId": "locations_order_locations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Location"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Put your locations in order",
+        "tags": [
+          "Locations"
         ]
       }
     },
@@ -13816,6 +15316,198 @@
         ]
       }
     },
+    "/api/orders": {
+      "get": {
+        "operationId": "orders_list",
+        "parameters": [
+          {
+            "description": "Statuses, comma-separated, such as `confirmed,printing`.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Words in the number, customer, items, source or its number there.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Order"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your orders, newest first",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "operationId": "orders_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add an order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/invoice": {
+      "get": {
+        "operationId": "orders_get_invoice_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "What your invoices and quotes carry: business name, details, logo and note",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_put_invoice_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change what your invoices and quotes carry",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/parse": {
       "post": {
         "operationId": "filaments_parse_order",
@@ -13859,6 +15551,771 @@
         "summary": "Find the filament in a pasted order email",
         "tags": [
           "Filaments"
+        ]
+      }
+    },
+    "/api/orders/settings": {
+      "get": {
+        "operationId": "orders_get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Whether Orders is turned on for you",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_put_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSettings"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Turn Orders on or off for you",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}": {
+      "delete": {
+        "operationId": "orders_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete an order",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "get": {
+        "operationId": "orders_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "One order, with its history",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change an order and its items",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/items/{item_id}/printed": {
+      "put": {
+        "operationId": "orders_mark_printed",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkPrinted"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Mark pieces of an order's item printed by hand",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/items/{item_id}/prints": {
+      "post": {
+        "operationId": "orders_link_print",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkOrderPrint"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Count a print toward an order's item",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/items/{item_id}/prints/{print_id}": {
+      "delete": {
+        "operationId": "orders_unlink_print",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "print_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Stop counting a print toward an order's item",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/payments": {
+      "post": {
+        "operationId": "orders_add_payment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPayment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Record money paid toward an order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/payments/{payment_id}": {
+      "delete": {
+        "operationId": "orders_remove_payment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a payment from an order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/status": {
+      "post": {
+        "operationId": "orders_set_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrderStatus"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Move an order to another status, with a note",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/payment-methods": {
+      "get": {
+        "operationId": "orders_payment_methods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentMethod"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The ways you take payment, as listed on invoices",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "post": {
+        "operationId": "orders_add_payment_method",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPaymentMethod"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethod"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a way you take payment",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/payment-methods/{id}": {
+      "delete": {
+        "operationId": "orders_remove_payment_method",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a way you take payment; payments made that way keep its name",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_update_payment_method",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPaymentMethod"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentMethod"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a way you take payment",
+        "tags": [
+          "Orders"
         ]
       }
     },
@@ -16267,7 +18724,7 @@
             }
           },
           {
-            "description": "Material code, e.g. `PETG`. Matches the exact code.",
+            "description": "Material codes, e.g. `PETG`. Each matches the exact code.",
             "in": "query",
             "name": "material",
             "required": false,
@@ -16276,7 +18733,7 @@
             }
           },
           {
-            "description": "Matches either the material code or its family (`PLA` also finds `PLA-SILK`).",
+            "description": "Material codes or families (`PLA` also finds `PLA-SILK`), comma-separated.",
             "in": "query",
             "name": "material_family",
             "required": false,
@@ -16285,11 +18742,11 @@
             }
           },
           {
+            "description": "Brand ids, comma-separated.",
             "in": "query",
             "name": "brand_id",
             "required": false,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -16304,27 +18761,20 @@
             }
           },
           {
-            "description": "In this location, or in a location inside it.",
+            "description": "In these locations, or in a location inside one of them; comma-separated ids.",
             "in": "query",
             "name": "location_id",
             "required": false,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
           {
+            "description": "`sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.\nNaming `empty` or `archived` shows those without `include_empty`.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "enum": [
-                "sealed",
-                "active",
-                "drying",
-                "empty",
-                "archived"
-              ],
               "type": "string"
             }
           },
@@ -16364,23 +18814,11 @@
             }
           },
           {
-            "description": "Only filaments with this finish, e.g. `silk`.",
+            "description": "Only filaments with one of these finishes, e.g. `silk,matte`.",
             "in": "query",
             "name": "finish",
             "required": false,
             "schema": {
-              "description": "How a filament looks once printed, which the swatch draws. A filament\nwithout one (`None`) is drawn plain.",
-              "enum": [
-                "matte",
-                "glossy",
-                "silk",
-                "translucent",
-                "sparkle",
-                "glow",
-                "marble",
-                "wood",
-                "carbon"
-              ],
               "type": "string"
             }
           },
@@ -16908,7 +19346,7 @@
             }
           },
           {
-            "description": "Material code, e.g. `PETG`. Matches the exact code.",
+            "description": "Material codes, e.g. `PETG`. Each matches the exact code.",
             "in": "query",
             "name": "material",
             "required": false,
@@ -16917,7 +19355,7 @@
             }
           },
           {
-            "description": "Matches either the material code or its family (`PLA` also finds `PLA-SILK`).",
+            "description": "Material codes or families (`PLA` also finds `PLA-SILK`), comma-separated.",
             "in": "query",
             "name": "material_family",
             "required": false,
@@ -16926,11 +19364,11 @@
             }
           },
           {
+            "description": "Brand ids, comma-separated.",
             "in": "query",
             "name": "brand_id",
             "required": false,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -16945,27 +19383,20 @@
             }
           },
           {
-            "description": "In this location, or in a location inside it.",
+            "description": "In these locations, or in a location inside one of them; comma-separated ids.",
             "in": "query",
             "name": "location_id",
             "required": false,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
           {
+            "description": "`sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.\nNaming `empty` or `archived` shows those without `include_empty`.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "enum": [
-                "sealed",
-                "active",
-                "drying",
-                "empty",
-                "archived"
-              ],
               "type": "string"
             }
           },
@@ -17005,23 +19436,11 @@
             }
           },
           {
-            "description": "Only filaments with this finish, e.g. `silk`.",
+            "description": "Only filaments with one of these finishes, e.g. `silk,matte`.",
             "in": "query",
             "name": "finish",
             "required": false,
             "schema": {
-              "description": "How a filament looks once printed, which the swatch draws. A filament\nwithout one (`None`) is drawn plain.",
-              "enum": [
-                "matte",
-                "glossy",
-                "silk",
-                "translucent",
-                "sparkle",
-                "glow",
-                "marble",
-                "wood",
-                "carbon"
-              ],
               "type": "string"
             }
           },
@@ -18591,6 +21010,9 @@
     },
     {
       "name": "Notifications"
+    },
+    {
+      "name": "Orders"
     },
     {
       "name": "Photos"

@@ -502,6 +502,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your customers */
+        get: operations["orders_customers"];
+        put?: never;
+        /** Add a customer */
+        post: operations["orders_create_customer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One customer */
+        get: operations["orders_customer"];
+        /** Change a customer */
+        put: operations["orders_update_customer"];
+        post?: never;
+        /** Delete a customer; their orders stay */
+        delete: operations["orders_remove_customer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add an address to a customer */
+        post: operations["orders_add_address"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/customers/{id}/addresses/{address_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change one of a customer's addresses */
+        put: operations["orders_update_address"];
+        post?: never;
+        /** Delete one of a customer's addresses */
+        delete: operations["orders_remove_address"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/equipment": {
         parameters: {
             query?: never;
@@ -911,6 +983,26 @@ export interface paths {
         /** The newest reading and the trend of each location that has one */
         get: operations["humidity_by_location"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/locations/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put your locations in order
+         * @description Each location in `ids` gets its place in the list as its sort order, such as the ones inside one place after one was dragged. Answers the locations you can see, in their new order.
+         */
+        put: operations["locations_order_locations"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1458,6 +1550,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your orders, newest first */
+        get: operations["orders_list"];
+        put?: never;
+        /** Add an order */
+        post: operations["orders_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What your invoices and quotes carry: business name, details, logo and note */
+        get: operations["orders_get_invoice_settings"];
+        /** Change what your invoices and quotes carry */
+        put: operations["orders_put_invoice_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/parse": {
         parameters: {
             query?: never;
@@ -1470,6 +1598,181 @@ export interface paths {
         /** Find the filament in a pasted order email */
         post: operations["filaments_parse_order"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether Orders is turned on for you */
+        get: operations["orders_get_settings"];
+        /** Turn Orders on or off for you */
+        put: operations["orders_put_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One order, with its history */
+        get: operations["orders_show"];
+        /** Change an order and its items */
+        put: operations["orders_update"];
+        post?: never;
+        /** Delete an order */
+        delete: operations["orders_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{item_id}/printed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark pieces of an order's item printed by hand */
+        put: operations["orders_mark_printed"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{item_id}/prints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count a print toward an order's item */
+        post: operations["orders_link_print"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{item_id}/prints/{print_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop counting a print toward an order's item */
+        delete: operations["orders_unlink_print"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record money paid toward an order */
+        post: operations["orders_add_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a payment from an order */
+        delete: operations["orders_remove_payment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move an order to another status, with a note */
+        post: operations["orders_set_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ways you take payment, as listed on invoices */
+        get: operations["orders_payment_methods"];
+        put?: never;
+        /** Add a way you take payment */
+        post: operations["orders_add_payment_method"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payment-methods/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a way you take payment */
+        put: operations["orders_update_payment_method"];
+        post?: never;
+        /** Delete a way you take payment; payments made that way keep its name */
+        delete: operations["orders_remove_payment_method"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2633,6 +2936,24 @@ export interface components {
             spool_id: string | null;
             subject: string;
         };
+        /** @description One of a customer's addresses. */
+        Address: {
+            city: string | null;
+            country: string | null;
+            /** Format: uuid */
+            customer_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description What it's called, such as Home or Work. */
+            label: string;
+            line1: string;
+            line2: string | null;
+            postal_code: string | null;
+            /** @description Who it goes to, when not the customer. */
+            recipient: string | null;
+            /** @description State, province or region. */
+            region: string | null;
+        };
         AdminSettings: {
             /**
              * @description Whether non-admins may point notifications and printer connections
@@ -3116,6 +3437,31 @@ export interface components {
             name: string;
             value: string | null;
         };
+        /** @description Someone you sell to. */
+        Customer: {
+            /** @description Where to ship to: Home, Work and so on, oldest first. */
+            addresses: components["schemas"]["Address"][];
+            /** Format: date-time */
+            created_at: string;
+            email: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            notes: string | null;
+            /**
+             * Format: int64
+             * @description Their orders, quotes and cancelled ones included.
+             */
+            order_count: number;
+            phone: string | null;
+            /**
+             * @description What their orders came to, by currency, leaving out quotes and
+             *     cancelled orders.
+             */
+            spent: {
+                [key: string]: number;
+            };
+        };
         /** @description One spool's stay in the dryer. */
         DryingSession: {
             /**
@@ -3442,6 +3788,23 @@ export interface components {
              */
             value_left: components["schemas"]["ValueLeft"][];
         };
+        /** @description `GET`, `PUT /api/orders/invoice`: what your invoices and quotes carry. */
+        InvoiceSettings: {
+            /** @description Under the name: an address, an email, a website. */
+            business_details?: string | null;
+            /** @description Your business's name, at the top. */
+            business_name?: string | null;
+            /**
+             * @description A small image as a `data:image/...;base64,` URL (PNG, JPEG, WebP or
+             *     GIF), at most 500 KB.
+             */
+            logo?: string | null;
+            /**
+             * @description At the bottom of every invoice and quote, unless the order has a
+             *     note of its own.
+             */
+            note?: string | null;
+        };
         /** @description A background job, as the API gives it. */
         Job: {
             /** Format: date-time */
@@ -3556,6 +3919,16 @@ export interface components {
             /** Format: uuid */
             filament_id: string;
         };
+        /** @description `POST /api/orders/{id}/items/{item_id}/prints`. */
+        LinkOrderPrint: {
+            /**
+             * Format: int32
+             * @description How many of the item it made: 1 unless given.
+             */
+            pieces?: number;
+            /** Format: uuid */
+            print_id: string;
+        };
         /**
          * @description Whether Rollcall is connected to the printer right now.
          * @enum {string}
@@ -3623,12 +3996,27 @@ export interface components {
         };
         /** @enum {string} */
         LocationKind: "dry_box" | "ams_slot" | "printer" | "dryer" | "shelf" | "other";
+        /**
+         * @description `PUT /api/locations/order`: your locations in the order to show them.
+         *     Usually the ones that share a parent, after one was dragged.
+         */
+        LocationOrder: {
+            ids: string[];
+        };
         /** @description An account a location is shared with. */
         LocationShare: {
             access: components["schemas"]["ShareAccess"];
             /** Format: uuid */
             user_id: string;
             username: string;
+        };
+        /** @description `PUT /api/orders/{id}/items/{item_id}/printed`. */
+        MarkPrinted: {
+            /**
+             * Format: int32
+             * @description Pieces of the item printed without a print counted toward it.
+             */
+            pieces: number;
         };
         Material: {
             code: string;
@@ -3808,9 +4196,27 @@ export interface components {
          * @enum {string}
          */
         MultiColor: "coextruded" | "gradient";
+        /** @description `POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`. */
+        NewAddress: {
+            city?: string | null;
+            country?: string | null;
+            label: string;
+            line1: string;
+            line2?: string | null;
+            postal_code?: string | null;
+            recipient?: string | null;
+            region?: string | null;
+        };
         /** @description A new token, with its secret. The secret is only ever returned here. */
         NewApiToken: components["schemas"]["ApiToken"] & {
             secret: string;
+        };
+        /** @description `POST /api/customers`, `PUT /api/customers/{id}`. */
+        NewCustomer: {
+            email?: string | null;
+            name: string;
+            notes?: string | null;
+            phone?: string | null;
         };
         /**
          * @description Inline filament definition used when adding a spool of a product that is
@@ -3907,6 +4313,85 @@ export interface components {
             dry_after_days?: number | null;
             family?: string | null;
             is_abrasive?: boolean | null;
+        };
+        /**
+         * @description `POST /api/orders`, `PUT /api/orders/{id}`. The items replace the
+         *     order's: ones left out are deleted.
+         */
+        NewOrder: {
+            /**
+             * Format: uuid
+             * @description One of the customer's addresses.
+             */
+            address_id?: string | null;
+            carrier?: string | null;
+            /** @description Your default currency unless given. */
+            currency?: string | null;
+            /** Format: uuid */
+            customer_id?: string | null;
+            /** Format: double */
+            discount?: number;
+            /** Format: date */
+            due_date?: string | null;
+            external_ref?: string | null;
+            /** @description In place of your usual invoice note. */
+            invoice_note?: string | null;
+            items?: components["schemas"]["NewOrderLine"][];
+            notes?: string | null;
+            /**
+             * @description True records a payment of what is still owed, dated today. Leave
+             *     it out (or false) to change nothing: payments are added and deleted
+             *     under `/api/orders/{id}/payments`.
+             */
+            paid?: boolean;
+            /** Format: double */
+            shipping?: number;
+            source?: string | null;
+            status?: components["schemas"]["OrderStatus"] | null;
+            /** Format: double */
+            tax?: number;
+            tracking?: string | null;
+        };
+        /**
+         * @description An order's line, as sent. With the `id` of one of the order's items it
+         *     changes that item; without one it's a new item.
+         */
+        NewOrderLine: {
+            description: string;
+            /** Format: uuid */
+            filament_id?: string | null;
+            /** Format: uuid */
+            id?: string | null;
+            /** Format: uuid */
+            model_id?: string | null;
+            notes?: string | null;
+            /** Format: int32 */
+            quantity?: number;
+            /** Format: double */
+            unit_price?: number;
+        };
+        /** @description `POST /api/orders/{id}/payments`. */
+        NewPayment: {
+            /** Format: double */
+            amount: number;
+            method?: string | null;
+            note?: string | null;
+            /**
+             * Format: date
+             * @description Today unless given.
+             */
+            paid_on?: string | null;
+        };
+        /** @description `POST /api/payment-methods`, `PUT /api/payment-methods/{id}`. */
+        NewPaymentMethod: {
+            details?: string | null;
+            name: string;
+            on_invoices?: boolean;
+            recommended?: boolean;
+            /** Format: double */
+            surcharge_flat?: number;
+            /** Format: double */
+            surcharge_pct?: number;
         };
         /** @description `POST /api/printers` and `PUT /api/printers/{id}`. */
         NewPrinter: {
@@ -4007,6 +4492,114 @@ export interface components {
             /** @description `/api/open/{token}/{file name}`. */
             url: string;
         };
+        /** @description An order, with its items and what they came to. */
+        Order: {
+            address: components["schemas"]["Address"] | null;
+            /**
+             * Format: uuid
+             * @description The customer's address it ships to.
+             */
+            address_id: string | null;
+            /**
+             * Format: double
+             * @description The payments added up.
+             */
+            amount_paid: number;
+            /**
+             * Format: double
+             * @description total - amount_paid: what is still owed (below 0 when overpaid).
+             */
+            balance: number;
+            carrier: string | null;
+            /**
+             * Format: double
+             * @description What the linked prints cost in filament and electricity, in the
+             *     order's currency; None until a print is linked.
+             */
+            cost: number | null;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            /** Format: uuid */
+            customer_id: string | null;
+            customer_name: string | null;
+            /** Format: double */
+            discount: number;
+            /** Format: date */
+            due_date: string | null;
+            /** @description Its status changes, oldest first. Only on `GET /api/orders/{id}`. */
+            events: components["schemas"]["OrderEvent"][];
+            external_ref: string | null;
+            /**
+             * Format: double
+             * @description The filament (in grams) the linked prints took.
+             */
+            grams: number;
+            /** Format: uuid */
+            id: string;
+            /** @description Printed at the bottom of its invoice, in place of your usual note. */
+            invoice_note: string | null;
+            items: components["schemas"]["OrderLine"][];
+            notes: string | null;
+            /**
+             * Format: int32
+             * @description 1, 2, 3 for each account: what the order is called, as "#12".
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description When the payments first covered the total; None while something is
+             *     owed.
+             */
+            paid_at: string | null;
+            /** @description What the customer paid toward it, oldest first. */
+            payments: components["schemas"]["Payment"][];
+            /**
+             * Format: int32
+             * @description How many pieces the items ask for, and how many are printed.
+             */
+            pieces: number;
+            /** Format: int32 */
+            printed: number;
+            /**
+             * Format: double
+             * @description subtotal - discount - cost: what the order makes before shipping
+             *     and tax, which pass through. None without a cost.
+             */
+            profit: number | null;
+            /** Format: date-time */
+            shipped_at: string | null;
+            /**
+             * Format: double
+             * @description What the customer pays for shipping.
+             */
+            shipping: number;
+            /** @description Where it came from, such as Etsy, and its number there. */
+            source: string | null;
+            status: components["schemas"]["OrderStatus"];
+            /**
+             * Format: double
+             * @description The items' prices added up.
+             */
+            subtotal: number;
+            /** Format: double */
+            tax: number;
+            /**
+             * Format: double
+             * @description subtotal - discount + shipping + tax.
+             */
+            total: number;
+            tracking: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description One change of an order's status. */
+        OrderEvent: {
+            /** Format: date-time */
+            created_at: string;
+            note: string | null;
+            status: components["schemas"]["OrderStatus"];
+        };
         /** @description One filament in an order. */
         OrderItem: {
             brand_name: string | null;
@@ -4038,6 +4631,76 @@ export interface components {
         OrderItems: {
             items: components["schemas"]["OrderItem"][];
         };
+        /** @description One line of an order. */
+        OrderLine: {
+            color_hex: string | null;
+            description: string;
+            /**
+             * Format: uuid
+             * @description The filament to print it in, if chosen.
+             */
+            filament_id: string | null;
+            /** @description Brand, material and color, such as "Bambu Lab PLA Jade White". */
+            filament_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The model from the library it is, if any.
+             */
+            model_id: string | null;
+            model_name: string | null;
+            notes: string | null;
+            /**
+             * Format: int32
+             * @description Pieces printed: those the linked prints made (leaving out failed ones
+             *     and ones still waiting to be printed) and those marked by hand.
+             */
+            printed: number;
+            /**
+             * Format: int32
+             * @description Of `printed`, the pieces marked printed by hand rather than by a
+             *     counted print.
+             */
+            printed_by_hand: number;
+            prints: components["schemas"]["OrderPrint"][];
+            /** Format: int32 */
+            quantity: number;
+            /** Format: double */
+            unit_price: number;
+        };
+        /** @description A print made for an order's item. */
+        OrderPrint: {
+            failed: boolean;
+            /**
+             * Format: date-time
+             * @description When it finished; None while it waits to be printed.
+             */
+            finished_at: string | null;
+            /**
+             * Format: double
+             * @description The filament it took, in grams.
+             */
+            grams: number;
+            name: string;
+            /**
+             * Format: int32
+             * @description How many of the item it made.
+             */
+            pieces: number;
+            /** Format: uuid */
+            print_id: string;
+        };
+        /** @description `GET`, `PUT /api/orders/settings`. */
+        OrderSettings: {
+            /** @description Whether Orders shows in the menu for this account. */
+            enabled: boolean;
+        };
+        /**
+         * @description Where an order is up to.
+         * @enum {string}
+         */
+        OrderStatus: "quote" | "confirmed" | "printing" | "ready" | "pickup" | "shipped" | "completed" | "cancelled";
         OrderText: {
             text: string;
         };
@@ -4103,6 +4766,39 @@ export interface components {
         };
         ParseUrlRequest: {
             url: string;
+        };
+        /** @description Money paid toward an order. */
+        Payment: {
+            /** Format: double */
+            amount: number;
+            /** Format: uuid */
+            id: string;
+            /** @description How: the name of one of your payment methods, or any text. */
+            method: string | null;
+            note: string | null;
+            /** Format: date */
+            paid_on: string;
+        };
+        /** @description A way you take payment, listed on your invoices. */
+        PaymentMethod: {
+            /** @description What the customer needs to pay this way, such as a username. */
+            details: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Such as Cash, Venmo or Card. */
+            name: string;
+            /** @description Listed on invoices and quotes. */
+            on_invoices: boolean;
+            /** @description Marked as the way you'd rather be paid. */
+            recommended: boolean;
+            /** Format: double */
+            surcharge_flat: number;
+            /**
+             * Format: double
+             * @description Added when paying this way: a percent of the amount, plus a fixed
+             *     amount in the order's currency.
+             */
+            surcharge_pct: number;
         };
         /** @description A photo you uploaded. Exactly one of the three owner ids is set. */
         Photo: {
@@ -4767,6 +5463,12 @@ export interface components {
             spool_id: string | null;
             /** @description Your spools of that filament that aren't used up, fullest first. */
             spools: components["schemas"]["SpoolView"][];
+        };
+        /** @description `POST /api/orders/{id}/status`. */
+        SetOrderStatus: {
+            /** @description Kept with the change in the order's history. */
+            note?: string | null;
+            status: components["schemas"]["OrderStatus"];
         };
         SetPassword: {
             password: string;
@@ -6479,6 +7181,202 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_customers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_create_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCustomer"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCustomer"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_address: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAddress"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_address: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                address_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAddress"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_address: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                address_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Customer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     equipment_list: {
         parameters: {
             query?: {
@@ -7243,6 +8141,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LocationHumidity"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    locations_order_locations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Location"][];
                 };
             };
             default: components["responses"]["Error"];
@@ -8351,6 +9274,104 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_list: {
+        parameters: {
+            query?: {
+                /** @description Statuses, comma-separated, such as `confirmed,printing`. */
+                status?: string;
+                customer_id?: string;
+                /** @description Words in the number, customer, items, source or its number there. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOrder"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_get_invoice_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_invoice_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     filaments_parse_order: {
         parameters: {
             query?: never;
@@ -8372,6 +9393,376 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OrderItems"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_mark_printed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkPrinted"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_link_print: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkOrderPrint"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_unlink_print: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                item_id: string;
+                print_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPayment"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_set_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetOrderStatus"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_payment_methods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethod"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_payment_method: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPaymentMethod"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_payment_method: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPaymentMethod"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_payment_method: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -9568,16 +10959,21 @@ export interface operations {
                  *     label code, lot number, notes or location, in any order.
                  */
                 q?: string;
-                /** @description Material code, e.g. `PETG`. Matches the exact code. */
+                /** @description Material codes, e.g. `PETG`. Each matches the exact code. */
                 material?: string;
-                /** @description Matches either the material code or its family (`PLA` also finds `PLA-SILK`). */
+                /** @description Material codes or families (`PLA` also finds `PLA-SILK`), comma-separated. */
                 material_family?: string;
+                /** @description Brand ids, comma-separated. */
                 brand_id?: string;
                 /** @description Only spools of this filament. */
                 filament_id?: string;
-                /** @description In this location, or in a location inside it. */
+                /** @description In these locations, or in a location inside one of them; comma-separated ids. */
                 location_id?: string;
-                status?: "sealed" | "active" | "drying" | "empty" | "archived";
+                /**
+                 * @description `sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.
+                 *     Naming `empty` or `archived` shows those without `include_empty`.
+                 */
+                status?: string;
                 /** @description Substring match on color name. */
                 color?: string;
                 low_stock?: boolean;
@@ -9585,8 +10981,8 @@ export interface operations {
                 include_empty?: boolean;
                 /** @description Only starred spools. */
                 favorite?: boolean;
-                /** @description Only filaments with this finish, e.g. `silk`. */
-                finish?: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
+                /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
+                finish?: string;
                 /**
                  * @description How many to return, at most 5000 (`MAX_PAGE`). Left out: all of
                  *     them, up to that many.
@@ -9847,16 +11243,21 @@ export interface operations {
                  *     label code, lot number, notes or location, in any order.
                  */
                 q?: string;
-                /** @description Material code, e.g. `PETG`. Matches the exact code. */
+                /** @description Material codes, e.g. `PETG`. Each matches the exact code. */
                 material?: string;
-                /** @description Matches either the material code or its family (`PLA` also finds `PLA-SILK`). */
+                /** @description Material codes or families (`PLA` also finds `PLA-SILK`), comma-separated. */
                 material_family?: string;
+                /** @description Brand ids, comma-separated. */
                 brand_id?: string;
                 /** @description Only spools of this filament. */
                 filament_id?: string;
-                /** @description In this location, or in a location inside it. */
+                /** @description In these locations, or in a location inside one of them; comma-separated ids. */
                 location_id?: string;
-                status?: "sealed" | "active" | "drying" | "empty" | "archived";
+                /**
+                 * @description `sealed`, `active`, `drying`, `empty` or `archived`, comma-separated.
+                 *     Naming `empty` or `archived` shows those without `include_empty`.
+                 */
+                status?: string;
                 /** @description Substring match on color name. */
                 color?: string;
                 low_stock?: boolean;
@@ -9864,8 +11265,8 @@ export interface operations {
                 include_empty?: boolean;
                 /** @description Only starred spools. */
                 favorite?: boolean;
-                /** @description Only filaments with this finish, e.g. `silk`. */
-                finish?: "matte" | "glossy" | "silk" | "translucent" | "sparkle" | "glow" | "marble" | "wood" | "carbon";
+                /** @description Only filaments with one of these finishes, e.g. `silk,matte`. */
+                finish?: string;
                 /**
                  * @description How many to return, at most 5000 (`MAX_PAGE`). Left out: all of
                  *     them, up to that many.

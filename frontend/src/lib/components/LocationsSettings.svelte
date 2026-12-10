@@ -68,7 +68,6 @@
 
 	function startAdd() {
 		form = empty();
-		form.sort_order = (locations.at(-1)?.sort_order ?? 0) + 1;
 		count = 1;
 		start = 1;
 		editingId = 'new';
@@ -97,6 +96,11 @@
 				a.name.localeCompare(b.name)
 		);
 	const own = $derived(locations.filter((l) => l.access === 'owner'));
+	const ownIds = $derived(new Set(own.map((l) => l.id)));
+	// What a location sits in, as the list shows it: a parent that isn't yours counts as none.
+	const parentOf = (l: Location) => (l.parent_id && ownIds.has(l.parent_id) ? l.parent_id : null);
+	const lastOrder = (parent: string | null) =>
+		Math.max(0, ...own.filter((l) => parentOf(l) === parent).map((l) => l.sort_order));
 	const tree = $derived(inTreeOrder(own));
 	// Where the one being edited can go: not inside itself.
 	const parents = $derived.by(() => {
@@ -179,16 +183,103 @@
 		}
 	}
 
+	// Dragging a location by its handle moves it among the ones beside it
+	// (the same parent); what's inside it comes along. The arrow keys on
+	// the handle do the same, one place at a time.
+	let dragId = $state<string | null>(null);
+	let dragStart = '';
+	let listEl = $state<HTMLUListElement>();
+	const siblings = (l: Location) =>
+		tree.map((t) => t.location).filter((o) => parentOf(o) === parentOf(l));
+
+	/** Puts `l` at `index` among its siblings, here only, until it's saved. */
+	function place(l: Location, index: number) {
+		const row = siblings(l).filter((o) => o.id !== l.id);
+		row.splice(Math.max(0, Math.min(index, row.length)), 0, l);
+		const order = new Map(row.map((o, i) => [o.id, i + 1]));
+		locations = sorted(
+			locations.map((o) => (order.has(o.id) ? { ...o, sort_order: order.get(o.id)! } : o))
+		);
+	}
+
+	async function saveOrder(l: Location) {
+		const ids = siblings(l).map((o) => o.id);
+		if (ids.join() === dragStart) return;
+		busy = true;
+		error = null;
+		try {
+			locations = await api.orderLocations(ids);
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not save the order.';
+			locations = await api.locations().catch(() => locations);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function grab(e: PointerEvent, l: Location) {
+		if (busy || e.button !== 0) return;
+		e.preventDefault();
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		dragId = l.id;
+		dragStart = siblings(l)
+			.map((o) => o.id)
+			.join();
+	}
+
+	function drag(e: PointerEvent) {
+		const l = own.find((o) => o.id === dragId);
+		if (!l || !listEl) return;
+		// The place whose middle the pointer is above, among the siblings.
+		const others = siblings(l).filter((o) => o.id !== l.id);
+		let index = others.length;
+		for (const [i, o] of others.entries()) {
+			const el = listEl.querySelector<HTMLElement>(`[data-loc="${o.id}"]`);
+			if (!el) continue;
+			const r = el.getBoundingClientRect();
+			if (e.clientY < r.top + Math.min(r.height, 48) / 2) {
+				index = i;
+				break;
+			}
+		}
+		if (siblings(l).findIndex((o) => o.id === l.id) !== index) place(l, index);
+	}
+
+	async function drop() {
+		const l = own.find((o) => o.id === dragId);
+		dragId = null;
+		if (l) await saveOrder(l);
+	}
+
+	async function nudge(e: KeyboardEvent, l: Location) {
+		const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+		if (!step || busy) return;
+		e.preventDefault();
+		const row = siblings(l);
+		const at = row.findIndex((o) => o.id === l.id);
+		if (at + step < 0 || at + step >= row.length) return;
+		dragStart = row.map((o) => o.id).join();
+		place(l, at + step);
+		await saveOrder(l);
+		// Keep the keyboard on the same handle after the list redraws.
+		requestAnimationFrame(() =>
+			listEl?.querySelector<HTMLElement>(`[data-loc="${l.id}"] [data-handle]`)?.focus()
+		);
+	}
+
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (!form.name.trim()) return;
 		busy = true;
 		error = null;
+		const parent = form.parent_id || null;
+		const moved = editingId === 'new' || own.find((l) => l.id === editingId)?.parent_id !== parent;
 		const body = {
 			...form,
 			name: form.name.trim(),
 			description: form.description?.trim() || null,
-			sort_order: Number(form.sort_order) || 0,
+			// A new location, or one moved somewhere else, goes last there; drag it to move it up.
+			sort_order: moved ? lastOrder(parent) + 1 : Number(form.sort_order) || 0,
 			parent_id: form.parent_id || null,
 			capacity: form.capacity ? Number(form.capacity) : null
 		};
@@ -239,8 +330,8 @@
 </script>
 
 {#snippet editor()}
-	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3 sm:grid-cols-[2fr_1fr_5rem]">
-		<label class="col-span-2 sm:col-span-1">
+	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3 sm:grid-cols-3">
+		<label class="col-span-2 sm:col-span-2">
 			<span class="field-label">Name *</span>
 			<input type="text" bind:value={form.name} class="field w-full mt-1" required />
 		</label>
@@ -249,16 +340,6 @@
 			<select bind:value={form.kind} class="field w-full mt-1">
 				{#each kinds as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
 			</select>
-		</label>
-		<label>
-			<span class="field-label">Order</span>
-			<input
-				type="number"
-				inputmode="numeric"
-				step="1"
-				bind:value={form.sort_order}
-				class="field w-full mt-1"
-			/>
 		</label>
 		<label class="col-span-2 sm:col-span-2">
 			<span class="field-label">Inside</span>
@@ -338,8 +419,8 @@
 </div>
 <p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
 	Where your spools live: dry boxes, AMS slots, shelves. Put one inside another, such as a dry box
-	on a shelf, and say how many spools it holds to see the free spots. Lower order numbers come
-	first.
+	on a shelf, and say how many spools it holds to see the free spots. Drag one by its handle to move
+	it up or down among the ones beside it (or focus the handle and use the arrow keys).
 </p>
 
 {#if editingId === 'new'}{@render editor()}{/if}
@@ -347,13 +428,40 @@
 {#if own.length === 0 && editingId !== 'new'}
 	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No locations yet.</p>
 {/if}
-<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+<ul class="divide-y divide-slate-100 dark:divide-slate-800" bind:this={listEl}>
 	{#each tree as { location: l, depth } (l.id)}
-		<li style:padding-left="{depth * 1.25}rem">
+		<li
+			style:padding-left="{depth * 1.25}rem"
+			data-loc={l.id}
+			class={dragId === l.id ? 'rounded-lg bg-orange-50 dark:bg-orange-950/40' : ''}
+		>
 			{#if editingId === l.id}
 				{@render editor()}
 			{:else}
 				<div class="flex items-center gap-3 py-2 text-sm">
+					{#if siblings(l).length > 1}
+						<button
+							type="button"
+							data-handle
+							class="-ml-1 flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 active:cursor-grabbing dark:hover:bg-slate-800 dark:hover:text-slate-300"
+							aria-label="Move {l.name}: drag, or use the up and down arrow keys"
+							title="Drag to move"
+							disabled={busy && dragId !== l.id}
+							onpointerdown={(e) => grab(e, l)}
+							onpointermove={drag}
+							onpointerup={drop}
+							onpointercancel={drop}
+							onkeydown={(e) => nudge(e, l)}
+						>
+							<svg viewBox="0 0 24 24" class="size-4" fill="currentColor" aria-hidden="true">
+								<circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" />
+								<circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" />
+								<circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" />
+							</svg>
+						</button>
+					{:else}
+						<span class="-ml-1 size-8 shrink-0" aria-hidden="true"></span>
+					{/if}
 					<div class="min-w-0 flex-1">
 						<p class="font-medium">
 							{#if depth}<span class="text-slate-500 dark:text-slate-400" aria-hidden="true">

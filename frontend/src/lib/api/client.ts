@@ -69,6 +69,17 @@ import type {
 	Reorder,
 	Project,
 	NewProject,
+	Customer,
+	NewCustomer,
+	NewAddress,
+	NewPayment,
+	NewPaymentMethod,
+	InvoiceSettings,
+	PaymentMethod,
+	Order,
+	OrderFilter,
+	OrderStatus,
+	NewOrder,
 	PlannedFilament,
 	UsageStats,
 	StorageUse,
@@ -665,6 +676,7 @@ export const api = {
 	},
 	createLocation: (body: NewLocation) => request<Location>('POST', '/locations', body),
 	createLocations: (body: NewLocations) => request<Location[]>('POST', '/locations/batch', body),
+	orderLocations: (ids: string[]) => request<Location[]>('PUT', '/locations/order', { ids }),
 	updateLocation: (id: string, body: NewLocation) =>
 		request<Location>('PUT', `/locations/${id}`, body),
 	deleteLocation: (id: string) => request<void>('DELETE', `/locations/${id}`),
@@ -806,6 +818,51 @@ export const api = {
 		request<{ url: string; expires_at: string }>('POST', `/model-files/${id}/open-link`),
 	setPrintModel: (printId: string, modelId: string | null) =>
 		request<Print>('PUT', `/prints/${printId}/model`, { model_id: modelId }),
+	/** Whether Orders is turned on for this account. */
+	orderSettings: () => request<{ enabled: boolean }>('GET', '/orders/settings'),
+	setOrderSettings: (enabled: boolean) =>
+		request<{ enabled: boolean }>('PUT', '/orders/settings', { enabled }),
+	orders: (filter: OrderFilter = {}) => request<Order[]>('GET', `/orders${toQuery(filter)}`),
+	order: (id: string) => request<Order>('GET', `/orders/${id}`),
+	createOrder: (body: NewOrder) => request<Order>('POST', '/orders', body),
+	updateOrder: (id: string, body: NewOrder) => request<Order>('PUT', `/orders/${id}`, body),
+	deleteOrder: (id: string) => request<void>('DELETE', `/orders/${id}`),
+	setOrderStatus: (id: string, status: OrderStatus, note?: string | null) =>
+		request<Order>('POST', `/orders/${id}/status`, { status, note: note || null }),
+	linkOrderPrint: (id: string, itemId: string, printId: string, pieces: number) =>
+		request<Order>('POST', `/orders/${id}/items/${itemId}/prints`, {
+			print_id: printId,
+			pieces
+		}),
+	unlinkOrderPrint: (id: string, itemId: string, printId: string) =>
+		request<Order>('DELETE', `/orders/${id}/items/${itemId}/prints/${printId}`),
+	customers: () => request<Customer[]>('GET', '/customers'),
+	customer: (id: string) => request<Customer>('GET', `/customers/${id}`),
+	createCustomer: (body: NewCustomer) => request<Customer>('POST', '/customers', body),
+	updateCustomer: (id: string, body: NewCustomer) =>
+		request<Customer>('PUT', `/customers/${id}`, body),
+	deleteCustomer: (id: string) => request<void>('DELETE', `/customers/${id}`),
+	addAddress: (customerId: string, body: NewAddress) =>
+		request<Customer>('POST', `/customers/${customerId}/addresses`, body),
+	updateAddress: (customerId: string, id: string, body: NewAddress) =>
+		request<Customer>('PUT', `/customers/${customerId}/addresses/${id}`, body),
+	deleteAddress: (customerId: string, id: string) =>
+		request<Customer>('DELETE', `/customers/${customerId}/addresses/${id}`),
+	markOrderPrinted: (id: string, itemId: string, pieces: number) =>
+		request<Order>('PUT', `/orders/${id}/items/${itemId}/printed`, { pieces }),
+	addPayment: (id: string, body: NewPayment) =>
+		request<Order>('POST', `/orders/${id}/payments`, body),
+	deletePayment: (id: string, paymentId: string) =>
+		request<Order>('DELETE', `/orders/${id}/payments/${paymentId}`),
+	invoiceSettings: () => request<InvoiceSettings>('GET', '/orders/invoice'),
+	setInvoiceSettings: (body: InvoiceSettings) =>
+		request<InvoiceSettings>('PUT', '/orders/invoice', body),
+	paymentMethods: () => request<PaymentMethod[]>('GET', '/payment-methods'),
+	addPaymentMethod: (body: NewPaymentMethod) =>
+		request<PaymentMethod>('POST', '/payment-methods', body),
+	updatePaymentMethod: (id: string, body: NewPaymentMethod) =>
+		request<PaymentMethod>('PUT', `/payment-methods/${id}`, body),
+	deletePaymentMethod: (id: string) => request<void>('DELETE', `/payment-methods/${id}`),
 	projects: () => request<Project[]>('GET', '/projects'),
 	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
 	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),

@@ -20,6 +20,7 @@ pub mod lookups;
 pub mod metrics;
 pub mod mqtt_inputs;
 pub mod notifications;
+pub mod orders;
 pub mod page;
 pub mod photos;
 pub mod power;
@@ -95,6 +96,15 @@ pub(crate) fn spool_access(owner: &str, location: &str, me: &str) -> String {
           WHERE ls.location_id = {location} AND ls.user_id = {me}) END)"
     )
 }
+
+/// Whether the spool `s` is low on stock, with the owner's settings joined as
+/// `st`. It goes by everything its owner has left of that filament, so a spool
+/// taken out of a group, or one of several entries of the same filament,
+/// isn't low while the others make up the weight.
+pub(crate) const LOW_STOCK: &str = "(s.status NOT IN ('empty', 'archived') \
+     AND (SELECT sum(lo.remaining_weight_g) FROM spools lo \
+          WHERE lo.owner_id = s.owner_id AND lo.filament_id = s.filament_id \
+            AND lo.status NOT IN ('empty', 'archived')) < st.low_stock_threshold_g)";
 
 /// `alias.column`, where the alias isn't the one the share subquery uses.
 fn is_qualified(column: &str) -> bool {

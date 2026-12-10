@@ -21,6 +21,10 @@
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
 	import MqttSensorsSettings from '#lib/components/MqttSensorsSettings.svelte';
 	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
+	import OrdersSettings from '#lib/components/OrdersSettings.svelte';
+	import InvoiceSettings from '#lib/components/InvoiceSettings.svelte';
+	import PaymentMethodsSettings from '#lib/components/PaymentMethodsSettings.svelte';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { onMount } from 'svelte';
 
 	let settings = $state<AppSettings | null>(null);
@@ -42,6 +46,7 @@
 		{ id: 'general', label: 'General', icon: 'toggle' },
 		{ id: 'appearance', label: 'Appearance', icon: 'palette' },
 		{ id: 'locations', label: 'Locations', icon: 'pin' },
+		{ id: 'orders', label: 'Orders', icon: 'bag' },
 		{ id: 'account', label: 'Your account', icon: 'user' },
 		{ id: 'notifications', label: 'Notifications', icon: 'bell' },
 		{ id: 'assistants', label: 'AI assistants', icon: 'bot' },
@@ -168,6 +173,14 @@
 					<GeneralSettings bind:settings />
 				</section>
 				<section class="card mt-4" data-write-all><ReorderSettings /></section>
+			{:else if active === 'orders'}
+				<section class="card" data-write-all><OrdersSettings /></section>
+				{#if prefs.orders}
+					<section class="card mt-4" data-write-all><InvoiceSettings /></section>
+					<section class="card mt-4" data-write-all>
+						<PaymentMethodsSettings currency={settings?.default_currency} />
+					</section>
+				{/if}
 			{:else if active === 'appearance'}
 				<section class="card"><AppearanceSettings /></section>
 			{:else if active === 'locations'}

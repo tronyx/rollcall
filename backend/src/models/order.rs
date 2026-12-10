@@ -1,0 +1,365 @@
+//! Orders: what you sell, who to, and where each order is up to.
+
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+/// Where an order is up to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderStatus {
+    /// Priced, not agreed yet.
+    Quote,
+    /// Agreed: to be printed.
+    Confirmed,
+    Printing,
+    /// Printed and ready to ship or be picked up.
+    Ready,
+    /// Printed and waiting for the customer to collect it. It isn't late,
+    /// whatever its due date.
+    Pickup,
+    Shipped,
+    /// Delivered or picked up: nothing left to do.
+    Completed,
+    Cancelled,
+}
+
+crate::text_enum!(OrderStatus {
+    Quote => "quote", Confirmed => "confirmed", Printing => "printing", Ready => "ready",
+    Pickup => "pickup", Shipped => "shipped", Completed => "completed", Cancelled => "cancelled"
+});
+
+/// Someone you sell to.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Customer {
+    pub id: Uuid,
+    pub name: String,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub notes: Option<String>,
+    /// Where to ship to: Home, Work and so on, oldest first.
+    pub addresses: Vec<Address>,
+    pub created_at: DateTime<Utc>,
+    /// Their orders, quotes and cancelled ones included.
+    pub order_count: i64,
+    /// What their orders came to, by currency, leaving out quotes and
+    /// cancelled orders.
+    pub spent: BTreeMap<String, Decimal>,
+}
+
+/// `POST /api/customers`, `PUT /api/customers/{id}`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewCustomer {
+    pub name: String,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub notes: Option<String>,
+}
+
+/// One of a customer's addresses.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Address {
+    pub id: Uuid,
+    pub customer_id: Uuid,
+    /// What it's called, such as Home or Work.
+    pub label: String,
+    /// Who it goes to, when not the customer.
+    pub recipient: Option<String>,
+    pub line1: String,
+    pub line2: Option<String>,
+    pub city: Option<String>,
+    /// State, province or region.
+    pub region: Option<String>,
+    pub postal_code: Option<String>,
+    pub country: Option<String>,
+}
+
+/// `POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewAddress {
+    pub label: String,
+    pub recipient: Option<String>,
+    pub line1: String,
+    pub line2: Option<String>,
+    pub city: Option<String>,
+    pub region: Option<String>,
+    pub postal_code: Option<String>,
+    pub country: Option<String>,
+}
+
+/// A print made for an order's item.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct OrderPrint {
+    pub print_id: Uuid,
+    pub name: String,
+    /// When it finished; None while it waits to be printed.
+    pub finished_at: Option<DateTime<Utc>>,
+    pub failed: bool,
+    /// How many of the item it made.
+    pub pieces: i32,
+    /// The filament it took, in grams.
+    pub grams: Decimal,
+}
+
+/// One line of an order.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct OrderLine {
+    pub id: Uuid,
+    pub description: String,
+    /// The model from the library it is, if any.
+    pub model_id: Option<Uuid>,
+    pub model_name: Option<String>,
+    /// The filament to print it in, if chosen.
+    pub filament_id: Option<Uuid>,
+    /// Brand, material and color, such as "Bambu Lab PLA Jade White".
+    pub filament_name: Option<String>,
+    pub color_hex: Option<String>,
+    pub quantity: i32,
+    pub unit_price: Decimal,
+    pub notes: Option<String>,
+    /// Pieces printed: those the linked prints made (leaving out failed ones
+    /// and ones still waiting to be printed) and those marked by hand.
+    pub printed: i32,
+    /// Of `printed`, the pieces marked printed by hand rather than by a
+    /// counted print.
+    pub printed_by_hand: i32,
+    pub prints: Vec<OrderPrint>,
+}
+
+/// One change of an order's status.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct OrderEvent {
+    pub status: OrderStatus,
+    pub note: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// An order, with its items and what they came to.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Order {
+    pub id: Uuid,
+    /// 1, 2, 3 for each account: what the order is called, as "#12".
+    pub number: i32,
+    pub customer_id: Option<Uuid>,
+    pub customer_name: Option<String>,
+    /// The customer's address it ships to.
+    pub address_id: Option<Uuid>,
+    pub address: Option<Address>,
+    pub status: OrderStatus,
+    /// Where it came from, such as Etsy, and its number there.
+    pub source: Option<String>,
+    pub external_ref: Option<String>,
+    pub currency: String,
+    pub discount: Decimal,
+    /// What the customer pays for shipping.
+    pub shipping: Decimal,
+    pub tax: Decimal,
+    pub due_date: Option<NaiveDate>,
+    /// When the payments first covered the total; None while something is
+    /// owed.
+    pub paid_at: Option<DateTime<Utc>>,
+    pub shipped_at: Option<DateTime<Utc>>,
+    pub carrier: Option<String>,
+    pub tracking: Option<String>,
+    pub notes: Option<String>,
+    /// Printed at the bottom of its invoice, in place of your usual note.
+    pub invoice_note: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub items: Vec<OrderLine>,
+    /// The items' prices added up.
+    pub subtotal: Decimal,
+    /// subtotal - discount + shipping + tax.
+    pub total: Decimal,
+    /// How many pieces the items ask for, and how many are printed.
+    pub pieces: i32,
+    pub printed: i32,
+    /// The filament (in grams) the linked prints took.
+    pub grams: Decimal,
+    /// What the linked prints cost in filament and electricity, in the
+    /// order's currency; None until a print is linked.
+    pub cost: Option<Decimal>,
+    /// subtotal - discount - cost: what the order makes before shipping
+    /// and tax, which pass through. None without a cost.
+    pub profit: Option<Decimal>,
+    /// Its status changes, oldest first. Only on `GET /api/orders/{id}`.
+    pub events: Vec<OrderEvent>,
+    /// What the customer paid toward it, oldest first.
+    pub payments: Vec<Payment>,
+    /// The payments added up.
+    pub amount_paid: Decimal,
+    /// total - amount_paid: what is still owed (below 0 when overpaid).
+    pub balance: Decimal,
+}
+
+/// Money paid toward an order.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct Payment {
+    pub id: Uuid,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub amount: Decimal,
+    /// How: the name of one of your payment methods, or any text.
+    pub method: Option<String>,
+    pub paid_on: NaiveDate,
+    pub note: Option<String>,
+}
+
+/// `POST /api/orders/{id}/payments`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewPayment {
+    pub amount: Decimal,
+    pub method: Option<String>,
+    /// Today unless given.
+    pub paid_on: Option<NaiveDate>,
+    pub note: Option<String>,
+}
+
+/// A way you take payment, listed on your invoices.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct PaymentMethod {
+    pub id: Uuid,
+    /// Such as Cash, Venmo or Card.
+    pub name: String,
+    /// What the customer needs to pay this way, such as a username.
+    pub details: Option<String>,
+    /// Added when paying this way: a percent of the amount, plus a fixed
+    /// amount in the order's currency.
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub surcharge_pct: Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub surcharge_flat: Decimal,
+    /// Marked as the way you'd rather be paid.
+    pub recommended: bool,
+    /// Listed on invoices and quotes.
+    pub on_invoices: bool,
+}
+
+/// `POST /api/payment-methods`, `PUT /api/payment-methods/{id}`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewPaymentMethod {
+    pub name: String,
+    pub details: Option<String>,
+    #[serde(default)]
+    pub surcharge_pct: Decimal,
+    #[serde(default)]
+    pub surcharge_flat: Decimal,
+    #[serde(default)]
+    pub recommended: bool,
+    #[serde(default = "yes")]
+    pub on_invoices: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// An order's line, as sent. With the `id` of one of the order's items it
+/// changes that item; without one it's a new item.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewOrderLine {
+    pub id: Option<Uuid>,
+    pub description: String,
+    pub model_id: Option<Uuid>,
+    pub filament_id: Option<Uuid>,
+    #[serde(default = "one")]
+    pub quantity: i32,
+    #[serde(default)]
+    pub unit_price: Decimal,
+    pub notes: Option<String>,
+}
+
+fn one() -> i32 {
+    1
+}
+
+/// `POST /api/orders`, `PUT /api/orders/{id}`. The items replace the
+/// order's: ones left out are deleted.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewOrder {
+    pub customer_id: Option<Uuid>,
+    /// One of the customer's addresses.
+    pub address_id: Option<Uuid>,
+    /// A quote unless given.
+    pub status: Option<OrderStatus>,
+    pub source: Option<String>,
+    pub external_ref: Option<String>,
+    /// Your default currency unless given.
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub discount: Decimal,
+    #[serde(default)]
+    pub shipping: Decimal,
+    #[serde(default)]
+    pub tax: Decimal,
+    pub due_date: Option<NaiveDate>,
+    /// True records a payment of what is still owed, dated today. Leave
+    /// it out (or false) to change nothing: payments are added and deleted
+    /// under `/api/orders/{id}/payments`.
+    #[serde(default)]
+    pub paid: bool,
+    pub carrier: Option<String>,
+    pub tracking: Option<String>,
+    pub notes: Option<String>,
+    /// In place of your usual invoice note.
+    pub invoice_note: Option<String>,
+    #[serde(default)]
+    pub items: Vec<NewOrderLine>,
+}
+
+/// `POST /api/orders/{id}/status`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct SetOrderStatus {
+    pub status: OrderStatus,
+    /// Kept with the change in the order's history.
+    pub note: Option<String>,
+}
+
+/// `PUT /api/orders/{id}/items/{item_id}/printed`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct MarkPrinted {
+    /// Pieces of the item printed without a print counted toward it.
+    pub pieces: i32,
+}
+
+/// `POST /api/orders/{id}/items/{item_id}/prints`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct LinkOrderPrint {
+    pub print_id: Uuid,
+    /// How many of the item it made: 1 unless given.
+    #[serde(default = "one")]
+    pub pieces: i32,
+}
+
+/// `GET /api/orders`.
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+pub struct OrderFilter {
+    /// Statuses, comma-separated, such as `confirmed,printing`.
+    pub status: Option<String>,
+    pub customer_id: Option<Uuid>,
+    /// Words in the number, customer, items, source or its number there.
+    pub q: Option<String>,
+}
+
+/// `GET`, `PUT /api/orders/invoice`: what your invoices and quotes carry.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct InvoiceSettings {
+    /// Your business's name, at the top.
+    pub business_name: Option<String>,
+    /// Under the name: an address, an email, a website.
+    pub business_details: Option<String>,
+    /// A small image as a `data:image/...;base64,` URL (PNG, JPEG, WebP or
+    /// GIF), at most 500 KB.
+    pub logo: Option<String>,
+    /// At the bottom of every invoice and quote, unless the order has a
+    /// note of its own.
+    pub note: Option<String>,
+}
+
+/// `GET`, `PUT /api/orders/settings`.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct OrderSettings {
+    /// Whether Orders shows in the menu for this account.
+    pub enabled: bool,
+}

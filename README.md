@@ -32,6 +32,7 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 - **Dry filament**: a **needs drying** tag when an open spool has been out too long, humidity readings, and drying runs with a timer.
 - **Labels and tags**: QR labels from your own designs, and NFC tags in the [OpenSpool](https://openspool.io/) format.
 - **Model library**: your STL, 3MF, OBJ and STEP files in 3D, with the filament each model needs and whether you have it.
+- **Orders for what you sell**: optional orders and customers, with prints counted toward each order, what you made, and invoices to print.
 - **Tuned settings**: what prints well for each filament on each printer, exported as slicer presets.
 - **Notifications and Home Assistant**: alerts through ntfy, email, Discord, Telegram and more, MQTT sensors, and an MCP server for AI assistants.
 - **Yours to run**: accounts with roles, shared locations, PostgreSQL, MySQL/MariaDB or SQLite, and backups that are checked, encrypted and copied off-site if you like.

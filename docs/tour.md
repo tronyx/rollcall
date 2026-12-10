@@ -16,9 +16,9 @@ More: [accounts and signing in](accounts.md#-accounts-and-signing-in), [your inv
 
 ## 🧵 Spools: the dashboard
 
-The home page is your filament. Each card shows a spool's color, brand, material and product line, its status and tags (such as **abrasive** or **needs drying**), where it is, its label code, and what the filament left on it is worth. A bar shows how much is left, in grams, metres and percent. The tiles at the top count your spools, the filament left, what that filament is worth (from what you paid, for the share left on each spool; spools without a price aren't in it), and the spools under your low-stock weight. A notice says when prints need a spool picked, and **Time to reorder** is your shopping list.
+The home page is your filament. Each card shows a spool's color, brand, material and product line, its status and tags (such as **abrasive** or **needs drying**), where it is, its label code, and what the filament left on it is worth. A bar shows how much is left, in grams, metres and percent. The tiles at the top count your spools, the filament left, what that filament is worth (from what you paid, for the share left on each spool; spools without a price aren't in it), and the spools under your low-stock weight (counting the other spools of the same filament). A notice says when prints need a spool picked, and **Time to reorder** is your shopping list.
 
-Search finds spools by any word. The color chips and filters narrow the list by material, brand, location, color and finish. Switch between cards and a list, star the spools you reach for, and **Select** several to move, dry or change them at once. On each card, `−10g`, `−50g`, the menu for weighing or setting what's left, and **Log print** update the weight in a tap. **Scan** reads a QR label or a barcode, and **Add spool** adds one.
+Search finds spools by any word. The color chips and filters narrow the list by material, brand, location, status, color and finish, and each drop-down can pick several at once. Switch between cards and a list, star the spools you reach for, and **Select** several to move, dry or change them at once. On each card, `−10g`, `−50g`, the menu for weighing or setting what's left, and **Log print** update the weight in a tap. **Scan** reads a QR label or a barcode, and **Add spool** adds one.
 
 ![The dashboard](images/dashboard.png)
 
@@ -104,6 +104,14 @@ A model's page shows its files in 3D. It also has **What it takes**: each filame
 ![A model's page: its file in 3D, What it takes with the spool for each color, and what its last print cost in filament and electricity](images/model-page.png)
 
 More: [model library](models.md#-model-library).
+
+## 🛍️ Orders
+
+Off until you turn it on in Settings. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales** shows what you sold and made by month, your best sellers, top customers and where it sold.
+
+![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
+
+More: [orders](orders.md).
 
 ## 📊 Stats
 

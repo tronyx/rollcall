@@ -19,8 +19,7 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
         WITH v AS (
             SELECT s.status, s.remaining_weight_g,
                    (s.owner_id <> $1) AS shared,
-                   (s.status NOT IN ('empty', 'archived')
-                    AND s.remaining_weight_g < st.low_stock_threshold_g) AS is_low_stock
+                   {low} AS is_low_stock
             FROM spools s
             JOIN user_settings st ON st.user_id = s.owner_id
             WHERE {} IS NOT NULL
@@ -43,7 +42,8 @@ pub async fn inventory_stats(pool: &Db, me: Uuid) -> AppResult<InventoryStats> {
                                                                             AS low_stock_threshold_g
         FROM v
         "#,
-        spool_access("s.owner_id", "s.location_id", "$1")
+        spool_access("s.owner_id", "s.location_id", "$1"),
+        low = super::LOW_STOCK,
     );
     let mut stats: InventoryStats = pool.one(q(sql).bind(me)).await?;
 

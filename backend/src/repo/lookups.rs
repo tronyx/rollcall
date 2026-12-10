@@ -656,6 +656,41 @@ pub async fn create_locations(
     Ok(ids.iter().filter_map(|id| made.remove(id)).collect())
 }
 
+/// Puts your locations in the order given: each gets its place in the
+/// list as its sort order. All of them must be yours; none changes otherwise.
+pub async fn order_locations(pool: &Db, me: Uuid, ids: &[Uuid]) -> AppResult<Vec<Location>> {
+    if ids.is_empty() || ids.len() > 1000 {
+        return Err(AppError::BadRequest(
+            "Give between 1 and 1000 locations to order.".into(),
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    if !ids.iter().all(|id| seen.insert(*id)) {
+        return Err(AppError::BadRequest(
+            "A location is in the list twice.".into(),
+        ));
+    }
+    let at = now();
+    let mut tx = pool.begin().await?;
+    for (i, id) in ids.iter().enumerate() {
+        let n = tx
+            .run(
+                q("UPDATE locations SET sort_order = $3, updated_at = $4 \
+                   WHERE id = $1 AND owner_id = $2")
+                .bind(*id)
+                .bind(me)
+                .bind(i32::try_from(i + 1).unwrap_or(i32::MAX))
+                .bind(at),
+            )
+            .await?;
+        if n == 0 {
+            return Err(AppError::NotFound("location"));
+        }
+    }
+    tx.commit().await?;
+    list_locations(pool, me).await
+}
+
 pub async fn delete_location(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     own_location(pool, me, id).await?;
     let mut tx = pool.begin().await?;

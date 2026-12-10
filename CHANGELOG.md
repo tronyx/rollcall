@@ -6,6 +6,28 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+## 0.3.1 (beta), 2026-12-10
+
+### Added
+
+- Orders has its own section in **Settings**, with turning it on, what invoices carry and the payment methods.
+- Invoices and quotes carry your business: a **logo**, the **business name** and details under it, and a **note at the bottom** such as "We appreciate your business!", set under Settings › Orders. An order can have a **Note on the invoice** of its own.
+- Orders take **payments**: each with an amount, how and when it was paid, and a note. An order shows what's paid and the **balance due**, and invoices list each payment after the total, then the balance, even when it's nothing. Orders marked paid before became one payment of their total.
+- **Payment methods** under Settings › Orders: how customers can pay you, with details, an optional surcharge (a percent, a fixed amount or both), and which ones you recommend. Invoices and quotes list them under **Ways to pay**, with what each surcharge adds.
+- A **Pending pickup** order status for orders the customer collects when it suits them. **Ready for pickup** on a ready order sets it, **Mark picked up** completes it, and an order waiting for pickup is never counted as late.
+- Order items can be ticked off as **Printed**, or marked with how many are done (4 of 6), without counting a print toward them.
+- Customers have several **addresses**, each with a name such as Home or Work and a field for each part, added in a pop-up from the customer's Edit window. The Customers list stays plain: click a customer to see their details and addresses in a pop-up. An order picks the one it **ships to**, and its invoice shows it. A customer's old single address became their first one, named Address.
+- A **Sales** page for orders: sold, made, pieces, average order, open orders and quotes, sold by month, best sellers, top customers and where it sold, over 3 to 24 months or all time.
+- **Orders**, for selling what you print, off until you turn it on in Settings › General: customers, orders with items, prices, discount, shipping and tax, a status from quote to completed with its history, prints counted toward an order with their cost and what you made, and a quote or invoice page to print or save as a PDF. See [orders](docs/orders.md). API: `/api/orders`, `/api/customers`.
+- A **Status** filter on the Spools page (sealed, open, drying, empty, archived).
+- The Spools page's **Material**, **Brand**, **Location**, **Status** and **Finish** filters each pick several values, such as Bambu Lab and Elegoo spools that are open or drying. `GET /api/spools` takes comma-separated values for `material`, `material_family`, `brand_id`, `location_id`, `status` and `finish`.
+
+### Changed
+
+- A spool counts as low stock only when everything you have left of its filament is under your low-stock weight, so a spool taken out of a group, or one with other spools of the same filament, isn't low while they make up the weight. This covers the Low stock tile and filter, the card's **low** tag, notifications, Home Assistant and metrics.
+- The Spools page's sort moved beside the Cards and List switch (on a phone it stays under **Filters**).
+- **Locations** are put in order by dragging them by their handle in Settings › Locations (or with the arrow keys on the handle), instead of typing an order number. The Order box is gone, and a new location goes at the end of the ones beside it (`PUT /api/locations/order`).
+
 ## 0.3.0 (beta), 2026-12-09
 
 ### Added
