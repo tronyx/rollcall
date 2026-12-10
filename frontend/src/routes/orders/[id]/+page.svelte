@@ -10,9 +10,11 @@
 		LibraryModel,
 		NewOrder,
 		Order,
+		OrderLine,
 		OrderStatus,
 		Print
 	} from '#lib/api/types.ts';
+	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
@@ -59,7 +61,11 @@
 				order = null;
 				draft = blankOrder(settings.default_currency);
 				const customer = new URLSearchParams(location.search).get('customer');
-				if (customer && c.some((x) => x.id === customer)) draft.customer_id = customer;
+				const chosen = c.find((x) => x.id === customer);
+				if (chosen) {
+					draft.customer_id = chosen.id;
+					draft.address_id = chosen.addresses[0]?.id ?? null;
+				}
 			} else {
 				order = await api.order(id);
 				draft = toDraft(order);
@@ -162,6 +168,24 @@
 		}
 	}
 
+	// Where it ships: one of the customer's addresses, the first one when
+	// the customer changes.
+	const chosen = $derived(customers.find((c) => c.id === draft?.customer_id) ?? null);
+	let lastCustomer: string | null | undefined = undefined;
+	$effect(() => {
+		const c = draft?.customer_id ?? null;
+		if (!draft) return;
+		if (lastCustomer !== undefined && c !== lastCustomer) {
+			draft.address_id = customers.find((x) => x.id === c)?.addresses[0]?.id ?? null;
+		}
+		lastCustomer = c;
+	});
+	let addressOpen = $state(false);
+	function addressAdded(c: Customer, addressId: string) {
+		customers = customers.map((x) => (x.id === c.id ? c : x));
+		if (draft) draft.address_id = addressId;
+	}
+
 	// A new customer, added from here.
 	let addingCustomer = $state(false);
 	let newName = $state('');
@@ -177,8 +201,27 @@
 			addingCustomer = false;
 			newName = '';
 			newEmail = '';
+			// Straight on to where it ships.
+			addressOpen = true;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not add the customer.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	// Pieces marked printed by hand: what's asked for, less what counted
+	// prints already made.
+	async function markPrinted(item: OrderLine, printed: number) {
+		if (!order) return;
+		const fromPrints = item.printed - item.printed_by_hand;
+		const want = Math.min(item.quantity, Math.max(0, Math.round(Number(printed) || 0)));
+		busy = true;
+		error = null;
+		try {
+			order = await api.markOrderPrinted(order.id, item.id, Math.max(0, want - fromPrints));
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not mark it printed.';
 		} finally {
 			busy = false;
 		}
@@ -334,28 +377,52 @@
 							</div>
 						{/if}
 					</div>
-					<label class="block">
-						<span class="field-label">Due</span>
-						<input type="date" bind:value={draft.due_date} class="field mt-1 w-full" />
-					</label>
-					<label class="block">
-						<span class="field-label">Sold on</span>
-						<input
-							bind:value={draft.source}
-							list="order-sources"
-							placeholder="Etsy, a market stall…"
-							class="field mt-1 w-full"
-						/>
-						<datalist id="order-sources">
-							{#each ['Etsy', 'eBay', 'Shopify', 'Amazon Handmade', 'Facebook Marketplace', 'In person', 'Commission'] as s (s)}
-								<option value={s}></option>
-							{/each}
-						</datalist>
-					</label>
-					<label class="block">
-						<span class="field-label">Its order number there</span>
-						<input bind:value={draft.external_ref} class="field mt-1 w-full" />
-					</label>
+					<div>
+						<label class="block">
+							<span class="field-label">Ship to</span>
+							<select bind:value={draft.address_id} class="field mt-1 w-full" disabled={!chosen}>
+								<option value={null}>{chosen ? 'No address' : 'Pick a customer first'}</option>
+								{#each chosen?.addresses ?? [] as a (a.id)}
+									<option value={a.id}>
+										{a.label}: {[a.line1, a.city].filter(Boolean).join(', ')}
+									</option>
+								{/each}
+							</select>
+						</label>
+						{#if chosen}
+							<button
+								type="button"
+								class="link-action mt-1 text-sm"
+								onclick={() => (addressOpen = true)}
+							>
+								+ New address
+							</button>
+						{/if}
+					</div>
+					<div class="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+						<label class="block">
+							<span class="field-label">Due</span>
+							<input type="date" bind:value={draft.due_date} class="field mt-1 w-full" />
+						</label>
+						<label class="block">
+							<span class="field-label">Sold on</span>
+							<input
+								bind:value={draft.source}
+								list="order-sources"
+								placeholder="Etsy, a market stall…"
+								class="field mt-1 w-full"
+							/>
+							<datalist id="order-sources">
+								{#each ['Etsy', 'eBay', 'Shopify', 'Amazon Handmade', 'Facebook Marketplace', 'In person', 'Commission'] as s (s)}
+									<option value={s}></option>
+								{/each}
+							</datalist>
+						</label>
+						<label class="block">
+							<span class="field-label">Its order number there</span>
+							<input bind:value={draft.external_ref} class="field mt-1 w-full" />
+						</label>
+					</div>
 				</div>
 			</fieldset>
 
@@ -364,6 +431,7 @@
 				<h2 class="mb-2 font-semibold">Items</h2>
 				<ul class="space-y-3">
 					{#each draft.items ?? [] as item, i (i)}
+						{@const saved = order?.items.find((x) => x.id === item.id)}
 						<li class="rounded-lg p-3 ring-1 ring-slate-200 dark:ring-slate-700">
 							<div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_7rem_auto] sm:items-end">
 								<label class="block">
@@ -428,6 +496,26 @@
 									</label>
 								{/if}
 							</div>
+							{#if saved}
+								<label class="mt-2 flex w-fit items-center gap-2 text-sm">
+									<input
+										type="checkbox"
+										class="size-4 accent-emerald-600"
+										checked={saved.printed >= saved.quantity}
+										disabled={busy}
+										onchange={(e) =>
+											markPrinted(saved, e.currentTarget.checked ? saved.quantity : 0)}
+									/>
+									<span class="font-medium">Printed</span>
+									<span
+										class="tabular-nums {saved.printed >= saved.quantity
+											? 'text-emerald-700 dark:text-emerald-400'
+											: 'text-slate-500 dark:text-slate-400'}"
+									>
+										{Math.min(saved.printed, saved.quantity)} of {saved.quantity}
+									</span>
+								</label>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -652,16 +740,27 @@
 	</div>
 
 	{#if order?.items.length}
-		<section class="card mt-4" aria-label="Prints for this order">
-			<h2 class="mb-1 font-semibold">Prints for this order</h2>
+		<section class="card mt-4" aria-label="What's printed">
+			<h2 class="mb-1 font-semibold">What's printed</h2>
 			<p class="mb-3 {hint}">
-				Count a print toward an item, with how many of it the print made. What the print took and
-				cost goes toward the order.
+				Tick an item off when it's printed, or say how many are done. You can also count a print
+				toward an item, with how many of it the print made; what the print took and cost goes toward
+				the order.
 			</p>
 			<ul class="space-y-4">
 				{#each order.items as item (item.id)}
 					<li>
 						<div class="flex flex-wrap items-center gap-2">
+							{#if write}
+								<input
+									type="checkbox"
+									class="size-5 accent-emerald-600"
+									checked={item.printed >= item.quantity}
+									disabled={busy}
+									aria-label="{item.description} printed"
+									onchange={(e) => markPrinted(item, e.currentTarget.checked ? item.quantity : 0)}
+								/>
+							{/if}
 							{#if item.color_hex}<ColorSwatch
 									hex={item.color_hex}
 									size="custom"
@@ -669,11 +768,26 @@
 								/>{/if}
 							<span class="font-medium">{item.description}</span>
 							<span
-								class="text-sm tabular-nums {item.printed >= item.quantity
+								class="flex items-center gap-1 text-sm tabular-nums {item.printed >= item.quantity
 									? 'text-emerald-700 dark:text-emerald-400'
 									: 'text-slate-600 dark:text-slate-300'}"
 							>
-								{item.printed} of {item.quantity} printed
+								{#if write && item.quantity > 1}
+									<input
+										type="number"
+										min={item.printed - item.printed_by_hand}
+										max={item.quantity}
+										step="1"
+										value={Math.min(item.printed, item.quantity)}
+										disabled={busy}
+										aria-label="How many {item.description} are printed"
+										class="field w-20 py-1"
+										onchange={(e) => markPrinted(item, Number(e.currentTarget.value))}
+									/>
+								{:else}
+									{Math.min(item.printed, item.quantity)}
+								{/if}
+								of {item.quantity} printed
 							</span>
 							{#if item.filament_name}<span class={hint}>{item.filament_name}</span>{/if}
 						</div>
@@ -738,4 +852,8 @@
 			</ul>
 		</section>
 	{/if}
+{/if}
+
+{#if chosen}
+	<AddressDialog bind:open={addressOpen} customer={chosen} onsaved={addressAdded} />
 {/if}

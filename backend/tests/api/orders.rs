@@ -128,6 +128,37 @@ async fn an_order_from_quote_to_completed() {
     let profit = linked["profit"].as_f64().unwrap();
     assert!((profit - (32.0 - cost)).abs() < 0.001, "{linked}");
 
+    // Two of the three keychains are marked printed by hand.
+    let keychain = order["items"][1]["id"].as_str().unwrap().to_string();
+    let (status, marked) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}/items/{keychain}/printed"),
+        Some(json!({ "pieces": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{marked}");
+    assert_eq!(marked["items"][1]["printed"], 2);
+    assert_eq!(marked["items"][1]["printed_by_hand"], 2);
+    assert_eq!(marked["printed"], 4);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}/items/{keychain}/printed"),
+        Some(json!({ "pieces": -1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, marked) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}/items/{keychain}/printed"),
+        Some(json!({ "pieces": 0 })),
+    )
+    .await;
+    assert_eq!(marked["printed"], 2);
+    assert_eq!(marked["items"][1]["printed_by_hand"], 0);
+
     // Changing the order keeps the items sent with their ids (and their
     // prints), adds new ones and drops the rest.
     let (status, changed) = call(
@@ -302,6 +333,14 @@ async fn each_account_sees_only_its_own_orders() {
         let (status, _) = call(&bob, method.clone(), &path, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
     }
+    let (status, _) = call(
+        &bob,
+        Method::PUT,
+        &format!("/orders/{id}/items/{item}/printed"),
+        Some(json!({ "pieces": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     // Bob can't use Alice's customer, or count his print toward her order.
     let (status, _) = call(
         &bob,
@@ -337,4 +376,139 @@ async fn each_account_sees_only_its_own_orders() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn customers_have_named_addresses() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let (_, dana) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Dana" })),
+    )
+    .await;
+    let dana_id = dana["id"].as_str().unwrap().to_string();
+    assert_eq!(dana["addresses"], json!([]));
+
+    let (status, dana) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{dana_id}/addresses"),
+        Some(json!({
+            "label": " Home ", "line1": "12 Maple Street", "line2": "",
+            "city": "Springfield", "region": "IL", "postal_code": "62704", "country": "US"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dana}");
+    assert_eq!(dana["addresses"][0]["label"], "Home");
+    assert_eq!(dana["addresses"][0]["line2"], Value::Null);
+    let (_, dana) = call(
+        &app,
+        Method::POST,
+        &format!("/customers/{dana_id}/addresses"),
+        Some(json!({ "label": "Work", "recipient": "Dana at Acme", "line1": "1 Office Park" })),
+    )
+    .await;
+    let home = dana["addresses"][0]["id"].as_str().unwrap().to_string();
+    let work = dana["addresses"][1]["id"].as_str().unwrap().to_string();
+
+    // Both a name and a street are needed.
+    for bad in [
+        json!({ "label": "", "line1": "1 Road" }),
+        json!({ "label": "Cabin", "line1": " " }),
+    ] {
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("/customers/{dana_id}/addresses"),
+            Some(bad),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    let (_, dana) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{dana_id}/addresses/{work}"),
+        Some(json!({ "label": "Work", "line1": "2 Office Park", "city": "Shelbyville" })),
+    )
+    .await;
+    assert_eq!(dana["addresses"][1]["line1"], "2 Office Park");
+    assert_eq!(dana["addresses"][1]["recipient"], Value::Null);
+
+    // An order ships to one of its customer's addresses.
+    let (status, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "customer_id": dana_id, "address_id": work,
+                     "items": [{ "description": "Vase" }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    assert_eq!(order["address"]["label"], "Work");
+    assert_eq!(order["address"]["city"], "Shelbyville");
+    let id = order["id"].as_str().unwrap().to_string();
+
+    // Not another customer's, and not without a customer.
+    let (_, sam) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Sam" })),
+    )
+    .await;
+    for body in [
+        json!({ "customer_id": sam["id"], "address_id": home, "items": [] }),
+        json!({ "address_id": home, "items": [] }),
+    ] {
+        let (status, _) = call(&app, Method::POST, "/orders", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let sam_id = sam["id"].as_str().unwrap();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/customers/{sam_id}/addresses/{home}"),
+        Some(json!({ "label": "Home", "line1": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Deleting the address leaves the order without one.
+    let (status, dana) = call(
+        &app,
+        Method::DELETE,
+        &format!("/customers/{dana_id}/addresses/{work}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(dana["addresses"].as_array().unwrap().len(), 1);
+    let (_, order) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(order["address_id"], Value::Null);
+    assert_eq!(order["customer_id"], dana_id.as_str());
+
+    // Another account can't see or add to Dana's addresses.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/customers/{dana_id}/addresses"),
+        Some(json!({ "label": "Home", "line1": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Deleting the customer deletes their addresses.
+    call(&app, Method::DELETE, &format!("/customers/{dana_id}"), None).await;
+    let left: i64 = pool
+        .scalar(rollcall::db::q("SELECT count(*) FROM customer_addresses"))
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

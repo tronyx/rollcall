@@ -222,6 +222,77 @@
         ],
         "type": "object"
       },
+      "Address": {
+        "description": "One of a customer's addresses.",
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it's called, such as Home or Work.",
+            "type": "string"
+          },
+          "line1": {
+            "type": "string"
+          },
+          "line2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient": {
+            "description": "Who it goes to, when not the customer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "description": "State, province or region.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "city",
+          "country",
+          "customer_id",
+          "id",
+          "label",
+          "line1",
+          "line2",
+          "postal_code",
+          "recipient",
+          "region"
+        ],
+        "type": "object"
+      },
       "AdminSettings": {
         "properties": {
           "local_network_for_all": {
@@ -1588,12 +1659,12 @@
       "Customer": {
         "description": "Someone you sell to.",
         "properties": {
-          "address": {
-            "description": "Where to ship to, as you'd write it on a label.",
-            "type": [
-              "string",
-              "null"
-            ]
+          "addresses": {
+            "description": "Where to ship to: Home, Work and so on, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            },
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -1642,7 +1713,7 @@
           }
         },
         "required": [
-          "address",
+          "addresses",
           "created_at",
           "email",
           "id",
@@ -3197,6 +3268,20 @@
         ],
         "type": "object"
       },
+      "MarkPrinted": {
+        "description": "`PUT /api/orders/{id}/items/{item_id}/printed`.",
+        "properties": {
+          "pieces": {
+            "description": "Pieces of the item printed without a print counted toward it.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pieces"
+        ],
+        "type": "object"
+      },
       "Material": {
         "properties": {
           "code": {
@@ -3725,6 +3810,58 @@
         ],
         "type": "string"
       },
+      "NewAddress": {
+        "description": "`POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`.",
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "line1": {
+            "type": "string"
+          },
+          "line2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "line1"
+        ],
+        "type": "object"
+      },
       "NewApiToken": {
         "allOf": [
           {
@@ -3747,12 +3884,6 @@
       "NewCustomer": {
         "description": "`POST /api/customers`, `PUT /api/customers/{id}`.",
         "properties": {
-          "address": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "email": {
             "type": [
               "string",
@@ -4087,6 +4218,14 @@
       "NewOrder": {
         "description": "`POST /api/orders`, `PUT /api/orders/{id}`. The items replace the\norder's: ones left out are deleted.",
         "properties": {
+          "address_id": {
+            "description": "One of the customer's addresses.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "carrier": {
             "type": [
               "string",
@@ -4486,6 +4625,24 @@
       "Order": {
         "description": "An order, with its items and what they came to.",
         "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Address"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address_id": {
+            "description": "The customer's address it ships to.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "carrier": {
             "type": [
               "string",
@@ -4643,6 +4800,8 @@
           }
         },
         "required": [
+          "address",
+          "address_id",
           "carrier",
           "cost",
           "created_at",
@@ -4854,7 +5013,12 @@
             ]
           },
           "printed": {
-            "description": "Pieces the linked prints made, leaving out failed ones and ones\nstill waiting to be printed.",
+            "description": "Pieces printed: those the linked prints made (leaving out failed ones\nand ones still waiting to be printed) and those marked by hand.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "printed_by_hand": {
+            "description": "Of `printed`, the pieces marked printed by hand rather than by a\ncounted print.",
             "format": "int32",
             "type": "integer"
           },
@@ -4883,6 +5047,7 @@
           "model_name",
           "notes",
           "printed",
+          "printed_by_hand",
           "prints",
           "quantity",
           "unit_price"
@@ -11025,6 +11190,183 @@
         ]
       }
     },
+    "/api/customers/{id}/addresses": {
+      "post": {
+        "operationId": "orders_add_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAddress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add an address to a customer",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/customers/{id}/addresses/{address_id}": {
+      "delete": {
+        "operationId": "orders_remove_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "address_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete one of a customer's addresses",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "operationId": "orders_update_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "address_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAddress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change one of a customer's addresses",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/equipment": {
       "get": {
         "operationId": "equipment_list",
@@ -15127,6 +15469,72 @@
           }
         ],
         "summary": "Change an order and its items",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{id}/items/{item_id}/printed": {
+      "put": {
+        "operationId": "orders_mark_printed",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkPrinted"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Mark pieces of an order's item printed by hand",
         "tags": [
           "Orders"
         ]

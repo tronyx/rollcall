@@ -85,6 +85,7 @@
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-xl font-bold tracking-tight">Orders</h1>
 	<div class="flex flex-wrap gap-2">
+		<a href={resolve('/orders/sales')} class="btn-outline font-semibold">Sales</a>
 		<a href={resolve('/customers')} class="btn-outline font-semibold">Customers</a>
 		<a href={resolve('/orders/[id]', { id: 'new' })} class="btn-primary shadow-sm" data-write>
 			+ New order

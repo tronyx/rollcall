@@ -35,9 +35,9 @@ pub struct Customer {
     pub name: String,
     pub email: Option<String>,
     pub phone: Option<String>,
-    /// Where to ship to, as you'd write it on a label.
-    pub address: Option<String>,
     pub notes: Option<String>,
+    /// Where to ship to: Home, Work and so on, oldest first.
+    pub addresses: Vec<Address>,
     pub created_at: DateTime<Utc>,
     /// Their orders, quotes and cancelled ones included.
     pub order_count: i64,
@@ -52,8 +52,38 @@ pub struct NewCustomer {
     pub name: String,
     pub email: Option<String>,
     pub phone: Option<String>,
-    pub address: Option<String>,
     pub notes: Option<String>,
+}
+
+/// One of a customer's addresses.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct Address {
+    pub id: Uuid,
+    pub customer_id: Uuid,
+    /// What it's called, such as Home or Work.
+    pub label: String,
+    /// Who it goes to, when not the customer.
+    pub recipient: Option<String>,
+    pub line1: String,
+    pub line2: Option<String>,
+    pub city: Option<String>,
+    /// State, province or region.
+    pub region: Option<String>,
+    pub postal_code: Option<String>,
+    pub country: Option<String>,
+}
+
+/// `POST /api/customers/{id}/addresses`, `PUT .../addresses/{address_id}`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewAddress {
+    pub label: String,
+    pub recipient: Option<String>,
+    pub line1: String,
+    pub line2: Option<String>,
+    pub city: Option<String>,
+    pub region: Option<String>,
+    pub postal_code: Option<String>,
+    pub country: Option<String>,
 }
 
 /// A print made for an order's item.
@@ -86,9 +116,12 @@ pub struct OrderLine {
     pub quantity: i32,
     pub unit_price: Decimal,
     pub notes: Option<String>,
-    /// Pieces the linked prints made, leaving out failed ones and ones
-    /// still waiting to be printed.
+    /// Pieces printed: those the linked prints made (leaving out failed ones
+    /// and ones still waiting to be printed) and those marked by hand.
     pub printed: i32,
+    /// Of `printed`, the pieces marked printed by hand rather than by a
+    /// counted print.
+    pub printed_by_hand: i32,
     pub prints: Vec<OrderPrint>,
 }
 
@@ -108,6 +141,9 @@ pub struct Order {
     pub number: i32,
     pub customer_id: Option<Uuid>,
     pub customer_name: Option<String>,
+    /// The customer's address it ships to.
+    pub address_id: Option<Uuid>,
+    pub address: Option<Address>,
     pub status: OrderStatus,
     /// Where it came from, such as Etsy, and its number there.
     pub source: Option<String>,
@@ -170,6 +206,8 @@ fn one() -> i32 {
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct NewOrder {
     pub customer_id: Option<Uuid>,
+    /// One of the customer's addresses.
+    pub address_id: Option<Uuid>,
     /// A quote unless given.
     pub status: Option<OrderStatus>,
     pub source: Option<String>,
@@ -199,6 +237,13 @@ pub struct SetOrderStatus {
     pub status: OrderStatus,
     /// Kept with the change in the order's history.
     pub note: Option<String>,
+}
+
+/// `PUT /api/orders/{id}/items/{item_id}/printed`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct MarkPrinted {
+    /// Pieces of the item printed without a print counted toward it.
+    pub pieces: i32,
 }
 
 /// `POST /api/orders/{id}/items/{item_id}/prints`.
