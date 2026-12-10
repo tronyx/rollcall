@@ -4,7 +4,7 @@
 
 ## 🛍️ Orders and customers
 
-If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › General**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone, under **More**). Each account turns it on for itself and has its own orders and customers.
+If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Orders**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone, under **More**). Each account turns it on for itself and has its own orders and customers.
 
 ![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
 
@@ -53,9 +53,8 @@ An order shows **Paid** once its payments cover the total, and **Part paid** bef
 
 ### Payment methods
 
-Under **Settings**, **General**, below **Track orders and customers**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
+Under **Settings › Orders**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
 
-![Payment methods in Settings: Venmo recommended, cash, and a card with a 3% + $0.30 surcharge](images/payment-methods.png)
 
 ## 🧾 What's printed
 
@@ -67,11 +66,11 @@ It also counts [prints](prints.md) toward its items. Pick a print, say how many 
 
 **Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The address is the order's **Ship to**. The order's notes stay off it.
 
-Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings**, **General**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
+Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Orders**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
 
 ![An invoice ready to print: a logo and business name, the customer, the items, the total, a payment, the balance due, the ways to pay and a thank-you note](images/order-invoice.png)
 
-![Invoices and quotes in Settings: a logo, business name, details, the note at the bottom, and the payment methods](images/invoice-settings.png)
+![Settings › Orders: tracking turned on, the invoices' logo, business name, details and note, and the payment methods](images/invoice-settings.png)
 
 ## 👥 Customers
 

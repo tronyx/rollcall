@@ -70,7 +70,7 @@
 	}
 </script>
 
-<h3 class="mt-5 mb-1 font-semibold">Invoices and quotes</h3>
+<h2 class="mb-1 font-semibold">Invoices and quotes</h2>
 <p class="mb-3 text-xs text-slate-500 dark:text-slate-400">
 	Your business at the top of each invoice and quote, and a note at the bottom. An order can have a
 	note of its own instead.
