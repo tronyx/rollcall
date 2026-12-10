@@ -1,4 +1,12 @@
-import type { Address, NewAddress, NewOrder, Order, OrderStatus } from '#lib/api/types.ts';
+import type {
+	Address,
+	NewAddress,
+	NewOrder,
+	Order,
+	OrderStatus,
+	PaymentMethod
+} from '#lib/api/types.ts';
+import { money } from '#lib/util/format.ts';
 
 /** The statuses in the order an order goes through them. */
 export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = [
@@ -116,7 +124,6 @@ export function blankOrder(currency: string): NewOrder {
 		shipping: 0,
 		tax: 0,
 		due_date: null,
-		paid: false,
 		carrier: '',
 		tracking: '',
 		notes: '',
@@ -137,7 +144,6 @@ export function toDraft(o: Order): NewOrder {
 		shipping: o.shipping,
 		tax: o.tax,
 		due_date: o.due_date,
-		paid: !!o.paid_at,
 		carrier: o.carrier ?? '',
 		tracking: o.tracking ?? '',
 		notes: o.notes ?? '',
@@ -191,4 +197,31 @@ export function blankAddress(): NewAddress {
 		postal_code: '',
 		country: ''
 	};
+}
+
+/** Today as "2026-12-10", in this browser's time zone. */
+export function localToday(now = new Date()): string {
+	const p = (n: number) => String(n).padStart(2, '0');
+	return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/** What paying `amount` this way adds, to the cent; 0 without a surcharge. */
+export function surchargeOn(
+	m: Pick<PaymentMethod, 'surcharge_pct' | 'surcharge_flat'>,
+	amount: number
+): number {
+	if (amount <= 0) return 0;
+	const add = (amount * Number(m.surcharge_pct)) / 100 + Number(m.surcharge_flat);
+	return Math.round(add * 100) / 100;
+}
+
+/** "3% + $0.30 surcharge", or "" without one. */
+export function surchargeText(
+	m: Pick<PaymentMethod, 'surcharge_pct' | 'surcharge_flat'>,
+	currency: string
+): string {
+	const parts: string[] = [];
+	if (Number(m.surcharge_pct)) parts.push(`${Number(m.surcharge_pct)}%`);
+	if (Number(m.surcharge_flat)) parts.push(money(Number(m.surcharge_flat), currency));
+	return parts.length ? `${parts.join(' + ')} surcharge` : '';
 }

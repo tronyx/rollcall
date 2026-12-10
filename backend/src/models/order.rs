@@ -157,7 +157,8 @@ pub struct Order {
     pub shipping: Decimal,
     pub tax: Decimal,
     pub due_date: Option<NaiveDate>,
-    /// When it was paid; None while unpaid.
+    /// When the payments first covered the total; None while something is
+    /// owed.
     pub paid_at: Option<DateTime<Utc>>,
     pub shipped_at: Option<DateTime<Utc>>,
     pub carrier: Option<String>,
@@ -183,6 +184,73 @@ pub struct Order {
     pub profit: Option<Decimal>,
     /// Its status changes, oldest first. Only on `GET /api/orders/{id}`.
     pub events: Vec<OrderEvent>,
+    /// What the customer paid toward it, oldest first.
+    pub payments: Vec<Payment>,
+    /// The payments added up.
+    pub amount_paid: Decimal,
+    /// total - amount_paid: what is still owed (below 0 when overpaid).
+    pub balance: Decimal,
+}
+
+/// Money paid toward an order.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct Payment {
+    pub id: Uuid,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub amount: Decimal,
+    /// How: the name of one of your payment methods, or any text.
+    pub method: Option<String>,
+    pub paid_on: NaiveDate,
+    pub note: Option<String>,
+}
+
+/// `POST /api/orders/{id}/payments`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewPayment {
+    pub amount: Decimal,
+    pub method: Option<String>,
+    /// Today unless given.
+    pub paid_on: Option<NaiveDate>,
+    pub note: Option<String>,
+}
+
+/// A way you take payment, listed on your invoices.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct PaymentMethod {
+    pub id: Uuid,
+    /// Such as Cash, Venmo or Card.
+    pub name: String,
+    /// What the customer needs to pay this way, such as a username.
+    pub details: Option<String>,
+    /// Added when paying this way: a percent of the amount, plus a fixed
+    /// amount in the order's currency.
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub surcharge_pct: Decimal,
+    #[sqlx(try_from = "crate::db::Dec")]
+    pub surcharge_flat: Decimal,
+    /// Marked as the way you'd rather be paid.
+    pub recommended: bool,
+    /// Listed on invoices and quotes.
+    pub on_invoices: bool,
+}
+
+/// `POST /api/payment-methods`, `PUT /api/payment-methods/{id}`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct NewPaymentMethod {
+    pub name: String,
+    pub details: Option<String>,
+    #[serde(default)]
+    pub surcharge_pct: Decimal,
+    #[serde(default)]
+    pub surcharge_flat: Decimal,
+    #[serde(default)]
+    pub recommended: bool,
+    #[serde(default = "yes")]
+    pub on_invoices: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// An order's line, as sent. With the `id` of one of the order's items it
@@ -224,7 +292,9 @@ pub struct NewOrder {
     #[serde(default)]
     pub tax: Decimal,
     pub due_date: Option<NaiveDate>,
-    /// Whether it's paid: it keeps the time it was first marked paid.
+    /// True records a payment of what is still owed, dated today. Leave
+    /// it out (or false) to change nothing: payments are added and deleted
+    /// under `/api/orders/{id}/payments`.
     #[serde(default)]
     pub paid: bool,
     pub carrier: Option<String>,

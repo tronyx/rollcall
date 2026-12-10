@@ -194,6 +194,12 @@
 								>
 									Paid
 								</span>
+							{:else if o.amount_paid > 0}
+								<span
+									class="rounded-full px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+								>
+									Part paid
+								</span>
 							{/if}
 							<span class="ml-auto w-24 text-right font-semibold tabular-nums">
 								{money(o.total, o.currency)}

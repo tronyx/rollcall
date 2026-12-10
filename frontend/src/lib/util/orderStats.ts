@@ -134,7 +134,7 @@ export function orderStats(all: Order[], months: number, today = new Date()): Or
 			made += o.profit;
 			madeOrders += 1;
 		}
-		if (!o.paid_at) unpaid += o.total;
+		if (o.balance > 0) unpaid += o.balance;
 		// An item is known by its model, else by what it's called.
 		const seen = new Set<string>();
 		for (const i of o.items) {

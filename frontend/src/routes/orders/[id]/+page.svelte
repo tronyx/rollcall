@@ -12,11 +12,13 @@
 		Order,
 		OrderLine,
 		OrderStatus,
+		PaymentMethod,
 		Print
 	} from '#lib/api/types.ts';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import OrderPayments from '#lib/components/OrderPayments.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
 	import { dateTime, dayOf, grams, money, printedAt } from '#lib/util/format.ts';
 	import {
@@ -40,6 +42,7 @@
 	let filaments = $state<Filament[]>([]);
 	let models = $state<LibraryModel[]>([]);
 	let prints = $state<Print[]>([]);
+	let methods = $state<PaymentMethod[]>([]);
 	let loadError = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
@@ -71,6 +74,7 @@
 				order = await api.order(id);
 				draft = toDraft(order);
 				prints = await api.prints({ limit: 100 }).catch(() => []);
+				methods = await api.paymentMethods().catch(() => []);
 			}
 		} catch (e) {
 			loadError = e instanceof ApiError ? e.message : 'Could not load the order.';
@@ -295,6 +299,12 @@
 						class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
 					>
 						Paid
+					</span>
+				{:else if order.amount_paid > 0}
+					<span
+						class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+					>
+						Part paid
 					</span>
 				{/if}
 			{/if}
@@ -596,14 +606,6 @@
 					<span class="field-label">Notes</span>
 					<textarea bind:value={draft.notes} rows="2" class="field mt-1 w-full"></textarea>
 				</label>
-				<label class="inline-flex items-center gap-2 text-sm font-medium">
-					<input
-						type="checkbox"
-						bind:checked={draft.paid}
-						class="size-4 rounded accent-orange-600"
-					/>
-					Paid
-				</label>
 			</fieldset>
 
 			{#if write}
@@ -708,6 +710,10 @@
 					</dl>
 				{/if}
 			</section>
+
+			{#if order}
+				<OrderPayments {order} {methods} {write} onchanged={(o) => (order = o)} />
+			{/if}
 
 			{#if order && write}
 				<section class="card" aria-label="Status">

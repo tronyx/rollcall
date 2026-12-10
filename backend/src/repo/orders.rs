@@ -6,7 +6,8 @@ use crate::{
     error::{AppError, AppResult},
     models::{
         Address, Customer, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder,
-        NewOrderLine, Order, OrderFilter, OrderLine, OrderPrint, OrderSettings, OrderStatus,
+        NewOrderLine, NewPayment, NewPaymentMethod, Order, OrderFilter, OrderLine, OrderPrint,
+        OrderSettings, OrderStatus, Payment, PaymentMethod,
     },
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -459,6 +460,32 @@ struct LinkRow {
     grams: Decimal,
 }
 
+#[derive(sqlx::FromRow)]
+struct PaymentRow {
+    order_id: Uuid,
+    id: Uuid,
+    #[sqlx(try_from = "Dec")]
+    amount: Decimal,
+    method: Option<String>,
+    paid_on: NaiveDate,
+    note: Option<String>,
+}
+
+impl PaymentRow {
+    fn split(self) -> (Uuid, Payment) {
+        (
+            self.order_id,
+            Payment {
+                id: self.id,
+                amount: self.amount,
+                method: self.method,
+                paid_on: self.paid_on,
+                note: self.note,
+            },
+        )
+    }
+}
+
 /// What one print cost, in one currency.
 #[derive(sqlx::FromRow)]
 struct PrintCost {
@@ -626,6 +653,26 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
         items_by_order.entry(i.order_id).or_default().push(i);
     }
 
+    let mut payments_by_order: HashMap<Uuid, Vec<Payment>> = HashMap::new();
+    for (order_id, p) in pool
+        .all::<PaymentRow>(
+            q(r#"
+        SELECT p.order_id, p.id, p.amount, p.method, p.paid_on, p.note
+        FROM order_payments p
+        JOIN orders o ON o.id = p.order_id
+        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
+        ORDER BY p.paid_on, p.created_at, p.id
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?
+        .into_iter()
+        .map(PaymentRow::split)
+    {
+        payments_by_order.entry(order_id).or_default().push(p);
+    }
+
     let addresses: HashMap<Uuid, Address> = addresses_of(pool, me)
         .await?
         .into_iter()
@@ -692,6 +739,8 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
         }
         let total = subtotal - r.discount + r.shipping + r.tax;
         let cost = cost.map(|c| c.round_dp(2));
+        let payments = payments_by_order.remove(&r.id).unwrap_or_default();
+        let amount_paid: Decimal = payments.iter().map(|p| p.amount).sum();
         out.push(Order {
             profit: cost.map(|c| subtotal - r.discount - c),
             id: r.id,
@@ -723,6 +772,9 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
             grams: grams.round_dp(1),
             cost,
             events: vec![],
+            balance: total - amount_paid,
+            amount_paid,
+            payments,
         });
     }
 
@@ -946,9 +998,9 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
         tx.run(
             q(r#"
             INSERT INTO orders (id, owner_id, number, customer_id, status, source, external_ref,
-                                currency, discount, shipping, tax, due_date, paid_at, carrier,
+                                currency, discount, shipping, tax, due_date, carrier,
                                 tracking, notes, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)
             "#)
             .bind(id)
             .bind(me)
@@ -962,7 +1014,6 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
             .bind(shipping)
             .bind(tax)
             .bind(input.due_date)
-            .bind(input.paid.then_some(at))
             .bind(carrier)
             .bind(tracking)
             .bind(notes)
@@ -986,9 +1037,8 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
             q(r#"
             UPDATE orders SET customer_id = $3, status = $4, source = $5, external_ref = $6,
                               currency = $7, discount = $8, shipping = $9, tax = $10,
-                              due_date = $11,
-                              paid_at = CASE WHEN $12 THEN coalesce(paid_at, $13) ELSE NULL END,
-                              carrier = $14, tracking = $15, notes = $16, updated_at = $13
+                              due_date = $11, updated_at = $12,
+                              carrier = $13, tracking = $14, notes = $15
             WHERE id = $1 AND owner_id = $2
             "#)
             .bind(id)
@@ -1002,7 +1052,6 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
             .bind(shipping)
             .bind(tax)
             .bind(input.due_date)
-            .bind(input.paid)
             .bind(at)
             .bind(carrier)
             .bind(tracking)
@@ -1082,6 +1131,13 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
             }
         }
     }
+    if input.paid {
+        let (total, paid) = owed(tx, id).await?;
+        if total > paid {
+            insert_payment(tx, id, total - paid, None, at.date_naive(), None).await?;
+        }
+    }
+    settle(tx, id, at).await?;
     Ok(())
 }
 
@@ -1158,6 +1214,8 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     tx.run(q("DELETE FROM order_items WHERE order_id = $1").bind(id))
         .await?;
     tx.run(q("DELETE FROM order_events WHERE order_id = $1").bind(id))
+        .await?;
+    tx.run(q("DELETE FROM order_payments WHERE order_id = $1").bind(id))
         .await?;
     tx.run(q("DELETE FROM orders WHERE id = $1").bind(id))
         .await?;
@@ -1286,4 +1344,302 @@ pub async fn unlink_print(
     }
     tx.commit().await?;
     get(pool, me, order).await
+}
+
+// -----------------------------------------------------------------------------
+// Payments
+// -----------------------------------------------------------------------------
+
+/// The most payments one order holds.
+const MAX_PAYMENTS: usize = 500;
+
+#[derive(sqlx::FromRow)]
+struct Sum {
+    #[sqlx(try_from = "OptDec")]
+    v: Option<Decimal>,
+}
+
+#[derive(sqlx::FromRow)]
+struct Charges {
+    #[sqlx(try_from = "Dec")]
+    discount: Decimal,
+    #[sqlx(try_from = "Dec")]
+    shipping: Decimal,
+    #[sqlx(try_from = "Dec")]
+    tax: Decimal,
+}
+
+/// The order's total and what has been paid toward it.
+async fn owed(tx: &mut Tx, id: Uuid) -> AppResult<(Decimal, Decimal)> {
+    let items: Sum = tx
+        .one(
+            q("SELECT sum(quantity * unit_price) AS v FROM order_items WHERE order_id = $1")
+                .bind(id),
+        )
+        .await?;
+    let c: Charges = tx
+        .one(q("SELECT discount, shipping, tax FROM orders WHERE id = $1").bind(id))
+        .await?;
+    let paid: Sum = tx
+        .one(q("SELECT sum(amount) AS v FROM order_payments WHERE order_id = $1").bind(id))
+        .await?;
+    let total = (items.v.unwrap_or_default() - c.discount + c.shipping + c.tax).round_dp(2);
+    Ok((total, paid.v.unwrap_or_default().round_dp(2)))
+}
+
+/// Notes when the payments first covered the total, or clears it while
+/// something is owed.
+async fn settle(tx: &mut Tx, id: Uuid, at: DateTime<Utc>) -> AppResult<()> {
+    let (total, paid) = owed(tx, id).await?;
+    let covered = paid > Decimal::ZERO && paid >= total;
+    tx.run(
+        q(
+            "UPDATE orders SET paid_at = CASE WHEN $2 THEN coalesce(paid_at, $3) ELSE NULL END \
+           WHERE id = $1",
+        )
+        .bind(id)
+        .bind(covered)
+        .bind(at),
+    )
+    .await?;
+    Ok(())
+}
+
+async fn insert_payment(
+    tx: &mut Tx,
+    order: Uuid,
+    amount: Decimal,
+    method: Option<String>,
+    paid_on: NaiveDate,
+    note: Option<String>,
+) -> AppResult<()> {
+    tx.run(
+        q(
+            "INSERT INTO order_payments (id, order_id, amount, method, paid_on, note, created_at) \
+           VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(new_id())
+        .bind(order)
+        .bind(amount)
+        .bind(method)
+        .bind(paid_on)
+        .bind(note)
+        .bind(now()),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Fails unless the order is yours.
+async fn order_of(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<()> {
+    let found: Option<Uuid> = tx
+        .scalar_opt(
+            q("SELECT id FROM orders WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    found.map(|_| ()).ok_or(AppError::NotFound("order"))
+}
+
+/// Records money paid toward the order.
+pub async fn add_payment(pool: &Db, me: Uuid, id: Uuid, input: &NewPayment) -> AppResult<Order> {
+    let amount = money(input.amount, "a payment")?;
+    if amount <= Decimal::ZERO {
+        return Err(AppError::BadRequest("a payment is more than 0".into()));
+    }
+    let method = text(input.method.as_deref(), "the payment method", 100)?;
+    let note = text(input.note.as_deref(), "a note", 500)?;
+    let mut tx = pool.begin().await?;
+    order_of(&mut tx, me, id).await?;
+    let count: i64 = tx
+        .scalar(q("SELECT count(*) FROM order_payments WHERE order_id = $1").bind(id))
+        .await?;
+    if count as usize >= MAX_PAYMENTS {
+        return Err(AppError::BadRequest(format!(
+            "an order holds at most {MAX_PAYMENTS} payments"
+        )));
+    }
+    let at = now();
+    let paid_on = input.paid_on.unwrap_or_else(|| at.date_naive());
+    insert_payment(&mut tx, id, amount, method, paid_on, note).await?;
+    settle(&mut tx, id, at).await?;
+    tx.run(
+        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
+            .bind(id)
+            .bind(at),
+    )
+    .await?;
+    tx.commit().await?;
+    get(pool, me, id).await
+}
+
+pub async fn delete_payment(pool: &Db, me: Uuid, id: Uuid, payment: Uuid) -> AppResult<Order> {
+    let mut tx = pool.begin().await?;
+    order_of(&mut tx, me, id).await?;
+    let gone = tx
+        .run(
+            q("DELETE FROM order_payments WHERE id = $1 AND order_id = $2")
+                .bind(payment)
+                .bind(id),
+        )
+        .await?;
+    if gone == 0 {
+        return Err(AppError::NotFound("payment"));
+    }
+    let at = now();
+    settle(&mut tx, id, at).await?;
+    tx.run(
+        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
+            .bind(id)
+            .bind(at),
+    )
+    .await?;
+    tx.commit().await?;
+    get(pool, me, id).await
+}
+
+// -----------------------------------------------------------------------------
+// Payment methods
+// -----------------------------------------------------------------------------
+
+/// The most payment methods an account keeps.
+const MAX_METHODS: i64 = 50;
+
+const METHOD_COLUMNS: &str =
+    "id, name, details, surcharge_pct, surcharge_flat, recommended, on_invoices";
+
+pub async fn payment_methods(pool: &Db, me: Uuid) -> AppResult<Vec<PaymentMethod>> {
+    Ok(pool
+        .all(
+            q(format!(
+                "SELECT {METHOD_COLUMNS} FROM payment_methods WHERE owner_id = $1 \
+                 ORDER BY sort_order, created_at, id"
+            ))
+            .bind(me),
+        )
+        .await?)
+}
+
+struct CleanMethod {
+    name: String,
+    details: Option<String>,
+    surcharge_pct: Decimal,
+    surcharge_flat: Decimal,
+}
+
+fn clean_method(input: &NewPaymentMethod) -> AppResult<CleanMethod> {
+    let name = text(Some(&input.name), "a payment method's name", 100)?
+        .ok_or_else(|| AppError::BadRequest("a payment method needs a name".into()))?;
+    let pct = input.surcharge_pct.round_dp(2);
+    if pct < Decimal::ZERO || pct > Decimal::ONE_HUNDRED {
+        return Err(AppError::BadRequest("a surcharge is 0 to 100%".into()));
+    }
+    Ok(CleanMethod {
+        name,
+        details: text(input.details.as_deref(), "a payment method's details", 500)?,
+        surcharge_pct: pct,
+        surcharge_flat: money(input.surcharge_flat, "a surcharge")?,
+    })
+}
+
+async fn method(pool: &Db, me: Uuid, id: Uuid) -> AppResult<PaymentMethod> {
+    pool.opt(
+        q(format!(
+            "SELECT {METHOD_COLUMNS} FROM payment_methods WHERE owner_id = $1 AND id = $2"
+        ))
+        .bind(me)
+        .bind(id),
+    )
+    .await?
+    .ok_or(AppError::NotFound("payment method"))
+}
+
+pub async fn add_payment_method(
+    pool: &Db,
+    me: Uuid,
+    input: &NewPaymentMethod,
+) -> AppResult<PaymentMethod> {
+    let m = clean_method(input)?;
+    let mut tx = pool.begin().await?;
+    let count: i64 = tx
+        .scalar(q("SELECT count(*) FROM payment_methods WHERE owner_id = $1").bind(me))
+        .await?;
+    if count >= MAX_METHODS {
+        return Err(AppError::BadRequest(format!(
+            "you can keep at most {MAX_METHODS} payment methods"
+        )));
+    }
+    let last: i32 = tx
+        .scalar(
+            q("SELECT coalesce(max(sort_order), -1) FROM payment_methods WHERE owner_id = $1")
+                .bind(me),
+        )
+        .await?;
+    let id = new_id();
+    tx.run(
+        q(r#"
+        INSERT INTO payment_methods (id, owner_id, name, details, surcharge_pct, surcharge_flat,
+                                     recommended, on_invoices, sort_order, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        "#)
+        .bind(id)
+        .bind(me)
+        .bind(m.name)
+        .bind(m.details)
+        .bind(m.surcharge_pct)
+        .bind(m.surcharge_flat)
+        .bind(input.recommended)
+        .bind(input.on_invoices)
+        .bind(last + 1)
+        .bind(now()),
+    )
+    .await?;
+    tx.commit().await?;
+    method(pool, me, id).await
+}
+
+pub async fn update_payment_method(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    input: &NewPaymentMethod,
+) -> AppResult<PaymentMethod> {
+    let m = clean_method(input)?;
+    let changed = pool
+        .run(
+            q(r#"
+            UPDATE payment_methods SET name = $3, details = $4, surcharge_pct = $5,
+                                       surcharge_flat = $6, recommended = $7, on_invoices = $8
+            WHERE id = $1 AND owner_id = $2
+            "#)
+            .bind(id)
+            .bind(me)
+            .bind(m.name)
+            .bind(m.details)
+            .bind(m.surcharge_pct)
+            .bind(m.surcharge_flat)
+            .bind(input.recommended)
+            .bind(input.on_invoices),
+        )
+        .await?;
+    if changed == 0 {
+        return Err(AppError::NotFound("payment method"));
+    }
+    method(pool, me, id).await
+}
+
+/// Payments made this way keep its name.
+pub async fn delete_payment_method(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    let gone = pool
+        .run(
+            q("DELETE FROM payment_methods WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    if gone == 0 {
+        return Err(AppError::NotFound("payment method"));
+    }
+    Ok(())
 }

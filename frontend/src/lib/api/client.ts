@@ -72,6 +72,9 @@ import type {
 	Customer,
 	NewCustomer,
 	NewAddress,
+	NewPayment,
+	NewPaymentMethod,
+	PaymentMethod,
 	Order,
 	OrderFilter,
 	OrderStatus,
@@ -846,6 +849,16 @@ export const api = {
 		request<Customer>('DELETE', `/customers/${customerId}/addresses/${id}`),
 	markOrderPrinted: (id: string, itemId: string, pieces: number) =>
 		request<Order>('PUT', `/orders/${id}/items/${itemId}/printed`, { pieces }),
+	addPayment: (id: string, body: NewPayment) =>
+		request<Order>('POST', `/orders/${id}/payments`, body),
+	deletePayment: (id: string, paymentId: string) =>
+		request<Order>('DELETE', `/orders/${id}/payments/${paymentId}`),
+	paymentMethods: () => request<PaymentMethod[]>('GET', '/payment-methods'),
+	addPaymentMethod: (body: NewPaymentMethod) =>
+		request<PaymentMethod>('POST', '/payment-methods', body),
+	updatePaymentMethod: (id: string, body: NewPaymentMethod) =>
+		request<PaymentMethod>('PUT', `/payment-methods/${id}`, body),
+	deletePaymentMethod: (id: string) => request<void>('DELETE', `/payment-methods/${id}`),
 	projects: () => request<Project[]>('GET', '/projects'),
 	createProject: (body: NewProject) => request<Project>('POST', '/projects', body),
 	updateProject: (id: string, body: NewProject) => request<Project>('PUT', `/projects/${id}`, body),

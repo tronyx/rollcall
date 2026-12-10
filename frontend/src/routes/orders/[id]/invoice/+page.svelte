@@ -5,25 +5,35 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Customer, Order } from '#lib/api/types.ts';
+	import type { Customer, Order, PaymentMethod } from '#lib/api/types.ts';
 	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
-	import { addressLines, orderName } from '#lib/util/orders.ts';
+	import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
 
 	let order = $state<Order | null>(null);
 	let customer = $state<Customer | null>(null);
 	let error = $state<string | null>(null);
+	let methods = $state<PaymentMethod[]>([]);
 
 	onMount(async () => {
 		try {
 			order = await api.order(page.params.id ?? '');
 			if (order.customer_id) customer = await api.customer(order.customer_id).catch(() => null);
+			methods = await api.paymentMethods().catch(() => []);
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the order.';
 		}
 	});
 
 	const kind = $derived(order?.status === 'quote' ? 'Quote' : 'Invoice');
+	/** What's left to pay: the whole total on a quote. */
+	const due = $derived(order ? (order.status === 'quote' ? order.total : order.balance) : 0);
+	/** The ways to pay, recommended first. */
+	const ways = $derived(
+		methods
+			.filter((m) => m.on_invoices)
+			.sort((a, b) => Number(b.recommended) - Number(a.recommended))
+	);
 </script>
 
 <svelte:head>
@@ -127,17 +137,59 @@
 					<dd class="tabular-nums">{money(order.tax, order.currency)}</dd>
 				</div>
 			{/if}
-			<div class="flex justify-between border-t border-slate-300 pt-1 text-base font-bold">
-				<dt>Total</dt>
-				<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
-			</div>
-			{#if order.paid_at}
-				<div class="flex justify-between text-emerald-700">
-					<dt>Paid</dt>
-					<dd>{dayOf(order.paid_at)}</dd>
+			{#if order.payments.length && order.status !== 'quote'}
+				<div class="flex justify-between border-t border-slate-300 pt-1 font-semibold">
+					<dt>Total</dt>
+					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
+				</div>
+				{#each order.payments as p (p.id)}
+					<div class="flex justify-between gap-2">
+						<dt>
+							Paid {dateOnly(p.paid_on)}{#if p.method}<span class="text-slate-500">
+									{' · '}{p.method}
+								</span>{/if}
+						</dt>
+						<dd class="tabular-nums">−{money(p.amount, order.currency)}</dd>
+					</div>
+				{/each}
+				<div class="flex justify-between border-t border-slate-300 pt-1 text-base font-bold">
+					<dt>{order.balance < 0 ? 'Overpaid' : 'Balance due'}</dt>
+					<dd class="tabular-nums">{money(Math.abs(order.balance), order.currency)}</dd>
+				</div>
+			{:else}
+				<div class="flex justify-between border-t border-slate-300 pt-1 text-base font-bold">
+					<dt>Total</dt>
+					<dd class="tabular-nums">{money(order.total, order.currency)}</dd>
 				</div>
 			{/if}
 		</dl>
+
+		{#if ways.length && due > 0}
+			<section class="mt-8 text-sm">
+				<h2 class="font-semibold">Ways to pay</h2>
+				<ul class="mt-2 space-y-1">
+					{#each ways as m (m.id)}
+						{@const extra = surchargeOn(m, due)}
+						<li>
+							<span class="font-medium">{m.name}</span>{#if m.recommended}<span
+									class="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800"
+								>
+									Recommended
+								</span>{/if}
+							{#if m.details}<span class="text-slate-600"> · {m.details}</span>{/if}
+							{#if extra > 0}
+								<span class="block text-xs text-slate-500">
+									{surchargeText(m, order.currency)}: adds {money(extra, order.currency)}, for {money(
+										due + extra,
+										order.currency
+									)} in all
+								</span>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 
 		{#if order.tracking}
 			<p class="mt-6 text-sm">

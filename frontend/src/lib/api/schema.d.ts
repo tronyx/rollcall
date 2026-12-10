@@ -1673,6 +1673,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record money paid toward an order */
+        post: operations["orders_add_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a payment from an order */
+        delete: operations["orders_remove_payment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/{id}/status": {
         parameters: {
             query?: never;
@@ -1685,6 +1719,42 @@ export interface paths {
         /** Move an order to another status, with a note */
         post: operations["orders_set_status"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payment-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ways you take payment, as listed on invoices */
+        get: operations["orders_payment_methods"];
+        put?: never;
+        /** Add a way you take payment */
+        post: operations["orders_add_payment_method"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payment-methods/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a way you take payment */
+        put: operations["orders_update_payment_method"];
+        post?: never;
+        /** Delete a way you take payment; payments made that way keep its name */
+        delete: operations["orders_remove_payment_method"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4231,7 +4301,11 @@ export interface components {
             external_ref?: string | null;
             items?: components["schemas"]["NewOrderLine"][];
             notes?: string | null;
-            /** @description Whether it's paid: it keeps the time it was first marked paid. */
+            /**
+             * @description True records a payment of what is still owed, dated today. Leave
+             *     it out (or false) to change nothing: payments are added and deleted
+             *     under `/api/orders/{id}/payments`.
+             */
             paid?: boolean;
             /** Format: double */
             shipping?: number;
@@ -4258,6 +4332,29 @@ export interface components {
             quantity?: number;
             /** Format: double */
             unit_price?: number;
+        };
+        /** @description `POST /api/orders/{id}/payments`. */
+        NewPayment: {
+            /** Format: double */
+            amount: number;
+            method?: string | null;
+            note?: string | null;
+            /**
+             * Format: date
+             * @description Today unless given.
+             */
+            paid_on?: string | null;
+        };
+        /** @description `POST /api/payment-methods`, `PUT /api/payment-methods/{id}`. */
+        NewPaymentMethod: {
+            details?: string | null;
+            name: string;
+            on_invoices?: boolean;
+            recommended?: boolean;
+            /** Format: double */
+            surcharge_flat?: number;
+            /** Format: double */
+            surcharge_pct?: number;
         };
         /** @description `POST /api/printers` and `PUT /api/printers/{id}`. */
         NewPrinter: {
@@ -4366,6 +4463,16 @@ export interface components {
              * @description The customer's address it ships to.
              */
             address_id: string | null;
+            /**
+             * Format: double
+             * @description The payments added up.
+             */
+            amount_paid: number;
+            /**
+             * Format: double
+             * @description total - amount_paid: what is still owed (below 0 when overpaid).
+             */
+            balance: number;
             carrier: string | null;
             /**
              * Format: double
@@ -4402,9 +4509,12 @@ export interface components {
             number: number;
             /**
              * Format: date-time
-             * @description When it was paid; None while unpaid.
+             * @description When the payments first covered the total; None while something is
+             *     owed.
              */
             paid_at: string | null;
+            /** @description What the customer paid toward it, oldest first. */
+            payments: components["schemas"]["Payment"][];
             /**
              * Format: int32
              * @description How many pieces the items ask for, and how many are printed.
@@ -4617,6 +4727,39 @@ export interface components {
         };
         ParseUrlRequest: {
             url: string;
+        };
+        /** @description Money paid toward an order. */
+        Payment: {
+            /** Format: double */
+            amount: number;
+            /** Format: uuid */
+            id: string;
+            /** @description How: the name of one of your payment methods, or any text. */
+            method: string | null;
+            note: string | null;
+            /** Format: date */
+            paid_on: string;
+        };
+        /** @description A way you take payment, listed on your invoices. */
+        PaymentMethod: {
+            /** @description What the customer needs to pay this way, such as a username. */
+            details: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Such as Cash, Venmo or Card. */
+            name: string;
+            /** @description Listed on invoices and quotes. */
+            on_invoices: boolean;
+            /** @description Marked as the way you'd rather be paid. */
+            recommended: boolean;
+            /** Format: double */
+            surcharge_flat: number;
+            /**
+             * Format: double
+             * @description Added when paying this way: a percent of the amount, plus a fixed
+             *     amount in the order's currency.
+             */
+            surcharge_pct: number;
         };
         /** @description A photo you uploaded. Exactly one of the three owner ids is set. */
         Photo: {
@@ -9367,6 +9510,57 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_add_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPayment"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_set_status: {
         parameters: {
             query?: never;
@@ -9390,6 +9584,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Order"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_payment_methods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethod"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_add_payment_method: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPaymentMethod"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_update_payment_method: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPaymentMethod"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_payment_method: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
