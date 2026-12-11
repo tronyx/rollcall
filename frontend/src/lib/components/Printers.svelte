@@ -32,7 +32,8 @@
 		is_default: false,
 		notes: '',
 		hardened_nozzle: false,
-		power_w: null
+		power_w: null,
+		filament_slots: null
 	});
 	let editingId = $state<string | null>(null);
 	let form = $state<NewPrinter>(empty());
@@ -70,6 +71,10 @@
 			notes: form.notes?.trim() || null,
 			hardened_nozzle: form.hardened_nozzle,
 			power_w: Number(form.power_w) > 0 ? Math.round(Number(form.power_w)) : null,
+			filament_slots:
+				Number(form.filament_slots) > 0
+					? Math.min(32, Math.round(Number(form.filament_slots)))
+					: null,
 			extra_nozzles: nozzles
 				.map((n) => ({ tool: n.tool, diameter_mm: Number(n.diameter_mm) }))
 				.filter((n) => n.diameter_mm > 0)
@@ -161,6 +166,22 @@
 				placeholder="Bambu X1C: about 200"
 				class="field w-full mt-1"
 			/>
+		</label>
+		<label>
+			<span class="field-label">Filament slots</span>
+			<input
+				type="number"
+				inputmode="numeric"
+				step="1"
+				min="1"
+				max="32"
+				bind:value={form.filament_slots}
+				placeholder="4 with an AMS or MMU"
+				class="field w-full mt-1"
+			/>
+			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+				For loading spools by hand. A connected printer reports its own.
+			</span>
 		</label>
 		<label class="mt-6 flex items-center gap-2 text-sm">
 			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-orange-600" />
@@ -275,6 +296,11 @@
 						{#if fitted[p.id]?.length}
 							<p class="text-xs text-slate-600 dark:text-slate-300">
 								On it now: {fitted[p.id].join(', ')}
+							</p>
+						{/if}
+						{#if p.loaded?.length}
+							<p class="text-xs text-slate-600 dark:text-slate-300">
+								Loaded: {p.loaded.map((l) => l.name).join(', ')}
 							</p>
 						{/if}
 					</button>

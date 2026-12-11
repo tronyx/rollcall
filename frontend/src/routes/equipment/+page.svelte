@@ -126,6 +126,16 @@
 		connections.find((c) => c.printer_id === filter.printer) ?? null
 	);
 
+	// A spool loaded by hand: the printer lists it, and an entry of several
+	// gave one of its spools an entry of its own.
+	async function printerSlotsChanged() {
+		try {
+			[printers, spools] = await Promise.all([api.printers(), api.spools()]);
+		} catch {
+			// The slot still shows once the page loads again.
+		}
+	}
+
 	async function connectionChanged(id: string, c: Connection | null) {
 		connections = c
 			? [...connections.filter((x) => x.printer_id !== id), c]
@@ -221,6 +231,7 @@
 				connection={selectedConnection}
 				{spools}
 				onchange={(c) => connectionChanged(selectedPrinter.id, c)}
+				onslots={printerSlotsChanged}
 			/>
 		</section>
 	{/if}

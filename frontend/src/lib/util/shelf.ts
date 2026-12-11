@@ -9,11 +9,11 @@ export interface SlotChoice {
 
 /**
  * The slots of a printer a spool can be put in: the ones a connected
- * printer reports (its AMS trays and external spool), else one for each of
- * its tools.
+ * printer reports (its AMS trays and external spool), else as many as its
+ * filament slots are set to (an AMS's 4), else one for each of its tools.
  */
 export function slotChoices(
-	printer: Pick<Printer, 'extra_nozzles'>,
+	printer: Pick<Printer, 'extra_nozzles'> & Partial<Pick<Printer, 'filament_slots'>>,
 	connection: Pick<PrinterConnection, 'kind' | 'live' | 'slots'> | null
 ): SlotChoice[] {
 	const trays = connection ? slotTrays(connection) : [];
@@ -24,6 +24,10 @@ export function slotChoices(
 			slot: i,
 			label: slotLabel(connection.kind, i)
 		}));
+	}
+	const slots = printer.filament_slots ?? 0;
+	if (slots > 1) {
+		return Array.from({ length: slots }, (_, i) => ({ slot: i, label: `Slot ${i + 1}` }));
 	}
 	return Array.from({ length: tools }, (_, i) => ({
 		slot: i,
