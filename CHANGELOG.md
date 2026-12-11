@@ -8,6 +8,9 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Load into printer** on a spool card that isn't in a printer, in place of the −10g, −50g and Log print buttons that only work on a loaded spool, with **Weigh** beside it. It picks the printer and slot, and says which spool a taken slot already holds before swapping.
+- Printers have a number of **Filament slots** (4 for an AMS), for loading spools into a printer Rollcall isn't connected to; before, such a printer had one slot, so loading a second spool quietly took out the first. The Printers page lists the spools loaded in each printer and shows **What's loaded**, slot by slot, for the printer you select.
+
 - **Email** an order's invoice or quote to the customer as a PDF file, from a pop-up on the order page with the customer's address, a subject and a message filled in. It's noted in the order's history. Under Settings › Orders, **Invoice emails** sets where replies go and the subject and message each email starts with. The invoice page also has **Download PDF**.
 - **Send a test email** under Settings › Email.
 
