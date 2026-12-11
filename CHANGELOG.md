@@ -23,6 +23,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+- Fitting a hardened steel nozzle item on a printer didn't change the printer's **Hardened nozzle**, so the abrasive warning still showed. A nozzle item now says whether it's **Hardened**, and the nozzle on the printer sets the printer's nozzle size and Hardened nozzle.
 - A model's 3D view draws only while it moves, instead of every frame, so a page left open doesn't run down a laptop or phone battery.
 - A server that stops halfway through an answer no longer leaves the page waiting: the time limit covers the whole answer.
 - The **Write NFC tag** menu works from the keyboard: the arrow keys, Home and End move between its choices and Escape closes it.
