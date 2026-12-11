@@ -9,6 +9,7 @@
 		selected = $bindable(''),
 		itemCounts = {},
 		fitted = {},
+		nozzleFrom = {},
 		linked = {},
 		onchange
 	}: {
@@ -19,6 +20,8 @@
 		itemCounts?: Record<string, number>;
 		/** What is on each printer now (nozzle, plate), by printer id. */
 		fitted?: Record<string, string[]>;
+		/** The installed nozzle item that sets a printer's nozzle fields, by printer id. */
+		nozzleFrom?: Record<string, string>;
 		/** Connected printers' link state, by printer id. */
 		linked?: Record<string, string>;
 		/** After a printer is renamed or deleted, so items can show the change. */
@@ -41,6 +44,8 @@
 	let nozzles = $state<ToolNozzle[]>([]);
 	let confirmId = $state<string | null>(null);
 	let busy = $state(false);
+	/** The installed nozzle item that decides Hardened nozzle for the printer being edited. */
+	const setBy = $derived(editingId && editingId !== 'new' ? nozzleFrom[editingId] : undefined);
 	let error = $state<string | null>(null);
 
 	function startAdd() {
@@ -189,9 +194,19 @@
 		</label>
 		<ToolNozzles bind:nozzles />
 		<label class="col-span-2 flex items-center gap-2 text-sm">
-			<input type="checkbox" bind:checked={form.hardened_nozzle} class="size-4 accent-orange-600" />
+			<input
+				type="checkbox"
+				bind:checked={form.hardened_nozzle}
+				disabled={!!setBy}
+				class="size-4 accent-orange-600"
+			/>
 			Hardened nozzle (fit for abrasive filament like CF or GF)
 		</label>
+		{#if setBy}
+			<p class="col-span-2 -mt-2 text-xs text-slate-600 dark:text-slate-400">
+				Set by <b>{setBy}</b>, which is on this printer. Change it on that item.
+			</p>
+		{/if}
 		<label class="col-span-2">
 			<span class="field-label">Notes</span>
 			<input type="text" bind:value={form.notes} class="field w-full mt-1" />
