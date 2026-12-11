@@ -95,7 +95,7 @@
 	</div>
 
 	<article
-		class="mx-auto max-w-3xl rounded-xl bg-white p-8 text-slate-900 shadow-sm ring-1 ring-slate-200 print:max-w-none print:p-0 print:shadow-none print:ring-0"
+		class="invoice-sheet mx-auto max-w-3xl rounded-xl bg-white p-8 text-slate-900 shadow-sm ring-1 ring-slate-200 print:max-w-none print:p-0 print:shadow-none print:ring-0"
 	>
 		<header class="flex flex-wrap items-start justify-between gap-4">
 			{#if branded}

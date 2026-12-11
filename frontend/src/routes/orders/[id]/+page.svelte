@@ -27,6 +27,7 @@
 		nextStep,
 		otherStep,
 		orderName,
+		pastItems,
 		STATUSES,
 		statusOf,
 		toDraft,
@@ -45,6 +46,8 @@
 	let models = $state<LibraryModel[]>([]);
 	let prints = $state<Print[]>([]);
 	let methods = $state<PaymentMethod[]>([]);
+	/** Items sold before, offered while typing an item's name. */
+	let past = $state<{ description: string; unit_price: number }[]>([]);
 	let loadError = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
@@ -88,7 +91,22 @@
 			loadError = e instanceof ApiError ? e.message : 'Could not load the order.';
 		}
 	}
-	onMount(load);
+	onMount(() => {
+		load();
+		// Only suggestions: the page works without them.
+		api
+			.orders()
+			.then((all) => (past = pastItems(all)))
+			.catch(() => {});
+	});
+
+	/** A name picked from earlier items brings its last price, if none is set yet. */
+	function pickedPast(i: number) {
+		const item = draft?.items?.[i];
+		if (!item || Number(item.unit_price) > 0) return;
+		const hit = past.find((p) => p.description === item.description.trim());
+		if (hit) item.unit_price = hit.unit_price;
+	}
 
 	function filamentLabel(f: Filament): string {
 		return `${f.brand_name} ${f.material_code} ${f.color_name}`;
@@ -362,7 +380,7 @@
 					<span
 						class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
 					>
-						Part paid
+						<span aria-hidden="true">◐</span> Part paid
 					</span>
 				{/if}
 			{/if}
@@ -520,6 +538,13 @@
 			<fieldset class="card" disabled={!write}>
 				<legend class="sr-only">Items</legend>
 				<h2 class="mb-2 font-semibold">Items</h2>
+				<datalist id="past-items">
+					{#each past as p (p.description)}
+						<option value={p.description}>
+							{money(p.unit_price, draft.currency || 'USD')} each
+						</option>
+					{/each}
+				</datalist>
 				<ul class="space-y-3">
 					{#each draft.items ?? [] as item, i (i)}
 						{@const saved = order?.items.find((x) => x.id === item.id)}
@@ -529,6 +554,8 @@
 									<span class="field-label">What</span>
 									<input
 										bind:value={item.description}
+										onchange={() => pickedPast(i)}
+										list="past-items"
 										required
 										placeholder="Articulated dragon"
 										class="field mt-1 w-full"

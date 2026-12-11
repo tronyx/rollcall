@@ -4,7 +4,7 @@
 
 ## 🛍️ Orders and customers
 
-If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Orders**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone, under **More**). Each account turns it on for itself and has its own orders and customers.
+If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Orders**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone or tablet, under **More**). Each account turns it on for itself and has its own orders and customers.
 
 ![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
 
@@ -18,7 +18,7 @@ The **Orders** page lists your orders, newest first. The tabs pick which ones: *
 - **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. **New address** adds one in a pop-up.
 - **Due**: the day it should go out. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
-- **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses.
+- **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet.
 - **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with).
 - **Carrier** and **Tracking number**, **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
@@ -79,6 +79,8 @@ Changes to an order's details, items and charges are kept when you press **Save 
 
 It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Orders**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. In them, `{Kind}` (or `{kind}`), `{number}`, `{customer}` (first name), `{business}`, `{total}` and `{due}` are filled in. Empty, they say "Invoice #12 from Sam's Prints" and a short note with the amount due.
 
+Since the email goes out through the admin's mail account, a member (any account that isn't an admin) sends it only to the customer's saved email address, at most 20 emails an hour, and only with Orders turned on. To send it somewhere else, change the address on the customer. If the email can't be sent, a member is told it didn't go through, and an admin can see why with **Send a test email** under **Settings › Email**. Admins can send to any address. The PDF can be up to 5 MB.
+
 ![Emailing an invoice: to, subject and message filled in, with the PDF attached](images/order-email.png)
 
 ![The invoice PDF: the logo and business, the customer, the items, the payments, the balance due and the ways to pay](images/invoice-pdf.png)
@@ -100,10 +102,10 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 **Sales** on the Orders page shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
 
 - **Sold**: what the orders came to, with shipping and tax, and how much of it isn't paid yet.
-- **Made**: the items, less the discount and what the counted prints cost, over the orders that have prints counted.
+- **Profit**: the items, less the discount and what the counted prints cost, over the orders that have prints counted. It says how many of the orders that is, such as "on 1 of 11 orders".
 - **Pieces sold**, **Average order**, the orders **Open now**, and the **Quotes waiting** with what they're worth.
 - **Sold by month**, as a chart or a table.
-- **Best sellers**: the items sold most, by pieces, with what they brought in. Items with the same model count together; others go by their name.
+- **Best sellers**: the items sold most, by pieces, with what they brought in. Items with the same model count together; others go by their name, whatever its capitals or a plural "s", so "Dice towers" and "dice tower" are one.
 - **Top customers** and **Where it sold**, such as Etsy or a craft fair.
 
 Amounts are in the currency most of your orders use. Orders in another currency are counted but not added in, and the page says so.
