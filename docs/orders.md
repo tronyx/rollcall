@@ -73,6 +73,8 @@ Your business goes at the top: its logo, name and the details under it, with the
 
 ### Emailing an invoice
 
+Changes to an order's details, items and charges are kept when you press **Save changes**. Until then, a bar at the bottom says **Unsaved changes**, and leaving the page asks first. **Email** and **Invoice** (or **Quote**) save your changes before they open, so they always show what's on screen. The **Printed** ticks, payments and the status buttons save at once.
+
 **Email** on an order sends its invoice (or quote) to the customer, as a PDF file attached to a message. The pop-up fills in the customer's email address, a subject and a message, which you can change before pressing **Send**. **Download the PDF to check it** saves the same PDF the email carries, and you can leave the PDF off. The email is noted in the order's history, such as `Invoice emailed to pat@example.com`.
 
 It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Orders**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. In them, `{Kind}` (or `{kind}`), `{number}`, `{customer}` (first name), `{business}`, `{total}` and `{due}` are filled in. Empty, they say "Invoice #12 from Sam's Prints" and a short note with the amount due.
