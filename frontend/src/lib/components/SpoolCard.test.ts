@@ -6,6 +6,7 @@ import { session } from '#lib/state/session.svelte.ts';
 import { makeSpool, makeUser } from '#lib/testing/fixtures.ts';
 import { fakeServer, refusal, type Asked } from '#lib/testing/server.ts';
 import SpoolCard from './SpoolCard.svelte';
+import { printerList } from '#lib/state/printers.svelte.ts';
 
 /** The server taking the weight off: the spool after it, and the event. */
 function taking(spool: Spool) {
@@ -46,7 +47,8 @@ describe('quick deduct on a spool card', () => {
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Take 10 g from Black' }));
 		await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-		expect(asked).toEqual([
+		// (The card also reads your printers, once for the page.)
+		expect(asked.filter((a) => a.method !== 'GET')).toEqual([
 			{
 				method: 'POST',
 				path: `/spools/${spool.id}/weight`,
@@ -195,5 +197,41 @@ describe('where a spool card says the spool is', () => {
 			onChanged: () => {}
 		});
 		expect(screen.getByText('Dry box 1')).toBeTruthy();
+	});
+});
+
+describe('a spool that is not in a printer', () => {
+	afterEach(() => {
+		printerList.printers = [];
+	});
+
+	it('offers to load it instead of buttons that would fail', async () => {
+		fakeServer(() => []);
+		const printer = {
+			id: 'p1',
+			name: 'P1S',
+			model: null,
+			nozzle_diameter_mm: 0.4,
+			is_default: true,
+			notes: null,
+			hardened_nozzle: false,
+			power_w: null,
+			extra_nozzles: [],
+			filament_slots: 4,
+			loaded: [{ slot: 0, spool_id: 'other', name: 'Bambu Lab PLA Jade White', color_hex: null }]
+		};
+		render(SpoolCard, { spool: makeSpool({ in_printers: [] }), onChanged: () => {} });
+		printerList.printers = [printer];
+		const load = await screen.findByRole('button', { name: 'Load Black into a printer' });
+		expect(screen.queryByRole('button', { name: 'Take 10 g from Black' })).toBeNull();
+		expect(screen.getByRole('link', { name: 'Weigh Black' })).toBeTruthy();
+
+		await fireEvent.click(load);
+		// It starts on the first empty slot, and warns when a taken one is picked.
+		const slot = screen.getByLabelText('Slot on P1S') as HTMLSelectElement;
+		expect(slot.value).toBe('1');
+		await fireEvent.change(slot, { target: { value: '0' } });
+		expect(screen.getByRole('status').textContent).toContain('Replaces Bambu Lab PLA Jade White');
+		expect(screen.getByRole('button', { name: 'Swap it in' })).toBeTruthy();
 	});
 });
