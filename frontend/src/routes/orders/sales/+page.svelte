@@ -130,8 +130,7 @@
 				<div class="mt-0.5 {muted}">
 					{#if s.madeOrders}
 						on {s.madeOrders} of {s.orders}
-						{s.orders === 1 ? 'order' : 'orders'}, the ones with prints counted, after filament and
-						power
+						{s.orders === 1 ? 'order' : 'orders'}, after filament and power
 					{:else}
 						Count prints toward orders to see it
 					{/if}
