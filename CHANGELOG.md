@@ -16,6 +16,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- On SQLite, an order's status is checked by Rollcall rather than the database, so a new status no longer means rebuilding the orders table (a rebuild like the one for Pending pickup would now have deleted every payment). New indexes make deleting an address, model or filament quick with many orders.
 - An account that isn't an admin emails an invoice only to the order's customer, at most 20 an hour, with Orders turned on, and isn't shown the mail server's details when it fails (admins still are, and can send anywhere).
 - On a tablet or a window narrower than 1,280 pixels, the top bar shows Spools, Printers, Prints and Models with **More** for the rest, as on a phone. With Orders on it no longer fit between 640 and 1,136 pixels: the logo was covered, and in workshop mode Spools was pushed off the screen.
 - The **Pending pickup** order status is fuchsia: every maker theme turned its orange into the theme's color, so it looked like Completed, Shipped or Ready. **Part paid** has a ◐ mark, so it isn't told from Printing by color alone.
@@ -26,9 +27,18 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Fixed
 
+- Changes to one order at the same moment (two tabs, a double tap, an assistant and the page) no longer lose payments or fail with "database is locked": they now take turns. New orders made at the same moment each get their own number, and **Paid** pressed twice pays the balance once.
 - An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
 - Opening or changing a customer no longer reads your whole order book: their order count and spending come from their own orders' totals, and an order reads only its own address.
+- An order's discount can't be more than its items come to. Through the API, `"paid": true` takes a `paid_on` date, so a payment recorded in the evening isn't dated tomorrow by UTC.
+- The Rollcall name next to the logo shows again on screens 1280 px and wider; only Workshop mode, with its larger text, hides it there.
+- Fitting a hardened steel nozzle item on a printer didn't change the printer's **Hardened nozzle**, so the abrasive warning still showed. A nozzle item now says whether it's **Hardened**, and the nozzle on the printer sets the printer's nozzle size and Hardened nozzle.
+- On a phone, button-style links have the same large tap area as buttons, and the **← Orders** back links are easier to tap. Workshop mode no longer widens the bars of the charts.
+- A **Skip to content** link comes first for keyboard users, and the page content is in a main landmark.
+- The app downloads less: the PDF library no longer brings along HTML-rendering code that invoices don't use.
+- A print counted toward items of two orders charged its whole filament and power cost to both; each order now gets its share by pieces, and its grams likewise. An order with a print costed in another currency shows no cost or profit, rather than leaving that print out.
+- When **Download PDF** fails, the invoice page keeps showing the invoice, with the error above it.
 - Fewer steps for an order: a new one can start as **A confirmed order** rather than a quote, **Mark shipped** asks for the carrier and tracking number on the spot, the page offers **Mark it ready** once everything is printed, and shipping or completing an order with pieces not printed says so first.
 - A print can be counted toward an order from the Prints page: each print has an order menu listing the items of your open orders, with **View order**. Before, it could only be done from the order page, among the newest 100 prints.
 - **Sales** counts "Dice towers" and "dice tower" as one best seller, and the **Made** tile is now **Profit**, saying how many of the orders it covers ("on 1 of 11 orders"). An order's item description suggests items from earlier orders, with their last price.

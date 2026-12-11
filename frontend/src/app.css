@@ -202,6 +202,12 @@ input[type='date']::-webkit-date-and-time-value {
 	align-items: center;
 	justify-content: center;
 }
+/* As tall as the buttons beside it on a touch screen. */
+@media (pointer: coarse) {
+	:where(a.btn-primary, a.btn-outline, a.btn-press) {
+		min-height: 2.75rem;
+	}
+}
 
 /* An outline button that is pressed often, such as −10 g on a spool: a
    little taller, and it gives under the thumb. */
@@ -664,7 +670,8 @@ html[data-contrast='high'] {
 		):not(.sr-only) {
 		min-height: 3rem;
 	}
-	& button {
+	/* Not the bars of a chart, which share a row a phone is narrow for. */
+	& button:not(.min-w-0) {
 		min-width: 3rem;
 	}
 	& :is(input[type='checkbox'], input[type='radio']):not(.sr-only) {

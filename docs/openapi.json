@@ -1996,6 +1996,13 @@
               "null"
             ]
           },
+          "nozzle_hardened": {
+            "description": "A nozzle's material: hardened (true) or not (false); null when it\nisn't a nozzle or isn't said. Installed on a printer, a nozzle that\nsays sets the printer's Hardened nozzle and nozzle size.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "photo_url": {
             "description": "The first photo, for the card: `/api/photos/{id}/file`.",
             "type": [
@@ -2060,6 +2067,7 @@
           "name",
           "notes",
           "nozzle_diameter_mm",
+          "nozzle_hardened",
           "photo_url",
           "plate_surface",
           "price",
@@ -4420,8 +4428,16 @@
             ]
           },
           "paid": {
-            "description": "True records a payment of what is still owed, dated today. Leave\nit out (or false) to change nothing: payments are added and deleted\nunder `/api/orders/{id}/payments`.",
+            "description": "True records a payment of what is still owed, dated `paid_on`. Leave\nit out (or false) to change nothing: payments are added and deleted\nunder `/api/orders/{id}/payments`.",
             "type": "boolean"
+          },
+          "paid_on": {
+            "description": "The date of the payment `paid` records, in your own time zone. Today\nin UTC unless given.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "shipping": {
             "format": "double",
@@ -4524,7 +4540,7 @@
             ]
           },
           "paid_on": {
-            "description": "Today unless given.",
+            "description": "Today in UTC unless given: send your own date, since the UTC one is\nalready tomorrow in the evening in America.",
             "format": "date",
             "type": [
               "string",
@@ -7093,6 +7109,13 @@
             "format": "double",
             "type": [
               "number",
+              "null"
+            ]
+          },
+          "nozzle_hardened": {
+            "description": "For a nozzle: hardened or not. Leave out for anything else.",
+            "type": [
+              "boolean",
               "null"
             ]
           },

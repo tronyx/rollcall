@@ -286,6 +286,7 @@ async fn orders_are_checked() {
         json!({ "items": [{ "description": "A", "quantity": 0 }] }),
         json!({ "items": [{ "description": "A", "unit_price": -1 }] }),
         json!({ "discount": -5 }),
+        json!({ "discount": 10.01, "items": [{ "description": "A", "quantity": 2, "unit_price": 5 }] }),
         json!({ "currency": "dollars" }),
         json!({ "customer_id": "01890000-0000-7000-8000-000000000000" }),
     ];
@@ -293,6 +294,15 @@ async fn orders_are_checked() {
         let (status, r) = call(&app, Method::POST, "/orders", Some(body.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {r}");
     }
+    // A discount of the whole subtotal is fine.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "discount": 10, "items": [{ "description": "A", "quantity": 2, "unit_price": 5 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{r}");
     let (status, _) = call(
         &app,
         Method::POST,
@@ -634,10 +644,11 @@ async fn payments_leave_a_balance() {
         &app,
         Method::PUT,
         &format!("/orders/{id}"),
-        Some(json!({ "items": more["items"], "paid": true })),
+        Some(json!({ "items": more["items"], "paid": true, "paid_on": "2026-12-10" })),
     )
     .await;
     assert_eq!(settled["balance"], 0.0);
+    assert_eq!(settled["payments"][1]["paid_on"], "2026-12-10");
     assert_eq!(settled["payments"].as_array().unwrap().len(), 2);
     assert_eq!(settled["payments"][1]["amount"], 8.0);
     assert!(settled["paid_at"].is_string());
@@ -1200,4 +1211,153 @@ async fn a_customer_counts_its_orders_and_spending() {
     let lee = all.iter().find(|x| x["name"] == "Lee").unwrap();
     assert_eq!(lee["order_count"], 1);
     assert_eq!(lee["spent"]["USD"], 18.0);
+/// Sends these requests at the same moment, each from its own task, and
+/// returns what each got back.
+async fn orders_at_once(
+    app: &Router,
+    requests: Vec<(Method, String, Option<Value>)>,
+) -> Vec<(StatusCode, Value)> {
+    let start = Arc::new(tokio::sync::Barrier::new(requests.len()));
+    let tasks: Vec<_> = requests
+        .into_iter()
+        .map(|(method, uri, body)| {
+            let (app, start) = (app.clone(), start.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                call(&app, method, &uri, body).await
+            })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for t in tasks {
+        out.push(t.await.unwrap());
+    }
+    out
+}
+
+/// Payments, new orders and "paid" sent at the same moment (two tabs, a
+/// double tap, an assistant and the page) all go through, each once: none
+/// is lost to "database is locked", and none reads a balance another is
+/// about to change. Runs on several threads so the requests really overlap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn order_writes_at_the_same_moment_all_count_once() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let order = json!({ "items": [ { "description": "Vase", "quantity": 1, "unit_price": 40 } ] });
+
+    // Six new orders at once get six different numbers.
+    let made = orders_at_once(
+        &app,
+        (0..6)
+            .map(|_| (Method::POST, "/orders".to_string(), Some(order.clone())))
+            .collect(),
+    )
+    .await;
+    let mut numbers: Vec<i64> = made
+        .iter()
+        .map(|(status, o)| {
+            assert_eq!(*status, StatusCode::CREATED, "{o}");
+            o["number"].as_i64().unwrap()
+        })
+        .collect();
+    numbers.sort();
+    assert_eq!(numbers, vec![1, 2, 3, 4, 5, 6]);
+    let id = made[0].1["id"].as_str().unwrap().to_string();
+
+    // Four payments of $5 at once: all four are kept.
+    let paid = orders_at_once(
+        &app,
+        (0..4)
+            .map(|_| {
+                (
+                    Method::POST,
+                    format!("/orders/{id}/payments"),
+                    Some(json!({ "amount": 5 })),
+                )
+            })
+            .collect(),
+    )
+    .await;
+    for (status, o) in &paid {
+        assert_eq!(*status, StatusCode::CREATED, "{o}");
+    }
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["payments"].as_array().unwrap().len(), 4, "{o}");
+
+    // "Paid" five times at once pays the $20 left once, not five times.
+    let mut paid_body = order.clone();
+    paid_body["paid"] = json!(true);
+    let marked = orders_at_once(
+        &app,
+        (0..5)
+            .map(|_| {
+                (
+                    Method::PUT,
+                    format!("/orders/{id}"),
+                    Some(paid_body.clone()),
+                )
+            })
+            .collect(),
+    )
+    .await;
+    for (status, o) in &marked {
+        assert_eq!(*status, StatusCode::OK, "{o}");
+    }
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    let payments = o["payments"].as_array().unwrap();
+    assert_eq!(payments.len(), 5, "{o}");
+    let total: f64 = payments.iter().map(|p| p["amount"].as_f64().unwrap()).sum();
+    assert_eq!(total, 40.0, "{o}");
+    assert!(o["paid_at"].is_string(), "{o}");
+}
+
+/// A plate that made pieces for two orders charges each its share of the
+/// filament, by pieces, not the whole plate to both.
+#[tokio::test]
+async fn a_shared_print_is_charged_by_pieces() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut body = new_spool("Red", "#FF0000", 1000.0);
+    body["status"] = json!("active");
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "name": "Plate of 4", "filaments": [{ "spool_id": spool["id"], "grams": 100 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let mut ids = Vec::new();
+    for pieces in [1, 3] {
+        let (_, o) = call(
+            &app,
+            Method::POST,
+            "/orders",
+            Some(json!({ "items": [{ "description": "Clip", "quantity": pieces, "unit_price": 5 }] })),
+        )
+        .await;
+        let (id, item) = (
+            o["id"].as_str().unwrap().to_string(),
+            o["items"][0]["id"].as_str().unwrap().to_string(),
+        );
+        let (status, linked) = call(
+            &app,
+            Method::POST,
+            &format!("/orders/{id}/items/{item}/prints"),
+            Some(json!({ "print_id": print["id"], "pieces": pieces })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{linked}");
+        ids.push(id);
+    }
+    let (_, one) = call(&app, Method::GET, &format!("/orders/{}", ids[0]), None).await;
+    let (_, three) = call(&app, Method::GET, &format!("/orders/{}", ids[1]), None).await;
+    assert_eq!(one["grams"], 25.0, "{one}");
+    assert_eq!(three["grams"], 75.0, "{three}");
+    let (a, b) = (
+        one["cost"].as_f64().unwrap(),
+        three["cost"].as_f64().unwrap(),
+    );
+    assert!(a > 0.0 && (b - 3.0 * a).abs() < 0.02, "{a} {b}");
 }

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, Order, PaymentMethod } from '#lib/api/types.ts';
-import { invoiceFileName, invoicePdf, pdfMoney, pdfText, waysToPay } from './invoicePdf.ts';
+import {
+	invoiceBranded,
+	invoiceClosing,
+	invoiceFileName,
+	invoicePdf,
+	pdfMoney,
+	pdfText,
+	waysToPay
+} from './invoicePdf.ts';
 
 const order = {
 	id: 'o1',
@@ -129,5 +137,19 @@ describe('pdfMoney', () => {
 			expect(shown, c).not.toContain('?');
 			expect(shown, c).toContain(c);
 		}
+	});
+});
+
+describe('what the invoice page and the PDF share', () => {
+	it('has a business header with any of logo, name or details', () => {
+		expect(invoiceBranded({})).toBe(false);
+		expect(invoiceBranded({ business_name: "Sam's Prints" })).toBe(true);
+	});
+	it("ends with the order's own note, else the usual one", () => {
+		expect(invoiceClosing({ invoice_note: 'Thanks, Pat!' }, { note: 'Thank you' })).toBe(
+			'Thanks, Pat!'
+		);
+		expect(invoiceClosing({ invoice_note: null }, { note: 'Thank you' })).toBe('Thank you');
+		expect(invoiceClosing({ invoice_note: null }, {})).toBe('');
 	});
 });

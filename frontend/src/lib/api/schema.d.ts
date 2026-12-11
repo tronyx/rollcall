@@ -3622,6 +3622,12 @@ export interface components {
              * @description A nozzle's (or hotend's) diameter.
              */
             nozzle_diameter_mm: number | null;
+            /**
+             * @description A nozzle's material: hardened (true) or not (false); null when it
+             *     isn't a nozzle or isn't said. Installed on a printer, a nozzle that
+             *     says sets the printer's Hardened nozzle and nozzle size.
+             */
+            nozzle_hardened: boolean | null;
             /** @description The first photo, for the card: `/api/photos/{id}/file`. */
             photo_url: string | null;
             /** @description A build plate's surface, like "Textured PEI". */
@@ -4441,11 +4447,17 @@ export interface components {
             items?: components["schemas"]["NewOrderLine"][];
             notes?: string | null;
             /**
-             * @description True records a payment of what is still owed, dated today. Leave
+             * @description True records a payment of what is still owed, dated `paid_on`. Leave
              *     it out (or false) to change nothing: payments are added and deleted
              *     under `/api/orders/{id}/payments`.
              */
             paid?: boolean;
+            /**
+             * Format: date
+             * @description The date of the payment `paid` records, in your own time zone. Today
+             *     in UTC unless given.
+             */
+            paid_on?: string | null;
             /** Format: double */
             shipping?: number;
             source?: string | null;
@@ -4480,7 +4492,8 @@ export interface components {
             note?: string | null;
             /**
              * Format: date
-             * @description Today unless given.
+             * @description Today in UTC unless given: send your own date, since the UTC one is
+             *     already tomorrow in the evening in America.
              */
             paid_on?: string | null;
         };
@@ -5423,6 +5436,8 @@ export interface components {
             notes?: string | null;
             /** Format: double */
             nozzle_diameter_mm?: number | null;
+            /** @description For a nozzle: hardened or not. Leave out for anything else. */
+            nozzle_hardened?: boolean | null;
             plate_surface?: string | null;
             /** Format: double */
             price?: number | null;
