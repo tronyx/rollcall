@@ -84,7 +84,9 @@
 	</section>
 {/snippet}
 
-<p class="mb-2 text-sm"><a href={resolve('/orders')} class="link-action">← Orders</a></p>
+<p class="mb-2 text-sm">
+	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
+</p>
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-xl font-bold tracking-tight">Sales</h1>
 	<div class="flex flex-wrap gap-1" role="group" aria-label="How far back">

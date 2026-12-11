@@ -336,7 +336,7 @@
 </svelte:head>
 
 <p class="mb-2 text-sm">
-	<a href={resolve('/orders')} class="link-action">← Orders</a>
+	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
 </p>
 
 {#if loadError}

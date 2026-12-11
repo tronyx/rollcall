@@ -20,6 +20,9 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+- On a phone, button-style links have the same large tap area as buttons, and the **← Orders** back links are easier to tap. Workshop mode no longer widens the bars of the charts.
+- A **Skip to content** link comes first for keyboard users, and the page content is in a main landmark.
+- The app downloads less: the PDF library no longer brings along HTML-rendering code that invoices don't use.
 
 ## 0.3.1 (beta), 2026-12-10
 
