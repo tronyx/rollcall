@@ -43,7 +43,7 @@ An order goes through these steps:
 | Completed | Done |
 | Cancelled | Not going ahead |
 
-The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
+A new order starts as **A quote** unless you pick **A confirmed order** at the top of the form, for one that's already agreed. The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). **Mark shipped** asks for the carrier and tracking number right there, and says if some pieces aren't marked printed yet; **Mark completed** asks first in that case too. Once every piece of a confirmed or printing order is printed, the page offers **Mark it ready**. A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
 
 ## 💵 Payments
 
