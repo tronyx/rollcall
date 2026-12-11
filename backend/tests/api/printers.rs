@@ -273,8 +273,11 @@ async fn prints_from_a_klipper_printer() {
     };
     *sim.down.lock().unwrap() = 2;
     sim.jobs.lock().unwrap().insert(0, clip("000004"));
-    for _ in 0..100 {
-        if prints().await.as_array().unwrap().len() >= 3 {
+    // Waits for it to be logged, not only listed: the slot is pending until
+    // the file is read, which takes a moment longer on a slow database.
+    for _ in 0..200 {
+        let list = prints().await;
+        if list.as_array().unwrap().len() >= 3 && list[0]["slots"][0]["status"] == "logged" {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
