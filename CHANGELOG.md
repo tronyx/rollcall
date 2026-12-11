@@ -28,6 +28,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+- A print can be counted toward an order from the Prints page: each print has an order menu listing the items of your open orders, with **View order**. Before, it could only be done from the order page, among the newest 100 prints.
 - **Sales** counts "Dice towers" and "dice tower" as one best seller, and the **Made** tile is now **Profit**, saying how many of the orders it covers ("on 1 of 11 orders"). An order's item description suggests items from earlier orders, with their last price.
 - Settings opens faster: each section's code loads when you open it, instead of all 21 up front.
 - A model's 3D view draws only while it moves, instead of every frame, so a page left open doesn't run down a laptop or phone battery.
