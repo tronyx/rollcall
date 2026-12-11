@@ -30,18 +30,113 @@ pub fn ready(server: &ServerRow) -> bool {
         && server.smtp_from.as_deref().is_some_and(|f| !f.is_empty())
 }
 
-/// An address someone typed, or why it isn't one.
+/// An address someone typed, or why it isn't one. Takes `name@example.com`
+/// or `Your Shop <name@example.com>`, where the name may have commas or
+/// quotes in it (such as `Shop, LLC`), which email needs quoted.
 pub fn address(v: &str, what: &str) -> Result<Mailbox, String> {
-    v.trim()
-        .parse::<Mailbox>()
-        .map_err(|_| format!("{what} isn't a valid email address"))
+    let v = v.trim();
+    let wrong = || {
+        format!(
+            "{what} needs an email address, like orders@example.com, or a name and an \
+             address, like Your Shop <orders@example.com>"
+        )
+    };
+    let (name, addr) = match v.rsplit_once('<') {
+        Some((name, rest)) => (
+            Some(name.trim().trim_matches('"').trim()),
+            rest.strip_suffix('>').ok_or_else(wrong)?.trim(),
+        ),
+        None => (None, v),
+    };
+    let addr: lettre::Address = addr.parse().map_err(|_| wrong())?;
+    let name = name.filter(|n| !n.is_empty()).map(str::to_string);
+    if name
+        .as_deref()
+        .is_some_and(|n| n.chars().any(|c| c.is_control() || matches!(c, '<' | '>')))
+    {
+        return Err(format!(
+            "{what} has a name with < or > in it: take them out"
+        ));
+    }
+    Ok(Mailbox::new(name, addr))
+}
+
+/// What went wrong talking to the mail server, in plain words.
+pub fn explain(e: &lettre::transport::smtp::Error, server: &ServerRow) -> String {
+    let host = server.smtp_host.as_deref().unwrap_or_default();
+    let port = server
+        .smtp_port
+        .map(|p| format!(" port {p}"))
+        .unwrap_or_default();
+    // The server's own words, after lettre's "permanent error (535): ".
+    let said = {
+        use std::error::Error;
+        e.source().map(|s| s.to_string()).unwrap_or_default()
+    };
+    let lower = format!("{e}").to_lowercase();
+    if let Some(code) = e.status() {
+        let code = code.to_string();
+        let words = if said.is_empty() {
+            String::new()
+        } else {
+            format!(" It said: \"{}\"", said.trim())
+        };
+        return match code.as_str() {
+            "530" | "534" | "535" | "454" if lower.contains("auth") || code != "454" => format!(
+                "the mail server turned down the username or password. Fastmail, Gmail and \
+                 iCloud need an app password here, not the one you sign in with.{words}"
+            ),
+            "550" | "551" | "553" | "554" | "501"
+                if lower.contains("sender")
+                    || lower.contains("from")
+                    || lower.contains("not owned")
+                    || lower.contains("not allowed") =>
+            {
+                format!(
+                    "the mail server won't send from {}. Use an address or alias that belongs \
+                     to the account it signs in with.{words}",
+                    server.smtp_from.as_deref().unwrap_or_default()
+                )
+            }
+            c if c.starts_with('4') => {
+                format!("the mail server can't take it right now; try again later.{words}")
+            }
+            _ => format!("the mail server refused it (code {code}).{words}"),
+        };
+    }
+    if e.is_timeout() {
+        return format!(
+            "{host}{port} didn't answer within 30 seconds. Check the host and port: 587 with \
+             STARTTLS, or 465 with TLS"
+        );
+    }
+    if lower.contains("starttls is not supported") {
+        return format!(
+            "{host}{port} doesn't offer STARTTLS. Port 465 usually needs TLS instead, and a \
+             relay on your own network may need None"
+        );
+    }
+    if e.is_tls() || lower.contains("certificate") || lower.contains("handshake") {
+        return format!(
+            "the secure connection to {host}{port} failed ({}). Check Security: port 587 \
+             usually takes STARTTLS and port 465 TLS",
+            said.trim()
+        );
+    }
+    if lower.contains("lookup address") || lower.contains("name or service not known") {
+        return format!("there's no mail server called {host}; check the host name");
+    }
+    if lower.contains("refused") {
+        return format!("{host}{port} refused the connection; check the host and port");
+    }
+    format!("the mail server said: {e}")
 }
 
 /// Builds the email, without sending it.
 pub fn build(server: &ServerRow, m: Mail) -> Result<Message, String> {
     let mut from = address(
         server.smtp_from.as_deref().unwrap_or_default(),
-        "the Send from address in Settings › Email",
+        "Send from (Settings › Email)",
     )?;
     if let Some(name) = m
         .from_name
@@ -53,10 +148,10 @@ pub fn build(server: &ServerRow, m: Mail) -> Result<Message, String> {
     }
     let mut b = Message::builder()
         .from(from)
-        .to(address(&m.to, "the To address")?)
+        .to(address(&m.to, "To")?)
         .subject(m.subject);
     if let Some(r) = m.reply_to.as_deref().filter(|r| !r.trim().is_empty()) {
-        b = b.reply_to(address(r, "the reply-to address")?);
+        b = b.reply_to(address(r, "Replies go to")?);
     }
     if m.files.is_empty() {
         return b.body(m.text).map_err(|e| e.to_string());
@@ -98,7 +193,7 @@ pub async fn send(server: &ServerRow, m: Mail) -> Result<(), String> {
         .send(mail)
         .await
         .map(|_| ())
-        .map_err(|e| format!("the mail server said: {e}"))
+        .map_err(|e| explain(&e, server))
 }
 
 #[cfg(test)]
@@ -166,6 +261,34 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(bad.unwrap_err().contains("To address"));
+        assert!(bad.unwrap_err().starts_with("To needs an email address"));
+    }
+
+    #[test]
+    fn a_sender_name_may_have_a_comma() {
+        let m = address("Yocum Enterprises, LLC <no_reply@example.com>", "Send from").unwrap();
+        assert_eq!(m.name.as_deref(), Some("Yocum Enterprises, LLC"));
+        assert_eq!(m.email.to_string(), "no_reply@example.com");
+        let quoted = address("\"Shop, Inc\" <a@example.com>", "Send from").unwrap();
+        assert_eq!(quoted.name.as_deref(), Some("Shop, Inc"));
+        assert!(address("a@example.com", "To").unwrap().name.is_none());
+        let built = build(
+            &ServerRow {
+                smtp_host: Some("mail.example.com".into()),
+                smtp_from: Some("Yocum Enterprises, LLC <no_reply@example.com>".into()),
+                ..Default::default()
+            },
+            Mail {
+                to: "pat@example.com".into(),
+                subject: "Hi".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let raw = String::from_utf8(built.formatted()).unwrap();
+        assert!(raw.contains("<no_reply@example.com>"), "{raw}");
+        for bad in ["Shop <nope>", "Shop <a@example.com", "", "Shop"] {
+            assert!(address(bad, "Send from").is_err(), "{bad}");
+        }
     }
 }

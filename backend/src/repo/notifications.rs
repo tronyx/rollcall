@@ -653,13 +653,8 @@ pub async fn save_server(pool: &Db, input: SaveIntegrations) -> AppResult<Server
         ));
     }
     let smtp_from = text(input.smtp_from);
-    if smtp_from
-        .as_deref()
-        .is_some_and(|f| f.parse::<lettre::message::Mailbox>().is_err())
-    {
-        return Err(AppError::BadRequest(
-            "give the sender as an address, like rollcall@example.com".into(),
-        ));
+    if let Some(f) = smtp_from.as_deref() {
+        crate::mail::address(f, "Send from").map_err(AppError::BadRequest)?;
     }
     if smtp_host.is_some() && smtp_from.is_none() {
         return Err(AppError::BadRequest(
