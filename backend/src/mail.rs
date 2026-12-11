@@ -266,8 +266,8 @@ mod tests {
 
     #[test]
     fn a_sender_name_may_have_a_comma() {
-        let m = address("Yocum Enterprises, LLC <no_reply@example.com>", "Send from").unwrap();
-        assert_eq!(m.name.as_deref(), Some("Yocum Enterprises, LLC"));
+        let m = address("Sam's Prints, LLC <no_reply@example.com>", "Send from").unwrap();
+        assert_eq!(m.name.as_deref(), Some("Sam's Prints, LLC"));
         assert_eq!(m.email.to_string(), "no_reply@example.com");
         let quoted = address("\"Shop, Inc\" <a@example.com>", "Send from").unwrap();
         assert_eq!(quoted.name.as_deref(), Some("Shop, Inc"));
@@ -275,7 +275,7 @@ mod tests {
         let built = build(
             &ServerRow {
                 smtp_host: Some("mail.example.com".into()),
-                smtp_from: Some("Yocum Enterprises, LLC <no_reply@example.com>".into()),
+                smtp_from: Some("Sam's Prints, LLC <no_reply@example.com>".into()),
                 ..Default::default()
             },
             Mail {

@@ -16,23 +16,38 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- An account that isn't an admin emails an invoice only to the order's customer, at most 20 an hour, with Orders turned on, and isn't shown the mail server's details when it fails (admins still are, and can send anywhere).
 - On a tablet or a window narrower than 1,280 pixels, the top bar shows Spools, Printers, Prints and Models with **More** for the rest, as on a phone. With Orders on it no longer fit between 640 and 1,136 pixels: the logo was covered, and in workshop mode Spools was pushed off the screen.
 - The **Pending pickup** order status is fuchsia: every maker theme turned its orange into the theme's color, so it looked like Completed, Shipped or Ready. **Part paid** has a ◐ mark, so it isn't told from Printing by color alone.
 - Small grey text on light pages is a step darker, a disabled text button stays readable, and in workshop mode's dark pages the picked Cards or List toggle has black text (it was 3.1:1).
 - **Email and Home Assistant** in Settings is now two sections, **Email** and **Home Assistant**.
-- **Send from** takes a name with commas, such as `Yocum Enterprises, LLC <orders@example.com>`.
+- **Send from** takes a name with commas, such as `Sam's Prints, LLC <orders@example.com>`.
 - When an email can't be sent, Rollcall says why in plain words: the mail server turned down the password (and that Fastmail and Gmail need an app password), it won't send from that address, it couldn't be reached or didn't answer, or the secure connection failed.
 
 ### Fixed
 
+- Changes to one order at the same moment (two tabs, a double tap, an assistant and the page) no longer lose payments or fail with "database is locked": they now take turns. New orders made at the same moment each get their own number, and **Paid** pressed twice pays the balance once.
+- An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
 - On a phone, button-style links have the same large tap area as buttons, and the **← Orders** back links are easier to tap. Workshop mode no longer widens the bars of the charts.
 - A **Skip to content** link comes first for keyboard users, and the page content is in a main landmark.
 - The app downloads less: the PDF library no longer brings along HTML-rendering code that invoices don't use.
+- When **Download PDF** fails, the invoice page keeps showing the invoice, with the error above it.
+- Fewer steps for an order: a new one can start as **A confirmed order** rather than a quote, **Mark shipped** asks for the carrier and tracking number on the spot, the page offers **Mark it ready** once everything is printed, and shipping or completing an order with pieces not printed says so first.
+- A print can be counted toward an order from the Prints page: each print has an order menu listing the items of your open orders, with **View order**. Before, it could only be done from the order page, among the newest 100 prints.
+- **Sales** counts "Dice towers" and "dice tower" as one best seller, and the **Made** tile is now **Profit**, saying how many of the orders it covers ("on 1 of 11 orders"). An order's item description suggests items from earlier orders, with their last price.
+- Settings opens faster: each section's code loads when you open it, instead of all 21 up front.
 - A model's 3D view draws only while it moves, instead of every frame, so a page left open doesn't run down a laptop or phone battery.
 - A server that stops halfway through an answer no longer leaves the page waiting: the time limit covers the whole answer.
 - The **Write NFC tag** menu works from the keyboard: the arrow keys, Home and End move between its choices and Escape closes it.
 - The **Status** drop-downs on a spool's page start with a capital letter, and say **Open** for an opened spool, like the Status filter.
+- **Change password** allows 10 wrong current passwords in 15 minutes, like signing in.
+- Rollcall's log says once when a reverse proxy that isn't in `TRUSTED_PROXIES` sends `X-Forwarded-For`, since then everyone shares the proxy's address for the sign-in limit.
+- The development `docker-compose.yml` publishes the app on this computer only (`127.0.0.1:8080`), as it already did the databases. The GitHub Actions in CI are pinned to commits.
+- Invoice PDFs print names like Łukasz Dvořák without the accent their fonts lack ("Lukasz Dvorák") rather than "?", and amounts in a currency whose symbol they lack (₹, ₩, ₪, ₱, ₺, ₴, zł, Kč) with its code, such as INR.
+- When Orders can't load, the page says so with **Try again**, instead of also saying Orders is turned off. Its link goes to Settings › Orders.
+- The invoice page keeps its dark grey text on the white sheet in dark mode and workshop mode.
+- A late order says **Late** with a ⚠ mark, not by red text alone.
 
 ## 0.3.1 (beta), 2026-12-10
 

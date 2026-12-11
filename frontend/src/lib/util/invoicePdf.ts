@@ -28,6 +28,16 @@ export function invoiceDue(order: Order): number {
 	return order.status === 'quote' ? order.total : order.balance;
 }
 
+/** Whether the invoice has a business header: a logo, name or details. */
+export function invoiceBranded(brand: InvoiceSettings): boolean {
+	return !!(brand.logo || brand.business_name || brand.business_details);
+}
+
+/** The note at the bottom: the order's own, else the usual one. */
+export function invoiceClosing(order: Pick<Order, 'invoice_note'>, brand: InvoiceSettings): string {
+	return order.invoice_note || brand.note || '';
+}
+
 /** The ways to pay an invoice lists, recommended first. */
 export function waysToPay(methods: PaymentMethod[]): PaymentMethod[] {
 	return methods
@@ -37,13 +47,59 @@ export function waysToPay(methods: PaymentMethod[]): PaymentMethod[] {
 
 // The PDF's built-in fonts only have the Windows-1252 characters.
 const CP1252_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
-/** Text the built-in fonts can show: others become close ones or "?". */
+const fits = (c: string) => (c.codePointAt(0) ?? 0) <= 0xff || CP1252_EXTRA.includes(c);
+// Letters with a stroke or a dot that don't come apart into a letter and an
+// accent, as Central European names have them.
+const PLAIN: Record<string, string> = {
+	Ł: 'L',
+	ł: 'l',
+	Đ: 'D',
+	đ: 'd',
+	Ħ: 'H',
+	ħ: 'h',
+	ı: 'i',
+	Ŀ: 'L',
+	ŀ: 'l',
+	Ø: 'O',
+	ø: 'o'
+};
+/**
+ * Text the built-in fonts can show: a letter they lack loses its accent
+ * ("Dvořák" prints "Dvorák"), and anything else becomes a close one or "?".
+ */
 export function pdfText(s: string): string {
 	return s
 		.replace(/[\u2212\u2010\u2011]/g, '-')
 		.replace(/[\u202f\u2009\u2007]/g, ' ')
 		.replace(/[\u2018\u2019]/g, "'")
-		.replace(/./gu, (c) => ((c.codePointAt(0) ?? 0) <= 0xff || CP1252_EXTRA.includes(c) ? c : '?'));
+		.replace(/./gu, (c) => {
+			if (fits(c)) return c;
+			if (PLAIN[c]) return PLAIN[c];
+			const bare = c.normalize('NFD').replace(/\p{M}/gu, '');
+			return bare && [...bare].every(fits) ? bare : '?';
+		});
+}
+
+/**
+ * An amount the built-in fonts can show: with the currency's code, such as
+ * "INR 1,200.00", where its symbol (₹, ₩, ₪, zł, Kč) isn't in them.
+ */
+export function pdfMoney(amount: number, currency: string): string {
+	const shown = money(amount, currency);
+	if ([...shown].every((c) => fits(c) || /[\u202f\u2009\u2007\u2212]/.test(c))) {
+		return pdfText(shown);
+	}
+	try {
+		return pdfText(
+			new Intl.NumberFormat(undefined, {
+				style: 'currency',
+				currency,
+				currencyDisplay: 'code'
+			}).format(amount)
+		);
+	} catch {
+		return `${currency} ${amount.toFixed(2)}`;
+	}
 }
 
 /** A data: URL picture as PNG with its size, or null where it can't be read. */
@@ -82,8 +138,8 @@ export async function invoicePdf({
 	const right = W - M;
 	const kind = invoiceKind(order);
 	const cur = order.currency;
-	const m = (n: number) => pdfText(money(n, cur));
-	const branded = !!(brand.logo || brand.business_name || brand.business_details);
+	const m = (n: number) => pdfMoney(n, cur);
+	const branded = invoiceBranded(brand);
 	let y = M;
 
 	const ink = (shade: 'dark' | 'mid' | 'light') =>
@@ -317,7 +373,7 @@ export async function invoicePdf({
 		);
 	}
 
-	const closing = order.invoice_note || brand.note || '';
+	const closing = invoiceClosing(order, brand);
 	if (closing) {
 		y += 26;
 		font(11, 'italic');

@@ -120,7 +120,20 @@ pub async fn set_invoice_settings(
 }
 
 /// The most an emailed invoice's PDF can be.
-const MAX_PDF: usize = 5 * 1024 * 1024;
+pub(crate) const MAX_PDF: usize = 5 * 1024 * 1024;
+
+/// The most invoice emails a member sends in an hour. Each goes out through
+/// the admin's mail account, so a member's mistake (or a stolen token) can't
+/// send it more than this.
+const MEMBER_EMAILS_PER_HOUR: u32 = 20;
+
+static MEMBER_EMAILS: std::sync::LazyLock<crate::ratelimit::Limiter<Uuid>> =
+    std::sync::LazyLock::new(|| {
+        crate::ratelimit::Limiter::new(
+            MEMBER_EMAILS_PER_HOUR,
+            std::time::Duration::from_secs(60 * 60),
+        )
+    });
 
 pub async fn email_settings(pool: &Db, me: Uuid) -> AppResult<InvoiceEmailSettings> {
     let mut s: InvoiceEmailSettings = pool
@@ -167,9 +180,47 @@ pub async fn set_email_settings(
 }
 
 /// Emails an order's invoice (or quote) and notes it in the order's history.
-pub async fn email(pool: &Db, me: Uuid, id: Uuid, input: &EmailInvoice) -> AppResult<Order> {
+/// It goes out through the admin's mail account, so a member sends only to
+/// the order's customer, at most [`MEMBER_EMAILS_PER_HOUR`] an hour, and
+/// isn't shown the mail server's details when it fails; an admin may send
+/// it anywhere.
+pub async fn email(
+    pool: &Db,
+    me: Uuid,
+    admin: bool,
+    id: Uuid,
+    input: &EmailInvoice,
+) -> AppResult<Order> {
+    if !settings(pool, me).await?.enabled {
+        return Err(AppError::NotFound("order"));
+    }
     let order = get(pool, me, id).await?;
     let to = crate::mail::address(&input.to, "To").map_err(AppError::BadRequest)?;
+    if !admin {
+        let saved: Option<String> = match order.customer_id {
+            Some(c) => {
+                pool.scalar_opt(
+                    q("SELECT coalesce(email, '') FROM customers WHERE id = $1 AND owner_id = $2")
+                        .bind(c)
+                        .bind(me),
+                )
+                .await?
+            }
+            None => None,
+        };
+        let Some(saved) = saved.filter(|e| !e.trim().is_empty()) else {
+            return Err(AppError::BadRequest(
+                "the order's customer has no email address: add one to the customer first".into(),
+            ));
+        };
+        if !saved.trim().eq_ignore_ascii_case(to.email.as_ref()) {
+            return Err(AppError::BadRequest(format!(
+                "an invoice goes to the order's customer, {}: change their address on the \
+                 customer to send it somewhere else",
+                saved.trim()
+            )));
+        }
+    }
     let subject = text(Some(&input.subject), "the subject", 300)?
         .ok_or_else(|| AppError::BadRequest("give the email a subject".into()))?;
     if input.text.len() > 100 * 1024 {
@@ -214,6 +265,12 @@ pub async fn email(pool: &Db, me: Uuid, id: Uuid, input: &EmailInvoice) -> AppRe
     }
     let brand = invoice_settings(pool, me).await?;
     let mine = email_settings(pool, me).await?;
+    if !admin && let Err(wait) = MEMBER_EMAILS.take(me, std::time::Instant::now()) {
+        return Err(AppError::TooMany(format!(
+            "You've sent {MEMBER_EMAILS_PER_HOUR} emails in the last hour. Try again in {} minutes.",
+            wait.as_secs().div_ceil(60).max(1)
+        )));
+    }
     crate::mail::send(
         &server,
         crate::mail::Mail {
@@ -226,7 +283,19 @@ pub async fn email(pool: &Db, me: Uuid, id: Uuid, input: &EmailInvoice) -> AppRe
         },
     )
     .await
-    .map_err(|e| AppError::Unavailable(format!("The email didn't go through: {e}.")))?;
+    .map_err(|e| {
+        if admin {
+            AppError::Unavailable(format!("The email didn't go through: {e}."))
+        } else {
+            // The reason names the admin's mail server and account.
+            tracing::warn!(user = %me, "an invoice email didn't go through: {e}");
+            AppError::Unavailable(
+                "The email didn't go through. An admin can see why with Send a test email \
+                 under Settings › Email."
+                    .into(),
+            )
+        }
+    })?;
     let mut tx = pool.begin().await?;
     record_status(
         &mut tx,
@@ -1143,6 +1212,12 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
         .iter()
         .map(clean_item)
         .collect::<AppResult<_>>()?;
+    if created {
+        // Order numbers are the account's highest plus one.
+        lock_account(tx, me).await?;
+    } else {
+        lock_order(tx, me, id).await?;
+    }
     if let Some(c) = input.customer_id {
         yours(tx, "customers", me, c, "customer").await?;
     }
@@ -1365,6 +1440,7 @@ pub async fn set_status(
 ) -> AppResult<Order> {
     let note = text(note, "a note", 2000)?;
     let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, id).await?;
     let before: Option<OrderStatus> = tx
         .scalar_opt(
             q("SELECT status FROM orders WHERE id = $1 AND owner_id = $2")
@@ -1393,16 +1469,7 @@ pub async fn set_status(
 /// Its prints stay; they're just no longer for it.
 pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     let mut tx = pool.begin().await?;
-    let mine: Option<Uuid> = tx
-        .scalar_opt(
-            q("SELECT id FROM orders WHERE id = $1 AND owner_id = $2")
-                .bind(id)
-                .bind(me),
-        )
-        .await?;
-    if mine.is_none() {
-        return Err(AppError::NotFound("order"));
-    }
+    lock_order(&mut tx, me, id).await?;
     // Not left to ON DELETE CASCADE alone, which keeps every backend the same.
     tx.run(
         q("DELETE FROM order_item_prints WHERE item_id IN \
@@ -1456,6 +1523,7 @@ pub async fn link_print(
         )));
     }
     let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
     item_of(&mut tx, me, order, item).await?;
     let print: Option<Uuid> = tx
         .scalar_opt(
@@ -1480,12 +1548,6 @@ pub async fn link_print(
             .bind(input.pieces),
     )
     .await?;
-    tx.run(
-        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
-            .bind(order)
-            .bind(now()),
-    )
-    .await?;
     tx.commit().await?;
     get(pool, me, order).await
 }
@@ -1505,17 +1567,12 @@ pub async fn set_printed_by_hand(
         )));
     }
     let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
     item_of(&mut tx, me, order, item).await?;
     tx.run(
         q("UPDATE order_items SET printed_by_hand = $2 WHERE id = $1")
             .bind(item)
             .bind(input.pieces),
-    )
-    .await?;
-    tx.run(
-        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
-            .bind(order)
-            .bind(now()),
     )
     .await?;
     tx.commit().await?;
@@ -1530,6 +1587,7 @@ pub async fn unlink_print(
     print: Uuid,
 ) -> AppResult<Order> {
     let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
     item_of(&mut tx, me, order, item).await?;
     let n = tx
         .run(
@@ -1629,16 +1687,35 @@ async fn insert_payment(
     Ok(())
 }
 
-/// Fails unless the order is yours.
-async fn order_of(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<()> {
-    let found: Option<Uuid> = tx
-        .scalar_opt(
-            q("SELECT id FROM orders WHERE id = $1 AND owner_id = $2")
+/// Locks the order's row until the transaction ends, by writing it, and
+/// fails unless the order is yours. Every change to an order, its items or
+/// its payments takes this lock as its first statement, so two changes at
+/// once queue one behind the other: neither reads a balance the other is
+/// about to change (PostgreSQL, MySQL), and on SQLite the transaction is a
+/// writer from the start, so it waits its turn rather than failing with
+/// "database is locked" when it tries to become one.
+async fn lock_order(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<()> {
+    let n = tx
+        .run(
+            q("UPDATE orders SET updated_at = $3 WHERE id = $1 AND owner_id = $2")
                 .bind(id)
-                .bind(me),
+                .bind(me)
+                .bind(now()),
         )
         .await?;
-    found.map(|_| ()).ok_or(AppError::NotFound("order"))
+    if n == 0 {
+        return Err(AppError::NotFound("order"));
+    }
+    Ok(())
+}
+
+/// Locks the account's row until the transaction ends, by writing it: for
+/// numbering a new order (the highest number plus one) and counting payment
+/// methods, where two requests at once would otherwise read the same count.
+async fn lock_account(tx: &mut Tx, me: Uuid) -> AppResult<()> {
+    tx.run(q("UPDATE users SET updated_at = updated_at WHERE id = $1").bind(me))
+        .await?;
+    Ok(())
 }
 
 /// Records money paid toward the order.
@@ -1650,7 +1727,7 @@ pub async fn add_payment(pool: &Db, me: Uuid, id: Uuid, input: &NewPayment) -> A
     let method = text(input.method.as_deref(), "the payment method", 100)?;
     let note = text(input.note.as_deref(), "a note", 500)?;
     let mut tx = pool.begin().await?;
-    order_of(&mut tx, me, id).await?;
+    lock_order(&mut tx, me, id).await?;
     let count: i64 = tx
         .scalar(q("SELECT count(*) FROM order_payments WHERE order_id = $1").bind(id))
         .await?;
@@ -1663,19 +1740,13 @@ pub async fn add_payment(pool: &Db, me: Uuid, id: Uuid, input: &NewPayment) -> A
     let paid_on = input.paid_on.unwrap_or_else(|| at.date_naive());
     insert_payment(&mut tx, id, amount, method, paid_on, note).await?;
     settle(&mut tx, id, at).await?;
-    tx.run(
-        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
-            .bind(id)
-            .bind(at),
-    )
-    .await?;
     tx.commit().await?;
     get(pool, me, id).await
 }
 
 pub async fn delete_payment(pool: &Db, me: Uuid, id: Uuid, payment: Uuid) -> AppResult<Order> {
     let mut tx = pool.begin().await?;
-    order_of(&mut tx, me, id).await?;
+    lock_order(&mut tx, me, id).await?;
     let gone = tx
         .run(
             q("DELETE FROM order_payments WHERE id = $1 AND order_id = $2")
@@ -1688,12 +1759,6 @@ pub async fn delete_payment(pool: &Db, me: Uuid, id: Uuid, payment: Uuid) -> App
     }
     let at = now();
     settle(&mut tx, id, at).await?;
-    tx.run(
-        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
-            .bind(id)
-            .bind(at),
-    )
-    .await?;
     tx.commit().await?;
     get(pool, me, id).await
 }
@@ -1761,6 +1826,7 @@ pub async fn add_payment_method(
 ) -> AppResult<PaymentMethod> {
     let m = clean_method(input)?;
     let mut tx = pool.begin().await?;
+    lock_account(&mut tx, me).await?;
     let count: i64 = tx
         .scalar(q("SELECT count(*) FROM payment_methods WHERE owner_id = $1").bind(me))
         .await?;

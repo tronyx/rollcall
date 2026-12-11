@@ -123,14 +123,15 @@
 				</div>
 			</div>
 			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Made</div>
+				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Profit</div>
 				<div class="mt-1 text-2xl font-semibold tabular-nums">
 					{s.madeOrders ? m$(s.made) : '–'}
 				</div>
 				<div class="mt-0.5 {muted}">
 					{#if s.madeOrders}
-						after filament and power, on {s.madeOrders}
-						{s.madeOrders === 1 ? 'order' : 'orders'} with prints counted
+						on {s.madeOrders} of {s.orders}
+						{s.orders === 1 ? 'order' : 'orders'}, the ones with prints counted, after filament and
+						power
 					{:else}
 						Count prints toward orders to see it
 					{/if}
