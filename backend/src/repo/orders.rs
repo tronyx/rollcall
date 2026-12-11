@@ -120,7 +120,20 @@ pub async fn set_invoice_settings(
 }
 
 /// The most an emailed invoice's PDF can be.
-const MAX_PDF: usize = 5 * 1024 * 1024;
+pub(crate) const MAX_PDF: usize = 5 * 1024 * 1024;
+
+/// The most invoice emails a member sends in an hour. Each goes out through
+/// the admin's mail account, so a member's mistake (or a stolen token) can't
+/// send it more than this.
+const MEMBER_EMAILS_PER_HOUR: u32 = 20;
+
+static MEMBER_EMAILS: std::sync::LazyLock<crate::ratelimit::Limiter<Uuid>> =
+    std::sync::LazyLock::new(|| {
+        crate::ratelimit::Limiter::new(
+            MEMBER_EMAILS_PER_HOUR,
+            std::time::Duration::from_secs(60 * 60),
+        )
+    });
 
 pub async fn email_settings(pool: &Db, me: Uuid) -> AppResult<InvoiceEmailSettings> {
     let mut s: InvoiceEmailSettings = pool
@@ -167,9 +180,47 @@ pub async fn set_email_settings(
 }
 
 /// Emails an order's invoice (or quote) and notes it in the order's history.
-pub async fn email(pool: &Db, me: Uuid, id: Uuid, input: &EmailInvoice) -> AppResult<Order> {
+/// It goes out through the admin's mail account, so a member sends only to
+/// the order's customer, at most [`MEMBER_EMAILS_PER_HOUR`] an hour, and
+/// isn't shown the mail server's details when it fails; an admin may send
+/// it anywhere.
+pub async fn email(
+    pool: &Db,
+    me: Uuid,
+    admin: bool,
+    id: Uuid,
+    input: &EmailInvoice,
+) -> AppResult<Order> {
+    if !settings(pool, me).await?.enabled {
+        return Err(AppError::NotFound("order"));
+    }
     let order = get(pool, me, id).await?;
     let to = crate::mail::address(&input.to, "To").map_err(AppError::BadRequest)?;
+    if !admin {
+        let saved: Option<String> = match order.customer_id {
+            Some(c) => {
+                pool.scalar_opt(
+                    q("SELECT email FROM customers WHERE id = $1 AND owner_id = $2")
+                        .bind(c)
+                        .bind(me),
+                )
+                .await?
+            }
+            None => None,
+        };
+        let Some(saved) = saved.filter(|e| !e.trim().is_empty()) else {
+            return Err(AppError::BadRequest(
+                "the order's customer has no email address: add one to the customer first".into(),
+            ));
+        };
+        if !saved.trim().eq_ignore_ascii_case(to.email.as_ref()) {
+            return Err(AppError::BadRequest(format!(
+                "an invoice goes to the order's customer, {}: change their address on the \
+                 customer to send it somewhere else",
+                saved.trim()
+            )));
+        }
+    }
     let subject = text(Some(&input.subject), "the subject", 300)?
         .ok_or_else(|| AppError::BadRequest("give the email a subject".into()))?;
     if input.text.len() > 100 * 1024 {
@@ -214,6 +265,12 @@ pub async fn email(pool: &Db, me: Uuid, id: Uuid, input: &EmailInvoice) -> AppRe
     }
     let brand = invoice_settings(pool, me).await?;
     let mine = email_settings(pool, me).await?;
+    if !admin && let Err(wait) = MEMBER_EMAILS.take(me, std::time::Instant::now()) {
+        return Err(AppError::TooMany(format!(
+            "You've sent {MEMBER_EMAILS_PER_HOUR} emails in the last hour. Try again in {} minutes.",
+            wait.as_secs().div_ceil(60).max(1)
+        )));
+    }
     crate::mail::send(
         &server,
         crate::mail::Mail {
@@ -226,7 +283,19 @@ pub async fn email(pool: &Db, me: Uuid, id: Uuid, input: &EmailInvoice) -> AppRe
         },
     )
     .await
-    .map_err(|e| AppError::Unavailable(format!("The email didn't go through: {e}.")))?;
+    .map_err(|e| {
+        if admin {
+            AppError::Unavailable(format!("The email didn't go through: {e}."))
+        } else {
+            // The reason names the admin's mail server and account.
+            tracing::warn!(user = %me, "an invoice email didn't go through: {e}");
+            AppError::Unavailable(
+                "The email didn't go through. An admin can see why with Send a test email \
+                 under Settings › Email."
+                    .into(),
+            )
+        }
+    })?;
     let mut tx = pool.begin().await?;
     record_status(
         &mut tx,

@@ -77,6 +77,8 @@ Your business goes at the top: its logo, name and the details under it, with the
 
 It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Orders**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. In them, `{Kind}` (or `{kind}`), `{number}`, `{customer}` (first name), `{business}`, `{total}` and `{due}` are filled in. Empty, they say "Invoice #12 from Sam's Prints" and a short note with the amount due.
 
+Since the email goes out through the admin's mail account, a member (any account that isn't an admin) sends it only to the customer's saved email address, at most 20 emails an hour, and only with Orders turned on. To send it somewhere else, change the address on the customer. If the email can't be sent, a member is told it didn't go through, and an admin can see why with **Send a test email** under **Settings › Email**. Admins can send to any address. The PDF can be up to 5 MB.
+
 ![Emailing an invoice: to, subject and message filled in, with the PDF attached](images/order-email.png)
 
 ![The invoice PDF: the logo and business, the customer, the items, the payments, the balance due and the ways to pay](images/invoice-pdf.png)

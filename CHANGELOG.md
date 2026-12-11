@@ -13,9 +13,14 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- An account that isn't an admin emails an invoice only to the order's customer, at most 20 an hour, with Orders turned on, and isn't shown the mail server's details when it fails (admins still are, and can send anywhere).
 - **Email and Home Assistant** in Settings is now two sections, **Email** and **Home Assistant**.
-- **Send from** takes a name with commas, such as `Yocum Enterprises, LLC <orders@example.com>`.
+- **Send from** takes a name with commas, such as `Sam's Prints, LLC <orders@example.com>`.
 - When an email can't be sent, Rollcall says why in plain words: the mail server turned down the password (and that Fastmail and Gmail need an app password), it won't send from that address, it couldn't be reached or didn't answer, or the secure connection failed.
+
+### Fixed
+
+- An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
 
 ## 0.3.1 (beta), 2026-12-10
 
