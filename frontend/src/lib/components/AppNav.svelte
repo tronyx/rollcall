@@ -166,7 +166,11 @@
 	>
 		<img src={asset('logo-mark.svg')} alt="" width="32" height="32" class="h-8 w-8 shrink-0" />
 		<!-- The name needs the room the pages take on a narrow bar. -->
-		<span class="hidden md:inline xl:hidden 2xl:inline">Rollcall</span>
+		<span
+			class="hidden md:inline in-data-[contrast=high]:xl:hidden in-data-[contrast=high]:2xl:inline"
+		>
+			Rollcall
+		</span>
 	</a>
 	<nav aria-label="Pages" class="min-w-0 flex-1">
 		<!-- justify-end-safe: should the pages ever not fit, they run off the
