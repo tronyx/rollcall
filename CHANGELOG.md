@@ -21,6 +21,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
+- **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
 
 ## 0.3.1 (beta), 2026-12-10
 
