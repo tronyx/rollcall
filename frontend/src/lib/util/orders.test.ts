@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
 	blankOrder,
+	itemKey,
 	localToday,
 	nextStep,
 	otherStep,
 	overdue,
+	pastItems,
 	surchargeOn,
 	surchargeText,
 	totals
 } from './orders.ts';
+import type { Order } from '#lib/api/types.ts';
 
 describe('orders', () => {
 	it('adds up the items, then discount, shipping and tax', () => {
@@ -51,5 +54,37 @@ describe('orders', () => {
 
 	it('gives today in local time', () => {
 		expect(localToday(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
+	});
+});
+
+describe('itemKey', () => {
+	it('counts plurals and case as one item', () => {
+		expect(itemKey('Dice towers')).toBe(itemKey('dice  tower'));
+		expect(itemKey('Boxes')).toBe('box');
+		expect(itemKey('Keychain Accessories')).toBe('keychain accessory');
+		expect(itemKey('Glass')).toBe('glass');
+		expect(itemKey('Dragon')).toBe('dragon');
+	});
+});
+
+describe('pastItems', () => {
+	it('lists each item once, with its newest price', () => {
+		const o = (created_at: string, items: [string, number][]) =>
+			({
+				created_at,
+				items: items.map(([description, unit_price]) => ({ description, unit_price }))
+			}) as unknown as Order;
+		expect(
+			pastItems([
+				o('2026-11-01T00:00:00Z', [['Dice tower', 20]]),
+				o('2026-12-01T00:00:00Z', [
+					['Dice towers', 25],
+					['Dragon', 40]
+				])
+			])
+		).toEqual([
+			{ description: 'Dice towers', unit_price: 25 },
+			{ description: 'Dragon', unit_price: 40 }
+		]);
 	});
 });
