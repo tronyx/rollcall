@@ -13,16 +13,21 @@
 	let view = $state('open');
 	let q = $state('');
 
-	onMount(async () => {
-		const params = new URLSearchParams(location.search);
-		const wanted = params.get('view');
-		if (VIEWS.some((v) => v.id === wanted)) view = wanted!;
-		q = params.get('customer') ?? '';
+	async function load() {
+		error = null;
 		try {
 			orders = await api.orders();
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the orders.';
 		}
+	}
+
+	onMount(() => {
+		const params = new URLSearchParams(location.search);
+		const wanted = params.get('view');
+		if (VIEWS.some((v) => v.id === wanted)) view = wanted!;
+		q = params.get('customer') ?? '';
+		load();
 	});
 
 	function pick(id: string) {
@@ -93,15 +98,21 @@
 	</div>
 </header>
 
-{#if !prefs.orders}
-	<Notice kind="info">
-		Orders is turned off for your account, so it isn't in the menu. Turn it on in
-		<a class="font-semibold underline" href="{resolve('/settings')}#general">Settings › General</a>.
-	</Notice>
+<!-- Only when the server said so: a failed load isn't "turned off". -->
+{#if prefs.ordersKnown && !prefs.orders && !error}
+	<div class="mb-3">
+		<Notice kind="info">
+			Orders is turned off for your account, so it isn't in the menu. Turn it on in
+			<a class="font-semibold underline" href="{resolve('/settings')}#orders">Settings › Orders</a>.
+		</Notice>
+	</div>
 {/if}
 
 {#if error}
-	<Notice kind="error">{error}</Notice>
+	<Notice kind="error">
+		<p>{error}</p>
+		<button type="button" class="link-action mt-1" onclick={load}>Try again</button>
+	</Notice>
 {:else if !orders}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading orders…</p>
 {:else}
@@ -182,6 +193,7 @@
 										? 'font-semibold text-rose-700 dark:text-rose-400'
 										: 'text-slate-600 dark:text-slate-300'}
 								>
+									{#if overdue(o)}<span aria-hidden="true">⚠</span> Late:{/if}
 									Due {dateOnly(o.due_date)}
 								</span>
 							{/if}
