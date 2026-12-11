@@ -25,7 +25,7 @@ pub async fn customers(pool: &Db, me: Uuid) -> AppResult<Vec<Customer>> {
             .bind(me),
         )
         .await?;
-    with_orders(pool, me, rows).await
+    with_orders(pool, me, None, rows).await
 }
 
 pub async fn customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Customer> {
@@ -39,26 +39,67 @@ pub async fn customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Customer> {
         )
         .await?
         .ok_or(AppError::NotFound("customer"))?;
-    Ok(with_orders(pool, me, vec![row]).await?.remove(0))
+    Ok(with_orders(pool, me, Some(id), vec![row]).await?.remove(0))
 }
 
-async fn with_orders(pool: &Db, me: Uuid, rows: Vec<CustomerRow>) -> AppResult<Vec<Customer>> {
-    let orders = load(pool, me, None, &OrderFilter::default()).await?;
+/// What a customer's order adds to their count and spending: only its
+/// total, not its items and prints, so a customer reads quickly however
+/// many orders there are.
+#[derive(sqlx::FromRow)]
+struct OrderTotal {
+    customer_id: Uuid,
+    currency: String,
+    status: OrderStatus,
+    #[sqlx(try_from = "OptDec")]
+    items: Option<Decimal>,
+    #[sqlx(try_from = "Dec")]
+    discount: Decimal,
+    #[sqlx(try_from = "Dec")]
+    shipping: Decimal,
+    #[sqlx(try_from = "Dec")]
+    tax: Decimal,
+}
+
+/// The customers with their addresses, order count and spending; `one`
+/// when `rows` is that one customer, so only theirs are read.
+async fn with_orders(
+    pool: &Db,
+    me: Uuid,
+    one: Option<Uuid>,
+    rows: Vec<CustomerRow>,
+) -> AppResult<Vec<Customer>> {
+    let totals: Vec<OrderTotal> = pool
+        .all(
+            q(r#"
+        SELECT o.customer_id, o.currency,
+               o.status,
+               (SELECT sum(i.quantity * i.unit_price) FROM order_items i
+                WHERE i.order_id = o.id) AS items,
+               o.discount, o.shipping, o.tax
+        FROM orders o
+        WHERE o.owner_id = $1 AND o.customer_id IS NOT NULL
+          AND ($2 IS NULL OR o.customer_id = $2)
+        "#)
+            .bind(me)
+            .bind(one),
+        )
+        .await?;
     let mut addresses: HashMap<Uuid, Vec<Address>> = HashMap::new();
-    for a in addresses_of(pool, me).await? {
+    for a in addresses_of(pool, me, one, None).await? {
         addresses.entry(a.customer_id).or_default().push(a);
     }
     let mut count: HashMap<Uuid, i64> = HashMap::new();
     let mut spent: HashMap<Uuid, BTreeMap<String, Decimal>> = HashMap::new();
-    for o in &orders {
-        let Some(c) = o.customer_id else { continue };
-        *count.entry(c).or_default() += 1;
+    for o in totals {
+        *count.entry(o.customer_id).or_default() += 1;
         if !matches!(o.status, OrderStatus::Quote | OrderStatus::Cancelled) {
+            // As an order's own total: the items, less the discount, plus
+            // shipping and tax.
             *spent
-                .entry(c)
+                .entry(o.customer_id)
                 .or_default()
-                .entry(o.currency.clone())
-                .or_default() += o.total;
+                .entry(o.currency)
+                .or_default() += o.items.unwrap_or_default() - o.discount + o.shipping + o.tax;
         }
     }
     Ok(rows
@@ -199,8 +240,14 @@ impl From<AddressRow> for Address {
     }
 }
 
-/// Every address of your customers, oldest first.
-pub(super) async fn addresses_of(pool: &Db, me: Uuid) -> AppResult<Vec<Address>> {
+/// Your customers' addresses, oldest first: all of them, or one
+/// customer's, or the one an order ships to.
+pub(super) async fn addresses_of(
+    pool: &Db,
+    me: Uuid,
+    customer: Option<Uuid>,
+    order: Option<Uuid>,
+) -> AppResult<Vec<Address>> {
     let rows: Vec<AddressRow> = pool
         .all(
             q(r#"
@@ -209,9 +256,13 @@ pub(super) async fn addresses_of(pool: &Db, me: Uuid) -> AppResult<Vec<Address>>
         FROM customer_addresses a
         JOIN customers c ON c.id = a.customer_id
         WHERE c.owner_id = $1
+          AND ($2 IS NULL OR a.customer_id = $2)
+          AND ($3 IS NULL OR a.id = (SELECT address_id FROM orders WHERE id = $3))
         ORDER BY a.created_at, a.id
         "#)
-            .bind(me),
+            .bind(me)
+            .bind(customer)
+            .bind(order),
         )
         .await?;
     Ok(rows.into_iter().map(Address::from).collect())

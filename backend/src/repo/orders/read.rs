@@ -308,7 +308,7 @@ pub(super) async fn load(
         payments_by_order.entry(order_id).or_default().push(p);
     }
 
-    let addresses: HashMap<Uuid, Address> = addresses_of(pool, me)
+    let addresses: HashMap<Uuid, Address> = addresses_of(pool, me, f.customer_id, only)
         .await?
         .into_iter()
         .map(|a| (a.id, a))
