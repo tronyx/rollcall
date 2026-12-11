@@ -1996,6 +1996,13 @@
               "null"
             ]
           },
+          "nozzle_hardened": {
+            "description": "A nozzle's material: hardened (true) or not (false); null when it\nisn't a nozzle or isn't said. Installed on a printer, a nozzle that\nsays sets the printer's Hardened nozzle and nozzle size.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "photo_url": {
             "description": "The first photo, for the card: `/api/photos/{id}/file`.",
             "type": [
@@ -2060,6 +2067,7 @@
           "name",
           "notes",
           "nozzle_diameter_mm",
+          "nozzle_hardened",
           "photo_url",
           "plate_surface",
           "price",
@@ -7093,6 +7101,13 @@
             "format": "double",
             "type": [
               "number",
+              "null"
+            ]
+          },
+          "nozzle_hardened": {
+            "description": "For a nozzle: hardened or not. Leave out for anything else.",
+            "type": [
+              "boolean",
               "null"
             ]
           },

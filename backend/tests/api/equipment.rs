@@ -264,3 +264,73 @@ async fn nozzles_plates_and_what_is_on_the_printer() {
     let (_, list) = call(&app, Method::GET, "/equipment", None).await;
     assert_eq!(list.as_array().unwrap().len(), 3);
 }
+
+#[tokio::test]
+async fn an_installed_nozzle_sets_the_printers_nozzle() {
+    let app = app(test_db().await).await;
+    let (_, p1s) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "P1S" })),
+    )
+    .await;
+    let p1s_id = p1s["id"].as_str().unwrap().to_string();
+    assert_eq!(p1s["hardened_nozzle"], false);
+    let printer = |app: Router| async move {
+        let (_, all) = call(&app, Method::GET, "/printers", None).await;
+        all.as_array().unwrap()[0].clone()
+    };
+
+    // A spare says what it is, but isn't on the printer: nothing changes.
+    let nozzle = json!({
+        "category": "equipment", "kind": "Nozzle", "name": "Hardened steel 0.6",
+        "printer_id": p1s_id, "nozzle_diameter_mm": 0.6, "nozzle_hardened": true,
+        "installed": false
+    });
+    let (status, spare) = call(&app, Method::POST, "/equipment", Some(nozzle.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{spare}");
+    assert_eq!(spare["nozzle_hardened"], true);
+    assert_eq!(printer(app.clone()).await["hardened_nozzle"], false);
+
+    // Fitted, it sets the printer's hardened flag and size.
+    let mut fitted = nozzle.clone();
+    fitted["installed"] = json!(true);
+    let id = spare["id"].as_str().unwrap();
+    let (status, _) = call(&app, Method::PUT, &format!("/equipment/{id}"), Some(fitted)).await;
+    assert_eq!(status, StatusCode::OK);
+    let p = printer(app.clone()).await;
+    assert_eq!(p["hardened_nozzle"], true);
+    assert_eq!(p["nozzle_diameter_mm"], 0.6);
+
+    // A brass one fitted in its place turns it off again.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "equipment", "kind": "Nozzle", "name": "Brass 0.4",
+            "printer_id": p1s_id, "nozzle_diameter_mm": 0.4, "nozzle_hardened": false,
+            "installed": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let p = printer(app.clone()).await;
+    assert_eq!(p["hardened_nozzle"], false);
+    assert_eq!(p["nozzle_diameter_mm"], 0.4);
+
+    // Something that doesn't say leaves the printer as it is.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({
+            "category": "equipment", "kind": "Hotend", "name": "Old hotend",
+            "printer_id": p1s_id, "nozzle_diameter_mm": 0.8, "installed": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(printer(app).await["nozzle_diameter_mm"], 0.4);
+}

@@ -24,7 +24,7 @@
 	import Printers from '#lib/components/Printers.svelte';
 	import WearSection from '#lib/components/WearSection.svelte';
 	import { lookups } from '#lib/state/lookups.svelte.ts';
-	import { filterEquipment, fittedByPrinter, usedIds } from '#lib/util/equipment.ts';
+	import { filterEquipment, fittedByPrinter, nozzleSetters, usedIds } from '#lib/util/equipment.ts';
 	import { onMount } from 'svelte';
 
 	let items = $state<Equipment[]>([]);
@@ -169,6 +169,7 @@
 	);
 	const selectedPrinter = $derived(printers.find((p) => p.id === filter.printer) ?? null);
 	const fitted = $derived(fittedByPrinter(items));
+	const nozzleFrom = $derived(nozzleSetters(items));
 	const filtered = $derived(!!(filter.brand_id || filter.printer || filter.q?.trim()));
 
 	async function reloadItems() {
@@ -186,6 +187,13 @@
 		editing = null;
 		// Going on or coming off a printer starts or ends what is counted.
 		loadWear();
+		// An installed nozzle that says whether it's hardened sets the printer's nozzle.
+		if (e.installed && e.nozzle_hardened != null) {
+			api
+				.printers()
+				.then((p) => (printers = p))
+				.catch(() => {});
+		}
 	}
 
 	// Keeps the card's picture in step with the item's first photo.
@@ -220,6 +228,7 @@
 			bind:selected={filter.printer}
 			{itemCounts}
 			{fitted}
+			{nozzleFrom}
 			{linked}
 			onchange={reloadItems}
 		/>

@@ -424,6 +424,7 @@ pub const TABLES: &[Table] = &[
             ("nozzle_diameter_mm", Kind::Dec),
             ("plate_surface", Kind::Text),
             ("installed", Kind::Bool),
+            ("nozzle_hardened", Kind::Bool),
             ("replace_after_hours", Kind::Dec),
             ("replace_after_g", Kind::Dec),
             ("replace_after_abrasive_g", Kind::Dec),

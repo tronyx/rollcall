@@ -32,6 +32,10 @@ pub struct Equipment {
     pub nozzle_diameter_mm: Option<Decimal>,
     /// A build plate's surface, like "Textured PEI".
     pub plate_surface: Option<String>,
+    /// A nozzle's material: hardened (true) or not (false); null when it
+    /// isn't a nozzle or isn't said. Installed on a printer, a nozzle that
+    /// says sets the printer's Hardened nozzle and nozzle size.
+    pub nozzle_hardened: Option<bool>,
     /// With a `printer_id`: on that printer now (true), or kept for it as a
     /// spare or an alternative (false). Always false without a printer.
     pub installed: bool,
@@ -74,6 +78,9 @@ pub struct SaveEquipment {
     pub nozzle_diameter_mm: Option<Decimal>,
     #[serde(default)]
     pub plate_surface: Option<String>,
+    /// For a nozzle: hardened or not. Leave out for anything else.
+    #[serde(default)]
+    pub nozzle_hardened: Option<bool>,
     /// On the printer now, rather than a spare for it. Needs `printer_id`.
     #[serde(default)]
     pub installed: bool,
