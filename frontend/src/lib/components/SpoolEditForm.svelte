@@ -6,7 +6,8 @@
 	import ReusableSpoolField from '#lib/components/ReusableSpoolField.svelte';
 	import SpoolWeightSuggestions from '#lib/components/SpoolWeightSuggestions.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { Location, Spool, SpoolStatus } from '#lib/api/types.ts';
+	import type { Location, Spool } from '#lib/api/types.ts';
+	import { STATUSES } from '#lib/util/spoolList.ts';
 	import { fromLocalInput, toLocalInput } from '#lib/util/format.ts';
 	import { untrack } from 'svelte';
 
@@ -46,7 +47,6 @@
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 
-	const statuses: SpoolStatus[] = ['sealed', 'active', 'drying', 'empty', 'archived'];
 	const blank = (v: string) => (v.trim() === '' ? null : v.trim());
 	const num = (v: number | null | undefined) =>
 		v === null || v === undefined || Number.isNaN(v) ? null : v;
@@ -98,7 +98,7 @@
 	<label class="col-span-2 sm:col-span-1">
 		<span class="field-label">Status</span>
 		<select bind:value={form.status} class="field mt-1 w-full" use:autofocus>
-			{#each statuses as s (s)}<option value={s}>{s}</option>{/each}
+			{#each STATUSES as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
 		</select>
 	</label>
 	<label class="col-span-2 sm:col-span-1">

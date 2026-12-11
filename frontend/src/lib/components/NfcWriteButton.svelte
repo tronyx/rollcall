@@ -20,6 +20,38 @@
 	let supported = $state(false);
 	let choosing = $state(false);
 	let menu = $state<HTMLElement | null>(null);
+	let opener = $state<HTMLButtonElement | null>(null);
+
+	const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+
+	/** Opened from the keyboard or not, the first choice has the focus. */
+	function focusFirst(node: HTMLElement) {
+		node.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+	}
+
+	/** Arrow keys, Home and End move between the choices, as in any menu. */
+	function menuKeys(e: KeyboardEvent) {
+		const all = items();
+		const at = all.indexOf(document.activeElement as HTMLElement);
+		const to =
+			e.key === 'ArrowDown'
+				? (at + 1) % all.length
+				: e.key === 'ArrowUp'
+					? (at - 1 + all.length) % all.length
+					: e.key === 'Home'
+						? 0
+						: e.key === 'End'
+							? all.length - 1
+							: null;
+		if (to !== null) {
+			e.preventDefault();
+			all[to]?.focus();
+		} else if (e.key === 'Escape') {
+			e.stopPropagation();
+			choosing = false;
+			opener?.focus();
+		} else if (e.key === 'Tab') choosing = false;
+	}
 	let status = $state<string | null>(null);
 	let waiting = $state(false);
 	let abort: AbortController | null = null;
@@ -85,7 +117,14 @@
 		<button
 			type="button"
 			class={className}
+			bind:this={opener}
 			onclick={() => (choosing = !choosing)}
+			onkeydown={(e) => {
+				if (e.key === 'ArrowDown' && !choosing) {
+					e.preventDefault();
+					choosing = true;
+				}
+			}}
 			disabled={waiting}
 			aria-expanded={choosing}
 			aria-haspopup="menu"
@@ -96,10 +135,14 @@
 			<div
 				class="absolute right-0 z-40 mt-2 w-72 rounded-xl bg-white p-1 text-left text-sm shadow-lg ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700"
 				role="menu"
+				tabindex="-1"
+				use:focusFirst
+				onkeydown={menuKeys}
 			>
 				<button
 					type="button"
 					role="menuitem"
+					tabindex="-1"
 					class="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-700"
 					onclick={() => write('openspool')}
 				>
@@ -112,6 +155,7 @@
 				<button
 					type="button"
 					role="menuitem"
+					tabindex="-1"
 					class="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-700"
 					onclick={() => write('link')}
 				>

@@ -83,8 +83,9 @@ pub(crate) async fn check_in_printer(pool: &Db, spool_id: Uuid) -> AppResult<()>
         .await?;
     if has_printers && !in_slot {
         return Err(AppError::Conflict(
-            "This spool is on the shelf. Put it in a printer slot first: filament only comes \
-             off a spool that's in a printer. To correct its weight, weigh it or set what's left."
+            "This spool isn't loaded in a printer. Load it into a printer slot first: filament \
+             only comes off a spool that's in a printer. To correct its weight, weigh it or set \
+             what's left."
                 .into(),
         ));
     }

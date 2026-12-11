@@ -10,6 +10,16 @@ describe('slotChoices', () => {
 		const p = { extra_nozzles: [{ tool: 1, diameter_mm: 0.4 }] };
 		expect(slotChoices(p, null).map((c) => c.label)).toEqual(['Tool T0', 'Tool T1']);
 	});
+
+	it('gives the filament slots set on a printer that is not connected', () => {
+		const p = { extra_nozzles: [], filament_slots: 4 };
+		expect(slotChoices(p, null).map((c) => c.label)).toEqual([
+			'Slot 1',
+			'Slot 2',
+			'Slot 3',
+			'Slot 4'
+		]);
+	});
 });
 
 describe('slotName', () => {
