@@ -236,7 +236,7 @@ async fn test_email(
     _: Admin,
     Json(body): Json<TestEmail>,
 ) -> AppResult<StatusCode> {
-    crate::mail::address(&body.to, "the To address").map_err(AppError::BadRequest)?;
+    crate::mail::address(&body.to, "To").map_err(AppError::BadRequest)?;
     let server = notifications::server(&s.pool).await?;
     crate::mail::send(
         &server,

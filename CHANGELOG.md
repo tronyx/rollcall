@@ -14,6 +14,8 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Changed
 
 - **Email and Home Assistant** in Settings is now two sections, **Email** and **Home Assistant**.
+- **Send from** takes a name with commas, such as `Yocum Enterprises, LLC <orders@example.com>`.
+- When an email can't be sent, Rollcall says why in plain words: the mail server turned down the password (and that Fastmail and Gmail need an app password), it won't send from that address, it couldn't be reached or didn't answer, or the secure connection failed.
 
 ## 0.3.1 (beta), 2026-12-10
 

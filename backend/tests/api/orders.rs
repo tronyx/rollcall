@@ -770,7 +770,7 @@ async fn invoices_carry_the_business() {
 
 /// A mail server on this machine that takes every email and keeps what it
 /// was sent: its port and the emails.
-async fn mail_catcher() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+async fn mail_catcher(refuse_sender: bool) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -807,6 +807,8 @@ async fn mail_catcher() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
                         }
                         kept.lock().unwrap().push(mail);
                         b"250 kept\r\n"
+                    } else if refuse_sender && cmd.starts_with("MAIL FROM") {
+                        b"553 5.7.1 Sender address not owned by user\r\n"
                     } else if cmd.starts_with("QUIT") {
                         let _ = s.get_mut().write_all(b"221 bye\r\n").await;
                         return;
@@ -854,14 +856,14 @@ async fn invoices_are_emailed_as_a_pdf() {
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{e}");
 
-    let (port, got) = mail_catcher().await;
+    let (port, got) = mail_catcher(false).await;
     let (status, _) = call(
         &app,
         Method::PUT,
         "/admin/integrations",
         Some(json!({
             "smtp_host": "127.0.0.1", "smtp_port": port, "smtp_security": "none",
-            "smtp_from": "rollcall@example.com"
+            "smtp_from": "Shop, LLC <rollcall@example.com>"
         })),
     )
     .await;
@@ -892,7 +894,7 @@ async fn invoices_are_emailed_as_a_pdf() {
     .await;
     assert_eq!(status, StatusCode::OK, "{s}");
     assert_eq!(s["server_ready"], true);
-    assert_eq!(s["sent_from"], "rollcall@example.com");
+    assert_eq!(s["sent_from"], "Shop, LLC <rollcall@example.com>");
     assert_eq!(s["subject"], "Invoice {number}");
     let (status, _) = call(
         &app,
@@ -945,6 +947,51 @@ async fn invoices_are_emailed_as_a_pdf() {
     assert!(mail.contains("Content-Type: application/pdf"), "{mail}");
     assert!(mail.contains("filename=\"Invoice 1.pdf\""), "{mail}");
     assert!(mail.contains("%PDF-1.4"), "{mail}");
+
+    // What goes wrong is said in plain words.
+    let (refusing, _) = mail_catcher(true).await;
+    for (port, says) in [
+        (refusing, "won't send from Shop, LLC <rollcall@example.com>"),
+        (1, "refused the connection"),
+    ] {
+        call(
+            &app,
+            Method::PUT,
+            "/admin/integrations",
+            Some(json!({
+                "smtp_host": "127.0.0.1", "smtp_port": port, "smtp_security": "none",
+                "smtp_from": "Shop, LLC <rollcall@example.com>"
+            })),
+        )
+        .await;
+        let (status, e) = call(
+            &app,
+            Method::POST,
+            "/admin/integrations/test-email",
+            Some(json!({ "to": "me@example.com" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(
+            e["error"]["message"].as_str().unwrap().contains(says),
+            "{e}"
+        );
+    }
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        "/admin/integrations",
+        Some(json!({ "smtp_host": "127.0.0.1", "smtp_from": "Shop <nope>" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        e["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Send from needs an email address"),
+        "{e}"
+    );
 
     // Someone else's order can't be sent.
     let (bob, _) = as_user(&pool, "bob").await;

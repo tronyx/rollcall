@@ -152,6 +152,17 @@ The backup was made while a backup password was set, and the password this serve
 - A certificate error: the storage's certificate isn't one the server trusts. Use an address whose certificate is, or plain `http://` on your own network.
 - "didn't pass its check": a backup that fails its [check](docker.md#-checking-that-a-backup-restores) is never copied. The message says what the check found.
 
+## ✉️ Emails don't send
+
+**Send a test email** under **Settings › Email** says what went wrong:
+
+- **Turned down the username or password**: Fastmail, Gmail, iCloud and most big providers need an *app password* made in their security settings, not the password you sign in with.
+- **Won't send from** the address: the mail server only sends from addresses of the account it signs in with. Add the address as an alias or sending identity there, or send from the account's own address.
+- **Refused the connection**, **didn't answer** or **no mail server called**: check the host and port. Most providers take port 587 with **STARTTLS** or 465 with **TLS**.
+- **The secure connection failed** or **doesn't offer STARTTLS**: the security doesn't match the port; try the other one.
+
+**Send from** can carry a name, such as `Your Shop, LLC <orders@example.com>`. Invoices show your business name instead.
+
 ## 📨 The MQTT broker won't connect with encryption on
 
 The status next to the switch under **Settings › Home Assistant** gives the reason. A certificate error means the broker's certificate isn't from a public authority: paste the authority that signed it under **Certificate authority**, and use the host name the certificate was made for. Check the port too: brokers usually listen for TLS on 8883 and without it on 1883.

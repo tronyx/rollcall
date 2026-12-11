@@ -147,7 +147,7 @@ pub async fn set_email_settings(
 ) -> AppResult<InvoiceEmailSettings> {
     let reply_to = text(input.reply_to.as_deref(), "the reply-to address", 320)?;
     if let Some(r) = &reply_to {
-        crate::mail::address(r, "the reply-to address").map_err(AppError::BadRequest)?;
+        crate::mail::address(r, "Replies go to").map_err(AppError::BadRequest)?;
     }
     let subject = text(input.subject.as_deref(), "the subject", 300)?;
     let message = text(input.message.as_deref(), "the message", 5000)?;
@@ -169,7 +169,7 @@ pub async fn set_email_settings(
 /// Emails an order's invoice (or quote) and notes it in the order's history.
 pub async fn email(pool: &Db, me: Uuid, id: Uuid, input: &EmailInvoice) -> AppResult<Order> {
     let order = get(pool, me, id).await?;
-    let to = crate::mail::address(&input.to, "the To address").map_err(AppError::BadRequest)?;
+    let to = crate::mail::address(&input.to, "To").map_err(AppError::BadRequest)?;
     let subject = text(Some(&input.subject), "the subject", 300)?
         .ok_or_else(|| AppError::BadRequest("give the email a subject".into()))?;
     if input.text.len() > 100 * 1024 {
