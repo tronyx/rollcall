@@ -128,18 +128,37 @@ export async function showModel(canvas: HTMLCanvasElement, object: Object3D): Pr
 		renderer.setSize(width, height, false);
 		camera.aspect = width / height;
 		camera.updateProjectionMatrix();
+		draw();
 	};
+	// Drawn only when something changes: while it is turned, until the
+	// damping settles, and on a resize. A still model costs nothing.
+	let running = true;
+	let frameId = 0;
+	let held = false;
+	const step = () => {
+		if (!running) return;
+		// frameId stays set while updating, so the change event this fires
+		// doesn't start a second chain of frames.
+		const moving = controls.update();
+		renderer.render(scene, camera);
+		frameId = moving || held ? requestAnimationFrame(step) : 0;
+	};
+	const draw = () => {
+		if (running && !frameId) frameId = requestAnimationFrame(step);
+	};
+	controls.addEventListener('start', () => {
+		held = true;
+		draw();
+	});
+	controls.addEventListener('end', () => {
+		held = false;
+		draw();
+	});
+	controls.addEventListener('change', draw);
 	resize();
 	const observer = new ResizeObserver(resize);
 	observer.observe(canvas);
-	let running = true;
-	const loop = () => {
-		if (!running) return;
-		controls.update();
-		renderer.render(scene, camera);
-		requestAnimationFrame(loop);
-	};
-	loop();
+	draw();
 
 	return {
 		snapshot: () => {
@@ -150,9 +169,11 @@ export async function showModel(canvas: HTMLCanvasElement, object: Object3D): Pr
 			camera.position.copy(start);
 			controls.target.copy(target);
 			controls.update();
+			draw();
 		},
 		dispose: () => {
 			running = false;
+			cancelAnimationFrame(frameId);
 			observer.disconnect();
 			controls.dispose();
 			renderer.dispose();

@@ -732,6 +732,27 @@ html.dark[data-contrast='high'] {
 	--line-strong: oklch(74% 0.012 var(--h));
 }
 
+/* The picked toggle in workshop mode's dark pages: its grey is lighter
+   there, so black text reads on it (about 6.7:1) where white didn't. */
+html.dark[data-contrast='high'] .toggle-on {
+	color: #000;
+}
+
+/* Small grey text sits right at 4.5:1 on the page in some themes: a step
+   darker on light pages. */
+:root:not(.dark) .text-xs.text-slate-500 {
+	color: var(--color-slate-600);
+}
+
+/* A disabled link-button stays legible in bright light. */
+.link-action:disabled {
+	opacity: 1;
+	color: var(--color-slate-400);
+}
+html[data-contrast='high'] :disabled {
+	opacity: 0.7;
+}
+
 /* On light pages the same step is a line here and a fill there too
    (`ring-slate-200` around a card, `bg-slate-200` in a badge), so workshop
    mode gives the line utilities the line colors, as dark pages do above. */

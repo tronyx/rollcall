@@ -209,6 +209,28 @@ describe('what this tab saves', () => {
 });
 
 describe('timeouts', () => {
+	it('gives up on an answer whose body stalls halfway', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (_url: string, init?: RequestInit) => {
+				const body = new ReadableStream<Uint8Array>({
+					start(c) {
+						c.enqueue(new TextEncoder().encode('{"id":'));
+						init?.signal?.addEventListener('abort', () =>
+							c.error(new DOMException('aborted', 'AbortError'))
+						);
+					}
+				});
+				return new Response(body, { status: 200 });
+			})
+		);
+		const p = failure(api.stats());
+		await vi.advanceTimersByTimeAsync(TIMEOUT_MS);
+		const e = await p;
+		expect(e.code).toBe('timeout');
+		expect(e.message).toMatch(/didn't answer in time/);
+	});
+
 	it('gives up on a request that hangs, so nothing waits for ever', async () => {
 		const fetch = hanging();
 		vi.stubGlobal('fetch', fetch);
