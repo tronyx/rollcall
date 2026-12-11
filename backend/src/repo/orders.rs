@@ -1304,6 +1304,15 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
     let notes = text(input.notes.as_deref(), "notes", 5000)?;
     let invoice_note = text(input.invoice_note.as_deref(), "the invoice note", 2000)?;
     let discount = money(input.discount, "a discount")?;
+    let subtotal: Decimal = items
+        .iter()
+        .map(|i| Decimal::from(i.quantity) * i.unit_price)
+        .sum();
+    if discount > subtotal {
+        return Err(AppError::BadRequest(
+            "The discount is more than the items come to.".into(),
+        ));
+    }
     let shipping = money(input.shipping, "shipping")?;
     let tax = money(input.tax, "tax")?;
 
@@ -1452,7 +1461,10 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
     if input.paid {
         let (total, paid) = owed(tx, id).await?;
         if total > paid {
-            insert_payment(tx, id, total - paid, None, at.date_naive(), None).await?;
+            // Dated by the caller's own calendar where it says, since late
+            // in the evening in America the UTC date is already tomorrow.
+            let on = input.paid_on.unwrap_or_else(|| at.date_naive());
+            insert_payment(tx, id, total - paid, None, on, None).await?;
         }
     }
     settle(tx, id, at).await?;
