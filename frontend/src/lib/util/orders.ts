@@ -33,7 +33,9 @@ export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = 
 	{
 		value: 'pickup',
 		label: 'Pending pickup',
-		badge: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'
+		// Not orange: every maker theme turns orange into its accent, which
+		// made this look like Completed, Shipped or Ready.
+		badge: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-950 dark:text-fuchsia-200'
 	},
 	{
 		value: 'shipped',

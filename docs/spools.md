@@ -8,7 +8,7 @@ The top of the page shows how many spools you have (each roll counts, so a `2 ×
 
 The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories, with each spool's status, how much is left in grams and percent and, where there's room, in metres; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
-The bar at the top of every page links to your spools, printers and equipment, prints, models, stats, activity, labels and settings. On a phone it shows the first four, and **More** opens the rest.
+The bar at the top of every page links to your spools, printers and equipment, prints, models, stats, activity, labels and settings. On a phone, a tablet or a window narrower than 1,280 pixels it shows the first four, and **More** opens the rest.
 
 If the list can't be loaded, for example when the server is restarting, Rollcall says so and keeps showing the spools it loaded last. **Retry** loads them again.
 
@@ -257,6 +257,6 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 
 ## 🕑 Activity
 
-The **Activity** page (on a phone, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
+The **Activity** page (on a phone or tablet, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
 
 ![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)
