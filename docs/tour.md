@@ -4,7 +4,7 @@
 
 A walk through Rollcall, page by page: what each one shows and what you do there. Each stop links to the part of [Usage](usage.md) that explains it in full, and the [feature list](features.md) has everything in one place.
 
-The bar at the top of every page leads to **Spools**, **Printers**, **Prints**, **Models**, **Stats**, **Activity**, **Labels** and **Settings**. On a phone it shows the first four, and **More** opens the rest. Press `?` on any page for the keyboard shortcuts.
+The bar at the top of every page leads to **Spools**, **Printers**, **Prints**, **Models**, **Stats**, **Activity**, **Labels** and **Settings**. On a phone, a tablet or a window narrower than 1,280 pixels it shows the first four, and **More** opens the rest. Press `?` on any page for the keyboard shortcuts.
 
 ## 🔐 Signing in
 
