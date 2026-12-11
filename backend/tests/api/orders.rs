@@ -287,6 +287,7 @@ async fn orders_are_checked() {
         json!({ "items": [{ "description": "A", "quantity": 0 }] }),
         json!({ "items": [{ "description": "A", "unit_price": -1 }] }),
         json!({ "discount": -5 }),
+        json!({ "discount": 10.01, "items": [{ "description": "A", "quantity": 2, "unit_price": 5 }] }),
         json!({ "currency": "dollars" }),
         json!({ "customer_id": "01890000-0000-7000-8000-000000000000" }),
     ];
@@ -294,6 +295,15 @@ async fn orders_are_checked() {
         let (status, r) = call(&app, Method::POST, "/orders", Some(body.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {r}");
     }
+    // A discount of the whole subtotal is fine.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "discount": 10, "items": [{ "description": "A", "quantity": 2, "unit_price": 5 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{r}");
     let (status, _) = call(
         &app,
         Method::POST,
@@ -635,10 +645,11 @@ async fn payments_leave_a_balance() {
         &app,
         Method::PUT,
         &format!("/orders/{id}"),
-        Some(json!({ "items": more["items"], "paid": true })),
+        Some(json!({ "items": more["items"], "paid": true, "paid_on": "2026-12-10" })),
     )
     .await;
     assert_eq!(settled["balance"], 0.0);
+    assert_eq!(settled["payments"][1]["paid_on"], "2026-12-10");
     assert_eq!(settled["payments"].as_array().unwrap().len(), 2);
     assert_eq!(settled["payments"][1]["amount"], 8.0);
     assert!(settled["paid_at"].is_string());

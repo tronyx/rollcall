@@ -211,7 +211,8 @@ pub struct Payment {
 pub struct NewPayment {
     pub amount: Decimal,
     pub method: Option<String>,
-    /// Today unless given.
+    /// Today in UTC unless given: send your own date, since the UTC one is
+    /// already tomorrow in the evening in America.
     pub paid_on: Option<NaiveDate>,
     pub note: Option<String>,
 }
@@ -294,11 +295,15 @@ pub struct NewOrder {
     #[serde(default)]
     pub tax: Decimal,
     pub due_date: Option<NaiveDate>,
-    /// True records a payment of what is still owed, dated today. Leave
+    /// True records a payment of what is still owed, dated `paid_on`. Leave
     /// it out (or false) to change nothing: payments are added and deleted
     /// under `/api/orders/{id}/payments`.
     #[serde(default)]
     pub paid: bool,
+    /// The date of the payment `paid` records, in your own time zone. Today
+    /// in UTC unless given.
+    #[serde(default)]
+    pub paid_on: Option<NaiveDate>,
     pub carrier: Option<String>,
     pub tracking: Option<String>,
     pub notes: Option<String>,

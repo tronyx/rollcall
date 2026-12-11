@@ -4420,8 +4420,16 @@
             ]
           },
           "paid": {
-            "description": "True records a payment of what is still owed, dated today. Leave\nit out (or false) to change nothing: payments are added and deleted\nunder `/api/orders/{id}/payments`.",
+            "description": "True records a payment of what is still owed, dated `paid_on`. Leave\nit out (or false) to change nothing: payments are added and deleted\nunder `/api/orders/{id}/payments`.",
             "type": "boolean"
+          },
+          "paid_on": {
+            "description": "The date of the payment `paid` records, in your own time zone. Today\nin UTC unless given.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "shipping": {
             "format": "double",
@@ -4524,7 +4532,7 @@
             ]
           },
           "paid_on": {
-            "description": "Today unless given.",
+            "description": "Today in UTC unless given: send your own date, since the UTC one is\nalready tomorrow in the evening in America.",
             "format": "date",
             "type": [
               "string",

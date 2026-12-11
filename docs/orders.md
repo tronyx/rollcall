@@ -19,7 +19,7 @@ The **Orders** page lists your orders, newest first. The tabs pick which ones: *
 - **Due**: the day it should go out. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses.
-- **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with).
+- **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with). The discount can't be more than the items come to.
 - **Carrier** and **Tracking number**, **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
 ![An order's page: the customer, items, prices, totals with what was made, a payment with the balance still due, its status and history, and the prints counted toward it](images/order-page.png)

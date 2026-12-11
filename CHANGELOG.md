@@ -28,6 +28,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+- An order's discount can't be more than its items come to. Through the API, `"paid": true` takes a `paid_on` date, so a payment recorded in the evening isn't dated tomorrow by UTC.
 - A model's 3D view draws only while it moves, instead of every frame, so a page left open doesn't run down a laptop or phone battery.
 - A server that stops halfway through an answer no longer leaves the page waiting: the time limit covers the whole answer.
 - The **Write NFC tag** menu works from the keyboard: the arrow keys, Home and End move between its choices and Escape closes it.

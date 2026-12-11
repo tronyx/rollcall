@@ -4441,11 +4441,17 @@ export interface components {
             items?: components["schemas"]["NewOrderLine"][];
             notes?: string | null;
             /**
-             * @description True records a payment of what is still owed, dated today. Leave
+             * @description True records a payment of what is still owed, dated `paid_on`. Leave
              *     it out (or false) to change nothing: payments are added and deleted
              *     under `/api/orders/{id}/payments`.
              */
             paid?: boolean;
+            /**
+             * Format: date
+             * @description The date of the payment `paid` records, in your own time zone. Today
+             *     in UTC unless given.
+             */
+            paid_on?: string | null;
             /** Format: double */
             shipping?: number;
             source?: string | null;
@@ -4480,7 +4486,8 @@ export interface components {
             note?: string | null;
             /**
              * Format: date
-             * @description Today unless given.
+             * @description Today in UTC unless given: send your own date, since the UTC one is
+             *     already tomorrow in the evening in America.
              */
             paid_on?: string | null;
         };
