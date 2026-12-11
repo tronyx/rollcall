@@ -28,6 +28,16 @@ export function invoiceDue(order: Order): number {
 	return order.status === 'quote' ? order.total : order.balance;
 }
 
+/** Whether the invoice has a business header: a logo, name or details. */
+export function invoiceBranded(brand: InvoiceSettings): boolean {
+	return !!(brand.logo || brand.business_name || brand.business_details);
+}
+
+/** The note at the bottom: the order's own, else the usual one. */
+export function invoiceClosing(order: Pick<Order, 'invoice_note'>, brand: InvoiceSettings): string {
+	return order.invoice_note || brand.note || '';
+}
+
 /** The ways to pay an invoice lists, recommended first. */
 export function waysToPay(methods: PaymentMethod[]): PaymentMethod[] {
 	return methods
@@ -129,7 +139,7 @@ export async function invoicePdf({
 	const kind = invoiceKind(order);
 	const cur = order.currency;
 	const m = (n: number) => pdfMoney(n, cur);
-	const branded = !!(brand.logo || brand.business_name || brand.business_details);
+	const branded = invoiceBranded(brand);
 	let y = M;
 
 	const ink = (shade: 'dark' | 'mid' | 'light') =>
@@ -363,7 +373,7 @@ export async function invoicePdf({
 		);
 	}
 
-	const closing = order.invoice_note || brand.note || '';
+	const closing = invoiceClosing(order, brand);
 	if (closing) {
 		y += 26;
 		font(11, 'italic');
