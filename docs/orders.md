@@ -18,7 +18,7 @@ The **Orders** page lists your orders, newest first. The tabs pick which ones: *
 - **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. **New address** adds one in a pop-up.
 - **Due**: the day it should go out. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
-- **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses.
+- **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet.
 - **Discount**, **Shipping charged** and **Tax**, in the order's **Currency** (yours from [Settings](settings.md) to start with).
 - **Carrier** and **Tracking number**, **Notes** (just for you), and a **Note on the invoice** in place of your usual one.
 
@@ -102,10 +102,10 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 **Sales** on the Orders page shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
 
 - **Sold**: what the orders came to, with shipping and tax, and how much of it isn't paid yet.
-- **Made**: the items, less the discount and what the counted prints cost, over the orders that have prints counted.
+- **Profit**: the items, less the discount and what the counted prints cost, over the orders that have prints counted. It says how many of the orders that is, such as "on 1 of 11 orders".
 - **Pieces sold**, **Average order**, the orders **Open now**, and the **Quotes waiting** with what they're worth.
 - **Sold by month**, as a chart or a table.
-- **Best sellers**: the items sold most, by pieces, with what they brought in. Items with the same model count together; others go by their name.
+- **Best sellers**: the items sold most, by pieces, with what they brought in. Items with the same model count together; others go by their name, whatever its capitals or a plural "s", so "Dice towers" and "dice tower" are one.
 - **Top customers** and **Where it sold**, such as Etsy or a craft fair.
 
 Amounts are in the currency most of your orders use. Orders in another currency are counted but not added in, and the page says so.
