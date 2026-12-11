@@ -29,6 +29,9 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - Changes to one order at the same moment (two tabs, a double tap, an assistant and the page) no longer lose payments or fail with "database is locked": they now take turns. New orders made at the same moment each get their own number, and **Paid** pressed twice pays the balance once.
 - An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+- On a phone, button-style links have the same large tap area as buttons, and the **← Orders** back links are easier to tap. Workshop mode no longer widens the bars of the charts.
+- A **Skip to content** link comes first for keyboard users, and the page content is in a main landmark.
+- The app downloads less: the PDF library no longer brings along HTML-rendering code that invoices don't use.
 - A print counted toward items of two orders charged its whole filament and power cost to both; each order now gets its share by pieces, and its grams likewise. An order with a print costed in another currency shows no cost or profit, rather than leaving that print out.
 - When **Download PDF** fails, the invoice page keeps showing the invoice, with the error above it.
 - Fewer steps for an order: a new one can start as **A confirmed order** rather than a quote, **Mark shipped** asks for the carrier and tracking number on the spot, the page offers **Mark it ready** once everything is printed, and shipping or completing an order with pieces not printed says so first.
