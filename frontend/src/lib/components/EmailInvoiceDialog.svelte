@@ -14,6 +14,7 @@
 	import { DEFAULT_MESSAGE, DEFAULT_SUBJECT, fillTemplate } from '#lib/util/invoiceEmail.ts';
 	import { invoiceFileName, invoiceKind, invoicePdf, pdfBase64 } from '#lib/util/invoicePdf.ts';
 	import { session } from '#lib/state/session.svelte.ts';
+	import { resolve } from '$app/paths';
 
 	let {
 		open = $bindable(false),
@@ -38,6 +39,10 @@
 	let busy = $state(false);
 
 	const kind = $derived(invoiceKind(order));
+	// The email goes out through the admin's mail account: a member sends it
+	// only to the customer's saved address.
+	const admin = $derived(!!session.user?.is_admin);
+	const noAddress = $derived(!admin && !customer?.email);
 
 	$effect(() => {
 		if (!open) return;
@@ -113,7 +118,8 @@
 		<Notice kind="warning">
 			{#if session.user?.is_admin}
 				There's no mail server yet. Set one under
-				<a href="/settings#email" class="link-action">Settings › Email</a>, then come back.
+				<a href={resolve('/settings') + '#email'} class="link-action">Settings › Email</a>, then
+				come back.
 			{:else}
 				There's no mail server yet. Ask an admin to set one under Settings › Email.
 			{/if}
@@ -122,11 +128,29 @@
 		<form onsubmit={send} class="grid gap-3">
 			<label class="block">
 				<span class="field-label">To *</span>
-				<input type="email" bind:value={to} required class="field mt-1 w-full" />
-				{#if customer && !customer.email}
+				<input
+					type="email"
+					bind:value={to}
+					required
+					readonly={!admin}
+					class="field mt-1 w-full"
+					class:opacity-80={!admin}
+				/>
+				{#if !customer}
+					{#if !admin}
+						<span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">
+							Pick a customer with an email address on the order first.
+						</span>
+					{/if}
+				{:else if !customer.email}
+					<span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">
+						{customer.name} has no email address saved. Add one on the Customers page{admin
+							? ' to have it filled in'
+							: ' to send it'}.
+					</span>
+				{:else if !admin}
 					<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-						{customer.name} has no email address saved. Add one on the Customers page to have it filled
-						in.
+						It goes to the customer's saved address. Change it on the Customers page.
 					</span>
 				{/if}
 			</label>
@@ -153,7 +177,7 @@
 					: ''}{mail.reply_to ? `; replies go to ${mail.reply_to}` : ''}.
 			</p>
 			<div class="flex gap-2">
-				<button type="submit" class="btn-primary" disabled={busy}>
+				<button type="submit" class="btn-primary" disabled={busy || noAddress}>
 					{busy ? 'Sending…' : 'Send'}
 				</button>
 				<button type="button" class="btn-outline" onclick={() => (open = false)}>Cancel</button>

@@ -2,7 +2,7 @@
 # Full stack (API + built frontend): `docker compose --profile full up -d --build`.
 # MariaDB instead: `docker compose --profile mariadb up -d mariadb`, then
 # DATABASE_URL=mysql://rollcall:rollcall@localhost:3306/rollcall. SQLite needs no service.
-# These passwords are for development only. The database ports are published
+# These passwords are for development only. The database and app ports are published
 # on this machine (127.0.0.1) only, so nothing else on the network can use them.
 services:
   db:
@@ -57,7 +57,8 @@ services:
       # Optional: enables the LLM fallback in the URL parser.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:
-      - "8080:8080"
+      # Only this computer can reach it: the database passwords here are fixed.
+      - "127.0.0.1:8080:8080"
     volumes:
       - uploads:/app/uploads
       # Backups, logs and the catalog cache.

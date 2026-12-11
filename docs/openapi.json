@@ -9710,7 +9710,7 @@
     },
     "/api/account/password": {
       "put": {
-        "description": "A view-only account may do this too, when signed in with its password (not with a token).",
+        "description": "A view-only account may do this too, when signed in with its password (not with a token). After 10 wrong current passwords in 15 minutes the account must wait.",
         "operationId": "accounts_change_password",
         "requestBody": {
           "content": {
@@ -9725,6 +9725,16 @@
         "responses": {
           "204": {
             "description": "Done; nothing to send back."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many wrong current passwords. `Retry-After` says how long to wait."
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -16037,7 +16047,7 @@
     },
     "/api/orders/{id}/email": {
       "post": {
-        "description": "Sent with the mail server under Settings › Email, from its address with your business name, replies going to your reply-to address. 503 with the reason when it can't be sent. Noted in the order's history.",
+        "description": "Sent with the mail server under Settings › Email, from its address with your business name, replies going to your reply-to address. 503 with the reason when it can't be sent. Noted in the order's history. A member sends only to the order's customer's saved address, at most 20 an hour (429 past that), and only with Orders turned on.",
         "operationId": "orders_email_invoice",
         "parameters": [
           {
