@@ -1,0 +1,482 @@
+//! Reading orders: one, or a filtered list, with their items, prints,
+//! payments and what printing them cost.
+
+use super::*;
+
+#[derive(sqlx::FromRow)]
+struct OrderRow {
+    id: Uuid,
+    number: i32,
+    customer_id: Option<Uuid>,
+    customer_name: Option<String>,
+    address_id: Option<Uuid>,
+    status: OrderStatus,
+    source: Option<String>,
+    external_ref: Option<String>,
+    currency: String,
+    #[sqlx(try_from = "Dec")]
+    discount: Decimal,
+    #[sqlx(try_from = "Dec")]
+    shipping: Decimal,
+    #[sqlx(try_from = "Dec")]
+    tax: Decimal,
+    due_date: Option<NaiveDate>,
+    paid_at: Option<DateTime<Utc>>,
+    shipped_at: Option<DateTime<Utc>>,
+    carrier: Option<String>,
+    tracking: Option<String>,
+    notes: Option<String>,
+    invoice_note: Option<String>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ItemRow {
+    id: Uuid,
+    order_id: Uuid,
+    description: String,
+    model_id: Option<Uuid>,
+    model_name: Option<String>,
+    filament_id: Option<Uuid>,
+    brand_name: Option<String>,
+    material_code: Option<String>,
+    color_name: Option<String>,
+    color_hex: Option<String>,
+    quantity: i32,
+    #[sqlx(try_from = "Dec")]
+    unit_price: Decimal,
+    notes: Option<String>,
+    printed_by_hand: i32,
+}
+
+#[derive(sqlx::FromRow)]
+struct LinkRow {
+    item_id: Uuid,
+    print_id: Uuid,
+    pieces: i32,
+    name: String,
+    finished_at: Option<DateTime<Utc>>,
+    awaiting_print: bool,
+    outcome: String,
+    #[sqlx(try_from = "Dec")]
+    grams: Decimal,
+}
+
+#[derive(sqlx::FromRow)]
+struct PaymentRow {
+    order_id: Uuid,
+    id: Uuid,
+    #[sqlx(try_from = "Dec")]
+    amount: Decimal,
+    method: Option<String>,
+    paid_on: NaiveDate,
+    note: Option<String>,
+}
+
+impl PaymentRow {
+    fn split(self) -> (Uuid, Payment) {
+        (
+            self.order_id,
+            Payment {
+                id: self.id,
+                amount: self.amount,
+                method: self.method,
+                paid_on: self.paid_on,
+                note: self.note,
+            },
+        )
+    }
+}
+
+/// What one print cost, in one currency.
+#[derive(sqlx::FromRow)]
+struct PrintCost {
+    print_id: Uuid,
+    currency: Option<String>,
+    #[sqlx(try_from = "OptDec")]
+    cost: Option<Decimal>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PowerCost {
+    id: Uuid,
+    #[sqlx(try_from = "OptDec")]
+    power_cost: Option<Decimal>,
+    power_currency: Option<String>,
+}
+
+/// The statuses in a `status=a,b` filter; None for every status.
+fn statuses(raw: Option<&str>) -> AppResult<Option<Vec<OrderStatus>>> {
+    let wanted: Vec<&str> = raw
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if wanted.is_empty() {
+        return Ok(None);
+    }
+    wanted
+        .into_iter()
+        .map(|s| s.parse::<OrderStatus>().map_err(AppError::BadRequest))
+        .collect::<AppResult<Vec<_>>>()
+        .map(Some)
+}
+
+/// Your orders, newest first; `only` one of them.
+pub(super) async fn load(
+    pool: &Db,
+    me: Uuid,
+    only: Option<Uuid>,
+    f: &OrderFilter,
+) -> AppResult<Vec<Order>> {
+    let wanted = statuses(f.status.as_deref())?;
+    let rows: Vec<OrderRow> = pool
+        .all(
+            q(r#"
+        SELECT o.id, o.number, o.customer_id, c.name AS customer_name, o.address_id, o.status,
+               o.source,
+               o.external_ref, o.currency, o.discount, o.shipping, o.tax, o.due_date, o.paid_at,
+               o.shipped_at, o.carrier, o.tracking, o.notes, o.invoice_note, o.created_at,
+               o.updated_at
+        FROM orders o
+        LEFT JOIN customers c ON c.id = o.customer_id
+        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
+          AND ($3 IS NULL OR o.customer_id = $3)
+        ORDER BY o.number DESC
+        "#)
+            .bind(me)
+            .bind(only)
+            .bind(f.customer_id),
+        )
+        .await?;
+    let rows: Vec<OrderRow> = rows
+        .into_iter()
+        .filter(|r| wanted.as_ref().is_none_or(|w| w.contains(&r.status)))
+        .collect();
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let items: Vec<ItemRow> = pool
+        .all(
+            q(r#"
+        SELECT i.id, i.order_id, i.description, i.model_id, md.name AS model_name, i.filament_id,
+               b.name AS brand_name, m.code AS material_code, f.color_name, f.color_hex,
+               i.quantity, i.unit_price, i.notes, i.printed_by_hand
+        FROM order_items i
+        JOIN orders o ON o.id = i.order_id
+        LEFT JOIN models md ON md.id = i.model_id
+        LEFT JOIN filaments f ON f.id = i.filament_id
+        LEFT JOIN brands b ON b.id = f.brand_id
+        LEFT JOIN materials m ON m.id = f.material_id
+        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
+        ORDER BY i.sort_order, i.id
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?;
+    let links: Vec<LinkRow> = pool
+        .all(
+            q(r#"
+        SELECT l.item_id, l.print_id, l.pieces, p.name, p.finished_at, p.awaiting_print, p.outcome,
+               coalesce((SELECT sum(ps.grams) FROM print_slots ps
+                         WHERE ps.print_id = p.id AND ps.status = 'logged'), 0) AS grams
+        FROM order_item_prints l
+        JOIN order_items i ON i.id = l.item_id
+        JOIN orders o ON o.id = i.order_id
+        JOIN prints p ON p.id = l.print_id
+        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
+        ORDER BY p.created_at, p.id
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?;
+    let costs: Vec<PrintCost> = pool
+        .all(
+            q(r#"
+        SELECT ps.print_id, ps.currency, sum(ps.cost) AS cost
+        FROM print_slots ps
+        WHERE ps.status = 'logged' AND ps.print_id IN (
+            SELECT l.print_id FROM order_item_prints l
+            JOIN order_items i ON i.id = l.item_id
+            JOIN orders o ON o.id = i.order_id
+            WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2))
+        GROUP BY ps.print_id, ps.currency
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?;
+    // How many pieces each print made, over every item it's counted toward
+    // (in any order), so an order is charged only its share of a plate
+    // that made pieces for several.
+    #[derive(sqlx::FromRow)]
+    struct Share {
+        print_id: Uuid,
+        #[sqlx(try_from = "Dec")]
+        pieces: Decimal,
+    }
+    let shares: Vec<Share> = pool
+        .all(
+            q(r#"
+        SELECT l.print_id, sum(l.pieces) AS pieces FROM order_item_prints l
+        WHERE l.print_id IN (
+            SELECT l2.print_id FROM order_item_prints l2
+            JOIN order_items i ON i.id = l2.item_id
+            JOIN orders o ON o.id = i.order_id
+            WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2))
+        GROUP BY l.print_id
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?;
+    let all_pieces: HashMap<Uuid, Decimal> =
+        shares.into_iter().map(|s| (s.print_id, s.pieces)).collect();
+    let power: Vec<PowerCost> = pool
+        .all(
+            q(r#"
+        SELECT p.id, p.power_cost, p.power_currency FROM prints p
+        WHERE p.id IN (
+            SELECT l.print_id FROM order_item_prints l
+            JOIN order_items i ON i.id = l.item_id
+            JOIN orders o ON o.id = i.order_id
+            WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2))
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?;
+
+    // What each print cost, by currency.
+    let mut print_cost: HashMap<Uuid, BTreeMap<String, Decimal>> = HashMap::new();
+    let currency_of = |c: Option<&str>| {
+        c.map(str::trim)
+            .filter(|c| !c.is_empty())
+            .unwrap_or("USD")
+            .to_string()
+    };
+    for c in costs {
+        if let Some(cost) = c.cost {
+            *print_cost
+                .entry(c.print_id)
+                .or_default()
+                .entry(currency_of(c.currency.as_deref()))
+                .or_default() += cost;
+        }
+    }
+    for p in power {
+        if let Some(cost) = p.power_cost {
+            *print_cost
+                .entry(p.id)
+                .or_default()
+                .entry(currency_of(p.power_currency.as_deref()))
+                .or_default() += cost;
+        }
+    }
+
+    let mut links_by_item: HashMap<Uuid, Vec<LinkRow>> = HashMap::new();
+    for l in links {
+        links_by_item.entry(l.item_id).or_default().push(l);
+    }
+    let mut items_by_order: HashMap<Uuid, Vec<ItemRow>> = HashMap::new();
+    for i in items {
+        items_by_order.entry(i.order_id).or_default().push(i);
+    }
+
+    let mut payments_by_order: HashMap<Uuid, Vec<Payment>> = HashMap::new();
+    for (order_id, p) in pool
+        .all::<PaymentRow>(
+            q(r#"
+        SELECT p.order_id, p.id, p.amount, p.method, p.paid_on, p.note
+        FROM order_payments p
+        JOIN orders o ON o.id = p.order_id
+        WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2)
+        ORDER BY p.paid_on, p.created_at, p.id
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?
+        .into_iter()
+        .map(PaymentRow::split)
+    {
+        payments_by_order.entry(order_id).or_default().push(p);
+    }
+
+    let addresses: HashMap<Uuid, Address> = addresses_of(pool, me)
+        .await?
+        .into_iter()
+        .map(|a| (a.id, a))
+        .collect();
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        let mut subtotal = Decimal::ZERO;
+        let mut pieces = 0;
+        let mut printed_all = 0;
+        // The pieces each print made for this order, and its grams.
+        let mut made_here: BTreeMap<Uuid, (Decimal, Decimal)> = BTreeMap::new();
+        let mut order_items = Vec::new();
+        for i in items_by_order.remove(&r.id).unwrap_or_default() {
+            let mut prints = Vec::new();
+            let mut printed = i.printed_by_hand;
+            for l in links_by_item.remove(&i.id).unwrap_or_default() {
+                let failed = l.outcome == "failed";
+                if !failed && !l.awaiting_print {
+                    printed += l.pieces;
+                }
+                let here = made_here
+                    .entry(l.print_id)
+                    .or_insert((Decimal::ZERO, l.grams));
+                here.0 += Decimal::from(l.pieces);
+                prints.push(OrderPrint {
+                    print_id: l.print_id,
+                    name: l.name,
+                    finished_at: l.finished_at,
+                    failed,
+                    pieces: l.pieces,
+                    grams: l.grams.round_dp(1),
+                });
+            }
+            subtotal += i.unit_price * Decimal::from(i.quantity);
+            pieces += i.quantity;
+            printed_all += printed.min(i.quantity);
+            let filament_name = match (&i.brand_name, &i.material_code, &i.color_name) {
+                (Some(b), Some(m), Some(c)) => Some(format!("{b} {m} {c}")),
+                _ => None,
+            };
+            order_items.push(OrderLine {
+                id: i.id,
+                description: i.description,
+                model_id: i.model_id,
+                model_name: i.model_name,
+                filament_id: i.filament_id,
+                filament_name,
+                color_hex: i.color_hex,
+                quantity: i.quantity,
+                unit_price: i.unit_price,
+                notes: i.notes,
+                printed,
+                printed_by_hand: i.printed_by_hand,
+                prints,
+            });
+        }
+        // Each print's grams and cost, in the share of its pieces made for
+        // this order. A print whose cost is in another currency leaves the
+        // order's cost unknown rather than quietly short.
+        let mut grams = Decimal::ZERO;
+        let mut cost: Option<Decimal> = None;
+        let mut cost_known = true;
+        for (print_id, (here, print_grams)) in &made_here {
+            let all = all_pieces
+                .get(print_id)
+                .copied()
+                .unwrap_or(*here)
+                .max(*here);
+            let share = if all > Decimal::ZERO {
+                *here / all
+            } else {
+                Decimal::ONE
+            };
+            grams += print_grams * share;
+            let costs = print_cost.get(print_id);
+            match costs.and_then(|c| c.get(r.currency.trim())) {
+                Some(c) => cost = Some(cost.unwrap_or_default() + c * share),
+                None if costs.is_some_and(|c| !c.is_empty()) => cost_known = false,
+                None => cost = Some(cost.unwrap_or_default()),
+            }
+        }
+        let cost = cost.filter(|_| cost_known).map(|c| c.round_dp(2));
+        let total = subtotal - r.discount + r.shipping + r.tax;
+        let payments = payments_by_order.remove(&r.id).unwrap_or_default();
+        let amount_paid: Decimal = payments.iter().map(|p| p.amount).sum();
+        out.push(Order {
+            profit: cost.map(|c| subtotal - r.discount - c),
+            id: r.id,
+            number: r.number,
+            customer_id: r.customer_id,
+            customer_name: r.customer_name,
+            address: r.address_id.and_then(|a| addresses.get(&a).cloned()),
+            address_id: r.address_id,
+            status: r.status,
+            source: r.source,
+            external_ref: r.external_ref,
+            currency: r.currency.trim().to_string(),
+            discount: r.discount,
+            shipping: r.shipping,
+            tax: r.tax,
+            due_date: r.due_date,
+            paid_at: r.paid_at,
+            shipped_at: r.shipped_at,
+            carrier: r.carrier,
+            tracking: r.tracking,
+            notes: r.notes,
+            invoice_note: r.invoice_note,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+            items: order_items,
+            subtotal,
+            total,
+            pieces,
+            printed: printed_all,
+            grams: grams.round_dp(1),
+            cost,
+            events: vec![],
+            balance: total - amount_paid,
+            amount_paid,
+            payments,
+        });
+    }
+
+    if let Some(words) = f.q.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
+        let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
+        out.retain(|o| {
+            let mut hay = format!(
+                "{} {} {} {} {}",
+                o.customer_name.as_deref().unwrap_or(""),
+                o.source.as_deref().unwrap_or(""),
+                o.external_ref.as_deref().unwrap_or(""),
+                o.notes.as_deref().unwrap_or(""),
+                o.tracking.as_deref().unwrap_or(""),
+            );
+            for i in &o.items {
+                hay.push(' ');
+                hay.push_str(&i.description);
+            }
+            let hay = hay.to_lowercase();
+            // `#12` is order 12, and only that one.
+            words.iter().all(|w| match w.strip_prefix('#') {
+                Some(n) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => {
+                    n.trim_start_matches('0') == o.number.to_string()
+                }
+                _ => hay.contains(w.as_str()),
+            })
+        });
+    }
+    Ok(out)
+}
+
+pub async fn list(pool: &Db, me: Uuid, f: &OrderFilter) -> AppResult<Vec<Order>> {
+    load(pool, me, None, f).await
+}
+
+pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Order> {
+    let mut order = load(pool, me, Some(id), &OrderFilter::default())
+        .await?
+        .pop()
+        .ok_or(AppError::NotFound("order"))?;
+    order.events = pool
+        .all(
+            q(
+                "SELECT status, note, created_at FROM order_events WHERE order_id = $1 \
+               ORDER BY created_at, id",
+            )
+            .bind(id),
+        )
+        .await?;
+    Ok(order)
+}
