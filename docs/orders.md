@@ -63,13 +63,25 @@ It also counts [prints](prints.md) toward its items. Pick a print, say how many 
 
 ## 🖨️ Quotes and invoices
 
-**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Print or save as PDF** opens your browser's print window, where you can save it as a PDF to send. The address is the order's **Ship to**. The order's notes stay off it.
+**Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Download PDF** saves it as a PDF file, and **Print** opens your browser's print window. The address is the order's **Ship to**. The order's notes stay off it.
 
 Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Orders**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
 
 ![An invoice ready to print: a logo and business name, the customer, the items, the total, a payment, the balance due, the ways to pay and a thank-you note](images/order-invoice.png)
 
-![Settings › Orders: tracking turned on, the invoices' logo, business name, details and note, and the payment methods](images/invoice-settings.png)
+![Settings › Orders: tracking turned on, the invoices' logo, business name, details and note, the invoice emails and the payment methods](images/invoice-settings.png)
+
+### Emailing an invoice
+
+**Email** on an order sends its invoice (or quote) to the customer, as a PDF file attached to a message. The pop-up fills in the customer's email address, a subject and a message, which you can change before pressing **Send**. **Download the PDF to check it** saves the same PDF the email carries, and you can leave the PDF off. The email is noted in the order's history, such as `Invoice emailed to pat@example.com`.
+
+It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Orders**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. In them, `{Kind}` (or `{kind}`), `{number}`, `{customer}` (first name), `{business}`, `{total}` and `{due}` are filled in. Empty, they say "Invoice #12 from Sam's Prints" and a short note with the amount due.
+
+![Emailing an invoice: to, subject and message filled in, with the PDF attached](images/order-email.png)
+
+![The invoice PDF: the logo and business, the customer, the items, the payments, the balance due and the ways to pay](images/invoice-pdf.png)
+
+The PDF uses the fonts every PDF reader has, which cover Western European letters. Other letters, such as Chinese or Cyrillic, show as `?`; print the invoice page to a PDF for those.
 
 ## 👥 Customers
 

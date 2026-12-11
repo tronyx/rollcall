@@ -10,6 +10,7 @@
 	import GeneralSettings from '#lib/components/GeneralSettings.svelte';
 	import CustomFieldsSettings from '#lib/components/CustomFieldsSettings.svelte';
 	import IntegrationsSettings from '#lib/components/IntegrationsSettings.svelte';
+	import InvoiceEmailSettings from '#lib/components/InvoiceEmailSettings.svelte';
 	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
 	import NotificationsSettings from '#lib/components/NotificationsSettings.svelte';
 	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
@@ -59,7 +60,8 @@
 		{ id: 'reusable-spools', label: 'Reusable spools', icon: 'spool' },
 		{ id: 'backups', label: 'Backups', icon: 'archive' },
 		{ id: 'ai', label: 'AI', icon: 'sparkle' },
-		{ id: 'integrations', label: 'Email and Home Assistant', icon: 'mail' }
+		{ id: 'email', label: 'Email', icon: 'mail' },
+		{ id: 'home-assistant', label: 'Home Assistant', icon: 'screen' }
 	];
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
@@ -78,7 +80,9 @@
 
 	let active = $state('general');
 	function fromHash() {
-		const id = decodeURIComponent(location.hash.slice(1));
+		let id = decodeURIComponent(location.hash.slice(1));
+		// The old name of the Email section.
+		if (id === 'integrations') id = 'email';
 		active = all.some((s) => s.id === id) ? id : (all[0]?.id ?? 'general');
 	}
 	onMount(() => {
@@ -177,6 +181,7 @@
 				<section class="card" data-write-all><OrdersSettings /></section>
 				{#if prefs.orders}
 					<section class="card mt-4" data-write-all><InvoiceSettings /></section>
+					<section class="card mt-4" data-write-all><InvoiceEmailSettings /></section>
 					<section class="card mt-4" data-write-all>
 						<PaymentMethodsSettings currency={settings?.default_currency} />
 					</section>
@@ -206,8 +211,10 @@
 				<section class="card"><BackupsSettings /></section>
 			{:else if active === 'ai'}
 				<section class="card"><AiSettingsSection /></section>
-			{:else if active === 'integrations'}
-				<section class="card"><IntegrationsSettings /></section>
+			{:else if active === 'email'}
+				<section class="card"><IntegrationsSettings part="email" /></section>
+			{:else if active === 'home-assistant'}
+				<section class="card"><IntegrationsSettings part="home-assistant" /></section>
 			{:else if active === 'about'}
 				<section class="card"><AboutSettings /></section>
 			{/if}

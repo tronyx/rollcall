@@ -5,9 +5,10 @@ use crate::{
     db::{Db, Dec, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
     models::{
-        Address, Customer, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer,
-        NewOrder, NewOrderLine, NewPayment, NewPaymentMethod, Order, OrderFilter, OrderLine,
-        OrderPrint, OrderSettings, OrderStatus, Payment, PaymentMethod,
+        Address, Customer, EmailInvoice, InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint,
+        MarkPrinted, NewAddress, NewCustomer, NewOrder, NewOrderLine, NewPayment, NewPaymentMethod,
+        Order, OrderFilter, OrderLine, OrderPrint, OrderSettings, OrderStatus, Payment,
+        PaymentMethod,
     },
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -116,6 +117,127 @@ pub async fn set_invoice_settings(
     )
     .await?;
     invoice_settings(pool, me).await
+}
+
+/// The most an emailed invoice's PDF can be.
+const MAX_PDF: usize = 5 * 1024 * 1024;
+
+pub async fn email_settings(pool: &Db, me: Uuid) -> AppResult<InvoiceEmailSettings> {
+    let mut s: InvoiceEmailSettings = pool
+        .opt(
+            q(
+                "SELECT invoice_reply_to AS reply_to, invoice_email_subject AS subject, \
+                        invoice_email_message AS message \
+                 FROM user_settings WHERE user_id = $1",
+            )
+            .bind(me),
+        )
+        .await?
+        .unwrap_or_default();
+    let server = crate::repo::notifications::server(pool).await?;
+    s.server_ready = crate::mail::ready(&server);
+    s.sent_from = server.smtp_from.filter(|f| !f.is_empty());
+    Ok(s)
+}
+
+pub async fn set_email_settings(
+    pool: &Db,
+    me: Uuid,
+    input: &InvoiceEmailSettings,
+) -> AppResult<InvoiceEmailSettings> {
+    let reply_to = text(input.reply_to.as_deref(), "the reply-to address", 320)?;
+    if let Some(r) = &reply_to {
+        crate::mail::address(r, "the reply-to address").map_err(AppError::BadRequest)?;
+    }
+    let subject = text(input.subject.as_deref(), "the subject", 300)?;
+    let message = text(input.message.as_deref(), "the message", 5000)?;
+    pool.run(
+        q(
+            "UPDATE user_settings SET invoice_reply_to = $2, invoice_email_subject = $3, \
+             invoice_email_message = $4, updated_at = $5 WHERE user_id = $1",
+        )
+        .bind(me)
+        .bind(reply_to)
+        .bind(subject)
+        .bind(message)
+        .bind(now()),
+    )
+    .await?;
+    email_settings(pool, me).await
+}
+
+/// Emails an order's invoice (or quote) and notes it in the order's history.
+pub async fn email(pool: &Db, me: Uuid, id: Uuid, input: &EmailInvoice) -> AppResult<Order> {
+    let order = get(pool, me, id).await?;
+    let to = crate::mail::address(&input.to, "the To address").map_err(AppError::BadRequest)?;
+    let subject = text(Some(&input.subject), "the subject", 300)?
+        .ok_or_else(|| AppError::BadRequest("give the email a subject".into()))?;
+    if input.text.len() > 100 * 1024 {
+        return Err(AppError::BadRequest("the email's text is too long".into()));
+    }
+    let what = if order.status == OrderStatus::Quote {
+        "Quote"
+    } else {
+        "Invoice"
+    };
+    let mut files = Vec::new();
+    if let Some(pdf) = input.pdf.as_deref().filter(|p| !p.is_empty()) {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(pdf.trim())
+            .ok()
+            .filter(|b| b.starts_with(b"%PDF-"))
+            .ok_or_else(|| AppError::BadRequest("the attachment isn't a PDF".into()))?;
+        if bytes.len() > MAX_PDF {
+            return Err(AppError::BadRequest("the PDF is at most 5 MB".into()));
+        }
+        let name: String = input
+            .pdf_name
+            .as_deref()
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | '"'))
+            .take(100)
+            .collect();
+        let name = match name.trim() {
+            "" => format!("{what} {}.pdf", order.number),
+            n if n.to_lowercase().ends_with(".pdf") => n.to_string(),
+            n => format!("{n}.pdf"),
+        };
+        files.push((name, bytes, "application/pdf".to_string()));
+    }
+    let server = crate::repo::notifications::server(pool).await?;
+    if !crate::mail::ready(&server) {
+        return Err(AppError::Unavailable(
+            "There's no mail server yet: an admin sets one under Settings › Email.".into(),
+        ));
+    }
+    let brand = invoice_settings(pool, me).await?;
+    let mine = email_settings(pool, me).await?;
+    crate::mail::send(
+        &server,
+        crate::mail::Mail {
+            to: to.to_string(),
+            subject,
+            text: input.text.clone(),
+            reply_to: mine.reply_to,
+            from_name: brand.business_name,
+            files,
+        },
+    )
+    .await
+    .map_err(|e| AppError::Unavailable(format!("The email didn't go through: {e}.")))?;
+    let mut tx = pool.begin().await?;
+    record_status(
+        &mut tx,
+        id,
+        order.status,
+        Some(format!("{what} emailed to {}", to.email)),
+        now(),
+    )
+    .await?;
+    tx.commit().await?;
+    get(pool, me, id).await
 }
 
 // -----------------------------------------------------------------------------

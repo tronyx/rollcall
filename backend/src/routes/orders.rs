@@ -4,9 +4,9 @@ use crate::{
     auth::CurrentUser,
     error::AppResult,
     models::{
-        Customer, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress, NewCustomer, NewOrder,
-        NewPayment, NewPaymentMethod, Order, OrderFilter, OrderSettings, PaymentMethod,
-        SetOrderStatus,
+        Customer, EmailInvoice, InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted,
+        NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, Order, OrderFilter,
+        OrderSettings, PaymentMethod, SetOrderStatus,
     },
     repo::orders,
 };
@@ -24,6 +24,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         OpenApiRouter::default()
             .routes(routes!(get_settings, put_settings))
             .routes(routes!(get_invoice_settings, put_invoice_settings))
+            .routes(routes!(get_email_settings, put_email_settings))
+            .routes(routes!(email_invoice))
             .routes(routes!(list, create))
             .routes(routes!(show, update, remove))
             .routes(routes!(set_status))
@@ -68,6 +70,53 @@ async fn put_invoice_settings(
     Ok(Json(
         orders::set_invoice_settings(&s.pool, me.id, &body).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/email",
+    summary = "How your invoices and quotes are emailed to customers",
+    responses((status = 200, body = InvoiceEmailSettings)),
+)]
+async fn get_email_settings(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<InvoiceEmailSettings>> {
+    Ok(Json(orders::email_settings(&s.pool, me.id).await?))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/email",
+    summary = "Change how your invoices and quotes are emailed",
+    responses((status = 200, body = InvoiceEmailSettings)),
+)]
+async fn put_email_settings(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<InvoiceEmailSettings>,
+) -> AppResult<Json<InvoiceEmailSettings>> {
+    Ok(Json(
+        orders::set_email_settings(&s.pool, me.id, &body).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/{id}/email",
+    summary = "Email an order's invoice or quote to a customer",
+    description = "Sent with the mail server under Settings › Email, from its address with \
+                   your business name, replies going to your reply-to address. 503 with \
+                   the reason when it can't be sent. Noted in the order's history.",
+    responses((status = 200, body = Order)),
+)]
+async fn email_invoice(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<EmailInvoice>,
+) -> AppResult<Json<Order>> {
+    Ok(Json(orders::email(&s.pool, me.id, id, &body).await?))
 }
 
 #[utoipa::path(

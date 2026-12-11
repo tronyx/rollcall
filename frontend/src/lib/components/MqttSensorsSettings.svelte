@@ -133,7 +133,7 @@
 {#if !loading && !broker}
 	<Notice kind="info" class="mb-3">
 		No MQTT broker is set up on this server yet, so nothing is heard. An admin turns it on under
-		Settings › Email and Home Assistant.
+		Settings › Home Assistant.
 	</Notice>
 {/if}
 {#if error}

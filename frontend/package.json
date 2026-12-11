@@ -52,5 +52,8 @@
 		"openapi-typescript": {
 			"typescript": "$typescript"
 		}
+	},
+	"dependencies": {
+		"jspdf": "^4.2.1"
 	}
 }

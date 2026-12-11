@@ -3,6 +3,8 @@ import { newClientId } from '#lib/util/live.ts';
 import { errorMessage } from '#lib/util/apiError.ts';
 import type {
 	AdminSettings,
+	EmailInvoice,
+	InvoiceEmailSettings,
 	AiSettings,
 	AiStatus,
 	LabelPhoto,
@@ -857,6 +859,11 @@ export const api = {
 	invoiceSettings: () => request<InvoiceSettings>('GET', '/orders/invoice'),
 	setInvoiceSettings: (body: InvoiceSettings) =>
 		request<InvoiceSettings>('PUT', '/orders/invoice', body),
+	invoiceEmailSettings: () => request<InvoiceEmailSettings>('GET', '/orders/email'),
+	setInvoiceEmailSettings: (body: InvoiceEmailSettings) =>
+		request<InvoiceEmailSettings>('PUT', '/orders/email', body),
+	emailInvoice: (id: string, body: EmailInvoice) =>
+		request<Order>('POST', `/orders/${id}/email`, body, SLOW),
 	paymentMethods: () => request<PaymentMethod[]>('GET', '/payment-methods'),
 	addPaymentMethod: (body: NewPaymentMethod) =>
 		request<PaymentMethod>('POST', '/payment-methods', body),
@@ -881,6 +888,7 @@ export const api = {
 	integrations: () => request<Integrations>('GET', '/admin/integrations'),
 	saveIntegrations: (body: SaveIntegrations) =>
 		request<Integrations>('PUT', '/admin/integrations', body),
+	testEmail: (to: string) => request<void>('POST', '/admin/integrations/test-email', { to }, SLOW),
 	mcpSettings: () => request<{ write: boolean }>('GET', '/mcp/settings'),
 	saveMcpSettings: (body: { write: boolean }) =>
 		request<{ write: boolean }>('PUT', '/mcp/settings', body),

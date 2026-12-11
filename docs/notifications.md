@@ -31,7 +31,7 @@ Each thing is sent once, and again only after it clears (you top up the spool, p
 | --- | --- |
 | [ntfy](https://ntfy.sh/) | The topic's address, like `https://ntfy.sh/my-rollcall`, and an access token for a protected topic. Subscribe to the topic in the ntfy app |
 | Home Assistant | Its address, a long-lived access token (your profile, **Security**), and a notify service such as `mobile_app_your_phone` |
-| Email | Your address. An admin sets the mail server under **Settings › Email and Home Assistant** |
+| Email | Your address. An admin sets the mail server under **Settings › Email** |
 | Slack | A channel's incoming webhook address. Mattermost and Rocket.Chat incoming webhooks work the same way |
 | Discord | A channel's webhook address (**Integrations › Webhooks**) |
 | Telegram | A bot token from @BotFather and the chat id (or `@channel`) to send to |
@@ -43,7 +43,7 @@ Set `PUBLIC_URL` (see [configuration](configuration.md)) and each notification l
 
 ## 🏠 Home Assistant sensors
 
-An admin can have Rollcall publish sensors to an MQTT broker, under **Settings › Email and Home Assistant**: the broker's host, port, username and password, and the discovery prefix (`homeassistant`). With Home Assistant's Mosquitto add-on, that's Home Assistant's own address and a Home Assistant user. The status next to the switch says whether it's connected.
+An admin can have Rollcall publish sensors to an MQTT broker, under **Settings › Home Assistant**: the broker's host, port, username and password, and the discovery prefix (`homeassistant`). With Home Assistant's Mosquitto add-on, that's Home Assistant's own address and a Home Assistant user. The status next to the switch says whether it's connected.
 
 **Encryption (TLS)** is off by default, which suits a broker on the same machine or a network you trust: the password and everything published cross the network as plain text. Turn it **On** for a broker that offers TLS (port 8883 by default, 1883 without). For a broker with a certificate of your own making, paste the **Certificate authority** that signed it, as PEM. **On, without checking the broker's certificate** encrypts but takes any certificate, so someone on the network could pose as the broker; use it only when you can't get the authority's certificate.
 

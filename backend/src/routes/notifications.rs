@@ -24,6 +24,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(update, remove))
             .routes(routes!(test))
             .routes(routes!(integrations, save_integrations))
+            .routes(routes!(test_email))
             .routes(routes!(inputs, add_input))
             .routes(routes!(remove_input)),
     )
@@ -34,7 +35,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 #[derive(serde::Serialize, utoipa::ToSchema)]
 #[schema(as = MqttInputs)]
 struct Inputs {
-    /// The admin has turned the MQTT broker on (Email and Home Assistant).
+    /// The admin has turned the MQTT broker on (Settings › Home Assistant).
     broker: bool,
     inputs: Vec<MqttInput>,
 }
@@ -211,4 +212,42 @@ async fn save_integrations(
     };
     let unreadable = crate::secrets::unreadable(&s.pool).await?;
     Ok(Json(notifications::integrations(row, status, unreadable)))
+}
+
+/// `POST /api/admin/integrations/test-email`.
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+struct TestEmail {
+    /// Who gets the test.
+    to: String,
+}
+
+/// Sends a test email with the saved mail server. 503 with the reason when
+/// it doesn't go through.
+#[utoipa::path(
+    post,
+    path = "/admin/integrations/test-email",
+    summary = "Send a test email with the saved mail server",
+    description = "503 with the reason when it doesn't go through.",
+    responses((status = 204)),
+    security(("session" = ["admin"]), ("token" = ["admin"])),
+)]
+async fn test_email(
+    State(s): State<AppState>,
+    _: Admin,
+    Json(body): Json<TestEmail>,
+) -> AppResult<StatusCode> {
+    crate::mail::address(&body.to, "the To address").map_err(AppError::BadRequest)?;
+    let server = notifications::server(&s.pool).await?;
+    crate::mail::send(
+        &server,
+        crate::mail::Mail {
+            to: body.to,
+            subject: "Rollcall test email".into(),
+            text: "This is a test from Rollcall. Your mail server settings work.".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .map_err(|e| AppError::Unavailable(format!("The test didn't go through: {e}.")))?;
+    Ok(StatusCode::NO_CONTENT)
 }

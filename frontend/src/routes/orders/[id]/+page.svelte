@@ -16,6 +16,7 @@
 		Print
 	} from '#lib/api/types.ts';
 	import AddressDialog from '#lib/components/AddressDialog.svelte';
+	import EmailInvoiceDialog from '#lib/components/EmailInvoiceDialog.svelte';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import OrderPayments from '#lib/components/OrderPayments.svelte';
@@ -37,6 +38,7 @@
 	const isNew = $derived(id === 'new');
 
 	let order = $state<Order | null>(null);
+	let emailing = $state(false);
 	let draft = $state<NewOrder | null>(null);
 	let customers = $state<Customer[]>([]);
 	let filaments = $state<Filament[]>([]);
@@ -317,6 +319,11 @@
 				>
 					{order.status === 'quote' ? 'Quote' : 'Invoice'}
 				</a>
+				{#if write}
+					<button type="button" class="btn-outline font-semibold" onclick={() => (emailing = true)}>
+						Email
+					</button>
+				{/if}
 				{#if step && write}
 					<button
 						type="button"
@@ -885,4 +892,7 @@
 
 {#if chosen}
 	<AddressDialog bind:open={addressOpen} customer={chosen} onsaved={addressAdded} />
+{/if}
+{#if order}
+	<EmailInvoiceDialog bind:open={emailing} {order} onsent={(o) => (order = o)} />
 {/if}

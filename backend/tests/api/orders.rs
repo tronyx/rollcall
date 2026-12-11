@@ -767,3 +767,193 @@ async fn invoices_carry_the_business() {
     .await;
     assert_eq!(o["invoice_note"], "Happy birthday, Dana!");
 }
+
+/// A mail server on this machine that takes every email and keeps what it
+/// was sent: its port and the emails.
+async fn mail_catcher() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let got = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = got.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = listener.accept().await else {
+                return;
+            };
+            let kept = kept.clone();
+            tokio::spawn(async move {
+                let mut s = BufReader::new(s);
+                s.get_mut().write_all(b"220 test\r\n").await.unwrap();
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if s.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let cmd = line.to_uppercase();
+                    let answer: &[u8] = if cmd.starts_with("EHLO") || cmd.starts_with("HELO") {
+                        b"250 test\r\n"
+                    } else if cmd.starts_with("DATA") {
+                        s.get_mut().write_all(b"354 go\r\n").await.unwrap();
+                        let mut mail = String::new();
+                        loop {
+                            line.clear();
+                            s.read_line(&mut line).await.unwrap();
+                            if line == ".\r\n" {
+                                break;
+                            }
+                            mail.push_str(&line);
+                        }
+                        kept.lock().unwrap().push(mail);
+                        b"250 kept\r\n"
+                    } else if cmd.starts_with("QUIT") {
+                        let _ = s.get_mut().write_all(b"221 bye\r\n").await;
+                        return;
+                    } else {
+                        b"250 ok\r\n"
+                    };
+                    s.get_mut().write_all(answer).await.unwrap();
+                }
+            });
+        }
+    });
+    (port, got)
+}
+
+/// An invoice (here a quote) emailed to a customer: sent from the server's address with
+/// the business's name, replies to the account's address, the PDF attached,
+/// and a line in the order's history.
+#[tokio::test]
+async fn invoices_are_emailed_as_a_pdf() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (_, s) = call(&app, Method::GET, "/orders/email", None).await;
+    assert_eq!(s["server_ready"], false);
+    let (_, order) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Vase", "unit_price": 12 }] })),
+    )
+    .await;
+    let id = order["id"].as_str().unwrap().to_string();
+    let send = json!({
+        "to": "pat@example.com",
+        "subject": "Invoice #1",
+        "text": "Thanks for your order!",
+        "pdf": "JVBERi0xLjQKJSVFT0YK",
+        "pdf_name": "Invoice 1.pdf"
+    });
+    let (status, e) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/email"),
+        Some(send.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{e}");
+
+    let (port, got) = mail_catcher().await;
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/admin/integrations",
+        Some(json!({
+            "smtp_host": "127.0.0.1", "smtp_port": port, "smtp_security": "none",
+            "smtp_from": "rollcall@example.com"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/admin/integrations/test-email",
+        Some(json!({ "to": "me@example.com" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(got.lock().unwrap()[0].contains("Rollcall test email"));
+
+    call(
+        &app,
+        Method::PUT,
+        "/orders/invoice",
+        Some(json!({ "business_name": "Sam's Prints" })),
+    )
+    .await;
+    let (status, s) = call(
+        &app,
+        Method::PUT,
+        "/orders/email",
+        Some(json!({ "reply_to": "sam@example.com", "subject": "Invoice {number}" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["server_ready"], true);
+    assert_eq!(s["sent_from"], "rollcall@example.com");
+    assert_eq!(s["subject"], "Invoice {number}");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/orders/email",
+        Some(json!({ "reply_to": "not an address" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    for (bad, why) in [
+        (json!({ "to": "nobody" }), "address"),
+        (json!({ "subject": " " }), "subject"),
+        (json!({ "pdf": "PGh0bWw+" }), "not a PDF"),
+    ] {
+        let mut body = send.clone();
+        for (k, v) in bad.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("/orders/{id}/email"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+    }
+
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/email"),
+        Some(send),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{o}");
+    let events = o["events"].as_array().unwrap();
+    assert_eq!(
+        events.last().unwrap()["note"],
+        "Quote emailed to pat@example.com"
+    );
+    let mail = got.lock().unwrap()[1].clone();
+    assert!(
+        mail.contains("From: =?utf-8?b?U2FtJ3MgUHJpbnRz?= <rollcall@example.com>"),
+        "{mail}"
+    );
+    assert!(mail.contains("Reply-To: sam@example.com"), "{mail}");
+    assert!(mail.contains("To: pat@example.com"), "{mail}");
+    assert!(mail.contains("Content-Type: application/pdf"), "{mail}");
+    assert!(mail.contains("filename=\"Invoice 1.pdf\""), "{mail}");
+    assert!(mail.contains("%PDF-1.4"), "{mail}");
+
+    // Someone else's order can't be sent.
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (status, _) = call(
+        &bob,
+        Method::POST,
+        &format!("/orders/{id}/email"),
+        Some(json!({ "to": "x@example.com", "subject": "x", "text": "" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
