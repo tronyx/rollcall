@@ -70,7 +70,7 @@ With `SECRET_KEY`, each is encrypted before it's stored:
 openssl rand -base64 32    # a good key
 ```
 
-Set it as `SECRET_KEY`, or better as a file with `SECRET_KEY_FILE` (see [Docker secrets](#-docker-secrets)), and restart. Rollcall encrypts what's already saved when it starts, and says so in the log. **Settings › Email and Home Assistant** shows whether secrets are encrypted.
+Set it as `SECRET_KEY`, or better as a file with `SECRET_KEY_FILE` (see [Docker secrets](#-docker-secrets)), and restart. Rollcall encrypts what's already saved when it starts, and says so in the log. **Settings › Email** shows whether secrets are encrypted.
 
 - **Keep the key.** Without it the saved secrets can't be read, and nobody can recover them. Rollcall still starts and everything else works; the settings page says how many can't be read, and you enter them again.
 - **Backups** then include the secrets, still encrypted, so a restore brings your printers and channels back working. Restoring needs the same key. A backup made with another key is refused with a message saying so; set that key (as `SECRET_KEY`, or as `SECRET_KEY_OLD` next to a new one) and restore again, or restore without the secrets: **Restore without the saved secrets** on the page, or `rollcall restore FILE --without-secrets`.

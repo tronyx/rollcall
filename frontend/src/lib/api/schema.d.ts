@@ -4279,7 +4279,7 @@ export interface components {
          *     and whether the server has a broker to read them on.
          */
         MqttInputs: {
-            /** @description The admin has turned the MQTT broker on (Email and Home Assistant). */
+            /** @description The admin has turned the MQTT broker on (Settings › Home Assistant). */
             broker: boolean;
             inputs: components["schemas"]["MqttInput"][];
         };

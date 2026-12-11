@@ -35,7 +35,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 #[derive(serde::Serialize, utoipa::ToSchema)]
 #[schema(as = MqttInputs)]
 struct Inputs {
-    /// The admin has turned the MQTT broker on (Email and Home Assistant).
+    /// The admin has turned the MQTT broker on (Settings › Home Assistant).
     broker: bool,
     inputs: Vec<MqttInput>,
 }

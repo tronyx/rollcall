@@ -8,6 +8,7 @@
 	import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
 	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
+	import { invoiceFileName, invoicePdf } from '#lib/util/invoicePdf.ts';
 	import { onMount } from 'svelte';
 
 	let order = $state<Order | null>(null);
@@ -28,6 +29,20 @@
 			error = e instanceof ApiError ? e.message : 'Could not load the order.';
 		}
 	});
+
+	let making = $state(false);
+	/** The invoice as a PDF file, the same one an email attaches. */
+	async function download() {
+		if (!order) return;
+		making = true;
+		try {
+			(await invoicePdf({ order, customer, brand, methods })).save(invoiceFileName(order));
+		} catch {
+			error = "The PDF couldn't be made.";
+		} finally {
+			making = false;
+		}
+	}
 
 	const branded = $derived(!!(brand.logo || brand.business_name || brand.business_details));
 	const closing = $derived(order?.invoice_note || brand.note || '');
@@ -71,9 +86,12 @@
 		<a href={resolve('/orders/[id]', { id: order.id })} class="link-action text-sm">
 			← Order {orderName(order)}
 		</a>
-		<button type="button" class="btn-primary" onclick={() => window.print()}>
-			Print or save as PDF
-		</button>
+		<div class="flex flex-wrap gap-2">
+			<button type="button" class="btn-outline" disabled={making} onclick={download}>
+				Download PDF
+			</button>
+			<button type="button" class="btn-primary" onclick={() => window.print()}>Print</button>
+		</div>
 	</div>
 
 	<article

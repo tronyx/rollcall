@@ -3893,7 +3893,7 @@
         "description": "`GET /api/mqtt-inputs`: the MQTT topics your sensors are read from,\nand whether the server has a broker to read them on.",
         "properties": {
           "broker": {
-            "description": "The admin has turned the MQTT broker on (Email and Home Assistant).",
+            "description": "The admin has turned the MQTT broker on (Settings › Home Assistant).",
             "type": "boolean"
           },
           "inputs": {

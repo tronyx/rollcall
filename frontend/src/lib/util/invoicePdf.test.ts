@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import type { Customer, Order, PaymentMethod } from '#lib/api/types.ts';
+import { invoiceFileName, invoicePdf, pdfText, waysToPay } from './invoicePdf.ts';
+
+const order = {
+	id: 'o1',
+	number: 12,
+	customer_id: 'c1',
+	customer_name: 'Pat Doe',
+	address_id: null,
+	address: null,
+	status: 'confirmed',
+	source: 'Etsy',
+	external_ref: '3412',
+	currency: 'USD',
+	subtotal: 30,
+	discount: 0,
+	shipping: 5,
+	tax: 0,
+	total: 35,
+	amount_paid: 20,
+	balance: 15,
+	payments: [
+		{ id: 'p1', amount: 20, method: 'Venmo', paid_on: '2026-12-02', note: null, created_at: '' }
+	],
+	due_date: '2026-12-20',
+	paid_at: null,
+	shipped_at: null,
+	carrier: null,
+	tracking: null,
+	notes: 'Just for me',
+	invoice_note: null,
+	created_at: '2026-12-01T12:00:00Z',
+	updated_at: '2026-12-01T12:00:00Z',
+	items: [
+		{
+			id: 'i1',
+			description: 'Dragon',
+			quantity: 2,
+			unit_price: 15,
+			filament_name: 'Elegoo PLA Red',
+			prints: []
+		}
+	],
+	events: []
+} as unknown as Order;
+
+const customer = { id: 'c1', name: 'Pat Doe', email: 'pat@example.com' } as Customer;
+const methods = [
+	{
+		id: 'm1',
+		name: 'Card',
+		details: null,
+		surcharge_pct: 3,
+		surcharge_flat: 0.3,
+		recommended: false,
+		on_invoices: true
+	},
+	{
+		id: 'm2',
+		name: 'Venmo',
+		details: '@sams-prints',
+		surcharge_pct: 0,
+		surcharge_flat: 0,
+		recommended: true,
+		on_invoices: true
+	},
+	{
+		id: 'm3',
+		name: 'Barter',
+		details: null,
+		surcharge_pct: 0,
+		surcharge_flat: 0,
+		recommended: false,
+		on_invoices: false
+	}
+] as unknown as PaymentMethod[];
+
+describe('invoicePdf', () => {
+	it('names the file after the order', () => {
+		expect(invoiceFileName(order)).toBe('Invoice 12.pdf');
+		expect(invoiceFileName({ ...order, status: 'quote' })).toBe('Quote 12.pdf');
+	});
+
+	it('lists the ways to pay that go on invoices, recommended first', () => {
+		expect(waysToPay(methods).map((m) => m.name)).toEqual(['Venmo', 'Card']);
+	});
+
+	it('keeps to the characters the PDF fonts have', () => {
+		expect(pdfText('−5 · Café ‘ok’ 漢')).toBe("-5 · Café 'ok' ?");
+	});
+
+	it('makes a PDF with the items, payments, balance and ways to pay', async () => {
+		const doc = await invoicePdf({
+			order,
+			customer,
+			brand: { business_name: "Sam's Prints", note: 'Thank you!' },
+			methods
+		});
+		const raw = doc.output();
+		expect(raw.startsWith('%PDF-')).toBe(true);
+		for (const text of [
+			'Invoice #12',
+			"Sam's Prints",
+			'BILL TO',
+			'Pat Doe',
+			'Dragon',
+			'Elegoo PLA Red',
+			'Balance due',
+			'Ways to pay',
+			'Venmo \\(recommended\\)',
+			'Thank you!'
+		])
+			expect(raw).toContain(text);
+		expect(raw).not.toContain('Just for me');
+	});
+});
