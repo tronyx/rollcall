@@ -1689,7 +1689,7 @@ export interface paths {
         put?: never;
         /**
          * Email an order's invoice or quote to a customer
-         * @description Sent with the mail server under Settings › Email, from its address with your business name, replies going to your reply-to address. 503 with the reason when it can't be sent. Noted in the order's history.
+         * @description Sent with the mail server under Settings › Email, from its address with your business name, replies going to your reply-to address. 503 with the reason when it can't be sent. Noted in the order's history. A member sends only to the order's customer's saved address, at most 20 an hour (429 past that), and only with Orders turned on.
          */
         post: operations["orders_email_invoice"];
         delete?: never;
@@ -4036,6 +4036,16 @@ export interface components {
             material_code: string;
             product_name: string | null;
         };
+        /** @description A spool in one of a printer's slots, with what to call it. */
+        LoadedSpool: {
+            color_hex: string | null;
+            /** @description Brand, material and color, such as "Bambu Lab PLA Jade White". */
+            name: string;
+            /** Format: int32 */
+            slot: number;
+            /** Format: uuid */
+            spool_id: string;
+        };
         Location: {
             /** @description `owner` for your own locations, else what its owner shared with you. */
             access: components["schemas"]["Access"];
@@ -4492,6 +4502,11 @@ export interface components {
              *     list, even an empty one, replaces them.
              */
             extra_nozzles?: components["schemas"]["ToolNozzle"][] | null;
+            /**
+             * Format: int32
+             * @description How many filament slots it has, 1 to 32; left out, one for each tool.
+             */
+            filament_slots?: number | null;
             hardened_nozzle?: boolean;
             /** @description Making one printer the default clears it on the others. */
             is_default?: boolean;
@@ -5102,11 +5117,19 @@ export interface components {
              *     than one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.
              */
             extra_nozzles: components["schemas"]["ToolNozzle"][];
+            /**
+             * Format: int32
+             * @description How many filament slots it has (an AMS's 4), for loading spools by
+             *     hand when Rollcall isn't connected to it. None: one for each tool.
+             */
+            filament_slots: number | null;
             /** @description Hardened steel (or similar) nozzle, fit for abrasive filament. */
             hardened_nozzle: boolean;
             /** Format: uuid */
             id: string;
             is_default: boolean;
+            /** @description The spools loaded in its slots, by slot. */
+            loaded: components["schemas"]["LoadedSpool"][];
             model: string | null;
             name: string;
             notes: string | null;

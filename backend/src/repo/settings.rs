@@ -1,13 +1,13 @@
 use crate::{
     db::{Db, Tx, new_id, now, q},
     error::{AppError, AppResult},
-    models::{AppSettings, NewPrinter, Printer, ToolNozzle, trim_opt},
+    models::{AppSettings, LoadedSpool, NewPrinter, Printer, ToolNozzle, trim_opt},
 };
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
-const PRINTER_COLUMNS: &str =
-    "id, name, model, nozzle_diameter_mm, is_default, notes, hardened_nozzle, power_w";
+const PRINTER_COLUMNS: &str = "id, name, model, nozzle_diameter_mm, is_default, notes, hardened_nozzle, power_w, \
+     filament_slots";
 
 /// The most one tap of a quick-deduct button takes.
 const MAX_QUICK_DEDUCT_G: Decimal = Decimal::from_parts(5000, 0, 0, false, 0);
@@ -110,6 +110,40 @@ pub async fn list_printers(pool: &Db, me: Uuid) -> AppResult<Vec<Printer>> {
             });
         }
     }
+    // The spools in their slots, in one read.
+    #[derive(sqlx::FromRow)]
+    struct Loaded {
+        printer_id: Uuid,
+        slot: i16,
+        spool_id: Uuid,
+        brand: String,
+        material: String,
+        color: String,
+        color_hex: Option<String>,
+    }
+    let loaded: Vec<Loaded> = pool
+        .all(
+            q(
+                "SELECT ps.printer_id, ps.slot, s.id AS spool_id, b.name AS brand, \
+                      m.code AS material, f.color_name AS color, f.color_hex \
+               FROM printer_slots ps JOIN printers p ON p.id = ps.printer_id \
+               JOIN spools s ON s.id = ps.spool_id JOIN filaments f ON f.id = s.filament_id \
+               JOIN brands b ON b.id = f.brand_id JOIN materials m ON m.id = f.material_id \
+               WHERE p.owner_id = $1 ORDER BY ps.printer_id, ps.slot",
+            )
+            .bind(me),
+        )
+        .await?;
+    for l in loaded {
+        if let Some(p) = printers.iter_mut().find(|p| p.id == l.printer_id) {
+            p.loaded.push(LoadedSpool {
+                slot: l.slot,
+                spool_id: l.spool_id,
+                name: format!("{} {} {}", l.brand, l.material, l.color),
+                color_hex: l.color_hex.map(|h| h.trim().to_string()),
+            });
+        }
+    }
     Ok(printers)
 }
 
@@ -180,6 +214,11 @@ pub async fn save_printer(
         ));
     }
     let extra_nozzles = input.extra_nozzles.map(checked_nozzles).transpose()?;
+    if input.filament_slots.is_some_and(|n| !(1..=32).contains(&n)) {
+        return Err(AppError::BadRequest(
+            "a printer has 1 to 32 filament slots".into(),
+        ));
+    }
     let at = now();
     let mut tx = pool.begin().await?;
     if input.is_default {
@@ -202,8 +241,8 @@ pub async fn save_printer(
                 q(r#"
                 INSERT INTO printers
                     (id, owner_id, name, model, nozzle_diameter_mm, is_default, notes,
-                     created_at, updated_at, hardened_nozzle, power_w)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10)
+                     created_at, updated_at, hardened_nozzle, power_w, filament_slots)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11)
                 "#)
                 .bind(id)
                 .bind(me)
@@ -214,7 +253,8 @@ pub async fn save_printer(
                 .bind(&notes)
                 .bind(at)
                 .bind(input.hardened_nozzle)
-                .bind(power_w),
+                .bind(power_w)
+                .bind(input.filament_slots),
             )
             .await?;
             id
@@ -225,7 +265,7 @@ pub async fn save_printer(
                     q(r#"
             UPDATE printers
             SET name = $2, model = $3, nozzle_diameter_mm = $4, is_default = $5, notes = $6,
-                updated_at = $8, hardened_nozzle = $9, power_w = $10
+                updated_at = $8, hardened_nozzle = $9, power_w = $10, filament_slots = $11
             WHERE id = $1 AND owner_id = $7
             "#)
                     .bind(id)
@@ -237,7 +277,8 @@ pub async fn save_printer(
                     .bind(me)
                     .bind(at)
                     .bind(input.hardened_nozzle)
-                    .bind(power_w),
+                    .bind(power_w)
+                    .bind(input.filament_slots),
                 )
                 .await?;
             if n == 0 {

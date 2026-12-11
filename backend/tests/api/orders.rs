@@ -830,6 +830,13 @@ async fn mail_catcher(refuse_sender: bool) -> (u16, Arc<std::sync::Mutex<Vec<Str
 async fn invoices_are_emailed_as_a_pdf() {
     let pool = test_db().await;
     let (app, _) = as_user(&pool, "alice").await;
+    call(
+        &app,
+        Method::PUT,
+        "/orders/settings",
+        Some(json!({ "enabled": true })),
+    )
+    .await;
     let (_, s) = call(&app, Method::GET, "/orders/email", None).await;
     assert_eq!(s["server_ready"], false);
     let (_, order) = call(
@@ -1103,4 +1110,134 @@ async fn order_writes_at_the_same_moment_all_count_once() {
     let total: f64 = payments.iter().map(|p| p["amount"].as_f64().unwrap()).sum();
     assert_eq!(total, 40.0, "{o}");
     assert!(o["paid_at"].is_string(), "{o}");
+/// A member's invoice email goes out through the admin's mail account, so it
+/// goes only to the order's customer, a few an hour, and with Orders on. A
+/// PDF of a few MB (more than the 2 MB other requests take) still goes.
+#[tokio::test]
+async fn members_email_invoices_only_to_the_customer() {
+    use base64::Engine;
+    let pool = test_db().await;
+    let (admin, _) = as_user(&pool, "alice").await;
+    let (port, got) = mail_catcher(false).await;
+    call(
+        &admin,
+        Method::PUT,
+        "/admin/integrations",
+        Some(json!({
+            "smtp_host": "127.0.0.1", "smtp_port": port, "smtp_security": "none",
+            "smtp_from": "Shop <rollcall@example.com>"
+        })),
+    )
+    .await;
+
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, customer) = call(
+        &bob,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Pat" })),
+    )
+    .await;
+    let customer_id = customer["id"].as_str().unwrap().to_string();
+    let (_, order) = call(
+        &bob,
+        Method::POST,
+        "/orders",
+        Some(json!({
+            "customer_id": customer_id,
+            "items": [{ "description": "Vase", "unit_price": 12 }]
+        })),
+    )
+    .await;
+    let id = order["id"].as_str().unwrap().to_string();
+    let path = format!("/orders/{id}/email");
+    let to = |addr: &str| json!({ "to": addr, "subject": "Invoice #1", "text": "Thanks!" });
+
+    // Orders is off for Bob.
+    let (status, _) = call(&bob, Method::POST, &path, Some(to("pat@example.com"))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    call(
+        &bob,
+        Method::PUT,
+        "/orders/settings",
+        Some(json!({ "enabled": true })),
+    )
+    .await;
+
+    // Pat has no address yet; then only Pat's address will do.
+    let (status, e) = call(&bob, Method::POST, &path, Some(to("pat@example.com"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    call(
+        &bob,
+        Method::PUT,
+        &format!("/customers/{customer_id}"),
+        Some(json!({ "name": "Pat", "email": "Pat@Example.com" })),
+    )
+    .await;
+    let (status, e) = call(&bob, Method::POST, &path, Some(to("someone@example.org"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    assert!(got.lock().unwrap().is_empty());
+
+    // A 1.6 MB PDF goes.
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    pdf.resize(1_600_000, b'0');
+    let mut body = to("pat@example.com");
+    body["pdf"] = json!(base64::engine::general_purpose::STANDARD.encode(&pdf));
+    let (status, e) = call(&bob, Method::POST, &path, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{e}");
+
+    // 20 an hour, then a wait.
+    for _ in 1..20 {
+        let (status, e) = call(&bob, Method::POST, &path, Some(to("pat@example.com"))).await;
+        assert_eq!(status, StatusCode::OK, "{e}");
+    }
+    let (status, e) = call(&bob, Method::POST, &path, Some(to("pat@example.com"))).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{e}");
+    assert_eq!(got.lock().unwrap().len(), 20);
+
+    // A failure doesn't show a member the admin's mail server.
+    call(
+        &admin,
+        Method::PUT,
+        "/admin/integrations",
+        Some(json!({
+            "smtp_host": "127.0.0.1", "smtp_port": 1, "smtp_security": "none",
+            "smtp_from": "Shop <rollcall@example.com>"
+        })),
+    )
+    .await;
+    let (carol, _) = as_user(&pool, "carol").await;
+    call(
+        &carol,
+        Method::PUT,
+        "/orders/settings",
+        Some(json!({ "enabled": true })),
+    )
+    .await;
+    let (_, c) = call(
+        &carol,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Lee", "email": "lee@example.com" })),
+    )
+    .await;
+    let (_, o) = call(
+        &carol,
+        Method::POST,
+        "/orders",
+        Some(
+            json!({ "customer_id": c["id"], "items": [{ "description": "Cup", "unit_price": 3 }] }),
+        ),
+    )
+    .await;
+    let (status, e) = call(
+        &carol,
+        Method::POST,
+        &format!("/orders/{}/email", o["id"].as_str().unwrap()),
+        Some(to("lee@example.com")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{e}");
+    let says = e["error"]["message"].as_str().unwrap();
+    assert!(!says.contains("127.0.0.1"), "{says}");
 }

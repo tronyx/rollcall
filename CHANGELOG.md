@@ -8,19 +8,35 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Load into printer** on a spool card that isn't in a printer, in place of the −10g, −50g and Log print buttons that only work on a loaded spool, with **Weigh** beside it. It picks the printer and slot, and says which spool a taken slot already holds before swapping.
+- Printers have a number of **Filament slots** (4 for an AMS), for loading spools into a printer Rollcall isn't connected to; before, such a printer had one slot, so loading a second spool quietly took out the first. The Printers page lists the spools loaded in each printer and shows **What's loaded**, slot by slot, for the printer you select.
+
 - **Email** an order's invoice or quote to the customer as a PDF file, from a pop-up on the order page with the customer's address, a subject and a message filled in. It's noted in the order's history. Under Settings › Orders, **Invoice emails** sets where replies go and the subject and message each email starts with. The invoice page also has **Download PDF**.
 - **Send a test email** under Settings › Email.
 
 ### Changed
 
+- An account that isn't an admin emails an invoice only to the order's customer, at most 20 an hour, with Orders turned on, and isn't shown the mail server's details when it fails (admins still are, and can send anywhere).
+- On a tablet or a window narrower than 1,280 pixels, the top bar shows Spools, Printers, Prints and Models with **More** for the rest, as on a phone. With Orders on it no longer fit between 640 and 1,136 pixels: the logo was covered, and in workshop mode Spools was pushed off the screen.
+- The **Pending pickup** order status is fuchsia: every maker theme turned its orange into the theme's color, so it looked like Completed, Shipped or Ready. **Part paid** has a ◐ mark, so it isn't told from Printing by color alone.
+- Small grey text on light pages is a step darker, a disabled text button stays readable, and in workshop mode's dark pages the picked Cards or List toggle has black text (it was 3.1:1).
 - **Email and Home Assistant** in Settings is now two sections, **Email** and **Home Assistant**.
-- **Send from** takes a name with commas, such as `Yocum Enterprises, LLC <orders@example.com>`.
+- **Send from** takes a name with commas, such as `Sam's Prints, LLC <orders@example.com>`.
 - When an email can't be sent, Rollcall says why in plain words: the mail server turned down the password (and that Fastmail and Gmail need an app password), it won't send from that address, it couldn't be reached or didn't answer, or the secure connection failed.
 
 ### Fixed
 
 - Changes to one order at the same moment (two tabs, a double tap, an assistant and the page) no longer lose payments or fail with "database is locked": they now take turns. New orders made at the same moment each get their own number, and **Paid** pressed twice pays the balance once.
+- An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+- A model's 3D view draws only while it moves, instead of every frame, so a page left open doesn't run down a laptop or phone battery.
+- A server that stops halfway through an answer no longer leaves the page waiting: the time limit covers the whole answer.
+- The **Write NFC tag** menu works from the keyboard: the arrow keys, Home and End move between its choices and Escape closes it.
+- The **Status** drop-downs on a spool's page start with a capital letter, and say **Open** for an opened spool, like the Status filter.
+- Invoice PDFs print names like Łukasz Dvořák without the accent their fonts lack ("Lukasz Dvorák") rather than "?", and amounts in a currency whose symbol they lack (₹, ₩, ₪, ₱, ₺, ₴, zł, Kč) with its code, such as INR.
+- When Orders can't load, the page says so with **Try again**, instead of also saying Orders is turned off. Its link goes to Settings › Orders.
+- The invoice page keeps its dark grey text on the white sheet in dark mode and workshop mode.
+- A late order says **Late** with a ⚠ mark, not by red text alone.
 
 ## 0.3.1 (beta), 2026-12-10
 

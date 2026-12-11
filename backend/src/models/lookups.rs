@@ -197,6 +197,22 @@ pub struct Printer {
     /// than one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.
     #[sqlx(skip)]
     pub extra_nozzles: Vec<ToolNozzle>,
+    /// How many filament slots it has (an AMS's 4), for loading spools by
+    /// hand when Rollcall isn't connected to it. None: one for each tool.
+    pub filament_slots: Option<i32>,
+    /// The spools loaded in its slots, by slot.
+    #[sqlx(skip)]
+    pub loaded: Vec<LoadedSpool>,
+}
+
+/// A spool in one of a printer's slots, with what to call it.
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct LoadedSpool {
+    pub slot: i16,
+    pub spool_id: Uuid,
+    /// Brand, material and color, such as "Bambu Lab PLA Jade White".
+    pub name: String,
+    pub color_hex: Option<String>,
 }
 
 /// The nozzle on one of a printer's tools.
@@ -227,6 +243,9 @@ pub struct NewPrinter {
     /// list, even an empty one, replaces them.
     #[serde(default)]
     pub extra_nozzles: Option<Vec<ToolNozzle>>,
+    /// How many filament slots it has, 1 to 32; left out, one for each tool.
+    #[serde(default)]
+    pub filament_slots: Option<i32>,
 }
 
 fn default_nozzle() -> Decimal {

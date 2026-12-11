@@ -4,7 +4,7 @@
 
 ## 🛍️ Orders and customers
 
-If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Orders**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone, under **More**). Each account turns it on for itself and has its own orders and customers.
+If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Orders**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone or tablet, under **More**). Each account turns it on for itself and has its own orders and customers.
 
 ![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
 
@@ -78,6 +78,8 @@ Changes to an order's details, items and charges are kept when you press **Save 
 **Email** on an order sends its invoice (or quote) to the customer, as a PDF file attached to a message. The pop-up fills in the customer's email address, a subject and a message, which you can change before pressing **Send**. **Download the PDF to check it** saves the same PDF the email carries, and you can leave the PDF off. The email is noted in the order's history, such as `Invoice emailed to pat@example.com`.
 
 It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Orders**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. In them, `{Kind}` (or `{kind}`), `{number}`, `{customer}` (first name), `{business}`, `{total}` and `{due}` are filled in. Empty, they say "Invoice #12 from Sam's Prints" and a short note with the amount due.
+
+Since the email goes out through the admin's mail account, a member (any account that isn't an admin) sends it only to the customer's saved email address, at most 20 emails an hour, and only with Orders turned on. To send it somewhere else, change the address on the customer. If the email can't be sent, a member is told it didn't go through, and an admin can see why with **Send a test email** under **Settings › Email**. Admins can send to any address. The PDF can be up to 5 MB.
 
 ![Emailing an invoice: to, subject and message filled in, with the PDF attached](images/order-email.png)
 

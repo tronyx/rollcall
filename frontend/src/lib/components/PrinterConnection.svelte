@@ -15,19 +15,43 @@
 	import { sortByName, spoolChoices } from '#lib/util/prints.ts';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import { slotChoices } from '#lib/util/shelf.ts';
+	import { loadPrinters } from '#lib/state/printers.svelte.ts';
 
 	let {
 		printer,
 		connection,
 		spools,
-		onchange
+		onchange,
+		onslots
 	}: {
 		printer: Printer;
 		connection: PrinterConnection | null;
 		spools: Spool[];
 		/** After the connection or a slot changed. */
 		onchange: (c: PrinterConnection | null) => void;
+		/** After a spool was loaded by hand into a printer that isn't connected. */
+		onslots?: () => void | Promise<void>;
 	} = $props();
+
+	// A printer that isn't connected: its slots, loaded by hand.
+	const handSlots = $derived(slotChoices(printer, null));
+	const loadedIn = (slot: number) => printer.loaded?.find((l) => l.slot === slot)?.spool_id;
+	function handChoices(current: string | undefined): Spool[] {
+		const list = spools.filter((s) => s.status !== 'empty' && s.status !== 'archived');
+		const cur = current ? spools.find((s) => s.id === current) : undefined;
+		return sortByName(cur && !list.includes(cur) ? [cur, ...list] : list);
+	}
+	async function loadByHand(slot: number, spoolId: string | null) {
+		error = null;
+		try {
+			await api.setPrinterSlot(printer.id, slot, spoolId);
+			await loadPrinters(true);
+			await onslots?.();
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not change the slot.';
+		}
+	}
 
 	let editing = $state(false);
 	let form = $state({
@@ -351,6 +375,28 @@
 		slicer script.
 	</p>
 	<button type="button" class="link-action" onclick={startEdit}>+ Connect this printer</button>
+	<h3 class="mt-4 text-sm font-semibold">What's loaded</h3>
+	<p class="text-xs text-slate-500 dark:text-slate-400">
+		Filament only comes off a spool that's loaded in a printer. {handSlots.length === 1
+			? 'Edit the printer to give it more filament slots, such as 4 for an AMS.'
+			: 'Edit the printer to change how many filament slots it has.'}
+	</p>
+	<ul class="mt-1 divide-y divide-slate-100 dark:divide-slate-800">
+		{#each handSlots as t (t.slot)}
+			{@const current = loadedIn(t.slot)}
+			<li class="flex flex-wrap items-center gap-3 py-2 text-sm">
+				<span class="w-24 shrink-0">{t.label}</span>
+				<SpoolPicker
+					class="min-w-0 flex-1"
+					label="Spool in {t.label}"
+					spools={handChoices(current)}
+					value={current}
+					none="Nothing loaded"
+					onpick={(id) => loadByHand(t.slot, id)}
+				/>
+			</li>
+		{/each}
+	</ul>
 {:else}
 	{#if status}
 		<p class="flex items-center gap-2 text-sm" role="status">

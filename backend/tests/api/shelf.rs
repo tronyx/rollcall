@@ -59,7 +59,7 @@ async fn spools_come_off_the_shelf_into_a_printer_and_back() {
         err["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("on the shelf")
+            .contains("isn't loaded in a printer")
     );
     // Weighing it, or setting what's left, still works.
     let (status, _) = call(
@@ -215,4 +215,67 @@ async fn entries_of_several_left_in_a_printer_are_split_once() {
     assert_eq!(slotted[0]["status"], "active");
     // Once: nothing left to do the second time.
     assert_eq!(rollcall::repo::spools::tidy(&pool).await.unwrap(), 0);
+}
+
+/// A printer Rollcall isn't connected to keeps the filament slots it's given
+/// (an AMS's 4), and lists the spools loaded in them by name.
+#[tokio::test]
+async fn a_printer_has_filament_slots_and_lists_what_is_loaded() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (status, e) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "P1S", "filament_slots": 40 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "P1S", "filament_slots": 4 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{printer}");
+    assert_eq!(printer["filament_slots"], 4);
+    let id = printer["id"].as_str().unwrap().to_string();
+
+    let mut put = Vec::new();
+    for (slot, (color, hex)) in [("Jade White", "#f0f0e8"), ("Marine Blue", "#1f4e8c")]
+        .into_iter()
+        .enumerate()
+    {
+        let (_, spool) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(color, hex, 1000.0)),
+        )
+        .await;
+        let spool_id = spool["id"].as_str().unwrap().to_string();
+        put_in_printer(&app, &id, slot as i64, &spool_id).await;
+        put.push(spool_id);
+    }
+    let (_, list) = call(&app, Method::GET, "/printers", None).await;
+    let loaded = &list[0]["loaded"];
+    assert_eq!(loaded.as_array().unwrap().len(), 2, "{list}");
+    assert_eq!(loaded[0]["slot"], 0);
+    assert_eq!(loaded[0]["spool_id"], put[0].as_str());
+    assert!(
+        loaded[0]["name"].as_str().unwrap().ends_with("Jade White"),
+        "{loaded}"
+    );
+    assert_eq!(loaded[1]["color_hex"], "#1F4E8C");
+
+    // Saved without it, it goes back to one slot for each tool.
+    let (_, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({ "name": "P1S" })),
+    )
+    .await;
+    assert_eq!(p["filament_slots"], Value::Null);
 }
