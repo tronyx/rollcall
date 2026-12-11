@@ -13,6 +13,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- On SQLite, an order's status is checked by Rollcall rather than the database, so a new status no longer means rebuilding the orders table (a rebuild like the one for Pending pickup would now have deleted every payment). New indexes make deleting an address, model or filament quick with many orders.
 - **Email and Home Assistant** in Settings is now two sections, **Email** and **Home Assistant**.
 - **Send from** takes a name with commas, such as `Yocum Enterprises, LLC <orders@example.com>`.
 - When an email can't be sent, Rollcall says why in plain words: the mail server turned down the password (and that Fastmail and Gmail need an app password), it won't send from that address, it couldn't be reached or didn't answer, or the secure connection failed.
