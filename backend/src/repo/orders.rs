@@ -200,7 +200,7 @@ pub async fn email(
         let saved: Option<String> = match order.customer_id {
             Some(c) => {
                 pool.scalar_opt(
-                    q("SELECT email FROM customers WHERE id = $1 AND owner_id = $2")
+                    q("SELECT coalesce(email, '') FROM customers WHERE id = $1 AND owner_id = $2")
                         .bind(c)
                         .bind(me),
                 )
