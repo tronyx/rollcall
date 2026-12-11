@@ -31,7 +31,7 @@ export interface paths {
         get?: never;
         /**
          * Change your own password
-         * @description A view-only account may do this too, when signed in with its password (not with a token).
+         * @description A view-only account may do this too, when signed in with its password (not with a token). After 10 wrong current passwords in 15 minutes the account must wait.
          */
         put: operations["accounts_change_password"];
         post?: never;
@@ -6407,6 +6407,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Too many wrong current passwords. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             default: components["responses"]["Error"];
         };

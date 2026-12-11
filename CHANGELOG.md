@@ -21,6 +21,9 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
 - The **Status** drop-downs on a spool's page start with a capital letter, and say **Open** for an opened spool, like the Status filter.
+- **Change password** allows 10 wrong current passwords in 15 minutes, like signing in.
+- Rollcall's log says once when a reverse proxy that isn't in `TRUSTED_PROXIES` sends `X-Forwarded-For`, since then everyone shares the proxy's address for the sign-in limit.
+- The development `docker-compose.yml` publishes the app on this computer only (`127.0.0.1:8080`), as it already did the databases. The GitHub Actions in CI are pinned to commits.
 
 ## 0.3.1 (beta), 2026-12-10
 
