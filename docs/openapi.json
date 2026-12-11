@@ -9710,7 +9710,7 @@
     },
     "/api/account/password": {
       "put": {
-        "description": "A view-only account may do this too, when signed in with its password (not with a token).",
+        "description": "A view-only account may do this too, when signed in with its password (not with a token). After 10 wrong current passwords in 15 minutes the account must wait.",
         "operationId": "accounts_change_password",
         "requestBody": {
           "content": {
@@ -9725,6 +9725,16 @@
         "responses": {
           "204": {
             "description": "Done; nothing to send back."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many wrong current passwords. `Retry-After` says how long to wait."
           },
           "default": {
             "$ref": "#/components/responses/Error"

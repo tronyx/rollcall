@@ -35,6 +35,9 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - A server that stops halfway through an answer no longer leaves the page waiting: the time limit covers the whole answer.
 - The **Write NFC tag** menu works from the keyboard: the arrow keys, Home and End move between its choices and Escape closes it.
 - The **Status** drop-downs on a spool's page start with a capital letter, and say **Open** for an opened spool, like the Status filter.
+- **Change password** allows 10 wrong current passwords in 15 minutes, like signing in.
+- Rollcall's log says once when a reverse proxy that isn't in `TRUSTED_PROXIES` sends `X-Forwarded-For`, since then everyone shares the proxy's address for the sign-in limit.
+- The development `docker-compose.yml` publishes the app on this computer only (`127.0.0.1:8080`), as it already did the databases. The GitHub Actions in CI are pinned to commits.
 - Invoice PDFs print names like Łukasz Dvořák without the accent their fonts lack ("Lukasz Dvorák") rather than "?", and amounts in a currency whose symbol they lack (₹, ₩, ₪, ₱, ₺, ₴, zł, Kč) with its code, such as INR.
 - When Orders can't load, the page says so with **Try again**, instead of also saying Orders is turned off. Its link goes to Settings › Orders.
 - The invoice page keeps its dark grey text on the white sheet in dark mode and workshop mode.

@@ -197,6 +197,9 @@ impl Site {
     pub fn client_ip(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> IpAddr {
         let direct = peer.map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), plain);
         if !self.trusts(peer) {
+            if headers.contains_key("x-forwarded-for") {
+                warn_untrusted_proxy(direct);
+            }
             return direct;
         }
         let hops: Vec<&str> = headers
@@ -372,6 +375,21 @@ pub async fn own_pages_only(req: Request, next: Next) -> Response {
         }
     }
     next.run(req).await
+}
+
+/// Says once, in the log, that a proxy seems to be in front of Rollcall
+/// without being in `TRUSTED_PROXIES`. Then every visitor shares the
+/// proxy's address, and ten failed sign-ins by anyone lock everyone out.
+fn warn_untrusted_proxy(peer: IpAddr) {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    WARNED.call_once(|| {
+        tracing::warn!(
+            %peer,
+            "X-Forwarded-For came from an address not in TRUSTED_PROXIES, so it is ignored. \
+             If {peer} is your reverse proxy, add it to TRUSTED_PROXIES: otherwise everyone \
+             shares its address, and failed sign-ins by one person make everyone wait."
+        );
+    });
 }
 
 #[cfg(test)]
