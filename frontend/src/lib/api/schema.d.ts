@@ -290,6 +290,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/integrations/test-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test email with the saved mail server
+         * @description 503 with the reason when it doesn't go through.
+         */
+        post: operations["notifications_test_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/restore": {
         parameters: {
             query?: never;
@@ -1568,6 +1588,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How your invoices and quotes are emailed to customers */
+        get: operations["orders_get_email_settings"];
+        /** Change how your invoices and quotes are emailed */
+        put: operations["orders_put_email_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/invoice": {
         parameters: {
             query?: never;
@@ -1635,6 +1673,26 @@ export interface paths {
         post?: never;
         /** Delete an order */
         delete: operations["orders_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email an order's invoice or quote to a customer
+         * @description Sent with the mail server under Settings › Email, from its address with your business name, replies going to your reply-to address. 503 with the reason when it can't be sent. Noted in the order's history.
+         */
+        post: operations["orders_email_invoice"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3516,6 +3574,23 @@ export interface components {
             /** Format: int64 */
             size_bytes: number;
         };
+        /**
+         * @description `POST /api/orders/{id}/email`: an order's invoice or quote, emailed to a
+         *     customer, with the invoice as a PDF file the browser made.
+         */
+        EmailInvoice: {
+            /**
+             * @description The invoice as a PDF, in base64, at most 5 MB. Left out, the email
+             *     goes without it.
+             */
+            pdf?: string | null;
+            /** @description The PDF's file name, such as `Invoice 12.pdf`. */
+            pdf_name?: string | null;
+            subject: string;
+            /** @description The email's message. */
+            text: string;
+            to: string;
+        };
         /** @description A piece of equipment or an accessory, with its brand and printer names. */
         Equipment: {
             acquired_from: string | null;
@@ -3787,6 +3862,23 @@ export interface components {
              *     without a price aren't in it.
              */
             value_left: components["schemas"]["ValueLeft"][];
+        };
+        /**
+         * @description `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
+         *     customers. In the subject and message, `{number}`, `{customer}`,
+         *     `{business}`, `{total}` and `{balance}` are filled in when one is written.
+         */
+        InvoiceEmailSettings: {
+            /** @description The message above the invoice. */
+            message?: string | null;
+            /** @description Where customers' replies go, such as your own address. */
+            reply_to?: string | null;
+            /** @description The address emails are sent from, set by an admin (read only). */
+            sent_from?: string | null;
+            /** @description The server has a mail server to send with (read only). */
+            server_ready?: boolean;
+            /** @description The subject an email starts with. */
+            subject?: string | null;
         };
         /** @description `GET`, `PUT /api/orders/invoice`: what your invoices and quotes carry. */
         InvoiceSettings: {
@@ -5788,6 +5880,11 @@ export interface components {
             /** Format: int32 */
             temperature_c: number | null;
         };
+        /** @description `POST /api/admin/integrations/test-email`. */
+        TestEmail: {
+            /** @description Who gets the test. */
+            to: string;
+        };
         /**
          * @description What an API token may do. It never does more than its account's role
          *     allows: a viewer's token only reads, whatever its scope.
@@ -6770,6 +6867,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Integrations"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    notifications_test_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestEmail"];
+            };
+        };
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -9326,6 +9446,52 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_get_email_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceEmailSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_put_email_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceEmailSettings"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceEmailSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_get_invoice_settings: {
         parameters: {
             query?: never;
@@ -9510,6 +9676,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_email_invoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailInvoice"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
             };
             default: components["responses"]["Error"];
         };

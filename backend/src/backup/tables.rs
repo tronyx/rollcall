@@ -184,6 +184,9 @@ pub const TABLES: &[Table] = &[
             ("invoice_business_details", Kind::Text),
             ("invoice_logo", Kind::Text),
             ("invoice_note", Kind::Text),
+            ("invoice_reply_to", Kind::Text),
+            ("invoice_email_subject", Kind::Text),
+            ("invoice_email_message", Kind::Text),
         ],
     },
     Table {

@@ -2,9 +2,8 @@
 //! email, and the test message.
 
 use super::{Event, Message, Notifier};
-use crate::repo::notifications::{self, Channel, ServerRow};
+use crate::repo::notifications::{self, Channel};
 use serde_json::json;
-use std::time::Duration;
 
 impl Notifier {
     /// Sends a test message; the error is the reason, in plain words.
@@ -151,11 +150,14 @@ impl Notifier {
                 if let Some(l) = &link {
                     text.push_str(&format!("\n\n{l}"));
                 }
-                return send_email(
+                return crate::mail::send(
                     &server,
-                    c.target.as_deref().unwrap_or_default(),
-                    &msg.title,
-                    text,
+                    crate::mail::Mail {
+                        to: c.target.clone().unwrap_or_default(),
+                        subject: msg.title.clone(),
+                        text,
+                        ..Default::default()
+                    },
                 )
                 .await;
             }
@@ -220,61 +222,4 @@ pub fn signature(secret: &str, body: &[u8]) -> String {
         "sha256={}",
         crate::secrets::hex(ring::hmac::sign(&key, body).as_ref())
     )
-}
-
-async fn send_email(
-    server: &ServerRow,
-    to: &str,
-    subject: &str,
-    text: String,
-) -> Result<(), String> {
-    use lettre::{
-        AsyncSmtpTransport, AsyncTransport, Message as Mail, Tokio1Executor,
-        transport::smtp::authentication::Credentials,
-    };
-    let Some(host) = server.smtp_host.as_deref() else {
-        return Err(
-            "no mail server yet: an admin sets one under Settings › Email and Home Assistant"
-                .into(),
-        );
-    };
-    let from = server
-        .smtp_from
-        .as_deref()
-        .unwrap_or_default()
-        .parse()
-        .map_err(|_| "the sender address in Settings isn't valid".to_string())?;
-    let to = to
-        .parse()
-        .map_err(|_| "that email address isn't valid".to_string())?;
-    let mail = Mail::builder()
-        .from(from)
-        .to(to)
-        .subject(subject)
-        .body(text)
-        .map_err(|e| e.to_string())?;
-    let mut builder = match server.smtp_security.as_str() {
-        "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(host),
-        "none" => Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(
-            host,
-        )),
-        _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host),
-    }
-    .map_err(|e| e.to_string())?
-    .timeout(Some(Duration::from_secs(30)));
-    if let Some(port) = server.smtp_port {
-        builder = builder.port(port as u16);
-    }
-    if let Some(user) = server.smtp_username.as_deref().filter(|u| !u.is_empty()) {
-        builder = builder.credentials(Credentials::new(
-            user.to_string(),
-            server.smtp_password.clone().unwrap_or_default(),
-        ));
-    }
-    builder
-        .build()
-        .send(mail)
-        .await
-        .map(|_| ())
-        .map_err(|e| format!("the mail server said: {e}"))
 }
