@@ -184,6 +184,8 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 
 Under each print, pick a project for it, or **+ New project…** to start one. Pick a project next to **All** and **Needs a spool** to see only its prints, with what they took and cost; **Rename**, **Archive** and **Delete…** are there too. Deleting a project keeps its prints. Archived projects drop out of the list under each print.
 
+With [Orders](orders.md) on, each print also has an order menu that lists the items of your confirmed, printing and ready orders. Pick one to count the print toward it as one piece (the order page changes how many), and **View order** opens it. **Not for an order** stops counting it.
+
 **Print again** logs the same print once more and takes the same grams from the same spools, for a part you print more than once. A filament whose spool was never picked waits under **Needs a spool** as usual.
 
 **Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose.

@@ -227,6 +227,7 @@ pub const TABLES: &[Table] = &[
             ("owner_id", Kind::Uuid),
             ("hardened_nozzle", Kind::Bool),
             ("power_w", Kind::I32),
+            ("filament_slots", Kind::I32),
         ],
     },
     Table {

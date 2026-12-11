@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, Order, PaymentMethod } from '#lib/api/types.ts';
-import { invoiceFileName, invoicePdf, pdfText, waysToPay } from './invoicePdf.ts';
+import {
+	invoiceBranded,
+	invoiceClosing,
+	invoiceFileName,
+	invoicePdf,
+	pdfMoney,
+	pdfText,
+	waysToPay
+} from './invoicePdf.ts';
 
 const order = {
 	id: 'o1',
@@ -88,6 +96,7 @@ describe('invoicePdf', () => {
 
 	it('keeps to the characters the PDF fonts have', () => {
 		expect(pdfText('−5 · Café ‘ok’ 漢')).toBe("-5 · Café 'ok' ?");
+		expect(pdfText('Łukasz Dvořák, Kč')).toBe('Lukasz Dvorák, Kc');
 	});
 
 	it('makes a PDF with the items, payments, balance and ways to pay', async () => {
@@ -113,5 +122,34 @@ describe('invoicePdf', () => {
 		])
 			expect(raw).toContain(text);
 		expect(raw).not.toContain('Just for me');
+	});
+});
+
+describe('pdfMoney', () => {
+	it('keeps a symbol the PDF fonts have', () => {
+		expect(pdfMoney(12, 'USD')).toContain('$');
+		expect(pdfMoney(12, 'EUR')).toContain('€');
+	});
+
+	it('names the currency where its symbol is missing', () => {
+		for (const c of ['INR', 'KRW', 'ILS', 'PHP', 'TRY', 'UAH', 'PLN', 'CZK']) {
+			const shown = pdfMoney(1200, c);
+			expect(shown, c).not.toContain('?');
+			expect(shown, c).toContain(c);
+		}
+	});
+});
+
+describe('what the invoice page and the PDF share', () => {
+	it('has a business header with any of logo, name or details', () => {
+		expect(invoiceBranded({})).toBe(false);
+		expect(invoiceBranded({ business_name: "Sam's Prints" })).toBe(true);
+	});
+	it("ends with the order's own note, else the usual one", () => {
+		expect(invoiceClosing({ invoice_note: 'Thanks, Pat!' }, { note: 'Thank you' })).toBe(
+			'Thanks, Pat!'
+		);
+		expect(invoiceClosing({ invoice_note: null }, { note: 'Thank you' })).toBe('Thank you');
+		expect(invoiceClosing({ invoice_note: null }, {})).toBe('');
 	});
 });

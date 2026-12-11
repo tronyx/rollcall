@@ -202,6 +202,12 @@ input[type='date']::-webkit-date-and-time-value {
 	align-items: center;
 	justify-content: center;
 }
+/* As tall as the buttons beside it on a touch screen. */
+@media (pointer: coarse) {
+	:where(a.btn-primary, a.btn-outline, a.btn-press) {
+		min-height: 2.75rem;
+	}
+}
 
 /* An outline button that is pressed often, such as −10 g on a spool: a
    little taller, and it gives under the thumb. */
@@ -664,7 +670,8 @@ html[data-contrast='high'] {
 		):not(.sr-only) {
 		min-height: 3rem;
 	}
-	& button {
+	/* Not the bars of a chart, which share a row a phone is narrow for. */
+	& button:not(.min-w-0) {
 		min-width: 3rem;
 	}
 	& :is(input[type='checkbox'], input[type='radio']):not(.sr-only) {
@@ -767,4 +774,18 @@ html[data-contrast='high'] :disabled {
 			border-color: var(--line-soft);
 		}
 	}
+}
+
+/* The invoice is a sheet of white paper in every mode and theme: it keeps
+   the light greys, which dark pages and workshop mode otherwise lighten
+   (its small print fell to 3.4:1 on the white). */
+.invoice-sheet {
+	color-scheme: light;
+	--color-slate-100: oklch(96.8% 0.007 247.896);
+	--color-slate-200: oklch(92.9% 0.013 255.508);
+	--color-slate-300: oklch(86.9% 0.022 252.894);
+	--color-slate-500: oklch(55.4% 0.046 257.417);
+	--color-slate-600: oklch(44.6% 0.043 257.281);
+	--color-slate-700: oklch(37.2% 0.044 257.287);
+	--color-slate-900: oklch(20.8% 0.042 265.755);
 }
