@@ -6,6 +6,8 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+## 0.4.0 (beta), 2026-12-11
+
 ### Added
 
 - **Load into printer** on a spool card that isn't in a printer, in place of the −10g, −50g and Log print buttons that only work on a loaded spool, with **Weigh** beside it. It picks the printer and slot, and says which spool a taken slot already holds before swapping.
