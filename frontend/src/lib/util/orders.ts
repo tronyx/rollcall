@@ -229,3 +229,37 @@ export function surchargeText(
 	if (Number(m.surcharge_flat)) parts.push(money(Number(m.surcharge_flat), currency));
 	return parts.length ? `${parts.join(' + ')} surcharge` : '';
 }
+
+/**
+ * What an item is called, for counting alike items together: lower case,
+ * single spaces, and the last word without a plural "s", so "Dice towers"
+ * and "dice tower" are one.
+ */
+export function itemKey(description: string): string {
+	const words = description.trim().toLowerCase().split(/\s+/).filter(Boolean);
+	const last = words.pop() ?? '';
+	const one = /[^aeiou]ies$/.test(last)
+		? last.slice(0, -3) + 'y'
+		: /(ss|x|ch|sh|zz)es$/.test(last)
+			? last.slice(0, -2)
+			: /[^s]s$/.test(last)
+				? last.slice(0, -1)
+				: last;
+	return [...words, one].join(' ');
+}
+
+/** Items sold before, newest first, once each: for suggestions on a new item. */
+export function pastItems(orders: Order[]): { description: string; unit_price: number }[] {
+	const seen = new Set<string>();
+	const out: { description: string; unit_price: number }[] = [];
+	const newest = [...orders].sort((a, b) => b.created_at.localeCompare(a.created_at));
+	for (const o of newest) {
+		for (const i of o.items) {
+			const k = itemKey(i.description);
+			if (!k || seen.has(k)) continue;
+			seen.add(k);
+			out.push({ description: i.description.trim(), unit_price: i.unit_price });
+		}
+	}
+	return out;
+}
