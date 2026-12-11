@@ -867,6 +867,32 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
             .bind(only),
         )
         .await?;
+    // How many pieces each print made, over every item it's counted toward
+    // (in any order), so an order is charged only its share of a plate
+    // that made pieces for several.
+    #[derive(sqlx::FromRow)]
+    struct Share {
+        print_id: Uuid,
+        #[sqlx(try_from = "Dec")]
+        pieces: Decimal,
+    }
+    let shares: Vec<Share> = pool
+        .all(
+            q(r#"
+        SELECT l.print_id, sum(l.pieces) AS pieces FROM order_item_prints l
+        WHERE l.print_id IN (
+            SELECT l2.print_id FROM order_item_prints l2
+            JOIN order_items i ON i.id = l2.item_id
+            JOIN orders o ON o.id = i.order_id
+            WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2))
+        GROUP BY l.print_id
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?;
+    let all_pieces: HashMap<Uuid, Decimal> =
+        shares.into_iter().map(|s| (s.print_id, s.pieces)).collect();
     let power: Vec<PowerCost> = pool
         .all(
             q(r#"
@@ -948,10 +974,8 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
         let mut subtotal = Decimal::ZERO;
         let mut pieces = 0;
         let mut printed_all = 0;
-        let mut grams = Decimal::ZERO;
-        // A print made for two of the order's items counts once.
-        let mut seen: HashSet<Uuid> = HashSet::new();
-        let mut cost: Option<Decimal> = None;
+        // The pieces each print made for this order, and its grams.
+        let mut made_here: BTreeMap<Uuid, (Decimal, Decimal)> = BTreeMap::new();
         let mut order_items = Vec::new();
         for i in items_by_order.remove(&r.id).unwrap_or_default() {
             let mut prints = Vec::new();
@@ -961,15 +985,10 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
                 if !failed && !l.awaiting_print {
                     printed += l.pieces;
                 }
-                if seen.insert(l.print_id) {
-                    grams += l.grams;
-                    let here = print_cost
-                        .get(&l.print_id)
-                        .and_then(|c| c.get(&r.currency))
-                        .copied()
-                        .unwrap_or_default();
-                    cost = Some(cost.unwrap_or_default() + here);
-                }
+                let here = made_here
+                    .entry(l.print_id)
+                    .or_insert((Decimal::ZERO, l.grams));
+                here.0 += Decimal::from(l.pieces);
                 prints.push(OrderPrint {
                     print_id: l.print_id,
                     name: l.name,
@@ -1002,8 +1021,33 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
                 prints,
             });
         }
+        // Each print's grams and cost, in the share of its pieces made for
+        // this order. A print whose cost is in another currency leaves the
+        // order's cost unknown rather than quietly short.
+        let mut grams = Decimal::ZERO;
+        let mut cost: Option<Decimal> = None;
+        let mut cost_known = true;
+        for (print_id, (here, print_grams)) in &made_here {
+            let all = all_pieces
+                .get(print_id)
+                .copied()
+                .unwrap_or(*here)
+                .max(*here);
+            let share = if all > Decimal::ZERO {
+                *here / all
+            } else {
+                Decimal::ONE
+            };
+            grams += print_grams * share;
+            let costs = print_cost.get(print_id);
+            match costs.and_then(|c| c.get(r.currency.trim())) {
+                Some(c) => cost = Some(cost.unwrap_or_default() + c * share),
+                None if costs.is_some_and(|c| !c.is_empty()) => cost_known = false,
+                None => cost = Some(cost.unwrap_or_default()),
+            }
+        }
+        let cost = cost.filter(|_| cost_known).map(|c| c.round_dp(2));
         let total = subtotal - r.discount + r.shipping + r.tax;
-        let cost = cost.map(|c| c.round_dp(2));
         let payments = payments_by_order.remove(&r.id).unwrap_or_default();
         let amount_paid: Decimal = payments.iter().map(|p| p.amount).sum();
         out.push(Order {
@@ -1212,6 +1256,12 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
         .iter()
         .map(clean_item)
         .collect::<AppResult<_>>()?;
+    if created {
+        // Order numbers are the account's highest plus one.
+        lock_account(tx, me).await?;
+    } else {
+        lock_order(tx, me, id).await?;
+    }
     if let Some(c) = input.customer_id {
         yours(tx, "customers", me, c, "customer").await?;
     }
@@ -1446,6 +1496,7 @@ pub async fn set_status(
 ) -> AppResult<Order> {
     let note = text(note, "a note", 2000)?;
     let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, id).await?;
     let before: Option<OrderStatus> = tx
         .scalar_opt(
             q("SELECT status FROM orders WHERE id = $1 AND owner_id = $2")
@@ -1474,16 +1525,7 @@ pub async fn set_status(
 /// Its prints stay; they're just no longer for it.
 pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     let mut tx = pool.begin().await?;
-    let mine: Option<Uuid> = tx
-        .scalar_opt(
-            q("SELECT id FROM orders WHERE id = $1 AND owner_id = $2")
-                .bind(id)
-                .bind(me),
-        )
-        .await?;
-    if mine.is_none() {
-        return Err(AppError::NotFound("order"));
-    }
+    lock_order(&mut tx, me, id).await?;
     // Not left to ON DELETE CASCADE alone, which keeps every backend the same.
     tx.run(
         q("DELETE FROM order_item_prints WHERE item_id IN \
@@ -1537,6 +1579,7 @@ pub async fn link_print(
         )));
     }
     let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
     item_of(&mut tx, me, order, item).await?;
     let print: Option<Uuid> = tx
         .scalar_opt(
@@ -1561,12 +1604,6 @@ pub async fn link_print(
             .bind(input.pieces),
     )
     .await?;
-    tx.run(
-        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
-            .bind(order)
-            .bind(now()),
-    )
-    .await?;
     tx.commit().await?;
     get(pool, me, order).await
 }
@@ -1586,17 +1623,12 @@ pub async fn set_printed_by_hand(
         )));
     }
     let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
     item_of(&mut tx, me, order, item).await?;
     tx.run(
         q("UPDATE order_items SET printed_by_hand = $2 WHERE id = $1")
             .bind(item)
             .bind(input.pieces),
-    )
-    .await?;
-    tx.run(
-        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
-            .bind(order)
-            .bind(now()),
     )
     .await?;
     tx.commit().await?;
@@ -1611,6 +1643,7 @@ pub async fn unlink_print(
     print: Uuid,
 ) -> AppResult<Order> {
     let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
     item_of(&mut tx, me, order, item).await?;
     let n = tx
         .run(
@@ -1710,16 +1743,35 @@ async fn insert_payment(
     Ok(())
 }
 
-/// Fails unless the order is yours.
-async fn order_of(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<()> {
-    let found: Option<Uuid> = tx
-        .scalar_opt(
-            q("SELECT id FROM orders WHERE id = $1 AND owner_id = $2")
+/// Locks the order's row until the transaction ends, by writing it, and
+/// fails unless the order is yours. Every change to an order, its items or
+/// its payments takes this lock as its first statement, so two changes at
+/// once queue one behind the other: neither reads a balance the other is
+/// about to change (PostgreSQL, MySQL), and on SQLite the transaction is a
+/// writer from the start, so it waits its turn rather than failing with
+/// "database is locked" when it tries to become one.
+async fn lock_order(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<()> {
+    let n = tx
+        .run(
+            q("UPDATE orders SET updated_at = $3 WHERE id = $1 AND owner_id = $2")
                 .bind(id)
-                .bind(me),
+                .bind(me)
+                .bind(now()),
         )
         .await?;
-    found.map(|_| ()).ok_or(AppError::NotFound("order"))
+    if n == 0 {
+        return Err(AppError::NotFound("order"));
+    }
+    Ok(())
+}
+
+/// Locks the account's row until the transaction ends, by writing it: for
+/// numbering a new order (the highest number plus one) and counting payment
+/// methods, where two requests at once would otherwise read the same count.
+async fn lock_account(tx: &mut Tx, me: Uuid) -> AppResult<()> {
+    tx.run(q("UPDATE users SET updated_at = updated_at WHERE id = $1").bind(me))
+        .await?;
+    Ok(())
 }
 
 /// Records money paid toward the order.
@@ -1731,7 +1783,7 @@ pub async fn add_payment(pool: &Db, me: Uuid, id: Uuid, input: &NewPayment) -> A
     let method = text(input.method.as_deref(), "the payment method", 100)?;
     let note = text(input.note.as_deref(), "a note", 500)?;
     let mut tx = pool.begin().await?;
-    order_of(&mut tx, me, id).await?;
+    lock_order(&mut tx, me, id).await?;
     let count: i64 = tx
         .scalar(q("SELECT count(*) FROM order_payments WHERE order_id = $1").bind(id))
         .await?;
@@ -1744,19 +1796,13 @@ pub async fn add_payment(pool: &Db, me: Uuid, id: Uuid, input: &NewPayment) -> A
     let paid_on = input.paid_on.unwrap_or_else(|| at.date_naive());
     insert_payment(&mut tx, id, amount, method, paid_on, note).await?;
     settle(&mut tx, id, at).await?;
-    tx.run(
-        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
-            .bind(id)
-            .bind(at),
-    )
-    .await?;
     tx.commit().await?;
     get(pool, me, id).await
 }
 
 pub async fn delete_payment(pool: &Db, me: Uuid, id: Uuid, payment: Uuid) -> AppResult<Order> {
     let mut tx = pool.begin().await?;
-    order_of(&mut tx, me, id).await?;
+    lock_order(&mut tx, me, id).await?;
     let gone = tx
         .run(
             q("DELETE FROM order_payments WHERE id = $1 AND order_id = $2")
@@ -1769,12 +1815,6 @@ pub async fn delete_payment(pool: &Db, me: Uuid, id: Uuid, payment: Uuid) -> App
     }
     let at = now();
     settle(&mut tx, id, at).await?;
-    tx.run(
-        q("UPDATE orders SET updated_at = $2 WHERE id = $1")
-            .bind(id)
-            .bind(at),
-    )
-    .await?;
     tx.commit().await?;
     get(pool, me, id).await
 }
@@ -1842,6 +1882,7 @@ pub async fn add_payment_method(
 ) -> AppResult<PaymentMethod> {
     let m = clean_method(input)?;
     let mut tx = pool.begin().await?;
+    lock_account(&mut tx, me).await?;
     let count: i64 = tx
         .scalar(q("SELECT count(*) FROM payment_methods WHERE owner_id = $1").bind(me))
         .await?;

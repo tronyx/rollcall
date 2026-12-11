@@ -1996,6 +1996,13 @@
               "null"
             ]
           },
+          "nozzle_hardened": {
+            "description": "A nozzle's material: hardened (true) or not (false); null when it\nisn't a nozzle or isn't said. Installed on a printer, a nozzle that\nsays sets the printer's Hardened nozzle and nozzle size.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "photo_url": {
             "description": "The first photo, for the card: `/api/photos/{id}/file`.",
             "type": [
@@ -2060,6 +2067,7 @@
           "name",
           "notes",
           "nozzle_diameter_mm",
+          "nozzle_hardened",
           "photo_url",
           "plate_surface",
           "price",
@@ -7104,6 +7112,13 @@
               "null"
             ]
           },
+          "nozzle_hardened": {
+            "description": "For a nozzle: hardened or not. Leave out for anything else.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "plate_surface": {
             "type": [
               "string",
@@ -9718,7 +9733,7 @@
     },
     "/api/account/password": {
       "put": {
-        "description": "A view-only account may do this too, when signed in with its password (not with a token).",
+        "description": "A view-only account may do this too, when signed in with its password (not with a token). After 10 wrong current passwords in 15 minutes the account must wait.",
         "operationId": "accounts_change_password",
         "requestBody": {
           "content": {
@@ -9733,6 +9748,16 @@
         "responses": {
           "204": {
             "description": "Done; nothing to send back."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many wrong current passwords. `Retry-After` says how long to wait."
           },
           "default": {
             "$ref": "#/components/responses/Error"

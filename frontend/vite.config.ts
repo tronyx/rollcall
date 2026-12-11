@@ -34,6 +34,14 @@ export default defineConfig({
 		// test's components taken down after it.
 		svelteTesting()
 	],
+	build: {
+		rollupOptions: {
+			// jsPDF loads these only for drawing HTML or SVG into a PDF, which
+			// the invoice never does: left out, they aren't built, and the
+			// service worker doesn't fetch 106 kB of them onto every device.
+			external: ['html2canvas', 'canvg', 'dompurify']
+		}
+	},
 	server: {
 		// Forward API calls to the Rust backend during development.
 		proxy: { '/api': process.env.API_URL ?? 'http://localhost:8080' }

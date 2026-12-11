@@ -202,28 +202,50 @@ async fn logout(
     put,
     path = "/account/password",
     summary = "Change your own password",
-    description = "A view-only account may do this too, when signed in with its password (not with a token).",
-    responses((status = 204)),
+    description = "A view-only account may do this too, when signed in with its password (not with a token). After 10 wrong current passwords in 15 minutes the account must wait.",
+    responses(
+        (status = 204),
+        (status = 429, description = "Too many wrong current passwords. `Retry-After` says how long to wait.", body = crate::openapi::ApiError),
+    ),
 )]
 async fn change_password(
     State(s): State<AppState>,
     CurrentUser(user): CurrentUser,
     headers: HeaderMap,
     Json(body): Json<ChangePassword>,
-) -> AppResult<StatusCode> {
+) -> AppResult<Response> {
+    // Wrong current passwords count against the account, so a session left
+    // open can't be used to guess the password behind it.
+    if let Err(wait) = PASSWORD_CHANGES.take(user.id, Instant::now()) {
+        tracing::warn!(user = %user.id, "too many wrong current passwords");
+        return Ok(crate::ratelimit::too_many(
+            wait,
+            "Too many wrong passwords. Try again later.",
+        ));
+    }
     let current = accounts::password_hash(&s.pool, user.id).await?;
     if !auth::verify_password(&body.current_password, Some(current)).await {
         return Err(AppError::BadRequest(
             "Your current password isn't right.".into(),
         ));
     }
+    PASSWORD_CHANGES.refund(&user.id);
     auth::check_password(&body.new_password)?;
     let hash = auth::hash_password(&body.new_password).await?;
     // Stay signed in here; sign out everywhere else and revoke API tokens.
     let keep = auth::session_token(&headers).map(auth::hash_secret);
     accounts::set_password(&s.pool, user.id, &hash, keep.as_deref()).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
+
+/// Wrong current passwords on Change password, per account.
+static PASSWORD_CHANGES: std::sync::LazyLock<crate::ratelimit::Limiter<Uuid>> =
+    std::sync::LazyLock::new(|| {
+        crate::ratelimit::Limiter::new(
+            crate::ratelimit::LOGIN_FAILURES,
+            crate::ratelimit::LOGIN_WINDOW,
+        )
+    });
 
 #[utoipa::path(
     get,

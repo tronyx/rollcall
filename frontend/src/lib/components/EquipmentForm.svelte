@@ -47,6 +47,12 @@
 		installed: start?.installed ?? false,
 		nozzle_diameter_mm: (start?.nozzle_diameter_mm ?? null) as number | null,
 		plate_surface: start?.plate_surface ?? '',
+		/** '' not said, 'yes' hardened, 'no' brass or other soft metal. */
+		nozzle_hardened: (start?.nozzle_hardened == null
+			? ''
+			: start.nozzle_hardened
+				? 'yes'
+				: 'no') as '' | 'yes' | 'no',
 		quantity: (start?.quantity ?? 1) as number | null,
 		retired: start?.retired ?? false,
 		acquisition: (start?.acquisition ?? 'bought') as AcquisitionKind,
@@ -89,6 +95,12 @@
 			nozzle_diameter_mm:
 				part === 'nozzle' ? num(form.nozzle_diameter_mm) : (item?.nozzle_diameter_mm ?? null),
 			plate_surface: part === 'plate' ? blank(form.plate_surface) : (item?.plate_surface ?? null),
+			nozzle_hardened:
+				part === 'nozzle'
+					? form.nozzle_hardened === ''
+						? null
+						: form.nozzle_hardened === 'yes'
+					: (item?.nozzle_hardened ?? null),
 			model: blank(form.model),
 			quantity: num(form.quantity) ?? 1,
 			retired: form.retired,
@@ -231,6 +243,20 @@
 				{#each [0.2, 0.4, 0.6, 0.8] as d (d)}<option value={d}></option>{/each}
 			</datalist>
 		</label>
+		<label class="col-span-2 sm:col-span-1">
+			<span class="field-label">Hardened?</span>
+			<select bind:value={form.nozzle_hardened} class="field mt-1 w-full">
+				<option value="">Not set</option>
+				<option value="yes">Hardened (fit for CF and GF)</option>
+				<option value="no">Brass or other soft metal</option>
+			</select>
+		</label>
+		{#if form.nozzle_hardened && form.printer_id && form.installed}
+			<p class="col-span-2 text-xs text-slate-600 dark:text-slate-400">
+				On the printer, it sets the printer's nozzle size and <b>Hardened nozzle</b>, so the
+				abrasive warning goes by what's fitted.
+			</p>
+		{/if}
 	{:else if part === 'plate'}
 		<label class="col-span-2 sm:col-span-1">
 			<span class="field-label">Plate surface</span>

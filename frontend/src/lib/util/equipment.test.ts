@@ -3,6 +3,7 @@ import type { Equipment } from '../api/types';
 import {
 	filterEquipment,
 	fittedByPrinter,
+	nozzleSetters,
 	KIND_SUGGESTIONS,
 	kindLabel,
 	makerLine,
@@ -127,5 +128,31 @@ describe('what is on a printer', () => {
 			p1: ['Hardened nozzle (0.6 mm)', 'Brass nozzle 0.4 mm'],
 			p2: ['Plate (PEI)']
 		});
+	});
+});
+
+describe('nozzleSetters', () => {
+	const item = (over: Partial<Equipment>): Equipment =>
+		({
+			id: 'x',
+			name: 'Nozzle',
+			printer_id: 'p1',
+			installed: true,
+			retired: false,
+			nozzle_hardened: true,
+			updated_at: '2026-12-01T00:00:00Z',
+			...over
+		}) as Equipment;
+
+	it('names the last-saved installed nozzle that says whether it is hardened', () => {
+		expect(
+			nozzleSetters([
+				item({ name: 'Old brass', nozzle_hardened: false }),
+				item({ name: 'Hardened 0.6', updated_at: '2026-12-05T00:00:00Z' }),
+				item({ name: 'Spare', installed: false, updated_at: '2026-12-09T00:00:00Z' }),
+				item({ name: 'Plain hotend', nozzle_hardened: null, updated_at: '2026-12-09T00:00:00Z' }),
+				item({ name: 'Retired', retired: true, updated_at: '2026-12-09T00:00:00Z' })
+			])
+		).toEqual({ p1: 'Hardened 0.6' });
 	});
 });

@@ -31,7 +31,7 @@ export interface paths {
         get?: never;
         /**
          * Change your own password
-         * @description A view-only account may do this too, when signed in with its password (not with a token).
+         * @description A view-only account may do this too, when signed in with its password (not with a token). After 10 wrong current passwords in 15 minutes the account must wait.
          */
         put: operations["accounts_change_password"];
         post?: never;
@@ -3622,6 +3622,12 @@ export interface components {
              * @description A nozzle's (or hotend's) diameter.
              */
             nozzle_diameter_mm: number | null;
+            /**
+             * @description A nozzle's material: hardened (true) or not (false); null when it
+             *     isn't a nozzle or isn't said. Installed on a printer, a nozzle that
+             *     says sets the printer's Hardened nozzle and nozzle size.
+             */
+            nozzle_hardened: boolean | null;
             /** @description The first photo, for the card: `/api/photos/{id}/file`. */
             photo_url: string | null;
             /** @description A build plate's surface, like "Textured PEI". */
@@ -5430,6 +5436,8 @@ export interface components {
             notes?: string | null;
             /** Format: double */
             nozzle_diameter_mm?: number | null;
+            /** @description For a nozzle: hardened or not. Leave out for anything else. */
+            nozzle_hardened?: boolean | null;
             plate_surface?: string | null;
             /** Format: double */
             price?: number | null;
@@ -6437,6 +6445,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Too many wrong current passwords. `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             default: components["responses"]["Error"];
         };

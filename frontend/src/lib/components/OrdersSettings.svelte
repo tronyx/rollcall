@@ -13,6 +13,7 @@
 		error = null;
 		try {
 			prefs.orders = (await api.setOrderSettings(on)).enabled;
+			prefs.ordersKnown = true;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : "Couldn't change it.";
 			prefs.orders = !on;

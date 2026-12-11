@@ -27,6 +27,7 @@
 		nextStep,
 		otherStep,
 		orderName,
+		pastItems,
 		STATUSES,
 		statusOf,
 		toDraft,
@@ -45,6 +46,8 @@
 	let models = $state<LibraryModel[]>([]);
 	let prints = $state<Print[]>([]);
 	let methods = $state<PaymentMethod[]>([]);
+	/** Items sold before, offered while typing an item's name. */
+	let past = $state<{ description: string; unit_price: number }[]>([]);
 	let loadError = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
@@ -88,7 +91,22 @@
 			loadError = e instanceof ApiError ? e.message : 'Could not load the order.';
 		}
 	}
-	onMount(load);
+	onMount(() => {
+		load();
+		// Only suggestions: the page works without them.
+		api
+			.orders()
+			.then((all) => (past = pastItems(all)))
+			.catch(() => {});
+	});
+
+	/** A name picked from earlier items brings its last price, if none is set yet. */
+	function pickedPast(i: number) {
+		const item = draft?.items?.[i];
+		if (!item || Number(item.unit_price) > 0) return;
+		const hit = past.find((p) => p.description === item.description.trim());
+		if (hit) item.unit_price = hit.unit_price;
+	}
 
 	function filamentLabel(f: Filament): string {
 		return `${f.brand_name} ${f.material_code} ${f.color_name}`;
@@ -219,6 +237,46 @@
 		}
 	}
 
+	// Mark shipped asks for the carrier and tracking number on the spot.
+	let shipping = $state(false);
+	let shipCarrier = $state('');
+	let shipTracking = $state('');
+	function startShipping() {
+		shipCarrier = draft?.carrier ?? '';
+		shipTracking = draft?.tracking ?? '';
+		shipping = true;
+	}
+	async function ship(e: SubmitEvent) {
+		e.preventDefault();
+		if (!draft) return;
+		draft.carrier = shipCarrier.trim() || null;
+		draft.tracking = shipTracking.trim() || null;
+		if (dirty && !(await saveNow())) return;
+		await setStatus('shipped');
+		shipping = false;
+	}
+	/** Pieces still to print, for a word before it goes out. */
+	const unprinted = $derived(order ? Math.max(0, order.pieces - order.printed) : 0);
+	/** Every piece is printed but the order isn't marked ready yet. */
+	const allPrinted = $derived(
+		!!order &&
+			order.pieces > 0 &&
+			unprinted === 0 &&
+			(order.status === 'confirmed' || order.status === 'printing')
+	);
+	function stepOn(status: OrderStatus) {
+		if (status === 'shipped') return startShipping();
+		if (
+			status === 'completed' &&
+			unprinted > 0 &&
+			!confirm(
+				`${unprinted} of ${order?.pieces} pieces aren't marked printed. Mark it completed anyway?`
+			)
+		)
+			return;
+		setStatus(status);
+	}
+
 	async function remove() {
 		if (!order) return;
 		busy = true;
@@ -336,7 +394,7 @@
 </svelte:head>
 
 <p class="mb-2 text-sm">
-	<a href={resolve('/orders')} class="link-action">← Orders</a>
+	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
 </p>
 
 {#if loadError}
@@ -391,7 +449,7 @@
 						type="button"
 						class="btn-primary"
 						disabled={busy}
-						onclick={() => setStatus(step.status)}
+						onclick={() => stepOn(step.status)}
 					>
 						{step.label}
 					</button>
@@ -411,11 +469,73 @@
 	</header>
 
 	{#if error}<div class="mb-3"><Notice kind="error">{error}</Notice></div>{/if}
+	{#if shipping && order}
+		<form class="card mb-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onsubmit={ship}>
+			<label class="block">
+				<span class="field-label">Carrier</span>
+				<input bind:value={shipCarrier} list="order-carriers" class="field mt-1 w-full" />
+			</label>
+			<label class="block">
+				<span class="field-label">Tracking number</span>
+				<input bind:value={shipTracking} class="field mt-1 w-full" />
+			</label>
+			<div class="flex gap-2">
+				<button type="submit" class="btn-primary" disabled={busy}>Mark shipped</button>
+				<button type="button" class="btn-outline" onclick={() => (shipping = false)}>Cancel</button>
+			</div>
+			{#if unprinted > 0}
+				<p class="text-sm text-amber-800 sm:col-span-3 dark:text-amber-300">
+					{unprinted} of {order.pieces} pieces aren't marked printed yet.
+				</p>
+			{/if}
+		</form>
+	{:else if allPrinted && write}
+		<div class="mb-4">
+			<Notice kind="info">
+				Everything on this order is printed.
+				<button
+					type="button"
+					class="link-action ml-1 font-semibold"
+					disabled={busy}
+					onclick={() => setStatus('ready')}
+				>
+					Mark it ready
+				</button>
+			</Notice>
+		</div>
+	{/if}
 
 	<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
 		<form onsubmit={save} class="space-y-4">
 			<fieldset class="card space-y-3" disabled={!write}>
 				<legend class="sr-only">Who and where from</legend>
+				{#if isNew}
+					<div
+						class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
+						role="radiogroup"
+						aria-label="Start as"
+					>
+						<span class="field-label">Start as</span>
+						<label class="flex items-center gap-1.5">
+							<input
+								type="radio"
+								bind:group={draft.status}
+								value="quote"
+								class="accent-orange-600"
+							/>
+							A quote
+						</label>
+						<label class="flex items-center gap-1.5">
+							<input
+								type="radio"
+								bind:group={draft.status}
+								value="confirmed"
+								class="accent-orange-600"
+							/>
+							A confirmed order
+						</label>
+					</div>
+				{/if}
 				<div class="grid gap-3 sm:grid-cols-2">
 					<div>
 						<label class="block">
@@ -520,6 +640,13 @@
 			<fieldset class="card" disabled={!write}>
 				<legend class="sr-only">Items</legend>
 				<h2 class="mb-2 font-semibold">Items</h2>
+				<datalist id="past-items">
+					{#each past as p (p.description)}
+						<option value={p.description}>
+							{money(p.unit_price, draft.currency || 'USD')} each
+						</option>
+					{/each}
+				</datalist>
 				<ul class="space-y-3">
 					{#each draft.items ?? [] as item, i (i)}
 						{@const saved = order?.items.find((x) => x.id === item.id)}
@@ -529,6 +656,8 @@
 									<span class="field-label">What</span>
 									<input
 										bind:value={item.description}
+										onchange={() => pickedPast(i)}
+										list="past-items"
 										required
 										placeholder="Articulated dragon"
 										class="field mt-1 w-full"
