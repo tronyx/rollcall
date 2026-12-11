@@ -17,6 +17,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - **Send from** takes a name with commas, such as `Yocum Enterprises, LLC <orders@example.com>`.
 - When an email can't be sent, Rollcall says why in plain words: the mail server turned down the password (and that Fastmail and Gmail need an app password), it won't send from that address, it couldn't be reached or didn't answer, or the secure connection failed.
 
+### Fixed
+
+- **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+
 ## 0.3.1 (beta), 2026-12-10
 
 ### Added
