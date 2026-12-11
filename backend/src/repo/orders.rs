@@ -798,6 +798,32 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
             .bind(only),
         )
         .await?;
+    // How many pieces each print made, over every item it's counted toward
+    // (in any order), so an order is charged only its share of a plate
+    // that made pieces for several.
+    #[derive(sqlx::FromRow)]
+    struct Share {
+        print_id: Uuid,
+        #[sqlx(try_from = "Dec")]
+        pieces: Decimal,
+    }
+    let shares: Vec<Share> = pool
+        .all(
+            q(r#"
+        SELECT l.print_id, sum(l.pieces) AS pieces FROM order_item_prints l
+        WHERE l.print_id IN (
+            SELECT l2.print_id FROM order_item_prints l2
+            JOIN order_items i ON i.id = l2.item_id
+            JOIN orders o ON o.id = i.order_id
+            WHERE o.owner_id = $1 AND ($2 IS NULL OR o.id = $2))
+        GROUP BY l.print_id
+        "#)
+            .bind(me)
+            .bind(only),
+        )
+        .await?;
+    let all_pieces: HashMap<Uuid, Decimal> =
+        shares.into_iter().map(|s| (s.print_id, s.pieces)).collect();
     let power: Vec<PowerCost> = pool
         .all(
             q(r#"
@@ -879,10 +905,8 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
         let mut subtotal = Decimal::ZERO;
         let mut pieces = 0;
         let mut printed_all = 0;
-        let mut grams = Decimal::ZERO;
-        // A print made for two of the order's items counts once.
-        let mut seen: HashSet<Uuid> = HashSet::new();
-        let mut cost: Option<Decimal> = None;
+        // The pieces each print made for this order, and its grams.
+        let mut made_here: BTreeMap<Uuid, (Decimal, Decimal)> = BTreeMap::new();
         let mut order_items = Vec::new();
         for i in items_by_order.remove(&r.id).unwrap_or_default() {
             let mut prints = Vec::new();
@@ -892,15 +916,10 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
                 if !failed && !l.awaiting_print {
                     printed += l.pieces;
                 }
-                if seen.insert(l.print_id) {
-                    grams += l.grams;
-                    let here = print_cost
-                        .get(&l.print_id)
-                        .and_then(|c| c.get(&r.currency))
-                        .copied()
-                        .unwrap_or_default();
-                    cost = Some(cost.unwrap_or_default() + here);
-                }
+                let here = made_here
+                    .entry(l.print_id)
+                    .or_insert((Decimal::ZERO, l.grams));
+                here.0 += Decimal::from(l.pieces);
                 prints.push(OrderPrint {
                     print_id: l.print_id,
                     name: l.name,
@@ -933,8 +952,33 @@ async fn load(pool: &Db, me: Uuid, only: Option<Uuid>, f: &OrderFilter) -> AppRe
                 prints,
             });
         }
+        // Each print's grams and cost, in the share of its pieces made for
+        // this order. A print whose cost is in another currency leaves the
+        // order's cost unknown rather than quietly short.
+        let mut grams = Decimal::ZERO;
+        let mut cost: Option<Decimal> = None;
+        let mut cost_known = true;
+        for (print_id, (here, print_grams)) in &made_here {
+            let all = all_pieces
+                .get(print_id)
+                .copied()
+                .unwrap_or(*here)
+                .max(*here);
+            let share = if all > Decimal::ZERO {
+                *here / all
+            } else {
+                Decimal::ONE
+            };
+            grams += print_grams * share;
+            let costs = print_cost.get(print_id);
+            match costs.and_then(|c| c.get(r.currency.trim())) {
+                Some(c) => cost = Some(cost.unwrap_or_default() + c * share),
+                None if costs.is_some_and(|c| !c.is_empty()) => cost_known = false,
+                None => cost = Some(cost.unwrap_or_default()),
+            }
+        }
+        let cost = cost.filter(|_| cost_known).map(|c| c.round_dp(2));
         let total = subtotal - r.discount + r.shipping + r.tax;
-        let cost = cost.map(|c| c.round_dp(2));
         let payments = payments_by_order.remove(&r.id).unwrap_or_default();
         let amount_paid: Decimal = payments.iter().map(|p| p.amount).sum();
         out.push(Order {

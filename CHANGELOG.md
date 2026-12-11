@@ -20,6 +20,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+- A print counted toward items of two orders charged its whole filament and power cost to both; each order now gets its share by pieces, and its grams likewise. An order with a print costed in another currency shows no cost or profit, rather than leaving that print out.
 
 ## 0.3.1 (beta), 2026-12-10
 
