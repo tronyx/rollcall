@@ -32,6 +32,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - A server that stops halfway through an answer no longer leaves the page waiting: the time limit covers the whole answer.
 - The **Write NFC tag** menu works from the keyboard: the arrow keys, Home and End move between its choices and Escape closes it.
 - The **Status** drop-downs on a spool's page start with a capital letter, and say **Open** for an opened spool, like the Status filter.
+- Invoice PDFs print names like Łukasz Dvořák without the accent their fonts lack ("Lukasz Dvorák") rather than "?", and amounts in a currency whose symbol they lack (₹, ₩, ₪, ₱, ₺, ₴, zł, Kč) with its code, such as INR.
+- When Orders can't load, the page says so with **Try again**, instead of also saying Orders is turned off. Its link goes to Settings › Orders.
+- The invoice page keeps its dark grey text on the white sheet in dark mode and workshop mode.
+- A late order says **Late** with a ⚠ mark, not by red text alone.
 
 ## 0.3.1 (beta), 2026-12-10
 
