@@ -3,7 +3,7 @@
 // one busy key and the error and success lines are shared, and each card
 // keeps only its own open forms.
 import { api, ApiError } from '#lib/api/client.ts';
-import type { LibraryModel, Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
+import type { LibraryModel, Order, Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
 import { grams } from '#lib/util/format.ts';
 import { gcodeSummary, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
 
@@ -49,6 +49,8 @@ export class PrintsView {
 	projects = $state<Project[]>([]);
 	/** Models from the library, to say which one a print was. */
 	models = $state<LibraryModel[]>([]);
+	/** Orders still being made, to count a print toward; none with Orders off. */
+	openOrders = $state<Order[]>([]);
 
 	/** What is being saved: a print's id, a slot's key, or 'project'. */
 	busy = $state<string | null>(null);
@@ -182,6 +184,51 @@ export class PrintsView {
 			.models({ sort: 'name' })
 			.then((r) => (this.models = r))
 			.catch(() => {});
+		this.loadOrders();
+	}
+
+	/** The orders a print can count toward: confirmed and not yet sent. */
+	loadOrders() {
+		api
+			.orders({ status: 'confirmed,printing,ready' })
+			.then((r) => (this.openOrders = r))
+			.catch(() => (this.openOrders = []));
+	}
+
+	/** The order item a print counts toward, among the open orders. */
+	orderOf(p: Print): { order: Order; itemId: string } | null {
+		for (const order of this.openOrders) {
+			for (const i of order.items) {
+				if (i.prints.some((x) => x.print_id === p.id)) return { order, itemId: i.id };
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Counts the print toward an order's item (one piece; the order page
+	 * changes how many), or stops counting it with '' for no order.
+	 */
+	async forOrder(p: Print, choice: string) {
+		const was = this.orderOf(p);
+		const [orderId, itemId] = choice.split(':');
+		this.busy = p.id;
+		this.error = null;
+		try {
+			if (was) {
+				if (choice === `${was.order.id}:${was.itemId}`) return;
+				this.#putOrder(await api.unlinkOrderPrint(was.order.id, was.itemId, p.id));
+			}
+			if (orderId && itemId) this.#putOrder(await api.linkOrderPrint(orderId, itemId, p.id, 1));
+		} catch (e) {
+			this.error = e instanceof ApiError ? e.message : 'Could not change the order.';
+		} finally {
+			this.busy = null;
+		}
+	}
+
+	#putOrder(o: Order) {
+		this.openOrders = this.openOrders.map((x) => (x.id === o.id ? o : x));
 	}
 
 	/** Brings the page up to date, keeping as many prints loaded. */

@@ -7,9 +7,15 @@ import { DEFAULT_QUICK, quickAmounts } from '#lib/util/deduct.ts';
  * spool card has the quick-deduct buttons), loaded once by the layout
  * instead of by each of them.
  */
-export const prefs = $state<{ quick: [number, number]; orders: boolean }>({
+export const prefs = $state<{
+	quick: [number, number];
+	orders: boolean;
+	/** Whether `orders` came from the server, not the default. */
+	ordersKnown: boolean;
+}>({
 	quick: [...DEFAULT_QUICK],
-	orders: false
+	orders: false,
+	ordersKnown: false
 });
 
 /** Takes them from settings that were just loaded or saved. */
@@ -26,6 +32,7 @@ export async function loadPrefs() {
 	}
 	try {
 		prefs.orders = (await api.orderSettings()).enabled;
+		prefs.ordersKnown = true;
 	} catch {
 		// The menu keeps what it had.
 	}
