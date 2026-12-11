@@ -30,6 +30,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - Changes to one order at the same moment (two tabs, a double tap, an assistant and the page) no longer lose payments or fail with "database is locked": they now take turns. New orders made at the same moment each get their own number, and **Paid** pressed twice pays the balance once.
 - An invoice PDF over about 1.5 MB couldn't be emailed; up to 5 MB now goes.
 - **Email** and **Invoice** on an order used the order as last saved, not what was on screen: they now save your changes first. The order page says when there are **Unsaved changes**, in a bar that stays in view, and asks before you leave with them. An item's quantity of 0 is refused rather than saved as 1.
+- Opening or changing a customer no longer reads your whole order book: their order count and spending come from their own orders' totals, and an order reads only its own address.
 - An order's discount can't be more than its items come to. Through the API, `"paid": true` takes a `paid_on` date, so a payment recorded in the evening isn't dated tomorrow by UTC.
 - The Rollcall name next to the logo shows again on screens 1280 px and wider; only Workshop mode, with its larger text, hides it there.
 - Fitting a hardened steel nozzle item on a printer didn't change the printer's **Hardened nozzle**, so the abrasive warning still showed. A nozzle item now says whether it's **Hardened**, and the nozzle on the printer sets the printer's nozzle size and Hardened nozzle.

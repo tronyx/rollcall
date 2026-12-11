@@ -1305,3 +1305,62 @@ async fn a_shared_print_is_charged_by_pieces() {
     );
     assert!(a > 0.0 && (b - 3.0 * a).abs() < 0.02, "{a} {b}");
 }
+
+/// A customer's order count and spending come from their orders' totals.
+#[tokio::test]
+async fn a_customer_counts_its_orders_and_spending() {
+    let app = app(test_db().await).await;
+    let (_, c) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Pat" })),
+    )
+    .await;
+    let customer_id = c["id"].as_str().unwrap().to_string();
+    let (_, other) = call(
+        &app,
+        Method::POST,
+        "/customers",
+        Some(json!({ "name": "Lee" })),
+    )
+    .await;
+    // A quote counts as an order but not as spending; a confirmed one adds
+    // its total, discount, shipping and tax included.
+    for (who, status, item) in [
+        (&customer_id, "quote", 100),
+        (&customer_id, "confirmed", 10),
+        (&customer_id, "cancelled", 50),
+        (&other["id"].as_str().unwrap().to_string(), "confirmed", 7),
+    ] {
+        let (st, _) = call(
+            &app,
+            Method::POST,
+            "/orders",
+            Some(json!({
+                "customer_id": who, "status": status,
+                "discount": 2, "shipping": 5, "tax": 1,
+                "items": [{ "description": "Vase", "quantity": 2, "unit_price": item }]
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+    let (_, c) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{customer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(c["order_count"], 3);
+    assert_eq!(c["spent"]["USD"], 24.0);
+    let (_, all) = call(&app, Method::GET, "/customers", None).await;
+    let all = all.as_array().unwrap();
+    let pat = all.iter().find(|x| x["name"] == "Pat").unwrap();
+    assert_eq!(pat["order_count"], 3);
+    assert_eq!(pat["spent"], c["spent"]);
+    let lee = all.iter().find(|x| x["name"] == "Lee").unwrap();
+    assert_eq!(lee["order_count"], 1);
+    assert_eq!(lee["spent"]["USD"], 18.0);
+}
