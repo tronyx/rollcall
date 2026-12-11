@@ -2,28 +2,10 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location } from '#lib/api/types.ts';
-	import AppearanceSettings from '#lib/components/AppearanceSettings.svelte';
-	import AccountSettings from '#lib/components/AccountSettings.svelte';
-	import AssistantsSettings from '#lib/components/AssistantsSettings.svelte';
-	import AiSettingsSection from '#lib/components/AiSettingsSection.svelte';
-	import BackupsSettings from '#lib/components/BackupsSettings.svelte';
 	import GeneralSettings from '#lib/components/GeneralSettings.svelte';
-	import CustomFieldsSettings from '#lib/components/CustomFieldsSettings.svelte';
-	import IntegrationsSettings from '#lib/components/IntegrationsSettings.svelte';
-	import LocationsSettings from '#lib/components/LocationsSettings.svelte';
-	import NotificationsSettings from '#lib/components/NotificationsSettings.svelte';
-	import SpoolCsvSettings from '#lib/components/SpoolCsvSettings.svelte';
-	import MaterialsSettings from '#lib/components/MaterialsSettings.svelte';
-	import ReusableSpoolsSettings from '#lib/components/ReusableSpoolsSettings.svelte';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
-	import AboutSettings from '#lib/components/AboutSettings.svelte';
-	import UsersSettings from '#lib/components/UsersSettings.svelte';
 	import { session, viewOnly } from '#lib/state/session.svelte.ts';
-	import MqttSensorsSettings from '#lib/components/MqttSensorsSettings.svelte';
 	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
-	import OrdersSettings from '#lib/components/OrdersSettings.svelte';
-	import InvoiceSettings from '#lib/components/InvoiceSettings.svelte';
-	import PaymentMethodsSettings from '#lib/components/PaymentMethodsSettings.svelte';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { onMount } from 'svelte';
 
@@ -40,7 +22,8 @@
 	});
 
 	// One section shows at a time, picked from the menu; the address keeps it
-	// (#notifications), so links and the back button land on it.
+	// (#notifications), so links and the back button land on it. Only its
+	// code is loaded: the others load when opened (General comes with the page).
 	type Section = { id: string; label: string; icon: IconName };
 	const mine: Section[] = [
 		{ id: 'general', label: 'General', icon: 'toggle' },
@@ -59,7 +42,8 @@
 		{ id: 'reusable-spools', label: 'Reusable spools', icon: 'spool' },
 		{ id: 'backups', label: 'Backups', icon: 'archive' },
 		{ id: 'ai', label: 'AI', icon: 'sparkle' },
-		{ id: 'integrations', label: 'Email and Home Assistant', icon: 'mail' }
+		{ id: 'email', label: 'Email', icon: 'mail' },
+		{ id: 'home-assistant', label: 'Home Assistant', icon: 'screen' }
 	];
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
@@ -78,7 +62,9 @@
 
 	let active = $state('general');
 	function fromHash() {
-		const id = decodeURIComponent(location.hash.slice(1));
+		let id = decodeURIComponent(location.hash.slice(1));
+		// The old name of the Email section.
+		if (id === 'integrations') id = 'email';
 		active = all.some((s) => s.id === id) ? id : (all[0]?.id ?? 'general');
 	}
 	onMount(() => {
@@ -174,42 +160,108 @@
 				</section>
 				<section class="card mt-4" data-write-all><ReorderSettings /></section>
 			{:else if active === 'orders'}
-				<section class="card" data-write-all><OrdersSettings /></section>
+				<section class="card" data-write-all>
+					{#await import('#lib/components/OrdersSettings.svelte') then { default: OrdersSettings }}<OrdersSettings
+						/>{/await}
+				</section>
 				{#if prefs.orders}
-					<section class="card mt-4" data-write-all><InvoiceSettings /></section>
 					<section class="card mt-4" data-write-all>
-						<PaymentMethodsSettings currency={settings?.default_currency} />
+						{#await import('#lib/components/InvoiceSettings.svelte') then { default: InvoiceSettings }}<InvoiceSettings
+							/>{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/InvoiceEmailSettings.svelte') then { default: InvoiceEmailSettings }}<InvoiceEmailSettings
+							/>{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/PaymentMethodsSettings.svelte') then { default: PaymentMethodsSettings }}<PaymentMethodsSettings
+								currency={settings?.default_currency}
+							/>{/await}
 					</section>
 				{/if}
 			{:else if active === 'appearance'}
-				<section class="card"><AppearanceSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/AppearanceSettings.svelte') then { default: AppearanceSettings }}<AppearanceSettings
+						/>{/await}
+				</section>
 			{:else if active === 'locations'}
-				<section class="card" data-write-all><LocationsSettings bind:locations /></section>
+				<section class="card" data-write-all>
+					{#await import('#lib/components/LocationsSettings.svelte') then { default: LocationsSettings }}<LocationsSettings
+							bind:locations
+						/>{/await}
+				</section>
 			{:else if active === 'account'}
-				<section class="card"><AccountSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/AccountSettings.svelte') then { default: AccountSettings }}<AccountSettings
+						/>{/await}
+				</section>
 			{:else if active === 'notifications'}
-				<section class="card"><NotificationsSettings /></section>
-				<section class="card mt-4"><MqttSensorsSettings {locations} /></section>
+				<section class="card">
+					{#await import('#lib/components/NotificationsSettings.svelte') then { default: NotificationsSettings }}<NotificationsSettings
+						/>{/await}
+				</section>
+				<section class="card mt-4">
+					{#await import('#lib/components/MqttSensorsSettings.svelte') then { default: MqttSensorsSettings }}<MqttSensorsSettings
+							{locations}
+						/>{/await}
+				</section>
 			{:else if active === 'assistants'}
-				<section class="card"><AssistantsSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/AssistantsSettings.svelte') then { default: AssistantsSettings }}<AssistantsSettings
+						/>{/await}
+				</section>
 			{:else if active === 'custom-fields'}
-				<section class="card"><CustomFieldsSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/CustomFieldsSettings.svelte') then { default: CustomFieldsSettings }}<CustomFieldsSettings
+						/>{/await}
+				</section>
 			{:else if active === 'spreadsheet'}
-				<section class="card"><SpoolCsvSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/SpoolCsvSettings.svelte') then { default: SpoolCsvSettings }}<SpoolCsvSettings
+						/>{/await}
+				</section>
 			{:else if active === 'accounts'}
-				<section class="card"><UsersSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/UsersSettings.svelte') then { default: UsersSettings }}<UsersSettings
+						/>{/await}
+				</section>
 			{:else if active === 'materials'}
-				<section class="card"><MaterialsSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/MaterialsSettings.svelte') then { default: MaterialsSettings }}<MaterialsSettings
+						/>{/await}
+				</section>
 			{:else if active === 'reusable-spools'}
-				<section class="card"><ReusableSpoolsSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/ReusableSpoolsSettings.svelte') then { default: ReusableSpoolsSettings }}<ReusableSpoolsSettings
+						/>{/await}
+				</section>
 			{:else if active === 'backups'}
-				<section class="card"><BackupsSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/BackupsSettings.svelte') then { default: BackupsSettings }}<BackupsSettings
+						/>{/await}
+				</section>
 			{:else if active === 'ai'}
-				<section class="card"><AiSettingsSection /></section>
-			{:else if active === 'integrations'}
-				<section class="card"><IntegrationsSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/AiSettingsSection.svelte') then { default: AiSettingsSection }}<AiSettingsSection
+						/>{/await}
+				</section>
+			{:else if active === 'email'}
+				<section class="card">
+					{#await import('#lib/components/IntegrationsSettings.svelte') then { default: IntegrationsSettings }}<IntegrationsSettings
+							part="email"
+						/>{/await}
+				</section>
+			{:else if active === 'home-assistant'}
+				<section class="card">
+					{#await import('#lib/components/IntegrationsSettings.svelte') then { default: IntegrationsSettings }}<IntegrationsSettings
+							part="home-assistant"
+						/>{/await}
+				</section>
 			{:else if active === 'about'}
-				<section class="card"><AboutSettings /></section>
+				<section class="card">
+					{#await import('#lib/components/AboutSettings.svelte') then { default: AboutSettings }}<AboutSettings
+						/>{/await}
+				</section>
 			{/if}
 		</div>
 	</div>

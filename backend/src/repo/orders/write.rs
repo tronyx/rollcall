@@ -1,0 +1,514 @@
+//! Changing orders: create, edit, status, delete, and linking prints to
+//! items.
+
+use super::*;
+
+struct CleanItem {
+    id: Option<Uuid>,
+    description: String,
+    model_id: Option<Uuid>,
+    filament_id: Option<Uuid>,
+    quantity: i32,
+    unit_price: Decimal,
+    notes: Option<String>,
+}
+
+fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
+    let description = text(Some(&i.description), "an item's description", 500)?
+        .ok_or_else(|| AppError::BadRequest("each item needs a description".into()))?;
+    if !(1..=MAX_QUANTITY).contains(&i.quantity) {
+        return Err(AppError::BadRequest(format!(
+            "an item's quantity is 1 to {MAX_QUANTITY}"
+        )));
+    }
+    Ok(CleanItem {
+        id: i.id,
+        description,
+        model_id: i.model_id,
+        filament_id: i.filament_id,
+        quantity: i.quantity,
+        unit_price: money(i.unit_price, "an item's price")?,
+        notes: text(i.notes.as_deref(), "an item's notes", 2000)?,
+    })
+}
+
+/// Fails unless `id` is a row of yours in `table`.
+async fn yours(tx: &mut Tx, table: &str, me: Uuid, id: Uuid, what: &'static str) -> AppResult<()> {
+    let found: Option<Uuid> = tx
+        .scalar_opt(
+            q(format!(
+                "SELECT id FROM {table} WHERE id = $1 AND owner_id = $2"
+            ))
+            .bind(id)
+            .bind(me),
+        )
+        .await?;
+    if found.is_none() {
+        return Err(AppError::BadRequest(format!("no such {what}")));
+    }
+    Ok(())
+}
+
+async fn default_currency(tx: &mut Tx, me: Uuid) -> AppResult<String> {
+    let c: Option<String> = tx
+        .scalar_opt(q("SELECT default_currency FROM user_settings WHERE user_id = $1").bind(me))
+        .await?;
+    Ok(c.map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "USD".into()))
+}
+
+fn currency(c: &str) -> AppResult<String> {
+    let c = c.trim().to_uppercase();
+    if c.len() != 3 || !c.chars().all(|ch| ch.is_ascii_uppercase()) {
+        return Err(AppError::BadRequest(
+            "a currency is three letters, such as USD".into(),
+        ));
+    }
+    Ok(c)
+}
+
+pub(super) async fn record_status(
+    tx: &mut Tx,
+    order: Uuid,
+    status: OrderStatus,
+    note: Option<String>,
+    at: DateTime<Utc>,
+) -> AppResult<()> {
+    tx.run(
+        q(
+            "INSERT INTO order_events (id, order_id, status, note, created_at) \
+           VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(new_id())
+        .bind(order)
+        .bind(status)
+        .bind(note)
+        .bind(at),
+    )
+    .await?;
+    if status == OrderStatus::Shipped {
+        tx.run(
+            q("UPDATE orders SET shipped_at = coalesce(shipped_at, $2) WHERE id = $1")
+                .bind(order)
+                .bind(at),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Writes the order's fields and items; `id` is new when `created`.
+async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool) -> AppResult<()> {
+    if input.items.len() > MAX_ITEMS {
+        return Err(AppError::BadRequest(format!(
+            "an order holds at most {MAX_ITEMS} items"
+        )));
+    }
+    let items: Vec<CleanItem> = input
+        .items
+        .iter()
+        .map(clean_item)
+        .collect::<AppResult<_>>()?;
+    if created {
+        // Order numbers are the account's highest plus one.
+        lock_account(tx, me).await?;
+    } else {
+        lock_order(tx, me, id).await?;
+    }
+    if let Some(c) = input.customer_id {
+        yours(tx, "customers", me, c, "customer").await?;
+    }
+    if let Some(a) = input.address_id {
+        let Some(c) = input.customer_id else {
+            return Err(AppError::BadRequest(
+                "an address needs the order's customer".into(),
+            ));
+        };
+        let found: Option<Uuid> = tx
+            .scalar_opt(
+                q("SELECT id FROM customer_addresses WHERE id = $1 AND customer_id = $2")
+                    .bind(a)
+                    .bind(c),
+            )
+            .await?;
+        if found.is_none() {
+            return Err(AppError::BadRequest(
+                "no such address for that customer".into(),
+            ));
+        }
+    }
+    for i in &items {
+        if let Some(m) = i.model_id {
+            yours(tx, "models", me, m, "model").await?;
+        }
+        if let Some(f) = i.filament_id {
+            yours(tx, "filaments", me, f, "filament").await?;
+        }
+    }
+    let currency = match input.currency.as_deref().filter(|c| !c.trim().is_empty()) {
+        Some(c) => currency(c)?,
+        None => default_currency(tx, me).await?,
+    };
+    let at = now();
+    let source = text(input.source.as_deref(), "where it came from", 200)?;
+    let external_ref = text(input.external_ref.as_deref(), "its number there", 200)?;
+    let carrier = text(input.carrier.as_deref(), "the carrier", 100)?;
+    let tracking = text(input.tracking.as_deref(), "the tracking number", 200)?;
+    let notes = text(input.notes.as_deref(), "notes", 5000)?;
+    let invoice_note = text(input.invoice_note.as_deref(), "the invoice note", 2000)?;
+    let discount = money(input.discount, "a discount")?;
+    let subtotal: Decimal = items
+        .iter()
+        .map(|i| Decimal::from(i.quantity) * i.unit_price)
+        .sum();
+    if discount > subtotal {
+        return Err(AppError::BadRequest(
+            "The discount is more than the items come to.".into(),
+        ));
+    }
+    let shipping = money(input.shipping, "shipping")?;
+    let tax = money(input.tax, "tax")?;
+
+    if created {
+        let last: i32 = tx
+            .scalar(q("SELECT coalesce(max(number), 0) FROM orders WHERE owner_id = $1").bind(me))
+            .await?;
+        let status = input.status.unwrap_or(OrderStatus::Quote);
+        tx.run(
+            q(r#"
+            INSERT INTO orders (id, owner_id, number, customer_id, status, source, external_ref,
+                                currency, discount, shipping, tax, due_date, carrier,
+                                tracking, notes, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)
+            "#)
+            .bind(id)
+            .bind(me)
+            .bind(last + 1)
+            .bind(input.customer_id)
+            .bind(status)
+            .bind(source)
+            .bind(external_ref)
+            .bind(currency)
+            .bind(discount)
+            .bind(shipping)
+            .bind(tax)
+            .bind(input.due_date)
+            .bind(carrier)
+            .bind(tracking)
+            .bind(notes)
+            .bind(at),
+        )
+        .await?;
+        record_status(tx, id, status, None, at).await?;
+    } else {
+        let before: Option<OrderStatus> = tx
+            .scalar_opt(
+                q("SELECT status FROM orders WHERE id = $1 AND owner_id = $2")
+                    .bind(id)
+                    .bind(me),
+            )
+            .await?;
+        let Some(before) = before else {
+            return Err(AppError::NotFound("order"));
+        };
+        let status = input.status.unwrap_or(before);
+        tx.run(
+            q(r#"
+            UPDATE orders SET customer_id = $3, status = $4, source = $5, external_ref = $6,
+                              currency = $7, discount = $8, shipping = $9, tax = $10,
+                              due_date = $11, updated_at = $12,
+                              carrier = $13, tracking = $14, notes = $15
+            WHERE id = $1 AND owner_id = $2
+            "#)
+            .bind(id)
+            .bind(me)
+            .bind(input.customer_id)
+            .bind(status)
+            .bind(source)
+            .bind(external_ref)
+            .bind(currency)
+            .bind(discount)
+            .bind(shipping)
+            .bind(tax)
+            .bind(input.due_date)
+            .bind(at)
+            .bind(carrier)
+            .bind(tracking)
+            .bind(notes),
+        )
+        .await?;
+        if status != before {
+            record_status(tx, id, status, None, at).await?;
+        }
+    }
+    tx.run(
+        q("UPDATE orders SET address_id = $2, invoice_note = $3 WHERE id = $1")
+            .bind(id)
+            .bind(input.address_id)
+            .bind(invoice_note),
+    )
+    .await?;
+
+    // The items: the ones sent with an id of this order's are changed, the
+    // others are new, and the order's items not sent go.
+    let existing: Vec<Uuid> = tx
+        .all::<(Uuid,)>(q("SELECT id FROM order_items WHERE order_id = $1").bind(id))
+        .await?
+        .into_iter()
+        .map(|(i,)| i)
+        .collect();
+    let kept: HashSet<Uuid> = items
+        .iter()
+        .filter_map(|i| i.id)
+        .filter(|i| existing.contains(i))
+        .collect();
+    for gone in existing.iter().filter(|i| !kept.contains(i)) {
+        tx.run(q("DELETE FROM order_item_prints WHERE item_id = $1").bind(*gone))
+            .await?;
+        tx.run(q("DELETE FROM order_items WHERE id = $1").bind(*gone))
+            .await?;
+    }
+    for (n, i) in items.into_iter().enumerate() {
+        let sort_order = n as i32;
+        match i.id.filter(|i| kept.contains(i)) {
+            Some(item) => {
+                tx.run(
+                    q(r#"
+                    UPDATE order_items SET sort_order = $2, description = $3, model_id = $4,
+                                           filament_id = $5, quantity = $6, unit_price = $7,
+                                           notes = $8
+                    WHERE id = $1
+                    "#)
+                    .bind(item)
+                    .bind(sort_order)
+                    .bind(i.description)
+                    .bind(i.model_id)
+                    .bind(i.filament_id)
+                    .bind(i.quantity)
+                    .bind(i.unit_price)
+                    .bind(i.notes),
+                )
+                .await?;
+            }
+            None => {
+                tx.run(
+                    q(r#"
+                    INSERT INTO order_items (id, order_id, sort_order, description, model_id,
+                                             filament_id, quantity, unit_price, notes)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    "#)
+                    .bind(new_id())
+                    .bind(id)
+                    .bind(sort_order)
+                    .bind(i.description)
+                    .bind(i.model_id)
+                    .bind(i.filament_id)
+                    .bind(i.quantity)
+                    .bind(i.unit_price)
+                    .bind(i.notes),
+                )
+                .await?;
+            }
+        }
+    }
+    if input.paid {
+        let (total, paid) = owed(tx, id).await?;
+        if total > paid {
+            // Dated by the caller's own calendar where it says, since late
+            // in the evening in America the UTC date is already tomorrow.
+            let on = input.paid_on.unwrap_or_else(|| at.date_naive());
+            insert_payment(tx, id, total - paid, None, on, None).await?;
+        }
+    }
+    settle(tx, id, at).await?;
+    Ok(())
+}
+
+pub async fn create(pool: &Db, me: Uuid, input: &NewOrder) -> AppResult<Order> {
+    let id = new_id();
+    let mut tx = pool.begin().await?;
+    write(&mut tx, me, id, input, true).await?;
+    tx.commit().await?;
+    get(pool, me, id).await
+}
+
+pub async fn update(pool: &Db, me: Uuid, id: Uuid, input: &NewOrder) -> AppResult<Order> {
+    let mut tx = pool.begin().await?;
+    write(&mut tx, me, id, input, false).await?;
+    tx.commit().await?;
+    get(pool, me, id).await
+}
+
+/// Moves the order on (or back), noting why.
+pub async fn set_status(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    status: OrderStatus,
+    note: Option<&str>,
+) -> AppResult<Order> {
+    let note = text(note, "a note", 2000)?;
+    let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, id).await?;
+    let before: Option<OrderStatus> = tx
+        .scalar_opt(
+            q("SELECT status FROM orders WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    let Some(before) = before else {
+        return Err(AppError::NotFound("order"));
+    };
+    if before != status || note.is_some() {
+        let at = now();
+        tx.run(
+            q("UPDATE orders SET status = $2, updated_at = $3 WHERE id = $1")
+                .bind(id)
+                .bind(status)
+                .bind(at),
+        )
+        .await?;
+        record_status(&mut tx, id, status, note, at).await?;
+    }
+    tx.commit().await?;
+    get(pool, me, id).await
+}
+
+/// Its prints stay; they're just no longer for it.
+pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, id).await?;
+    // Not left to ON DELETE CASCADE alone, which keeps every backend the same.
+    tx.run(
+        q("DELETE FROM order_item_prints WHERE item_id IN \
+           (SELECT id FROM order_items WHERE order_id = $1)")
+        .bind(id),
+    )
+    .await?;
+    tx.run(q("DELETE FROM order_items WHERE order_id = $1").bind(id))
+        .await?;
+    tx.run(q("DELETE FROM order_events WHERE order_id = $1").bind(id))
+        .await?;
+    tx.run(q("DELETE FROM order_payments WHERE order_id = $1").bind(id))
+        .await?;
+    tx.run(q("DELETE FROM orders WHERE id = $1").bind(id))
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The order's item, checked to be yours.
+async fn item_of(tx: &mut Tx, me: Uuid, order: Uuid, item: Uuid) -> AppResult<()> {
+    let found: Option<Uuid> = tx
+        .scalar_opt(
+            q(
+                "SELECT i.id FROM order_items i JOIN orders o ON o.id = i.order_id \
+               WHERE i.id = $1 AND o.id = $2 AND o.owner_id = $3",
+            )
+            .bind(item)
+            .bind(order)
+            .bind(me),
+        )
+        .await?;
+    if found.is_none() {
+        return Err(AppError::NotFound("order item"));
+    }
+    Ok(())
+}
+
+/// Counts a print toward an item: it made `pieces` of it. Linking it again
+/// changes the pieces.
+pub async fn link_print(
+    pool: &Db,
+    me: Uuid,
+    order: Uuid,
+    item: Uuid,
+    input: &LinkOrderPrint,
+) -> AppResult<Order> {
+    if !(1..=MAX_QUANTITY).contains(&input.pieces) {
+        return Err(AppError::BadRequest(format!(
+            "a print makes 1 to {MAX_QUANTITY} pieces"
+        )));
+    }
+    let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
+    item_of(&mut tx, me, order, item).await?;
+    let print: Option<Uuid> = tx
+        .scalar_opt(
+            q("SELECT id FROM prints WHERE id = $1 AND owner_id = $2")
+                .bind(input.print_id)
+                .bind(me),
+        )
+        .await?;
+    if print.is_none() {
+        return Err(AppError::BadRequest("no such print".into()));
+    }
+    tx.run(
+        q("DELETE FROM order_item_prints WHERE item_id = $1 AND print_id = $2")
+            .bind(item)
+            .bind(input.print_id),
+    )
+    .await?;
+    tx.run(
+        q("INSERT INTO order_item_prints (item_id, print_id, pieces) VALUES ($1, $2, $3)")
+            .bind(item)
+            .bind(input.print_id)
+            .bind(input.pieces),
+    )
+    .await?;
+    tx.commit().await?;
+    get(pool, me, order).await
+}
+
+/// Marks `pieces` of an item printed by hand, besides the prints counted
+/// toward it.
+pub async fn set_printed_by_hand(
+    pool: &Db,
+    me: Uuid,
+    order: Uuid,
+    item: Uuid,
+    input: &MarkPrinted,
+) -> AppResult<Order> {
+    if !(0..=MAX_QUANTITY).contains(&input.pieces) {
+        return Err(AppError::BadRequest(format!(
+            "pieces printed by hand are 0 to {MAX_QUANTITY}"
+        )));
+    }
+    let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
+    item_of(&mut tx, me, order, item).await?;
+    tx.run(
+        q("UPDATE order_items SET printed_by_hand = $2 WHERE id = $1")
+            .bind(item)
+            .bind(input.pieces),
+    )
+    .await?;
+    tx.commit().await?;
+    get(pool, me, order).await
+}
+
+pub async fn unlink_print(
+    pool: &Db,
+    me: Uuid,
+    order: Uuid,
+    item: Uuid,
+    print: Uuid,
+) -> AppResult<Order> {
+    let mut tx = pool.begin().await?;
+    lock_order(&mut tx, me, order).await?;
+    item_of(&mut tx, me, order, item).await?;
+    let n = tx
+        .run(
+            q("DELETE FROM order_item_prints WHERE item_id = $1 AND print_id = $2")
+                .bind(item)
+                .bind(print),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("print"));
+    }
+    tx.commit().await?;
+    get(pool, me, order).await
+}

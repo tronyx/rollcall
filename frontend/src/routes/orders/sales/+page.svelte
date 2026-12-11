@@ -84,7 +84,9 @@
 	</section>
 {/snippet}
 
-<p class="mb-2 text-sm"><a href={resolve('/orders')} class="link-action">← Orders</a></p>
+<p class="mb-2 text-sm">
+	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
+</p>
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-xl font-bold tracking-tight">Sales</h1>
 	<div class="flex flex-wrap gap-1" role="group" aria-label="How far back">
@@ -121,14 +123,14 @@
 				</div>
 			</div>
 			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Made</div>
+				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Profit</div>
 				<div class="mt-1 text-2xl font-semibold tabular-nums">
 					{s.madeOrders ? m$(s.made) : '–'}
 				</div>
 				<div class="mt-0.5 {muted}">
 					{#if s.madeOrders}
-						after filament and power, on {s.madeOrders}
-						{s.madeOrders === 1 ? 'order' : 'orders'} with prints counted
+						on {s.madeOrders} of {s.orders}
+						{s.orders === 1 ? 'order' : 'orders'}, after filament and power
 					{:else}
 						Count prints toward orders to see it
 					{/if}

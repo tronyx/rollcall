@@ -23,6 +23,11 @@
 	} from '#lib/util/deduct.ts';
 	import { grams } from '#lib/util/format.ts';
 	import { typing } from '#lib/util/shortcuts.ts';
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
+	import LoadIntoPrinter from '#lib/components/LoadIntoPrinter.svelte';
+	import { loadPrinters, printerList } from '#lib/state/printers.svelte.ts';
 
 	let { view, spool }: { view: SpoolView; spool: Spool } = $props();
 
@@ -84,6 +89,25 @@
 	async function answerYes() {
 		if (!asking) return;
 		if (await asking.run()) mode = null;
+	}
+
+	// With printers, filament only comes off a spool loaded in one: until
+	// it is, loading it takes the place of the buttons that take filament.
+	onMount(() => {
+		loadPrinters();
+		// "Weigh" on a spool card opens the weigh form here.
+		if (page.url.searchParams.get('weigh') === '1') openMode('weigh');
+	});
+	const notLoaded = $derived(
+		printerList.printers.length > 0 && spool.in_printers.length === 0 && view.isOwner
+	);
+	let loadOpen = $state(false);
+	async function placed(placedId: string) {
+		loadOpen = false;
+		// An entry of several gives one of its spools to the slot, as an
+		// entry of its own: the page moves to that one.
+		if (placedId !== spool.id) await goto(resolve('/spools/[id]', { id: placedId }) + '?split=1');
+		else await view.reload();
 	}
 
 	function openMode(m: typeof mode) {
@@ -208,37 +232,49 @@
 	>
 		<MenuIcon name="scale" class="size-4" />Weigh
 	</button>
-	<button
-		type="button"
-		class="btn-press"
-		disabled={view.busy}
-		aria-expanded={mode === 'print'}
-		onclick={() => openMode('print')}
-	>
-		Log print
-	</button>
-	{#each prefs.quick as g, i (i)}
+	{#if notLoaded}
+		<button
+			type="button"
+			class="btn-press"
+			disabled={view.busy}
+			aria-expanded={loadOpen}
+			onclick={() => (loadOpen = !loadOpen)}
+		>
+			Load into printer
+		</button>
+	{:else}
+		<button
+			type="button"
+			class="btn-press"
+			disabled={view.busy}
+			aria-expanded={mode === 'print'}
+			onclick={() => openMode('print')}
+		>
+			Log print
+		</button>
+		{#each prefs.quick as g, i (i)}
+			<button
+				type="button"
+				class="btn-press"
+				disabled={view.busy || spool.remaining_weight_g <= 0}
+				aria-label="Take {g} g"
+				onclick={() => take({ kind: 'quick_adjust', delta_g: -g })}
+			>
+				{quickLabel(g)}
+			</button>
+		{/each}
 		<button
 			type="button"
 			class="btn-press"
 			disabled={view.busy || spool.remaining_weight_g <= 0}
-			aria-label="Take {g} g"
-			onclick={() => take({ kind: 'quick_adjust', delta_g: -g })}
+			aria-expanded={mode === 'take'}
+			aria-label="Take another amount"
+			title="Another amount"
+			onclick={() => openMode('take')}
 		>
-			{quickLabel(g)}
+			−…
 		</button>
-	{/each}
-	<button
-		type="button"
-		class="btn-press"
-		disabled={view.busy || spool.remaining_weight_g <= 0}
-		aria-expanded={mode === 'take'}
-		aria-label="Take another amount"
-		title="Another amount"
-		onclick={() => openMode('take')}
-	>
-		−…
-	</button>
+	{/if}
 	<button
 		type="button"
 		class="btn-press"
@@ -260,6 +296,18 @@
 		</button>
 	{/if}
 </div>
+{#if notLoaded && view.canEdit}
+	{#if loadOpen}
+		<div class="mt-3 max-w-md">
+			<LoadIntoPrinter {spool} onplaced={placed} oncancel={() => (loadOpen = false)} />
+		</div>
+	{:else}
+		<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+			Not loaded in a printer. Filament comes off a spool once it's loaded; weighing it and setting
+			what's left work anywhere.
+		</p>
+	{/if}
+{/if}
 {#if !canWrite()}
 	<!-- A view-only account: nothing to ask the owner for. -->
 	<Notice kind="info" class="mt-4">

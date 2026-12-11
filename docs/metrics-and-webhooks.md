@@ -105,7 +105,7 @@ Over the API, a webhook channel with `"target": "hmac"` signs, and with `"target
 
 ## 📨 MQTT
 
-An admin sets the broker under **Settings › Email and Home Assistant**. See [Home Assistant sensors](notifications.md#-home-assistant-sensors).
+An admin sets the broker under **Settings › Home Assistant**. See [Home Assistant sensors](notifications.md#-home-assistant-sensors).
 
 ### What Rollcall publishes
 

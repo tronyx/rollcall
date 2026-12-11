@@ -71,7 +71,7 @@
 			value: 'email',
 			title: 'Email',
 			target: { label: 'Email address', placeholder: 'you@example.com' },
-			help: 'Sent through the mail server an admin sets under Email and Home Assistant.'
+			help: 'Sent through the mail server an admin sets under Settings › Email.'
 		},
 		{
 			value: 'webhook',

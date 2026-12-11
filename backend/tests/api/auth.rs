@@ -391,6 +391,46 @@ async fn sign_in_attempts_are_limited() {
     assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
+#[tokio::test]
+async fn wrong_current_passwords_are_limited() {
+    let app = routes::api(state(test_db().await));
+    let (status, h, _) = send(
+        &app,
+        Method::POST,
+        "/auth/register",
+        Some(json!({ "username": "chris", "password": "correct horse" })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let me = cookie(&h);
+    let change = |current: &str| {
+        Some(json!({ "current_password": current, "new_password": "battery staple" }))
+    };
+    for _ in 0..rollcall::ratelimit::LOGIN_FAILURES {
+        let (status, _, _) = send(
+            &app,
+            Method::PUT,
+            "/account/password",
+            change("wrong password"),
+            Some(me.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    // Even the right one waits now.
+    let (status, h, body) = send(
+        &app,
+        Method::PUT,
+        "/account/password",
+        change("correct horse"),
+        Some(me),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert!(h.contains_key(header::RETRY_AFTER));
+}
+
 /// A session slides forward while it is used, but ends 90 days after
 /// signing in whatever happens.
 #[tokio::test]

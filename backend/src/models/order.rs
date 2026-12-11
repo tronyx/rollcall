@@ -211,7 +211,8 @@ pub struct Payment {
 pub struct NewPayment {
     pub amount: Decimal,
     pub method: Option<String>,
-    /// Today unless given.
+    /// Today in UTC unless given: send your own date, since the UTC one is
+    /// already tomorrow in the evening in America.
     pub paid_on: Option<NaiveDate>,
     pub note: Option<String>,
 }
@@ -294,11 +295,15 @@ pub struct NewOrder {
     #[serde(default)]
     pub tax: Decimal,
     pub due_date: Option<NaiveDate>,
-    /// True records a payment of what is still owed, dated today. Leave
+    /// True records a payment of what is still owed, dated `paid_on`. Leave
     /// it out (or false) to change nothing: payments are added and deleted
     /// under `/api/orders/{id}/payments`.
     #[serde(default)]
     pub paid: bool,
+    /// The date of the payment `paid` records, in your own time zone. Today
+    /// in UTC unless given.
+    #[serde(default)]
+    pub paid_on: Option<NaiveDate>,
     pub carrier: Option<String>,
     pub tracking: Option<String>,
     pub notes: Option<String>,
@@ -355,6 +360,42 @@ pub struct InvoiceSettings {
     /// At the bottom of every invoice and quote, unless the order has a
     /// note of its own.
     pub note: Option<String>,
+}
+
+/// `GET`, `PUT /api/orders/email`: how invoices and quotes are emailed to
+/// customers. In the subject and message, `{number}`, `{customer}`,
+/// `{business}`, `{total}` and `{balance}` are filled in when one is written.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct InvoiceEmailSettings {
+    /// Where customers' replies go, such as your own address.
+    pub reply_to: Option<String>,
+    /// The subject an email starts with.
+    pub subject: Option<String>,
+    /// The message above the invoice.
+    pub message: Option<String>,
+    /// The server has a mail server to send with (read only).
+    #[serde(default)]
+    #[sqlx(default)]
+    pub server_ready: bool,
+    /// The address emails are sent from, set by an admin (read only).
+    #[serde(default)]
+    #[sqlx(default)]
+    pub sent_from: Option<String>,
+}
+
+/// `POST /api/orders/{id}/email`: an order's invoice or quote, emailed to a
+/// customer, with the invoice as a PDF file the browser made.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct EmailInvoice {
+    pub to: String,
+    pub subject: String,
+    /// The email's message.
+    pub text: String,
+    /// The invoice as a PDF, in base64, at most 5 MB. Left out, the email
+    /// goes without it.
+    pub pdf: Option<String>,
+    /// The PDF's file name, such as `Invoice 12.pdf`.
+    pub pdf_name: Option<String>,
 }
 
 /// `GET`, `PUT /api/orders/settings`.

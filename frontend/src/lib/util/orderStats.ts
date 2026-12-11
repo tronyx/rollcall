@@ -1,5 +1,6 @@
 // What your orders came to: worked out in the browser from the orders list.
 import type { Order } from '#lib/api/types.ts';
+import { itemKey } from '#lib/util/orders.ts';
 
 /** One row of a ranking: an item, a customer or where it sold. */
 export interface Sale {
@@ -135,10 +136,11 @@ export function orderStats(all: Order[], months: number, today = new Date()): Or
 			madeOrders += 1;
 		}
 		if (o.balance > 0) unpaid += o.balance;
-		// An item is known by its model, else by what it's called.
+		// An item is known by its model, else by what it's called, whatever
+		// its case or a plural "s".
 		const seen = new Set<string>();
 		for (const i of o.items) {
-			const key = i.model_id ?? `d:${i.description.trim().toLowerCase()}`;
+			const key = i.model_id ?? `d:${itemKey(i.description)}`;
 			const amount = i.quantity * i.unit_price;
 			const s = byItem.get(key) ?? {
 				key,

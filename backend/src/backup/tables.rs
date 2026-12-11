@@ -184,6 +184,9 @@ pub const TABLES: &[Table] = &[
             ("invoice_business_details", Kind::Text),
             ("invoice_logo", Kind::Text),
             ("invoice_note", Kind::Text),
+            ("invoice_reply_to", Kind::Text),
+            ("invoice_email_subject", Kind::Text),
+            ("invoice_email_message", Kind::Text),
         ],
     },
     Table {
@@ -224,6 +227,7 @@ pub const TABLES: &[Table] = &[
             ("owner_id", Kind::Uuid),
             ("hardened_nozzle", Kind::Bool),
             ("power_w", Kind::I32),
+            ("filament_slots", Kind::I32),
         ],
     },
     Table {
@@ -420,6 +424,7 @@ pub const TABLES: &[Table] = &[
             ("nozzle_diameter_mm", Kind::Dec),
             ("plate_surface", Kind::Text),
             ("installed", Kind::Bool),
+            ("nozzle_hardened", Kind::Bool),
             ("replace_after_hours", Kind::Dec),
             ("replace_after_g", Kind::Dec),
             ("replace_after_abrasive_g", Kind::Dec),

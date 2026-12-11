@@ -1,0 +1,388 @@
+//! Customers and their addresses.
+
+use super::*;
+
+#[derive(sqlx::FromRow)]
+struct CustomerRow {
+    id: Uuid,
+    name: String,
+    email: Option<String>,
+    phone: Option<String>,
+    notes: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+const CUSTOMER_COLUMNS: &str = "id, name, email, phone, notes, created_at";
+
+/// Yours, by name, with how many orders each has and what they came to.
+pub async fn customers(pool: &Db, me: Uuid) -> AppResult<Vec<Customer>> {
+    let rows: Vec<CustomerRow> = pool
+        .all(
+            q(format!(
+                "SELECT {CUSTOMER_COLUMNS} FROM customers WHERE owner_id = $1 \
+                 ORDER BY lower(name), id"
+            ))
+            .bind(me),
+        )
+        .await?;
+    with_orders(pool, me, None, rows).await
+}
+
+pub async fn customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Customer> {
+    let row: CustomerRow = pool
+        .opt(
+            q(format!(
+                "SELECT {CUSTOMER_COLUMNS} FROM customers WHERE owner_id = $1 AND id = $2"
+            ))
+            .bind(me)
+            .bind(id),
+        )
+        .await?
+        .ok_or(AppError::NotFound("customer"))?;
+    Ok(with_orders(pool, me, Some(id), vec![row]).await?.remove(0))
+}
+
+/// What a customer's order adds to their count and spending: only its
+/// total, not its items and prints, so a customer reads quickly however
+/// many orders there are.
+#[derive(sqlx::FromRow)]
+struct OrderTotal {
+    customer_id: Uuid,
+    currency: String,
+    status: OrderStatus,
+    #[sqlx(try_from = "OptDec")]
+    items: Option<Decimal>,
+    #[sqlx(try_from = "Dec")]
+    discount: Decimal,
+    #[sqlx(try_from = "Dec")]
+    shipping: Decimal,
+    #[sqlx(try_from = "Dec")]
+    tax: Decimal,
+}
+
+/// The customers with their addresses, order count and spending; `one`
+/// when `rows` is that one customer, so only theirs are read.
+async fn with_orders(
+    pool: &Db,
+    me: Uuid,
+    one: Option<Uuid>,
+    rows: Vec<CustomerRow>,
+) -> AppResult<Vec<Customer>> {
+    let totals: Vec<OrderTotal> = pool
+        .all(
+            q(r#"
+        SELECT o.customer_id, o.currency,
+               o.status,
+               (SELECT sum(i.quantity * i.unit_price) FROM order_items i
+                WHERE i.order_id = o.id) AS items,
+               o.discount, o.shipping, o.tax
+        FROM orders o
+        WHERE o.owner_id = $1 AND o.customer_id IS NOT NULL
+          AND ($2 IS NULL OR o.customer_id = $2)
+        "#)
+            .bind(me)
+            .bind(one),
+        )
+        .await?;
+    let mut addresses: HashMap<Uuid, Vec<Address>> = HashMap::new();
+    for a in addresses_of(pool, me, one, None).await? {
+        addresses.entry(a.customer_id).or_default().push(a);
+    }
+    let mut count: HashMap<Uuid, i64> = HashMap::new();
+    let mut spent: HashMap<Uuid, BTreeMap<String, Decimal>> = HashMap::new();
+    for o in totals {
+        *count.entry(o.customer_id).or_default() += 1;
+        if !matches!(o.status, OrderStatus::Quote | OrderStatus::Cancelled) {
+            // As an order's own total: the items, less the discount, plus
+            // shipping and tax.
+            *spent
+                .entry(o.customer_id)
+                .or_default()
+                .entry(o.currency)
+                .or_default() += o.items.unwrap_or_default() - o.discount + o.shipping + o.tax;
+        }
+    }
+    Ok(rows
+        .into_iter()
+        .map(|r| Customer {
+            order_count: count.get(&r.id).copied().unwrap_or(0),
+            spent: spent.remove(&r.id).unwrap_or_default(),
+            id: r.id,
+            name: r.name,
+            email: r.email,
+            phone: r.phone,
+            addresses: addresses.remove(&r.id).unwrap_or_default(),
+            notes: r.notes,
+            created_at: r.created_at,
+        })
+        .collect())
+}
+
+struct CleanCustomer {
+    name: String,
+    email: Option<String>,
+    phone: Option<String>,
+    notes: Option<String>,
+}
+
+fn clean_customer(input: &NewCustomer) -> AppResult<CleanCustomer> {
+    let name = text(Some(&input.name), "a name", 200)?
+        .ok_or_else(|| AppError::BadRequest("a customer needs a name".into()))?;
+    Ok(CleanCustomer {
+        name,
+        email: text(input.email.as_deref(), "an email address", 320)?,
+        phone: text(input.phone.as_deref(), "a phone number", 100)?,
+        notes: text(input.notes.as_deref(), "notes", 5000)?,
+    })
+}
+
+pub async fn create_customer(pool: &Db, me: Uuid, input: &NewCustomer) -> AppResult<Customer> {
+    let c = clean_customer(input)?;
+    let id = new_id();
+    pool.run(
+        q(r#"
+        INSERT INTO customers (id, owner_id, name, email, phone, notes, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+        "#)
+        .bind(id)
+        .bind(me)
+        .bind(c.name)
+        .bind(c.email)
+        .bind(c.phone)
+        .bind(c.notes)
+        .bind(now()),
+    )
+    .await?;
+    customer(pool, me, id).await
+}
+
+pub async fn update_customer(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    input: &NewCustomer,
+) -> AppResult<Customer> {
+    let c = clean_customer(input)?;
+    // Checked first: MySQL counts a row set to what it was as unchanged.
+    customer(pool, me, id).await?;
+    pool.run(
+        q(r#"
+        UPDATE customers SET name = $3, email = $4, phone = $5, notes = $6, updated_at = $7
+        WHERE id = $1 AND owner_id = $2
+        "#)
+        .bind(id)
+        .bind(me)
+        .bind(c.name)
+        .bind(c.email)
+        .bind(c.phone)
+        .bind(c.notes)
+        .bind(now()),
+    )
+    .await?;
+    customer(pool, me, id).await
+}
+
+/// Their orders stay, without a customer.
+pub async fn delete_customer(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    tx.run(
+        q("UPDATE orders SET customer_id = NULL WHERE customer_id = $1 AND owner_id = $2")
+            .bind(id)
+            .bind(me),
+    )
+    .await?;
+    let n = tx
+        .run(
+            q("DELETE FROM customers WHERE id = $1 AND owner_id = $2")
+                .bind(id)
+                .bind(me),
+        )
+        .await?;
+    if n == 0 {
+        return Err(AppError::NotFound("customer"));
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+// -----------------------------------------------------------------------------
+// Addresses
+// -----------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct AddressRow {
+    id: Uuid,
+    customer_id: Uuid,
+    label: String,
+    recipient: Option<String>,
+    line1: String,
+    line2: Option<String>,
+    city: Option<String>,
+    region: Option<String>,
+    postal_code: Option<String>,
+    country: Option<String>,
+}
+
+impl From<AddressRow> for Address {
+    fn from(r: AddressRow) -> Self {
+        Address {
+            id: r.id,
+            customer_id: r.customer_id,
+            label: r.label,
+            recipient: r.recipient,
+            line1: r.line1,
+            line2: r.line2,
+            city: r.city,
+            region: r.region,
+            postal_code: r.postal_code,
+            country: r.country,
+        }
+    }
+}
+
+/// Your customers' addresses, oldest first: all of them, or one
+/// customer's, or the one an order ships to.
+pub(super) async fn addresses_of(
+    pool: &Db,
+    me: Uuid,
+    customer: Option<Uuid>,
+    order: Option<Uuid>,
+) -> AppResult<Vec<Address>> {
+    let rows: Vec<AddressRow> = pool
+        .all(
+            q(r#"
+        SELECT a.id, a.customer_id, a.label, a.recipient, a.line1, a.line2, a.city, a.region,
+               a.postal_code, a.country
+        FROM customer_addresses a
+        JOIN customers c ON c.id = a.customer_id
+        WHERE c.owner_id = $1
+          AND ($2 IS NULL OR a.customer_id = $2)
+          AND ($3 IS NULL OR a.id = (SELECT address_id FROM orders WHERE id = $3))
+        ORDER BY a.created_at, a.id
+        "#)
+            .bind(me)
+            .bind(customer)
+            .bind(order),
+        )
+        .await?;
+    Ok(rows.into_iter().map(Address::from).collect())
+}
+
+struct CleanAddress {
+    label: String,
+    recipient: Option<String>,
+    line1: String,
+    line2: Option<String>,
+    city: Option<String>,
+    region: Option<String>,
+    postal_code: Option<String>,
+    country: Option<String>,
+}
+
+fn clean_address(input: &NewAddress) -> AppResult<CleanAddress> {
+    Ok(CleanAddress {
+        label: text(Some(&input.label), "its name", 100)?
+            .ok_or_else(|| AppError::BadRequest("an address needs a name, such as Home".into()))?,
+        recipient: text(input.recipient.as_deref(), "who it goes to", 200)?,
+        line1: text(Some(&input.line1), "the street address", 1000)?
+            .ok_or_else(|| AppError::BadRequest("an address needs a street address".into()))?,
+        line2: text(input.line2.as_deref(), "the second line", 300)?,
+        city: text(input.city.as_deref(), "the city", 200)?,
+        region: text(input.region.as_deref(), "the state or region", 200)?,
+        postal_code: text(input.postal_code.as_deref(), "the postal code", 40)?,
+        country: text(input.country.as_deref(), "the country", 100)?,
+    })
+}
+
+/// Adds an address to one of your customers; returns the customer.
+pub async fn add_address(
+    pool: &Db,
+    me: Uuid,
+    customer_id: Uuid,
+    input: &NewAddress,
+) -> AppResult<Customer> {
+    let a = clean_address(input)?;
+    customer(pool, me, customer_id).await?;
+    pool.run(
+        q(r#"
+        INSERT INTO customer_addresses (id, customer_id, label, recipient, line1, line2, city,
+                                        region, postal_code, country, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        "#)
+        .bind(new_id())
+        .bind(customer_id)
+        .bind(a.label)
+        .bind(a.recipient)
+        .bind(a.line1)
+        .bind(a.line2)
+        .bind(a.city)
+        .bind(a.region)
+        .bind(a.postal_code)
+        .bind(a.country)
+        .bind(now()),
+    )
+    .await?;
+    customer(pool, me, customer_id).await
+}
+
+/// Whether the address is one of your customer's.
+async fn address_of(pool: &Db, me: Uuid, customer_id: Uuid, id: Uuid) -> AppResult<()> {
+    let found: Option<Uuid> = pool
+        .scalar_opt(
+            q(r#"
+            SELECT a.id FROM customer_addresses a JOIN customers c ON c.id = a.customer_id
+            WHERE a.id = $1 AND a.customer_id = $2 AND c.owner_id = $3
+            "#)
+            .bind(id)
+            .bind(customer_id)
+            .bind(me),
+        )
+        .await?;
+    found.map(|_| ()).ok_or(AppError::NotFound("address"))
+}
+
+pub async fn update_address(
+    pool: &Db,
+    me: Uuid,
+    customer_id: Uuid,
+    id: Uuid,
+    input: &NewAddress,
+) -> AppResult<Customer> {
+    let a = clean_address(input)?;
+    address_of(pool, me, customer_id, id).await?;
+    pool.run(
+        q(r#"
+        UPDATE customer_addresses SET label = $2, recipient = $3, line1 = $4, line2 = $5,
+                                      city = $6, region = $7, postal_code = $8, country = $9
+        WHERE id = $1
+        "#)
+        .bind(id)
+        .bind(a.label)
+        .bind(a.recipient)
+        .bind(a.line1)
+        .bind(a.line2)
+        .bind(a.city)
+        .bind(a.region)
+        .bind(a.postal_code)
+        .bind(a.country),
+    )
+    .await?;
+    customer(pool, me, customer_id).await
+}
+
+/// Orders that shipped to it keep their customer, without an address.
+pub async fn delete_address(
+    pool: &Db,
+    me: Uuid,
+    customer_id: Uuid,
+    id: Uuid,
+) -> AppResult<Customer> {
+    address_of(pool, me, customer_id, id).await?;
+    let mut tx = pool.begin().await?;
+    tx.run(q("UPDATE orders SET address_id = NULL WHERE address_id = $1").bind(id))
+        .await?;
+    tx.run(q("DELETE FROM customer_addresses WHERE id = $1").bind(id))
+        .await?;
+    tx.commit().await?;
+    customer(pool, me, customer_id).await
+}

@@ -1,6 +1,6 @@
 {
 	"name": "rollcall-frontend",
-	"version": "0.3.1",
+	"version": "0.4.0",
 	"private": true,
 	"license": "MIT",
 	"type": "module",
@@ -52,5 +52,8 @@
 		"openapi-typescript": {
 			"typescript": "$typescript"
 		}
+	},
+	"dependencies": {
+		"jspdf": "^4.2.1"
 	}
 }

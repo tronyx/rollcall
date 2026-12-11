@@ -3,6 +3,8 @@ import { newClientId } from '#lib/util/live.ts';
 import { errorMessage } from '#lib/util/apiError.ts';
 import type {
 	AdminSettings,
+	EmailInvoice,
+	InvoiceEmailSettings,
 	AiSettings,
 	AiStatus,
 	LabelPhoto,
@@ -236,9 +238,14 @@ const STOPPED_MESSAGE =
 	'Stopped waiting for the Rollcall server. If you were saving something, check whether it was saved before trying again.';
 
 type Attempt =
-	{ res: Response } | { failed: 'timeout' | 'stopped' | 'aborted' | 'retry' | 'network' };
+	| { res: Response; text: string | null }
+	| { failed: 'timeout' | 'stopped' | 'aborted' | 'retry' | 'network' };
 
-/** One try at a request: the answer, or how it ended without one. */
+/**
+ * One try at a request: the answer and its body (null when the body broke
+ * off), or how it ended without one. The time limit covers reading the
+ * body too, so a server that stalls halfway through an answer still ends.
+ */
 async function attempt(
 	url: string,
 	init: RequestInit,
@@ -275,7 +282,11 @@ async function attempt(
 		tellWatchers();
 	}, SLOW_AFTER_MS);
 	try {
-		return { res: await fetch(url, { ...init, signal: controller.signal }) };
+		const res = await fetch(url, { ...init, signal: controller.signal });
+		const text = res.status === 204 ? '' : await res.text().catch(() => null);
+		// Stopped while the body was still coming: that, not a broken answer.
+		if (text === null && ended) return { failed: ended };
+		return { res, text };
 	} catch {
 		return { failed: ended ?? 'network' };
 	} finally {
@@ -358,9 +369,10 @@ async function answered<T>(
 	const timeout = opts.timeout ?? (form ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
 
 	let res: Response | undefined;
+	let text: string | null = null;
 	for (let tries = 1; !res; tries += 1) {
 		const a = await attempt(serverUrl(`/api${path}`), init, write, timeout, opts.signal);
-		if ('res' in a) res = a.res;
+		if ('res' in a) ({ res, text } = a);
 		else if (a.failed === 'retry' && tries < MAX_TRIES) continue;
 		else if (a.failed === 'aborted') throw new ApiError(0, 'aborted', 'Cancelled.');
 		else if (a.failed === 'stopped') throw new ApiError(0, 'timeout', STOPPED_MESSAGE);
@@ -375,8 +387,6 @@ async function answered<T>(
 		if (write) onSaved(topicOf(path), path);
 		return { data: undefined as T, headers: answer };
 	}
-	// The body can stall or break off like the request itself.
-	const text = await res.text().catch(() => null);
 	let data: unknown = null;
 	let json = false;
 	if (text) {
@@ -857,6 +867,11 @@ export const api = {
 	invoiceSettings: () => request<InvoiceSettings>('GET', '/orders/invoice'),
 	setInvoiceSettings: (body: InvoiceSettings) =>
 		request<InvoiceSettings>('PUT', '/orders/invoice', body),
+	invoiceEmailSettings: () => request<InvoiceEmailSettings>('GET', '/orders/email'),
+	setInvoiceEmailSettings: (body: InvoiceEmailSettings) =>
+		request<InvoiceEmailSettings>('PUT', '/orders/email', body),
+	emailInvoice: (id: string, body: EmailInvoice) =>
+		request<Order>('POST', `/orders/${id}/email`, body, SLOW),
 	paymentMethods: () => request<PaymentMethod[]>('GET', '/payment-methods'),
 	addPaymentMethod: (body: NewPaymentMethod) =>
 		request<PaymentMethod>('POST', '/payment-methods', body),
@@ -881,6 +896,7 @@ export const api = {
 	integrations: () => request<Integrations>('GET', '/admin/integrations'),
 	saveIntegrations: (body: SaveIntegrations) =>
 		request<Integrations>('PUT', '/admin/integrations', body),
+	testEmail: (to: string) => request<void>('POST', '/admin/integrations/test-email', { to }, SLOW),
 	mcpSettings: () => request<{ write: boolean }>('GET', '/mcp/settings'),
 	saveMcpSettings: (body: { write: boolean }) =>
 		request<{ write: boolean }>('PUT', '/mcp/settings', body),

@@ -1,0 +1,57 @@
+//! Orders and customers: what you sell, who to, what printing it cost and
+//! where each order is up to.
+
+use crate::{
+    db::{Db, Dec, OptDec, Tx, new_id, now, q},
+    error::{AppError, AppResult},
+    models::{
+        Address, Customer, EmailInvoice, InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint,
+        MarkPrinted, NewAddress, NewCustomer, NewOrder, NewOrderLine, NewPayment, NewPaymentMethod,
+        Order, OrderFilter, OrderLine, OrderPrint, OrderSettings, OrderStatus, Payment,
+        PaymentMethod,
+    },
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use uuid::Uuid;
+
+/// The most items one order holds.
+const MAX_ITEMS: usize = 200;
+/// The most a price, discount, shipping or tax can be.
+const MAX_MONEY: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
+/// The most pieces of one item.
+const MAX_QUANTITY: i32 = 100_000;
+
+/// Trimmed, or None when blank; an error past `max` characters.
+pub(super) fn text(v: Option<&str>, what: &str, max: usize) -> AppResult<Option<String>> {
+    let Some(v) = v.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if v.chars().count() > max {
+        return Err(AppError::BadRequest(format!(
+            "{what} is at most {max} characters"
+        )));
+    }
+    Ok(Some(v.to_string()))
+}
+
+pub(super) fn money(v: Decimal, what: &str) -> AppResult<Decimal> {
+    let v = v.round_dp(2);
+    if v < Decimal::ZERO || v > MAX_MONEY {
+        return Err(AppError::BadRequest(format!("{what} is 0 to {MAX_MONEY}")));
+    }
+    Ok(v)
+}
+
+mod customers;
+mod payments;
+mod read;
+mod settings;
+mod write;
+
+pub use customers::*;
+pub use payments::*;
+pub use read::*;
+pub use settings::*;
+pub use write::*;

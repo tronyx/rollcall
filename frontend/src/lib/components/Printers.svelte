@@ -9,6 +9,7 @@
 		selected = $bindable(''),
 		itemCounts = {},
 		fitted = {},
+		nozzleFrom = {},
 		linked = {},
 		onchange
 	}: {
@@ -19,6 +20,8 @@
 		itemCounts?: Record<string, number>;
 		/** What is on each printer now (nozzle, plate), by printer id. */
 		fitted?: Record<string, string[]>;
+		/** The installed nozzle item that sets a printer's nozzle fields, by printer id. */
+		nozzleFrom?: Record<string, string>;
 		/** Connected printers' link state, by printer id. */
 		linked?: Record<string, string>;
 		/** After a printer is renamed or deleted, so items can show the change. */
@@ -32,7 +35,8 @@
 		is_default: false,
 		notes: '',
 		hardened_nozzle: false,
-		power_w: null
+		power_w: null,
+		filament_slots: null
 	});
 	let editingId = $state<string | null>(null);
 	let form = $state<NewPrinter>(empty());
@@ -40,6 +44,8 @@
 	let nozzles = $state<ToolNozzle[]>([]);
 	let confirmId = $state<string | null>(null);
 	let busy = $state(false);
+	/** The installed nozzle item that decides Hardened nozzle for the printer being edited. */
+	const setBy = $derived(editingId && editingId !== 'new' ? nozzleFrom[editingId] : undefined);
 	let error = $state<string | null>(null);
 
 	function startAdd() {
@@ -70,6 +76,10 @@
 			notes: form.notes?.trim() || null,
 			hardened_nozzle: form.hardened_nozzle,
 			power_w: Number(form.power_w) > 0 ? Math.round(Number(form.power_w)) : null,
+			filament_slots:
+				Number(form.filament_slots) > 0
+					? Math.min(32, Math.round(Number(form.filament_slots)))
+					: null,
 			extra_nozzles: nozzles
 				.map((n) => ({ tool: n.tool, diameter_mm: Number(n.diameter_mm) }))
 				.filter((n) => n.diameter_mm > 0)
@@ -162,15 +172,41 @@
 				class="field w-full mt-1"
 			/>
 		</label>
+		<label>
+			<span class="field-label">Filament slots</span>
+			<input
+				type="number"
+				inputmode="numeric"
+				step="1"
+				min="1"
+				max="32"
+				bind:value={form.filament_slots}
+				placeholder="4 with an AMS or MMU"
+				class="field w-full mt-1"
+			/>
+			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+				For loading spools by hand. A connected printer reports its own.
+			</span>
+		</label>
 		<label class="mt-6 flex items-center gap-2 text-sm">
 			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-orange-600" />
 			Default printer
 		</label>
 		<ToolNozzles bind:nozzles />
 		<label class="col-span-2 flex items-center gap-2 text-sm">
-			<input type="checkbox" bind:checked={form.hardened_nozzle} class="size-4 accent-orange-600" />
+			<input
+				type="checkbox"
+				bind:checked={form.hardened_nozzle}
+				disabled={!!setBy}
+				class="size-4 accent-orange-600"
+			/>
 			Hardened nozzle (fit for abrasive filament like CF or GF)
 		</label>
+		{#if setBy}
+			<p class="col-span-2 -mt-2 text-xs text-slate-600 dark:text-slate-400">
+				Set by <b>{setBy}</b>, which is on this printer. Change it on that item.
+			</p>
+		{/if}
 		<label class="col-span-2">
 			<span class="field-label">Notes</span>
 			<input type="text" bind:value={form.notes} class="field w-full mt-1" />
@@ -275,6 +311,11 @@
 						{#if fitted[p.id]?.length}
 							<p class="text-xs text-slate-600 dark:text-slate-300">
 								On it now: {fitted[p.id].join(', ')}
+							</p>
+						{/if}
+						{#if p.loaded?.length}
+							<p class="text-xs text-slate-600 dark:text-slate-300">
+								Loaded: {p.loaded.map((l) => l.name).join(', ')}
 							</p>
 						{/if}
 					</button>

@@ -46,9 +46,11 @@ Another admin can reset your password in **Settings › Accounts**. If there's n
 
 After 10 failed sign-ins from one address in 15 minutes, Rollcall stops checking passwords from that address until the 15 minutes are up. Wait, or restart Rollcall to clear the count.
 
-Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address, and ten wrong passwords by anyone make everyone wait (see [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy)).
+Behind a reverse proxy, set `TRUSTED_PROXIES` to the proxy's address and make sure the proxy sets `X-Forwarded-For`; otherwise everyone shares the proxy's address, and ten wrong passwords by anyone make everyone wait (see [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy)). When Rollcall gets an `X-Forwarded-For` header from an address that isn't in `TRUSTED_PROXIES`, its log says so once, with that address.
 
 "Too many failed sign-ins for this account" means 30 wrong passwords for that one username in 15 minutes, from any number of addresses. That stops someone guessing one account's password from many addresses. It doesn't apply from an address the account has signed in from since Rollcall last started, so the account's owner can usually still sign in from home. Signed-in browsers and API tokens aren't affected either way.
+
+"Too many wrong passwords" on **Change password** means 10 wrong current passwords for your account in 15 minutes. Wait for the 15 minutes, or restart Rollcall.
 
 ## 🚧 "This request came from another site's page"
 
@@ -130,7 +132,7 @@ Rollcall caps what it reads so that one large or broken file can't use up the se
 
 ## 🔑 "Saved passwords and tokens can't be read"
 
-Rollcall encrypts the passwords and tokens it saves for printers, notifications, AI, mail and MQTT when [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) is set. If the key is missing or was changed, they can't be read: printers stop connecting and notifications fail, and **Settings › Email and Home Assistant** says how many are affected. Start Rollcall with the key they were saved with again (check that `SECRET_KEY` or `SECRET_KEY_FILE` still reaches the container), or enter each one again.
+Rollcall encrypts the passwords and tokens it saves for printers, notifications, AI, mail and MQTT when [`SECRET_KEY`](configuration.md#-saved-passwords-and-tokens) is set. If the key is missing or was changed, they can't be read: printers stop connecting and notifications fail, and **Settings › Email** says how many are affected. Start Rollcall with the key they were saved with again (check that `SECRET_KEY` or `SECRET_KEY_FILE` still reaches the container), or enter each one again.
 
 To change the key on purpose, set the new one as `SECRET_KEY` and the old one as `SECRET_KEY_OLD` for one start.
 
@@ -152,9 +154,20 @@ The backup was made while a backup password was set, and the password this serve
 - A certificate error: the storage's certificate isn't one the server trusts. Use an address whose certificate is, or plain `http://` on your own network.
 - "didn't pass its check": a backup that fails its [check](docker.md#-checking-that-a-backup-restores) is never copied. The message says what the check found.
 
+## ✉️ Emails don't send
+
+**Send a test email** under **Settings › Email** says what went wrong:
+
+- **Turned down the username or password**: Fastmail, Gmail, iCloud and most big providers need an *app password* made in their security settings, not the password you sign in with.
+- **Won't send from** the address: the mail server only sends from addresses of the account it signs in with. Add the address as an alias or sending identity there, or send from the account's own address.
+- **Refused the connection**, **didn't answer** or **no mail server called**: check the host and port. Most providers take port 587 with **STARTTLS** or 465 with **TLS**.
+- **The secure connection failed** or **doesn't offer STARTTLS**: the security doesn't match the port; try the other one.
+
+**Send from** can carry a name, such as `Your Shop, LLC <orders@example.com>`. Invoices show your business name instead.
+
 ## 📨 The MQTT broker won't connect with encryption on
 
-The status next to the switch under **Settings › Email and Home Assistant** gives the reason. A certificate error means the broker's certificate isn't from a public authority: paste the authority that signed it under **Certificate authority**, and use the host name the certificate was made for. Check the port too: brokers usually listen for TLS on 8883 and without it on 1883.
+The status next to the switch under **Settings › Home Assistant** gives the reason. A certificate error means the broker's certificate isn't from a public authority: paste the authority that signed it under **Certificate authority**, and use the host name the certificate was made for. Check the port too: brokers usually listen for TLS on 8883 and without it on 1883.
 
 ## 📱 Rollcall can't be installed as an app
 

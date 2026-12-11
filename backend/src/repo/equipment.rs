@@ -33,7 +33,7 @@ async fn query(
                e.model, e.quantity, e.retired,
                e.acquisition, e.acquired_on, e.acquired_from,
                e.price, e.currency, e.discounted, e.discount_note, e.notes,
-               e.nozzle_diameter_mm, e.plate_surface, e.installed,
+               e.nozzle_diameter_mm, e.plate_surface, e.nozzle_hardened, e.installed,
                e.created_at, e.updated_at,
                (SELECT ph.id FROM photos ph WHERE ph.equipment_id = e.id
                 ORDER BY ph.created_at, ph.id LIMIT 1) AS photo_id
@@ -158,7 +158,7 @@ pub async fn save(
             acquired_from = $12, price = $13,
             currency = coalesce($14, (SELECT default_currency FROM user_settings WHERE user_id = $18)),
             discounted = $15, discount_note = $16, notes = $17, updated_at = $19,
-            nozzle_diameter_mm = $20, plate_surface = $21, installed = $22
+            nozzle_diameter_mm = $20, plate_surface = $21, installed = $22, nozzle_hardened = $23
         WHERE id = $1 AND owner_id = $18
         "#
     } else {
@@ -166,11 +166,12 @@ pub async fn save(
         INSERT INTO equipment (
             id, category, kind, name, brand_id, printer_id, model, quantity, retired,
             acquisition, acquired_on, acquired_from, price, currency, discounted, discount_note,
-            notes, owner_id, created_at, updated_at, nozzle_diameter_mm, plate_surface, installed
+            notes, owner_id, created_at, updated_at, nozzle_diameter_mm, plate_surface, installed,
+            nozzle_hardened
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
             coalesce($14, (SELECT default_currency FROM user_settings WHERE user_id = $18)),
-            $15, $16, $17, $18, $19, $19, $20, $21, $22
+            $15, $16, $17, $18, $19, $19, $20, $21, $22, $23
         )
         "#
     };
@@ -198,9 +199,29 @@ pub async fn save(
             .bind(now())
             .bind(nozzle)
             .bind(surface)
-            .bind(installed),
+            .bind(installed)
+            .bind(input.nozzle_hardened),
     )
     .await?;
+    // An installed nozzle that says what it is sets the printer's own
+    // nozzle fields, so the abrasive warning goes by what is fitted.
+    if let (Some(printer), Some(hardened)) = (
+        input.printer_id.filter(|_| installed && !input.retired),
+        input.nozzle_hardened,
+    ) {
+        tx.run(
+            q("UPDATE printers SET hardened_nozzle = $1, \
+               nozzle_diameter_mm = coalesce($2, nozzle_diameter_mm), updated_at = $3 \
+               WHERE id = $4 AND owner_id = $5")
+            .bind(hardened)
+            // The printer's column holds up to 9.99 mm.
+            .bind(nozzle.filter(|d| *d < Decimal::TEN))
+            .bind(now())
+            .bind(printer)
+            .bind(me),
+        )
+        .await?;
+    }
     // Wear counts while it's on a printer: note when it goes on and comes off.
     let on = input.printer_id.filter(|_| installed && !input.retired);
     super::wear::sync_install(&mut tx, saved, on, now()).await?;

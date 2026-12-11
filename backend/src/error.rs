@@ -28,6 +28,9 @@ pub enum AppError {
     /// that would put an account over its storage limit.
     #[error("{0}")]
     TooLarge(String),
+    /// Asked too often: 429, with when to try again in the message.
+    #[error("{0}")]
+    TooMany(String),
     /// Something Rollcall relies on, like the filament catalog, can't be reached.
     #[error("{0}")]
     Unavailable(String),
@@ -61,6 +64,11 @@ impl AppError {
                 m.clone(),
             ),
             Self::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m.clone()),
+            Self::TooMany(m) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_requests",
+                m.clone(),
+            ),
             Self::Ask { code, message, .. } => (StatusCode::CONFLICT, code, message.clone()),
             Self::Database(sqlx::Error::RowNotFound) => (
                 StatusCode::NOT_FOUND,

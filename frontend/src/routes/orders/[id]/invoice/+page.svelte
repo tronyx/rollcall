@@ -8,6 +8,15 @@
 	import type { Customer, InvoiceSettings, Order, PaymentMethod } from '#lib/api/types.ts';
 	import { dateOnly, dayOf, money } from '#lib/util/format.ts';
 	import { addressLines, orderName, surchargeOn, surchargeText } from '#lib/util/orders.ts';
+	import {
+		invoiceBranded,
+		invoiceClosing,
+		invoiceDue,
+		invoiceFileName,
+		invoiceKind,
+		invoicePdf,
+		waysToPay
+	} from '#lib/util/invoicePdf.ts';
 	import { onMount } from 'svelte';
 
 	let order = $state<Order | null>(null);
@@ -29,17 +38,29 @@
 		}
 	});
 
-	const branded = $derived(!!(brand.logo || brand.business_name || brand.business_details));
-	const closing = $derived(order?.invoice_note || brand.note || '');
-	const kind = $derived(order?.status === 'quote' ? 'Quote' : 'Invoice');
-	/** What's left to pay: the whole total on a quote. */
-	const due = $derived(order ? (order.status === 'quote' ? order.total : order.balance) : 0);
-	/** The ways to pay, recommended first. */
-	const ways = $derived(
-		methods
-			.filter((m) => m.on_invoices)
-			.sort((a, b) => Number(b.recommended) - Number(a.recommended))
-	);
+	let making = $state(false);
+	// Said above the invoice, which stays: only the file failed.
+	let pdfError = $state<string | null>(null);
+	/** The invoice as a PDF file, the same one an email attaches. */
+	async function download() {
+		if (!order) return;
+		making = true;
+		pdfError = null;
+		try {
+			(await invoicePdf({ order, customer, brand, methods })).save(invoiceFileName(order));
+		} catch {
+			pdfError = "The PDF couldn't be made. Print can still save it as a PDF.";
+		} finally {
+			making = false;
+		}
+	}
+
+	// The same choices the PDF makes (util/invoicePdf.ts), so the two agree.
+	const branded = $derived(invoiceBranded(brand));
+	const closing = $derived(order ? invoiceClosing(order, brand) : '');
+	const kind = $derived(order ? invoiceKind(order) : 'Invoice');
+	const due = $derived(order ? invoiceDue(order) : 0);
+	const ways = $derived(waysToPay(methods));
 </script>
 
 <svelte:head>
@@ -68,16 +89,23 @@
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else}
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
-		<a href={resolve('/orders/[id]', { id: order.id })} class="link-action text-sm">
+		<a
+			href={resolve('/orders/[id]', { id: order.id })}
+			class="link-action tap-pad inline-block text-sm"
+		>
 			← Order {orderName(order)}
 		</a>
-		<button type="button" class="btn-primary" onclick={() => window.print()}>
-			Print or save as PDF
-		</button>
+		<div class="flex flex-wrap gap-2">
+			<button type="button" class="btn-outline" disabled={making} onclick={download}>
+				Download PDF
+			</button>
+			<button type="button" class="btn-primary" onclick={() => window.print()}>Print</button>
+		</div>
 	</div>
+	{#if pdfError}<div class="mb-4 print:hidden"><Notice kind="error">{pdfError}</Notice></div>{/if}
 
 	<article
-		class="mx-auto max-w-3xl rounded-xl bg-white p-8 text-slate-900 shadow-sm ring-1 ring-slate-200 print:max-w-none print:p-0 print:shadow-none print:ring-0"
+		class="invoice-sheet mx-auto max-w-3xl rounded-xl bg-white p-8 text-slate-900 shadow-sm ring-1 ring-slate-200 print:max-w-none print:p-0 print:shadow-none print:ring-0"
 	>
 		<header class="flex flex-wrap items-start justify-between gap-4">
 			{#if branded}

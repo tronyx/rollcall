@@ -96,3 +96,17 @@ export function fittedByPrinter(items: Equipment[]): Record<string, string[]> {
 	}
 	return out;
 }
+
+/**
+ * The installed nozzle that sets each printer's nozzle fields, by printer
+ * id: the one saved last, among those that say whether they're hardened.
+ */
+export function nozzleSetters(items: Equipment[]): Record<string, string> {
+	const out: Record<string, { name: string; at: string }> = {};
+	for (const e of items) {
+		if (!e.printer_id || !e.installed || e.retired || e.nozzle_hardened == null) continue;
+		const was = out[e.printer_id];
+		if (!was || e.updated_at > was.at) out[e.printer_id] = { name: e.name, at: e.updated_at };
+	}
+	return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.name]));
+}

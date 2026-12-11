@@ -24,7 +24,7 @@
 	import Printers from '#lib/components/Printers.svelte';
 	import WearSection from '#lib/components/WearSection.svelte';
 	import { lookups } from '#lib/state/lookups.svelte.ts';
-	import { filterEquipment, fittedByPrinter, usedIds } from '#lib/util/equipment.ts';
+	import { filterEquipment, fittedByPrinter, nozzleSetters, usedIds } from '#lib/util/equipment.ts';
 	import { onMount } from 'svelte';
 
 	let items = $state<Equipment[]>([]);
@@ -126,6 +126,16 @@
 		connections.find((c) => c.printer_id === filter.printer) ?? null
 	);
 
+	// A spool loaded by hand: the printer lists it, and an entry of several
+	// gave one of its spools an entry of its own.
+	async function printerSlotsChanged() {
+		try {
+			[printers, spools] = await Promise.all([api.printers(), api.spools()]);
+		} catch {
+			// The slot still shows once the page loads again.
+		}
+	}
+
 	async function connectionChanged(id: string, c: Connection | null) {
 		connections = c
 			? [...connections.filter((x) => x.printer_id !== id), c]
@@ -159,6 +169,7 @@
 	);
 	const selectedPrinter = $derived(printers.find((p) => p.id === filter.printer) ?? null);
 	const fitted = $derived(fittedByPrinter(items));
+	const nozzleFrom = $derived(nozzleSetters(items));
 	const filtered = $derived(!!(filter.brand_id || filter.printer || filter.q?.trim()));
 
 	async function reloadItems() {
@@ -176,6 +187,13 @@
 		editing = null;
 		// Going on or coming off a printer starts or ends what is counted.
 		loadWear();
+		// An installed nozzle that says whether it's hardened sets the printer's nozzle.
+		if (e.installed && e.nozzle_hardened != null) {
+			api
+				.printers()
+				.then((p) => (printers = p))
+				.catch(() => {});
+		}
 	}
 
 	// Keeps the card's picture in step with the item's first photo.
@@ -210,6 +228,7 @@
 			bind:selected={filter.printer}
 			{itemCounts}
 			{fitted}
+			{nozzleFrom}
 			{linked}
 			onchange={reloadItems}
 		/>
@@ -221,6 +240,7 @@
 				connection={selectedConnection}
 				{spools}
 				onchange={(c) => connectionChanged(selectedPrinter.id, c)}
+				onslots={printerSlotsChanged}
 			/>
 		</section>
 	{/if}

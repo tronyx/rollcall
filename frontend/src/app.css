@@ -202,6 +202,12 @@ input[type='date']::-webkit-date-and-time-value {
 	align-items: center;
 	justify-content: center;
 }
+/* As tall as the buttons beside it on a touch screen. */
+@media (pointer: coarse) {
+	:where(a.btn-primary, a.btn-outline, a.btn-press) {
+		min-height: 2.75rem;
+	}
+}
 
 /* An outline button that is pressed often, such as −10 g on a spool: a
    little taller, and it gives under the thumb. */
@@ -664,7 +670,8 @@ html[data-contrast='high'] {
 		):not(.sr-only) {
 		min-height: 3rem;
 	}
-	& button {
+	/* Not the bars of a chart, which share a row a phone is narrow for. */
+	& button:not(.min-w-0) {
 		min-width: 3rem;
 	}
 	& :is(input[type='checkbox'], input[type='radio']):not(.sr-only) {
@@ -725,6 +732,27 @@ html.dark[data-contrast='high'] {
 	--line-strong: oklch(74% 0.012 var(--h));
 }
 
+/* The picked toggle in workshop mode's dark pages: its grey is lighter
+   there, so black text reads on it (about 6.7:1) where white didn't. */
+html.dark[data-contrast='high'] .toggle-on {
+	color: #000;
+}
+
+/* Small grey text sits right at 4.5:1 on the page in some themes: a step
+   darker on light pages. */
+:root:not(.dark) .text-xs.text-slate-500 {
+	color: var(--color-slate-600);
+}
+
+/* A disabled link-button stays legible in bright light. */
+.link-action:disabled {
+	opacity: 1;
+	color: var(--color-slate-400);
+}
+html[data-contrast='high'] :disabled {
+	opacity: 0.7;
+}
+
 /* On light pages the same step is a line here and a fill there too
    (`ring-slate-200` around a card, `bg-slate-200` in a badge), so workshop
    mode gives the line utilities the line colors, as dark pages do above. */
@@ -746,4 +774,18 @@ html.dark[data-contrast='high'] {
 			border-color: var(--line-soft);
 		}
 	}
+}
+
+/* The invoice is a sheet of white paper in every mode and theme: it keeps
+   the light greys, which dark pages and workshop mode otherwise lighten
+   (its small print fell to 3.4:1 on the white). */
+.invoice-sheet {
+	color-scheme: light;
+	--color-slate-100: oklch(96.8% 0.007 247.896);
+	--color-slate-200: oklch(92.9% 0.013 255.508);
+	--color-slate-300: oklch(86.9% 0.022 252.894);
+	--color-slate-500: oklch(55.4% 0.046 257.417);
+	--color-slate-600: oklch(44.6% 0.043 257.281);
+	--color-slate-700: oklch(37.2% 0.044 257.287);
+	--color-slate-900: oklch(20.8% 0.042 265.755);
 }

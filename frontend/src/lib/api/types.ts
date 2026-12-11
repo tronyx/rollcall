@@ -79,6 +79,7 @@ export type PrinterLive = S['PrinterLive'];
 export type AmsUnit = S['AmsUnit'];
 export type PrinterFault = S['PrinterFault'];
 export type PrinterSlot = S['PrinterSlot'];
+export type LoadedSpool = S['LoadedSpool'];
 export type PrinterConnection = S['PrinterConnection'];
 export type SaveConnection = S['SaveConnection'];
 /** The values you can tune per printer. Empty ones fall back to the filament's. */
@@ -125,6 +126,8 @@ export type Payment = S['Payment'];
 export type NewPayment = S['NewPayment'];
 export type PaymentMethod = S['PaymentMethod'];
 export type InvoiceSettings = S['InvoiceSettings'];
+export type InvoiceEmailSettings = S['InvoiceEmailSettings'];
+export type EmailInvoice = S['EmailInvoice'];
 export type NewPaymentMethod = S['NewPaymentMethod'];
 export type Order = S['Order'];
 export type OrderLine = S['OrderLine'];
