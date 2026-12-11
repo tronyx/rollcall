@@ -17,6 +17,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - **Send from** takes a name with commas, such as `Yocum Enterprises, LLC <orders@example.com>`.
 - When an email can't be sent, Rollcall says why in plain words: the mail server turned down the password (and that Fastmail and Gmail need an app password), it won't send from that address, it couldn't be reached or didn't answer, or the secure connection failed.
 
+### Fixed
+
+- Changes to one order at the same moment (two tabs, a double tap, an assistant and the page) no longer lose payments or fail with "database is locked": they now take turns. New orders made at the same moment each get their own number, and **Paid** pressed twice pays the balance once.
+
 ## 0.3.1 (beta), 2026-12-10
 
 ### Added

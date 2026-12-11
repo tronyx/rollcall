@@ -1004,3 +1004,103 @@ async fn invoices_are_emailed_as_a_pdf() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// Sends these requests at the same moment, each from its own task, and
+/// returns what each got back.
+async fn orders_at_once(
+    app: &Router,
+    requests: Vec<(Method, String, Option<Value>)>,
+) -> Vec<(StatusCode, Value)> {
+    let start = Arc::new(tokio::sync::Barrier::new(requests.len()));
+    let tasks: Vec<_> = requests
+        .into_iter()
+        .map(|(method, uri, body)| {
+            let (app, start) = (app.clone(), start.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                call(&app, method, &uri, body).await
+            })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for t in tasks {
+        out.push(t.await.unwrap());
+    }
+    out
+}
+
+/// Payments, new orders and "paid" sent at the same moment (two tabs, a
+/// double tap, an assistant and the page) all go through, each once: none
+/// is lost to "database is locked", and none reads a balance another is
+/// about to change. Runs on several threads so the requests really overlap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn order_writes_at_the_same_moment_all_count_once() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let order = json!({ "items": [ { "description": "Vase", "quantity": 1, "unit_price": 40 } ] });
+
+    // Six new orders at once get six different numbers.
+    let made = orders_at_once(
+        &app,
+        (0..6)
+            .map(|_| (Method::POST, "/orders".to_string(), Some(order.clone())))
+            .collect(),
+    )
+    .await;
+    let mut numbers: Vec<i64> = made
+        .iter()
+        .map(|(status, o)| {
+            assert_eq!(*status, StatusCode::CREATED, "{o}");
+            o["number"].as_i64().unwrap()
+        })
+        .collect();
+    numbers.sort();
+    assert_eq!(numbers, vec![1, 2, 3, 4, 5, 6]);
+    let id = made[0].1["id"].as_str().unwrap().to_string();
+
+    // Four payments of $5 at once: all four are kept.
+    let paid = orders_at_once(
+        &app,
+        (0..4)
+            .map(|_| {
+                (
+                    Method::POST,
+                    format!("/orders/{id}/payments"),
+                    Some(json!({ "amount": 5 })),
+                )
+            })
+            .collect(),
+    )
+    .await;
+    for (status, o) in &paid {
+        assert_eq!(*status, StatusCode::CREATED, "{o}");
+    }
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(o["payments"].as_array().unwrap().len(), 4, "{o}");
+
+    // "Paid" five times at once pays the $20 left once, not five times.
+    let mut paid_body = order.clone();
+    paid_body["paid"] = json!(true);
+    let marked = orders_at_once(
+        &app,
+        (0..5)
+            .map(|_| {
+                (
+                    Method::PUT,
+                    format!("/orders/{id}"),
+                    Some(paid_body.clone()),
+                )
+            })
+            .collect(),
+    )
+    .await;
+    for (status, o) in &marked {
+        assert_eq!(*status, StatusCode::OK, "{o}");
+    }
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    let payments = o["payments"].as_array().unwrap();
+    assert_eq!(payments.len(), 5, "{o}");
+    let total: f64 = payments.iter().map(|p| p["amount"].as_f64().unwrap()).sum();
+    assert_eq!(total, 40.0, "{o}");
+    assert!(o["paid_at"].is_string(), "{o}");
+}
