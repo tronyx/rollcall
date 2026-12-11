@@ -1012,55 +1012,6 @@ async fn invoices_are_emailed_as_a_pdf() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-/// A plate that made pieces for two orders charges each its share of the
-/// filament, by pieces, not the whole plate to both.
-#[tokio::test]
-async fn a_shared_print_is_charged_by_pieces() {
-    let pool = test_db().await;
-    let app = app(pool).await;
-    let mut body = new_spool("Red", "#FF0000", 1000.0);
-    body["status"] = json!("active");
-    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
-    let (status, print) = call(
-        &app,
-        Method::POST,
-        "/prints/by-hand",
-        Some(json!({ "name": "Plate of 4", "filaments": [{ "spool_id": spool["id"], "grams": 100 }] })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{print}");
-    let mut ids = Vec::new();
-    for pieces in [1, 3] {
-        let (_, o) = call(
-            &app,
-            Method::POST,
-            "/orders",
-            Some(json!({ "items": [{ "description": "Clip", "quantity": pieces, "unit_price": 5 }] })),
-        )
-        .await;
-        let (id, item) = (
-            o["id"].as_str().unwrap().to_string(),
-            o["items"][0]["id"].as_str().unwrap().to_string(),
-        );
-        let (status, linked) = call(
-            &app,
-            Method::POST,
-            &format!("/orders/{id}/items/{item}/prints"),
-            Some(json!({ "print_id": print["id"], "pieces": pieces })),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{linked}");
-        ids.push(id);
-    }
-    let (_, one) = call(&app, Method::GET, &format!("/orders/{}", ids[0]), None).await;
-    let (_, three) = call(&app, Method::GET, &format!("/orders/{}", ids[1]), None).await;
-    assert_eq!(one["grams"], 25.0, "{one}");
-    assert_eq!(three["grams"], 75.0, "{three}");
-    let (a, b) = (
-        one["cost"].as_f64().unwrap(),
-        three["cost"].as_f64().unwrap(),
-    );
-    assert!(a > 0.0 && (b - 3.0 * a).abs() < 0.02, "{a} {b}");
 /// A member's invoice email goes out through the admin's mail account, so it
 /// goes only to the order's customer, a few an hour, and with Orders on. A
 /// PDF of a few MB (more than the 2 MB other requests take) still goes.
@@ -1291,4 +1242,55 @@ async fn order_writes_at_the_same_moment_all_count_once() {
     let total: f64 = payments.iter().map(|p| p["amount"].as_f64().unwrap()).sum();
     assert_eq!(total, 40.0, "{o}");
     assert!(o["paid_at"].is_string(), "{o}");
+}
+
+/// A plate that made pieces for two orders charges each its share of the
+/// filament, by pieces, not the whole plate to both.
+#[tokio::test]
+async fn a_shared_print_is_charged_by_pieces() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut body = new_spool("Red", "#FF0000", 1000.0);
+    body["status"] = json!("active");
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "name": "Plate of 4", "filaments": [{ "spool_id": spool["id"], "grams": 100 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    let mut ids = Vec::new();
+    for pieces in [1, 3] {
+        let (_, o) = call(
+            &app,
+            Method::POST,
+            "/orders",
+            Some(json!({ "items": [{ "description": "Clip", "quantity": pieces, "unit_price": 5 }] })),
+        )
+        .await;
+        let (id, item) = (
+            o["id"].as_str().unwrap().to_string(),
+            o["items"][0]["id"].as_str().unwrap().to_string(),
+        );
+        let (status, linked) = call(
+            &app,
+            Method::POST,
+            &format!("/orders/{id}/items/{item}/prints"),
+            Some(json!({ "print_id": print["id"], "pieces": pieces })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{linked}");
+        ids.push(id);
+    }
+    let (_, one) = call(&app, Method::GET, &format!("/orders/{}", ids[0]), None).await;
+    let (_, three) = call(&app, Method::GET, &format!("/orders/{}", ids[1]), None).await;
+    assert_eq!(one["grams"], 25.0, "{one}");
+    assert_eq!(three["grams"], 75.0, "{three}");
+    let (a, b) = (
+        one["cost"].as_f64().unwrap(),
+        three["cost"].as_f64().unwrap(),
+    );
+    assert!(a > 0.0 && (b - 3.0 * a).abs() < 0.02, "{a} {b}");
 }
