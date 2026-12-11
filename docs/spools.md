@@ -223,11 +223,11 @@ A spool is either **in a printer** or **on the shelf**. On the shelf means in no
 - A spool in a printer shows the printer's name on its card, where a spool on the shelf shows its location. Hover over it for the slot.
 - **Back to shelf** takes it out of its printer slot and puts it on the Shelf (`POST /api/spools/{id}/shelf`, with a `location_id` to put it somewhere else, such as a dry box).
 - A spool on the shelf offers **Load into printer** instead of **−10g**, **−50g**, a custom amount and **Log print**. **Weigh** and **Set remaining** work anywhere, for correcting a weight. Without any printers there are no slots, so this doesn't apply.
+- A print from the slicer script only comes off a spool in that printer's slots (any printer's, before a printer reports it). When the filament it needs is only on the shelf, the print waits under **Needs a spool**, and its notification says what to check out and which printer to put it in.
 
 ![A spool card loading into a printer slot that already holds a spool](images/load-into-printer.png)
 
 ![What's loaded in a printer that isn't connected, with four filament slots](images/printer-slots.png)
-- A print from the slicer script only comes off a spool in that printer's slots (any printer's, before a printer reports it). When the filament it needs is only on the shelf, the print waits under **Needs a spool**, and its notification says what to check out and which printer to put it in.
 
 Updating from an older Rollcall splits up an entry of several spools left in a printer slot, once: one spool per slot, as its own entry. An entry of several at a printer's location keeps one spool there and the rest go to the Shelf.
 
