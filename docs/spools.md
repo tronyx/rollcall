@@ -8,7 +8,7 @@ The top of the page shows how many spools you have (each roll counts, so a `2 ×
 
 The color chips under the search narrow the list to one color family (reds, blues, blacks and so on); select the chip again to show every color. **Cards** and **List** switch between the cards with their weight buttons and a dense list for long inventories, with each spool's status, how much is left in grams and percent and, where there's room, in metres; your browser remembers which you picked. A spool with a purchase price shows what the filament left on it is worth.
 
-The bar at the top of every page links to your spools, printers and equipment, prints, models, stats, activity, labels and settings. On a phone it shows the first four, and **More** opens the rest.
+The bar at the top of every page links to your spools, printers and equipment, prints, models, stats, activity, labels and settings. On a phone, a tablet or a window narrower than 1,280 pixels it shows the first four, and **More** opens the rest.
 
 If the list can't be loaded, for example when the server is restarting, Rollcall says so and keeps showing the spools it loaded last. **Retry** loads them again.
 
@@ -218,11 +218,16 @@ Near a holiday (two weeks before it, or all of Pride Month), a spool whose color
 A spool is either **in a printer** or **on the shelf**. On the shelf means in no printer slot, wherever it is: sealed boxes and opened spools in a dry box alike. Filament only comes off a spool that's in a printer, so a print or a quick deduct never takes from a box of sealed spools.
 
 - **Add spool** puts a new spool on your **Shelf**, a location of the shelf kind that Rollcall makes the first time you add one (`POST /api/locations/shelf`). Pick another location in the form if you like. Make your dry boxes locations inside the Shelf to keep them together.
-- **Put in printer**, under **This spool** on a spool's page, picks a printer and its slot. From an entry of several spools, one goes in as its own entry and the rest stay on the shelf. You can also pick spools for slots on the printer's connection, as before.
+- **Load into printer**, on a spool's card in place of the −10g and Log print buttons, and on a spool's page, picks a printer and its slot. When the slot already holds a spool, it says which one (that one goes back to the shelf) and the button reads **Swap it in**. From an entry of several spools, one goes in as its own entry and the rest stay on the shelf. **Weigh** beside it opens the weigh form on the spool's page.
+- On the Printers page, select a printer to see **What's loaded**: each of its slots with the spool in it, which you can change right there. A connected printer reports its own slots (its AMS trays and external spool). For one that isn't connected, set **Filament slots** when you edit the printer (4 for an AMS, 5 for an MMU); without it, a printer has one slot for each tool.
 - A spool in a printer shows the printer's name on its card, where a spool on the shelf shows its location. Hover over it for the slot.
 - **Back to shelf** takes it out of its printer slot and puts it on the Shelf (`POST /api/spools/{id}/shelf`, with a `location_id` to put it somewhere else, such as a dry box).
-- **−10g**, **−50g**, a custom amount and **Log print** on a spool on the shelf say to put it in a printer first. **Weigh** and **Set remaining** work anywhere, for correcting a weight. Without any printers there are no slots, so this doesn't apply.
+- A spool on the shelf offers **Load into printer** instead of **−10g**, **−50g**, a custom amount and **Log print**. **Weigh** and **Set remaining** work anywhere, for correcting a weight. Without any printers there are no slots, so this doesn't apply.
 - A print from the slicer script only comes off a spool in that printer's slots (any printer's, before a printer reports it). When the filament it needs is only on the shelf, the print waits under **Needs a spool**, and its notification says what to check out and which printer to put it in.
+
+![A spool card loading into a printer slot that already holds a spool](images/load-into-printer.png)
+
+![What's loaded in a printer that isn't connected, with four filament slots](images/printer-slots.png)
 
 Updating from an older Rollcall splits up an entry of several spools left in a printer slot, once: one spool per slot, as its own entry. An entry of several at a printer's location keeps one spool there and the rest go to the Shelf.
 
@@ -257,6 +262,6 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 
 ## 🕑 Activity
 
-The **Activity** page (on a phone, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
+The **Activity** page (on a phone or tablet, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
 
 ![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)

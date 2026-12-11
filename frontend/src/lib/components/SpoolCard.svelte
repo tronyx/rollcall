@@ -21,6 +21,8 @@
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { canEdit, canWrite } from '#lib/state/session.svelte.ts';
 	import { checkDeduct, maxDeduct, quickLabel } from '#lib/util/deduct.ts';
+	import { loadPrinters, printerList } from '#lib/state/printers.svelte.ts';
+	import LoadIntoPrinter from './LoadIntoPrinter.svelte';
 
 	let {
 		spool,
@@ -67,6 +69,23 @@
 		archived: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
 	};
 	const canDeduct = $derived(spool.remaining_weight_g > 0 && !busy);
+	// With printers, filament only comes off a spool that's loaded in one:
+	// a card that isn't offers loading it instead of buttons that would fail.
+	$effect(() => {
+		loadPrinters();
+	});
+	const notLoaded = $derived(
+		printerList.printers.length > 0 && spool.in_printers.length === 0 && spool.access === 'owner'
+	);
+	let loading = $state(false);
+	async function placed() {
+		loading = false;
+		try {
+			onChanged(await api.spool(spool.id));
+		} catch {
+			// The list catches up with its next live update.
+		}
+	}
 	const pct = $derived(Math.min(100, Math.max(0, spool.remaining_pct)));
 	const worth = $derived(valueLeft(spool));
 
@@ -439,6 +458,30 @@
 		>
 			{spool.is_refill ? 'Refill' : 'Add spool(s)'}
 		</button>
+	{:else if notLoaded && loading}
+		<LoadIntoPrinter {spool} onplaced={placed} oncancel={() => (loading = false)} />
+	{:else if notLoaded}
+		<div class="flex gap-1.5">
+			<button
+				type="button"
+				disabled={busy}
+				onclick={() => (loading = true)}
+				aria-label="Load {spool.color_name} into a printer"
+				class="{btn} relative z-10 flex-[2] btn-strong"
+			>
+				Load into printer
+			</button>
+			<a
+				href={resolve('/spools/[id]', { id: spool.id }) + '?weigh=1'}
+				aria-label="Weigh {spool.color_name}"
+				class="{btn} relative z-10 flex-1 text-center ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+			>
+				Weigh
+			</a>
+		</div>
+		<p class="-mt-1 text-xs text-slate-500 dark:text-slate-400">
+			Not loaded: filament comes off a spool once it's in a printer.
+		</p>
 	{:else}
 		<div class="flex gap-1.5">
 			{#each prefs.quick as g, i (i)}

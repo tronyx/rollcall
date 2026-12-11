@@ -4,7 +4,7 @@
 
 ## ⚙️ Settings
 
-Select **Settings** in the bar at the top (on a phone, under **More**). The menu down the side holds your own settings, then the server's (admins only), then **About Rollcall**. A view-only account sees Appearance, Locations, Your account, AI assistants and About Rollcall.
+Select **Settings** in the bar at the top (on a phone or tablet, under **More**). The menu down the side holds your own settings, then the server's (admins only), then **About Rollcall**. A view-only account sees Appearance, Locations, Your account, AI assistants and About Rollcall.
 
 ![The settings page](images/settings.png)
 

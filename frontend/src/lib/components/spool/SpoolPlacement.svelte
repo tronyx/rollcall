@@ -7,6 +7,7 @@
 	import SpoolPrinterSlot from '#lib/components/spool/SpoolPrinterSlot.svelte';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
+	import { STATUSES } from '#lib/util/spoolList.ts';
 
 	let { view, spool }: { view: SpoolView; spool: Spool } = $props();
 
@@ -68,8 +69,8 @@
 					status: (e.currentTarget as HTMLSelectElement).value as Spool['status']
 				})}
 		>
-			{#each ['sealed', 'active', 'drying', 'empty', 'archived'] as st (st)}
-				<option value={st}>{st[0].toUpperCase() + st.slice(1)}</option>
+			{#each STATUSES as st (st.value)}
+				<option value={st.value}>{st.label}</option>
 			{/each}
 		</select>
 	</label>

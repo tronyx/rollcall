@@ -11,7 +11,10 @@
 
 	// The same bar on every page, so each page is one tap from the others.
 	// `more`: on a phone there is room for four pages, so these sit one more
-	// tap away under More; with room for it, every page is on the bar.
+	// tap away under More, and on a tablet or narrow window too (with
+	// Orders on, or in workshop mode's larger type, ten pages don't fit
+	// beside the logo until about 1,140 px). From 1,280 px every page is on
+	// the bar.
 	const links: {
 		href: string;
 		icon: IconName;
@@ -95,7 +98,7 @@
 	// The page you're on, when it's one of those under More.
 	const inMore = $derived(extras.find((l) => l.match(current)));
 
-	// The menus that drop from the bar: More (phones) and the account's.
+	// The menus that drop from the bar: More (phones and tablets) and the account's.
 	let open = $state<'more' | 'account' | null>(null);
 	const moreOpen = $derived(open === 'more');
 	const accountOpen = $derived(open === 'account');
@@ -149,7 +152,7 @@
 	}
 
 	const item =
-		'flex min-h-11 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 lg:flex-row lg:gap-1.5 lg:text-sm';
+		'flex min-h-11 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 xl:flex-row xl:gap-1.5 xl:text-sm';
 	const on =
 		'bg-orange-50 text-orange-800 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-800';
 	const off = 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800';
@@ -163,13 +166,15 @@
 	>
 		<img src={asset('logo-mark.svg')} alt="" width="32" height="32" class="h-8 w-8 shrink-0" />
 		<!-- The name needs the room the pages take on a narrow bar. -->
-		<span class="hidden md:inline lg:hidden xl:inline">Rollcall</span>
+		<span class="hidden md:inline xl:hidden 2xl:inline">Rollcall</span>
 	</a>
 	<nav aria-label="Pages" class="min-w-0 flex-1">
-		<ul class="flex items-stretch justify-end gap-0.5 sm:gap-1">
+		<!-- justify-end-safe: should the pages ever not fit, they run off the
+		     right, never the left, so the first ones stay in reach. -->
+		<ul class="flex items-stretch justify-end-safe gap-0.5 sm:gap-1">
 			{#each shown as l (l.href)}
 				{@const active = l.match(current)}
-				<li class={l.more ? 'hidden sm:block' : 'min-w-0 flex-1 sm:flex-none'}>
+				<li class={l.more ? 'hidden xl:block' : 'min-w-0 flex-1 sm:flex-none'}>
 					<a
 						href={l.href}
 						aria-current={active ? 'page' : undefined}
@@ -180,8 +185,8 @@
 					</a>
 				</li>
 			{/each}
-			<!-- Phones: the rest of the pages, one tap away. -->
-			<li class="relative min-w-0 flex-1 sm:hidden" use:dismissable={'more'}>
+			<!-- Phones and tablets: the rest of the pages, one tap away. -->
+			<li class="relative min-w-0 flex-1 sm:flex-none xl:hidden" use:dismissable={'more'}>
 				<button
 					bind:this={moreButton}
 					type="button"
@@ -216,8 +221,9 @@
 						</li>
 					{/each}
 					{#if session.user}
-						<!-- Whose inventory this is, and the way out. -->
-						<li class="mt-1 border-t border-slate-200 pt-1 dark:border-slate-700">
+						<!-- Whose inventory this is, and the way out (on a phone; with
+						     more room the account has its own menu at the end). -->
+						<li class="mt-1 border-t border-slate-200 pt-1 sm:hidden dark:border-slate-700">
 							<a
 								href={accountHref}
 								class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold {off}"
@@ -231,7 +237,7 @@
 								</span>
 							</a>
 						</li>
-						<li>
+						<li class="sm:hidden">
 							<button
 								type="button"
 								onclick={signOut}
