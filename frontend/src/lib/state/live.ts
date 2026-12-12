@@ -15,6 +15,16 @@ let retry: ReturnType<typeof setTimeout> | null = null;
 let retryDelay = 5000;
 let opened = false;
 
+/** Whether live updates are coming in, for a page that shows it (Activity). */
+export type LiveStatus = 'connecting' | 'connected' | 'reconnecting';
+let status: LiveStatus = 'connecting';
+const statusListeners = new Set<(s: LiveStatus) => void>();
+function setStatus(s: LiveStatus) {
+	if (s === status) return;
+	status = s;
+	for (const fn of statusListeners) fn(s);
+}
+
 function everyone() {
 	for (const l of listeners) l.run(EVERYTHING);
 }
@@ -23,8 +33,10 @@ function connect() {
 	if (source || listeners.size === 0 || typeof EventSource === 'undefined') return;
 	const s = new EventSource(serverUrl('/api/events'));
 	source = s;
+	if (!opened) setStatus('connecting');
 	s.addEventListener('open', () => {
 		retryDelay = 5000;
+		setStatus('connected');
 		// After a dropped connection, changes may have been missed.
 		if (opened) everyone();
 		opened = true;
@@ -37,6 +49,7 @@ function connect() {
 		}
 	});
 	s.addEventListener('error', () => {
+		setStatus('reconnecting');
 		// The browser retries a dropped stream itself, but gives up on an error
 		// response (like being signed out); then try again later.
 		if (s.readyState !== EventSource.CLOSED) return;
@@ -54,6 +67,7 @@ function disconnect() {
 	source?.close();
 	source = null;
 	opened = false;
+	status = 'connecting';
 	if (retry) clearTimeout(retry);
 	retry = null;
 }
@@ -94,6 +108,17 @@ export function onLiveChange(
 		listeners.delete(listener);
 		if (listeners.size === 0) disconnect();
 	};
+}
+
+/**
+ * Calls `fn` with the connection's status now and each time it changes:
+ * connecting, connected, or reconnecting after it dropped. Returns the
+ * function that stops it.
+ */
+export function onLiveStatus(fn: (s: LiveStatus) => void): () => void {
+	statusListeners.add(fn);
+	fn(status);
+	return () => statusListeners.delete(fn);
 }
 
 /** Whether a set of changed topics has any of `topics` (or says everything may have changed). */

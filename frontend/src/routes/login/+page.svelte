@@ -63,106 +63,117 @@
 
 <svelte:head><title>{registering ? 'Create an account' : 'Sign in'} · Rollcall</title></svelte:head>
 
-<div class="mx-auto mt-8 max-w-sm sm:mt-16">
-	<div class="mb-6 flex flex-col items-center gap-3">
-		<img src={asset('logo-mark.svg')} alt="" width="64" height="64" class="h-16 w-auto" />
-		<h1 class="text-2xl font-bold tracking-tight">Rollcall</h1>
+<!-- The website's hero beside the form on a wide screen; on a phone the
+     logo and headline sit above it. -->
+<div
+	class="mx-auto mt-8 grid max-w-sm items-center gap-8 sm:mt-16 lg:max-w-5xl lg:grid-cols-[1.1fr_minmax(0,24rem)] lg:gap-16"
+>
+	<div class="flex flex-col items-center gap-4 text-center lg:items-start lg:text-left">
+		<div class="flex items-center gap-3">
+			<img src={asset('logo-mark.svg')} alt="" width="48" height="48" class="h-12 w-auto" />
+			<span class="text-2xl font-bold tracking-tight">Rollcall</span>
+		</div>
+		<h1 class="text-3xl font-extrabold tracking-tight sm:text-4xl lg:text-6xl">
+			Every spool, <span class="text-accent-gradient">accounted for.</span>
+		</h1>
+		<p class="hidden max-w-md text-lg text-slate-600 lg:block dark:text-slate-400">
+			The filament you own, how much is left on each spool, and the prints you make with it.
+		</p>
 	</div>
 
-	{#if restored}
-		<Notice kind="success" class="mb-4">
-			Restored the backup from {restored}. Sign in with an account from the backup.
-		</Notice>
-	{/if}
-	{#if status}
-		<form
-			onsubmit={submit}
-			class="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
-		>
-			<div>
-				<h2 class="font-semibold">
-					{setup ? 'Create the admin account' : registering ? 'Create an account' : 'Sign in'}
-				</h2>
-				{#if setup}
-					<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
-						This is the first account, so it can manage the others and decide whether people can
-						register.
-					</p>
-				{/if}
-			</div>
-			<label class="block">
-				<span class="field-label">Username</span>
-				<input
-					type="text"
-					bind:value={username}
-					autocomplete="username"
-					autocapitalize="none"
-					spellcheck="false"
-					required
-					maxlength="40"
-					class="field mt-1 w-full"
-				/>
-			</label>
-			<label class="block">
-				<span class="field-label">Password</span>
-				<input
-					type="password"
-					bind:value={password}
-					autocomplete={registering ? 'new-password' : 'current-password'}
-					required
-					minlength={registering ? 8 : undefined}
-					class="field mt-1 w-full"
-				/>
-				{#if registering}
-					<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-						At least 8 characters.
-					</span>
-				{/if}
-			</label>
-			{#if registering}
+	<div>
+		{#if restored}
+			<Notice kind="success" class="mb-4">
+				Restored the backup from {restored}. Sign in with an account from the backup.
+			</Notice>
+		{/if}
+		{#if status}
+			<form onsubmit={submit} class="card space-y-4 p-6 shadow-xl">
+				<div>
+					<h2 class="font-semibold">
+						{setup ? 'Create the admin account' : registering ? 'Create an account' : 'Sign in'}
+					</h2>
+					{#if setup}
+						<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+							This is the first account, so it can manage the others and decide whether people can
+							register.
+						</p>
+					{/if}
+				</div>
 				<label class="block">
-					<span class="field-label">Password again</span>
+					<span class="field-label">Username</span>
 					<input
-						type="password"
-						bind:value={confirm}
-						autocomplete="new-password"
+						type="text"
+						bind:value={username}
+						autocomplete="username"
+						autocapitalize="none"
+						spellcheck="false"
 						required
+						maxlength="40"
 						class="field mt-1 w-full"
 					/>
 				</label>
-			{/if}
-			{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
-			<button type="submit" disabled={busy} class="btn-primary w-full">
-				{busy ? 'One moment…' : registering ? 'Create account' : 'Sign in'}
-			</button>
-		</form>
-
-		{#if !setup}
-			<p class="mt-4 text-center text-sm text-slate-600 dark:text-slate-400">
-				{#if mode === 'register'}
-					Have an account?
-					<button
-						type="button"
-						class="font-medium text-orange-700 hover:underline dark:text-orange-400"
-						onclick={() => switchMode('login')}
-					>
-						Sign in
-					</button>
-				{:else if status.registration_enabled}
-					New here?
-					<button
-						type="button"
-						class="font-medium text-orange-700 hover:underline dark:text-orange-400"
-						onclick={() => switchMode('register')}
-					>
-						Create an account
-					</button>
-				{:else}
-					Need an account? Ask your Rollcall admin.
+				<label class="block">
+					<span class="field-label">Password</span>
+					<input
+						type="password"
+						bind:value={password}
+						autocomplete={registering ? 'new-password' : 'current-password'}
+						required
+						minlength={registering ? 8 : undefined}
+						class="field mt-1 w-full"
+					/>
+					{#if registering}
+						<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+							At least 8 characters.
+						</span>
+					{/if}
+				</label>
+				{#if registering}
+					<label class="block">
+						<span class="field-label">Password again</span>
+						<input
+							type="password"
+							bind:value={confirm}
+							autocomplete="new-password"
+							required
+							class="field mt-1 w-full"
+						/>
+					</label>
 				{/if}
-			</p>
+				{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
+				<button type="submit" disabled={busy} class="btn-primary w-full">
+					{busy ? 'One moment…' : registering ? 'Create account' : 'Sign in'}
+				</button>
+			</form>
+
+			{#if !setup}
+				<p class="mt-4 text-center text-sm text-slate-600 dark:text-slate-400">
+					{#if mode === 'register'}
+						Have an account?
+						<button
+							type="button"
+							class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+							onclick={() => switchMode('login')}
+						>
+							Sign in
+						</button>
+					{:else if status.registration_enabled}
+						New here?
+						<button
+							type="button"
+							class="font-medium text-orange-700 hover:underline dark:text-orange-400"
+							onclick={() => switchMode('register')}
+						>
+							Create an account
+						</button>
+					{:else}
+						Need an account? Ask your Rollcall admin.
+					{/if}
+				</p>
+			{/if}
+		{:else if error}
+			<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>
 		{/if}
-	{:else if error}
-		<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>
-	{/if}
+	</div>
 </div>

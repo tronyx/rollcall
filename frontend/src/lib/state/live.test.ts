@@ -209,3 +209,38 @@ describe('touches', () => {
 		expect(live.touches(new Set(), 'spools')).toBe(false);
 	});
 });
+
+describe('the connection status', () => {
+	it('says connecting, then connected, reconnecting when it drops and connected again', () => {
+		const seen: string[] = [];
+		const stopStatus = live.onLiveStatus((s) => seen.push(s));
+		const stop = live.onLiveChange(['spools'], () => {});
+		newest().opens();
+		newest().drops();
+		newest().opens();
+		expect(seen).toEqual(['connecting', 'connected', 'reconnecting', 'connected']);
+		stop();
+		stopStatus();
+	});
+
+	it('tells a new listener the status at once, and stops telling it when asked', () => {
+		const stop = live.onLiveChange(['spools'], () => {});
+		newest().opens();
+		const seen: string[] = [];
+		const stopStatus = live.onLiveStatus((s) => seen.push(s));
+		stopStatus();
+		newest().drops();
+		expect(seen).toEqual(['connected']);
+		stop();
+	});
+
+	it('says reconnecting when the server refuses, until it is tried again', () => {
+		const seen: string[] = [];
+		const stopStatus = live.onLiveStatus((s) => seen.push(s));
+		const stop = live.onLiveChange(['spools'], () => {});
+		newest().refused();
+		expect(seen.at(-1)).toBe('reconnecting');
+		stop();
+		stopStatus();
+	});
+});

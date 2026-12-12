@@ -490,6 +490,18 @@ html[data-width='full'] {
 	}
 }
 
+/* A new line in the Activity console slides in, as on the website. The rule
+   below turns it off for people who ask for less movement. */
+@keyframes feed-in {
+	from {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+}
+.feed-in {
+	animation: feed-in 0.45s ease both;
+}
+
 /* Less movement for people who ask their device for it. */
 @media (prefers-reduced-motion: reduce) {
 	*,
