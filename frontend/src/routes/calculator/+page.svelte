@@ -470,7 +470,7 @@
 		</section>
 	</div>
 
-	<aside class="lg:sticky lg:top-4 lg:self-start">
+	<aside class="lg:sticky lg:top-[calc(var(--header-h)+1rem)] lg:self-start">
 		<section class="card" aria-live="polite">
 			<h2 class="font-semibold">What to charge</h2>
 			<p class="mt-2 text-3xl font-bold tracking-tight">{m(result.total)}</p>

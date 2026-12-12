@@ -3,8 +3,21 @@
 /* Dark mode is a class on <html>, set from Settings › Appearance or the device. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Inter for text and JetBrains Mono for numbers and small labels, as on
+   rollcallapp.dev. Both are bundled with the app (+layout.svelte imports
+   them), so nothing is fetched from anywhere else and they work offline. */
 @theme {
-	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-sans:
+		'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-mono:
+		'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
+}
+
+/* How tall the sticky header is, so things that stick below it and links
+   to a spot on a page stop under it, not behind it. */
+:root {
+	--header-h: 4.25rem;
+	scroll-padding-top: calc(var(--header-h) + 0.5rem);
 }
 
 /* Names for what a color is for, the same in light and dark, so new code can
@@ -160,7 +173,7 @@ input[type='date']::-webkit-date-and-time-value {
 
 /* The button that opens an "add one" form in a section's heading. */
 @utility btn-add {
-	@apply rounded-lg px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-slate-700 ring-1 ring-slate-400 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800;
+	@apply rounded-xl px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-slate-700 ring-1 ring-slate-400 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800;
 }
 
 /* The shared looks of the things every page has, so a page says `field` or
@@ -171,7 +184,7 @@ input[type='date']::-webkit-date-and-time-value {
 
 /* A text field, select or textarea. Says nothing about its width. */
 @utility field {
-	@apply rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-line-strong focus:ring-2 focus:ring-orange-500 dark:bg-raised;
+	@apply rounded-xl border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-line-strong focus:ring-2 focus:ring-orange-500 dark:bg-raised;
 }
 
 /* The small label over a field. */
@@ -186,12 +199,12 @@ input[type='date']::-webkit-date-and-time-value {
 
 /* The one accent button of a form or page: Save, Add, Sign in. */
 @utility btn-primary {
-	@apply rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800 disabled:opacity-50;
+	@apply rounded-xl bg-orange-700 px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_20px_-8px] shadow-orange-500/70 transition hover:bg-orange-800 disabled:opacity-50 disabled:shadow-none;
 }
 
 /* Every other button: an outline that fills when pointed at. */
 @utility btn-outline {
-	@apply rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-800;
+	@apply rounded-xl px-3 py-1.5 text-sm font-medium ring-1 ring-line-strong hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-800;
 }
 
 /* A link styled as a button lines its text up like a button's, in the
@@ -212,7 +225,40 @@ input[type='date']::-webkit-date-and-time-value {
 /* An outline button that is pressed often, such as −10 g on a spool: a
    little taller, and it gives under the thumb. */
 @utility btn-press {
-	@apply rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-line-strong transition hover:bg-slate-50 disabled:opacity-40 active:scale-95 dark:hover:bg-slate-800;
+	@apply rounded-xl px-3 py-2 text-sm font-semibold ring-1 ring-line-strong transition hover:bg-slate-50 disabled:opacity-40 active:scale-95 dark:hover:bg-slate-800;
+}
+
+/* The website's small monospace label over a heading ("FEATURES"), in the
+   theme's accent. */
+@utility eyebrow {
+	@apply font-mono text-xs font-semibold tracking-[0.12em] text-orange-700 uppercase dark:text-orange-400;
+}
+
+/* Words in the theme's accent, fading to a deeper step of it, as in the
+   website's headline. Each maker theme gets its own colors. */
+@utility text-accent-gradient {
+	@apply bg-linear-to-r from-orange-600 to-orange-800 bg-clip-text text-transparent dark:from-orange-400 dark:to-orange-600;
+}
+
+/* A number tile, like the facts under the website's headline: a small
+   monospace label, a big number and a line under it. */
+@utility stat-tile {
+	@apply min-w-0 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-line;
+}
+@utility stat-label {
+	@apply font-mono text-[0.6875rem] font-semibold tracking-[0.1em] text-slate-500 uppercase dark:text-slate-400;
+}
+@utility stat-value {
+	@apply mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-2xl;
+}
+
+/* Tabs as pills, as on the website's screenshot tabs; the chosen one is
+   filled with the accent. */
+@utility pill-tab {
+	@apply rounded-full px-4 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-line-strong hover:text-slate-900 dark:text-slate-300 dark:hover:text-white;
+}
+@utility pill-tab-on {
+	@apply bg-orange-700 text-white ring-orange-700 hover:text-white;
 }
 
 /* A text button in the accent color, such as Edit or "+ Add photos". */
@@ -488,7 +534,7 @@ html[data-width='full'] {
 /* Primary buttons on dark pages: the 700 step is too close to the card in most
    themes, so each theme says how much of its accent the fill keeps. The result
    is 3:1 or better against the card with white text still at 4.5:1 or better. */
-.dark[data-theme] :is(.bg-orange-700, .btn-primary) {
+.dark[data-theme] :is(.bg-orange-700, .btn-primary, .pill-tab-on) {
 	--color-orange-700: color-mix(in oklab, var(--accent) var(--dark-fill), black);
 	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
 }
@@ -679,7 +725,7 @@ html[data-contrast='high'] {
 		height: 1.375rem;
 	}
 	/* The small print, such as a field's label or what's left on a spool. */
-	& :is(.text-xs, .field-label) {
+	& :is(.text-xs, .field-label, .stat-label, .eyebrow) {
 		font-size: 0.8125rem;
 	}
 	/* A link looks like one without pointing at it. */

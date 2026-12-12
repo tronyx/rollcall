@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
+	import '@fontsource-variable/inter';
+	import '@fontsource-variable/jetbrains-mono';
 	import '../app.css';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';

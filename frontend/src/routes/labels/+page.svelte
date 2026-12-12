@@ -368,7 +368,7 @@
 			<div class="grid gap-4 lg:grid-cols-[1fr_auto]">
 				<LabelDesigner bind:design={draft} {customFields} />
 				{#if previewed[0] && baseOk}
-					<div class="lg:sticky lg:top-4 lg:self-start">
+					<div class="lg:sticky lg:top-[calc(var(--header-h)+1rem)] lg:self-start">
 						<span class={label}>Preview</span>
 						<div class="inline-block shadow-sm ring-1 ring-slate-300">
 							<SpoolLabel

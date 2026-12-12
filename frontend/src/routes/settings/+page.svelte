@@ -114,7 +114,7 @@
 			</select>
 		</label>
 		<nav aria-label="Settings sections" class="hidden md:block">
-			<div class="sticky top-4 space-y-5">
+			<div class="sticky top-[calc(var(--header-h)+1rem)] space-y-5">
 				{#each groups as g (g.title)}
 					<div>
 						<h2

@@ -14,6 +14,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- **A new look**, matching the [Rollcall website](https://rollcallapp.dev): the Inter and JetBrains Mono fonts (part of Rollcall, so nothing is loaded from elsewhere), rounder buttons and fields, a header that stays at the top as you scroll, and new number tiles on the spools page. Every theme, light and dark, and workshop mode keep their colors.
 - Docs and the printer card no longer say a connected printer needs no slicer script. Bambu Lab printers mostly don't share a print's grams, so the script is recommended for them; a table in the prints docs shows what Rollcall does by itself and what the script adds, and Klipper, Prusa and OctoPrint connections are marked as not yet tested on real printers.
 - The "Taking longer than usual" note no longer blames a weak connection: it says Rollcall hasn't answered yet. While the AI model reads a label or answers Test, it says **Still working…** and that a sleeping model can take a minute or two to start.
 

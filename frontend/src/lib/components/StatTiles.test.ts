@@ -48,3 +48,14 @@ describe('the value panel', () => {
 		expect(screen.getByText(/2\s+spools without a price/)).toBeTruthy();
 	});
 });
+
+describe('the look', () => {
+	it('tiles use the shared stat-tile look', () => {
+		const { container } = render(StatTiles, {
+			stats: stats(),
+			lowStockActive: false,
+			onLowStock: () => {}
+		});
+		expect(container.querySelectorAll('.stat-tile')).toHaveLength(4);
+	});
+});

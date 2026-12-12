@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
@@ -276,8 +277,8 @@
 	<title>Rollcall</title>
 </svelte:head>
 
-<div class="mb-4 flex items-center justify-between gap-2">
-	<h1 class="text-xl font-bold tracking-tight">{heading}</h1>
+<div class="mb-4 flex items-end justify-between gap-2">
+	<PageTitle eyebrow="Inventory" title={heading} />
 	<div class="flex items-center gap-2">
 		<CameraScanButton
 			autostart={scanAtOnce}
@@ -291,7 +292,7 @@
 			type="button"
 			data-write
 			onclick={() => (addOpen = true)}
-			class="hidden rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-orange-800 sm:block"
+			class="btn-primary hidden whitespace-nowrap sm:block"
 		>
 			+ Add spool
 		</button>
