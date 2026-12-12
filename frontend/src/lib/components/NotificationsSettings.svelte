@@ -269,9 +269,7 @@
 						type="button"
 						aria-pressed={form.kind === k.value}
 						onclick={() => pickKind(k.value)}
-						class="rounded-full px-3 py-1.5 text-sm font-medium {form.kind === k.value
-							? 'bg-orange-700 text-white'
-							: 'bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+						class="pill-tab {form.kind === k.value ? 'pill-tab-on' : ''}"
 					>
 						{k.title}
 					</button>
@@ -404,7 +402,7 @@
 			<button
 				type="button"
 				onclick={() => (open = false)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="btn-outline px-4 py-2 font-semibold"
 			>
 				Cancel
 			</button>

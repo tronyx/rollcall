@@ -2,6 +2,7 @@
 	// Where Etsy sends you back after you sign in to your shop: the code it
 	// sends goes to Rollcall, then on to Settings › Orders.
 	import { api, ApiError } from '#lib/api/client.ts';
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
@@ -35,7 +36,7 @@
 <svelte:head><title>Etsy · Rollcall</title></svelte:head>
 
 <section class="card mx-auto max-w-lg">
-	<h1 class="mb-2 font-semibold">Etsy</h1>
+	<PageTitle eyebrow="Shop" title="Etsy" />
 	{#if error}
 		<p class="text-sm text-red-700 dark:text-red-400" role="alert">{error}</p>
 		<p class="mt-3">

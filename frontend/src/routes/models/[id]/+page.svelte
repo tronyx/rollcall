@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -314,7 +315,7 @@
 {:else if model}
 	<header class="mb-4 flex flex-wrap items-start justify-between gap-3">
 		<div class="min-w-0">
-			<h1 class="text-xl font-bold tracking-tight break-words">{model.name}</h1>
+			<PageTitle eyebrow="Model" title={model.name} />
 			<p class="text-sm text-slate-600 dark:text-slate-400">
 				{modelLine(model)}{model.print_count
 					? ` · printed ${model.print_count} ${model.print_count === 1 ? 'time' : 'times'}`
@@ -334,11 +335,7 @@
 			{/if}
 		</div>
 		<div class="flex flex-wrap gap-2">
-			<a
-				href={serverUrl(`/api/models/${model.id}/download`)}
-				class="btn-primary shadow-sm"
-				download
-			>
+			<a href={serverUrl(`/api/models/${model.id}/download`)} class="btn-primary" download>
 				Download all
 			</a>
 			<button
@@ -521,7 +518,7 @@
 						<textarea class="field mt-1 w-full" rows="4" bind:value={form.notes}></textarea>
 					</label>
 					<div class="flex gap-2">
-						<button class="btn-primary shadow-sm" disabled={saving}>
+						<button class="btn-primary" disabled={saving}>
 							{saving ? 'Saving…' : 'Save'}
 						</button>
 						<button
@@ -692,7 +689,7 @@
 							{#if costs(allCosts) && power?.cost != null && costs(needsTotal)}
 								<div class="flex justify-between gap-2 font-medium">
 									<dt>Total</dt>
-									<dd>
+									<dd class="font-mono">
 										{needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}{costs(allCosts)}
 									</dd>
 								</div>

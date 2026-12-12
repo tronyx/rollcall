@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import EquipmentCard from '#lib/components/equipment/EquipmentCard.svelte';
 	import EquipmentFilters from '#lib/components/equipment/EquipmentFilters.svelte';
@@ -211,11 +212,11 @@
 	<title>Equipment · Rollcall</title>
 </svelte:head>
 
-<header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">Printers and equipment</h1>
+<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+	<PageTitle eyebrow="Your workshop" title="Printers and equipment" />
 	<a
 		href={resolve('/wall')}
-		class="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 pointer-coarse:min-h-11 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+		class="btn-outline inline-flex items-center gap-1.5 px-3 py-2 font-semibold pointer-coarse:min-h-11"
 	>
 		<MenuIcon name="screen" class="size-4" />Wall view
 	</a>
@@ -259,7 +260,7 @@
 			</button>
 		{/if}
 	</h2>
-	<button type="button" data-write onclick={() => (editing = 'new')} class="btn-primary shadow-sm">
+	<button type="button" data-write onclick={() => (editing = 'new')} class="btn-primary">
 		{selectedPrinter ? `+ Add for ${selectedPrinter.name}` : '+ Add item'}
 	</button>
 </div>

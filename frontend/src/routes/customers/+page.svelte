@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Address, Customer, NewCustomer } from '#lib/api/types.ts';
@@ -149,12 +150,10 @@
 <p class="mb-2 text-sm">
 	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
 </p>
-<header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">Customers</h1>
+<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+	<PageTitle eyebrow="Selling" title="Customers" />
 	{#if write}
-		<button type="button" class="btn-primary shadow-sm" onclick={() => edit(null)}>
-			+ New customer
-		</button>
+		<button type="button" class="btn-primary" onclick={() => edit(null)}> + New customer </button>
 	{/if}
 </header>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location } from '#lib/api/types.ts';
@@ -86,7 +87,7 @@
 
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
 
-<h1 class="mb-4 text-xl font-bold tracking-tight">Settings</h1>
+<PageTitle eyebrow="Your setup" title="Settings" />
 
 {#if loadError}
 	<Notice kind="error">

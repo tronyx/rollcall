@@ -402,28 +402,31 @@
 {:else if !draft}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else}
-	<header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-		<div class="flex flex-wrap items-center gap-3">
-			<h1 class="text-xl font-bold tracking-tight">
-				{order ? `Order ${orderName(order)}` : 'New order'}
-			</h1>
-			{#if order}
-				{@const s = statusOf(order.status)}
-				<span class="rounded-full px-2.5 py-0.5 text-sm font-semibold {s.badge}">{s.label}</span>
-				{#if order.paid_at}
-					<span
-						class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
-					>
-						Paid
-					</span>
-				{:else if order.amount_paid > 0}
-					<span
-						class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
-					>
-						<span aria-hidden="true">◐</span> Part paid
-					</span>
+	<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+		<div>
+			<p class="eyebrow">Order</p>
+			<div class="flex flex-wrap items-center gap-3">
+				<h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">
+					{order ? `Order ${orderName(order)}` : 'New order'}
+				</h1>
+				{#if order}
+					{@const s = statusOf(order.status)}
+					<span class="rounded-full px-2.5 py-0.5 text-sm font-semibold {s.badge}">{s.label}</span>
+					{#if order.paid_at}
+						<span
+							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
+						>
+							Paid
+						</span>
+					{:else if order.amount_paid > 0}
+						<span
+							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+						>
+							<span aria-hidden="true">◐</span> Part paid
+						</span>
+					{/if}
 				{/if}
-			{/if}
+			</div>
 		</div>
 		{#if order}
 			<div class="flex flex-wrap gap-2">

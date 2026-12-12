@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -224,13 +225,13 @@
 </svelte:head>
 
 <div class="space-y-4 print:hidden">
-	<header class="flex flex-wrap items-center justify-between gap-3">
-		<h1 class="text-xl font-bold tracking-tight">Labels</h1>
+	<header class="flex flex-wrap items-end justify-between gap-3">
+		<PageTitle eyebrow="Print and tag" title="Labels" />
 		<button
 			type="button"
 			onclick={() => window.print()}
 			disabled={!chosen.length || !baseOk}
-			class="btn-primary inline-flex items-center gap-1.5 shadow-sm"
+			class="btn-primary inline-flex items-center gap-1.5"
 		>
 			<MenuIcon name="printer" class="size-4" />Print {chosen.length}
 			{chosen.length === 1 ? 'label' : 'labels'}
@@ -259,7 +260,7 @@
 						type="button"
 						data-write
 						onclick={startDesign}
-						class="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
+						class="inline-flex shrink-0 items-center gap-1.5 btn-outline px-3 py-2"
 					>
 						<MenuIcon name="pencil" class="size-4" />{template ? 'Edit' : 'Design your own'}
 					</button>
@@ -353,11 +354,7 @@
 							</button>
 						{/if}
 					{/if}
-					<button
-						type="button"
-						onclick={() => (designing = false)}
-						class="rounded-lg px-3 py-2 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"
-					>
+					<button type="button" onclick={() => (designing = false)} class="btn-outline px-3 py-2">
 						Cancel
 					</button>
 				</div>
