@@ -17,11 +17,16 @@
 			role="status"
 		>
 			<span class="min-w-0 flex-1 basis-48">
-				Taking longer than usual…
-				{#if $slowRequests.writes > 0}
-					<span class="opacity-80">Still saving: Rollcall hasn't answered yet.</span>
+				{#if $slowRequests.waitingFor}
+					Still working…
+					<span class="opacity-80">{$slowRequests.waitingFor}</span>
 				{:else}
-					<span class="opacity-80">Rollcall hasn't answered yet.</span>
+					Taking longer than usual…
+					{#if $slowRequests.writes > 0}
+						<span class="opacity-80">Still saving: Rollcall hasn't answered yet.</span>
+					{:else}
+						<span class="opacity-80">Rollcall hasn't answered yet.</span>
+					{/if}
 				{/if}
 			</span>
 			{#if $slowRequests.reads > 0}

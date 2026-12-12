@@ -12,7 +12,7 @@ The bar at the top of every page links to your spools, printers and equipment, p
 
 If the list can't be loaded, for example when the server is restarting, Rollcall says so and keeps showing the spools it loaded last. **Retry** loads them again.
 
-A request that gets no answer doesn't leave a button spinning for good. After a few seconds a note at the top says **Taking longer than usual**, with **Retry** (for loading) or **Stop waiting** (for a change that was sent). After 20 seconds the request is given up and an error says so; uploads, backups and reading a product page get longer. Searching while you type only shows the answer to what you typed last.
+A request that gets no answer doesn't leave a button spinning for good. After a few seconds a note at the top says **Taking longer than usual**, with **Retry** (for loading) or **Stop waiting** (for a change that was sent). After 20 seconds the request is given up and an error says so; uploads, backups and reading a product page get longer. Searching while you type only shows the answer to what you typed last. While the AI model reads a label (or answers **Test**), the note says **Still working…** instead, since a model that was asleep can take a minute or two to start.
 
 ### ⌨️ Keyboard shortcuts
 

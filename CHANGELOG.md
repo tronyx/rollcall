@@ -13,7 +13,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
-- The "Taking longer than usual" note no longer blames a weak connection: it says Rollcall hasn't answered yet.
+- The "Taking longer than usual" note no longer blames a weak connection: it says Rollcall hasn't answered yet. While the AI model reads a label or answers Test, it says **Still working…** and that a sleeping model can take a minute or two to start.
 
 ## 0.4.0 (beta), 2026-12-11
 

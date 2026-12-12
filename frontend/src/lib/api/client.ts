@@ -172,6 +172,11 @@ export interface RequestOptions {
 	timeout?: number;
 	/** Headers to send beside the usual ones. */
 	headers?: Record<string, string>;
+	/**
+	 * What the request is waiting on, for work that is slow by nature (an AI
+	 * model). The slow notice says this in place of "taking longer than usual".
+	 */
+	waitingFor?: string;
 }
 
 /** Whether an error is a request that was cancelled on purpose, which is nothing to show. */
@@ -185,11 +190,17 @@ export interface SlowRequests {
 	reads: number;
 	/** Changes: starting one again could make it twice, so these can only be given up on. */
 	writes: number;
+	/**
+	 * What the slow requests are waiting on, when every one of them is work
+	 * that is slow by nature and says so (see `RequestOptions.waitingFor`).
+	 */
+	waitingFor?: string;
 }
 
 interface Pending {
 	write: boolean;
 	slow: boolean;
+	waitingFor?: string;
 	/** Stops this try: `retry` starts a read again, `stop` gives up on it. */
 	stop: (why: 'retry' | 'stop') => void;
 }
@@ -200,11 +211,16 @@ const watchers = new Set<(s: SlowRequests) => void>();
 function slowNow(): SlowRequests {
 	let reads = 0;
 	let writes = 0;
+	const waiting = new Set<string>();
+	let unexplained = false;
 	for (const p of pending) {
 		if (!p.slow) continue;
 		if (p.write) writes += 1;
 		else reads += 1;
+		if (p.waitingFor) waiting.add(p.waitingFor);
+		else unexplained = true;
 	}
+	if (waiting.size && !unexplained) return { reads, writes, waitingFor: [...waiting].join(' ') };
 	return { reads, writes };
 }
 
@@ -254,7 +270,8 @@ async function attempt(
 	init: RequestInit,
 	write: boolean,
 	timeout: number,
-	outer: AbortSignal | undefined
+	outer: AbortSignal | undefined,
+	waitingFor?: string
 ): Promise<Attempt> {
 	if (outer?.aborted) return { failed: 'aborted' };
 	const controller = new AbortController();
@@ -277,6 +294,7 @@ async function attempt(
 	const entry: Pending = {
 		write,
 		slow: false,
+		waitingFor,
 		stop: (why) => end(why === 'retry' && !write ? 'retry' : 'stopped')
 	};
 	pending.add(entry);
@@ -374,7 +392,14 @@ async function answered<T>(
 	let res: Response | undefined;
 	let text: string | null = null;
 	for (let tries = 1; !res; tries += 1) {
-		const a = await attempt(serverUrl(`/api${path}`), init, write, timeout, opts.signal);
+		const a = await attempt(
+			serverUrl(`/api${path}`),
+			init,
+			write,
+			timeout,
+			opts.signal,
+			opts.waitingFor
+		);
 		if ('res' in a) ({ res, text } = a);
 		else if (a.failed === 'retry' && tries < MAX_TRIES) continue;
 		else if (a.failed === 'aborted') throw new ApiError(0, 'aborted', 'Cancelled.');
@@ -490,6 +515,12 @@ export function toQuery(params: object): string {
 
 /** For calls that are slow by nature. */
 const SLOW: RequestOptions = { timeout: SLOW_TIMEOUT_MS };
+/** For calls that wait on the AI model, which can take a while to start. */
+const AI: RequestOptions = {
+	timeout: SLOW_TIMEOUT_MS,
+	waitingFor:
+		'The AI model is still working. One that was asleep can take a minute or two to start.'
+};
 
 /** A protected backup's password, as the header a restore carries it in. */
 function backupPassword(password: string | undefined): Record<string, string> | undefined {
@@ -522,7 +553,7 @@ export const api = {
 	aiSettings: () => request<AiSettings>('GET', '/admin/ai'),
 	saveAiSettings: (body: SaveAiSettings) => request<AiSettings>('PUT', '/admin/ai', body),
 	/** Asks the chosen model to read a short sample. */
-	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, SLOW),
+	testAi: () => request<{ draft: ParseDraft }>('POST', '/admin/ai/test', undefined, AI),
 	updateBackupSettings: (body: BackupSettings) =>
 		request<BackupSettings>('PUT', '/admin/backups/settings', body),
 	/** Makes a backup in the background; the job's result is the new file. */
@@ -659,7 +690,7 @@ export const api = {
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }, SLOW),
 	/** Reads photos of a label or box with the AI step; saves nothing. */
 	readLabel: (photos: LabelPhoto[]) =>
-		request<ParseResult>('POST', '/filaments/read-label', { photos }, SLOW),
+		request<ParseResult>('POST', '/filaments/read-label', { photos }, AI),
 	/** Whether there is an AI step, for every account. */
 	aiStatus: () => request<AiStatus>('GET', '/ai'),
 	/** The filament in a pasted order email; saves nothing. */
