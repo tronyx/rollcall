@@ -3060,6 +3060,8 @@ export interface components {
             actor_username: string | null;
             /** @description True when you did it. */
             by_me: boolean;
+            /** @description The spool's color, for a swatch beside it, while the spool exists. */
+            color_hex: string | null;
             /** Format: date-time */
             created_at: string;
             detail: string | null;

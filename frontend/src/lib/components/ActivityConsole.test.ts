@@ -20,6 +20,7 @@ function entry(over: Partial<Activity> = {}): Activity {
 		print_id: '00000000-0000-0000-0000-0000000000aa',
 		spool_id: null,
 		subject: 'Gift Box Base',
+		color_hex: null,
 		...over
 	};
 }
@@ -77,5 +78,58 @@ describe('ActivityConsole', () => {
 		});
 		expect(screen.getByText(/nothing matches this filter/i)).toBeTruthy();
 		expect(screen.queryByText(/waiting for activity/i)).toBeNull();
+	});
+
+	it('lines every row up: the time column is the same width whatever the time', () => {
+		const { container } = render(ActivityConsole, {
+			entries: [
+				entry(),
+				entry({ id: '00000000-0000-0000-0000-000000000002', created_at: '2026-12-12T22:12:40Z' })
+			],
+			fresh: new Set<string>(),
+			status: 'connected'
+		});
+		for (const li of container.querySelectorAll('li')) {
+			expect(li.className).not.toMatch(/grid-cols-\[auto/);
+		}
+	});
+
+	it('shows a print in green, as the website does, and other changes in their own colors', () => {
+		const { container } = render(ActivityConsole, {
+			entries: [
+				entry(),
+				entry({
+					id: '00000000-0000-0000-0000-000000000002',
+					action: 'weight',
+					detail: '-6 g printed'
+				})
+			],
+			fresh: new Set<string>(),
+			status: 'connected'
+		});
+		const [print, weight] = container.querySelectorAll('li');
+		expect(print.className).toMatch(/border-emerald-400/);
+		expect(weight.className).not.toMatch(/emerald/);
+		expect(screen.getByText('−68.97 g from HATCHBOX PLA True Black').className).toMatch(/emerald/);
+	});
+
+	it("shows the spool's color beside it when the entry has one", () => {
+		const { container } = render(ActivityConsole, {
+			entries: [
+				entry({
+					action: 'weight',
+					print_id: null,
+					spool_id: '00000000-0000-0000-0000-0000000000bb',
+					subject: 'Bambu Lab PLA Basic · Red',
+					color_hex: '#c12e1f'
+				}),
+				entry({ id: '00000000-0000-0000-0000-000000000002' })
+			],
+			fresh: new Set<string>(),
+			status: 'connected'
+		});
+		const swatches = container.querySelectorAll('.swatch');
+		expect(swatches).toHaveLength(1);
+		expect((swatches[0] as HTMLElement).style.getPropertyValue('--sw')).toBe('#c12e1f');
 	});
 });

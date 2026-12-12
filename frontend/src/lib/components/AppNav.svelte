@@ -12,7 +12,7 @@
 	// The same bar on every page, so each page is one tap from the others.
 	// `more`: on a phone there is room for four pages, so these sit one more
 	// tap away under More, and on a tablet or narrow window too (with
-	// Orders on, or in workshop mode's larger type, ten pages don't fit
+	// the Shop on, or in workshop mode's larger type, nine pages don't fit
 	// beside the logo until about 1,140 px). From 1,280 px every page is on
 	// the bar.
 	const links: {
@@ -49,10 +49,11 @@
 			match: (id: string) => id.startsWith('/models')
 		},
 		{
-			href: resolve('/orders'),
+			// Orders, customers, the sales report and the price calculator.
+			href: resolve('/shop/orders'),
 			icon: 'bag',
-			label: 'Orders',
-			match: (id: string) => id.startsWith('/orders') || id === '/customers',
+			label: 'Shop',
+			match: (id: string) => id.startsWith('/shop'),
 			more: true,
 			orders: true
 		},
@@ -61,13 +62,6 @@
 			icon: 'chart',
 			label: 'Stats',
 			match: (id: string) => id === '/stats',
-			more: true
-		},
-		{
-			href: resolve('/calculator'),
-			icon: 'calculator',
-			label: 'Pricing',
-			match: (id: string) => id === '/calculator',
 			more: true
 		},
 		{
