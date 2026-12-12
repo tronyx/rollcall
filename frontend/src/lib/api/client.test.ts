@@ -410,6 +410,20 @@ describe('slow requests', () => {
 		expect(seen).toEqual({ reads: 0, writes: 0 });
 	});
 
+	it('says what an AI request waits on, but not while another request is slow too', async () => {
+		vi.stubGlobal('fetch', hanging());
+		const ai = failure(api.testAi());
+		await vi.advanceTimersByTimeAsync(SLOW_AFTER_MS);
+		expect(seen.writes).toBe(1);
+		expect(seen.waitingFor).toMatch(/AI model/);
+		const read = failure(api.spools());
+		await vi.advanceTimersByTimeAsync(SLOW_AFTER_MS);
+		expect(seen).toEqual({ reads: 1, writes: 1 });
+		stopWaiting();
+		await Promise.all([ai, read]);
+		expect(seen).toEqual({ reads: 0, writes: 0 });
+	});
+
 	it('never sends a change twice: Retry leaves it, Stop waiting fails it', async () => {
 		const fetch = hanging();
 		vi.stubGlobal('fetch', fetch);
