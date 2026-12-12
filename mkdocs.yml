@@ -10,6 +10,15 @@ edit_uri: edit/develop/docs/
 docs_dir: docs
 copyright: Rollcall is MIT licensed.
 
+extra:
+  social:
+    - icon: fontawesome/solid/heart
+      link: https://github.com/sponsors/tronyx
+      name: Sponsor Rollcall on GitHub
+    - icon: simple/kofi
+      link: https://ko-fi.com/tronyx
+      name: Support Rollcall on Ko-fi
+
 theme:
   name: material
   logo: images/logo.svg

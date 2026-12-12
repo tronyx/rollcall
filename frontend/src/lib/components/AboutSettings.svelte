@@ -219,6 +219,35 @@
 		<p class="mt-2 text-sm text-slate-600 dark:text-slate-300">License: {about.license}</p>
 	</section>
 
+	<section class="mt-6" aria-labelledby="about-support">
+		<h3 id="about-support" class="mb-2 text-sm font-semibold">Support Rollcall</h3>
+		<p class="mb-2 text-sm text-slate-600 dark:text-slate-300">
+			Rollcall is free. If it's useful to you and you'd like to give something back:
+		</p>
+		<ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+			<li>
+				<a
+					href="https://github.com/sponsors/tronyx"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="link-action"
+				>
+					GitHub Sponsors
+				</a>
+			</li>
+			<li>
+				<a
+					href="https://ko-fi.com/tronyx"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="link-action"
+				>
+					Ko-fi
+				</a>
+			</li>
+		</ul>
+	</section>
+
 	{#if about.details}
 		{@const d = about.details}
 		<section class="mt-6" aria-labelledby="about-server">

@@ -27,7 +27,7 @@ Select **Settings** in the bar at the top (on a phone, under **More**). The menu
   ![Settings › Email: the mail server, the address to send from, and a test email](images/settings-email.png)
 
 - **Home Assistant** (admins only): the MQTT broker for [Home Assistant sensors](notifications.md#-home-assistant-sensors).
-- **About Rollcall**: the version and build you're running, its channel and Docker tags, and links to the repository, the changelog and the documentation. Admins also see the newest release and when updates were last checked, with a **Check for updates** button, and how this Rollcall runs: Docker or not, the platform, the database and its version, how long it has been up, and the versions of the software it's built with. One image carries several tags (`:latest` and `:0.2.1` are the same build), so the page lists the tags of its channel, not the one you pulled.
+- **About Rollcall**: the version and build you're running, its channel and Docker tags, links to the repository, the changelog and the documentation, and ways to support Rollcall on GitHub Sponsors or Ko-fi. Admins also see the newest release and when updates were last checked, with a **Check for updates** button, and how this Rollcall runs: Docker or not, the platform, the database and its version, how long it has been up, and the versions of the software it's built with. One image carries several tags (`:latest` and `:0.2.1` are the same build), so the page lists the tags of its channel, not the one you pulled.
 
   ![Settings › About Rollcall](images/about.png)
 
