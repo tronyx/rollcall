@@ -17,7 +17,7 @@ ENV ROLLCALL_BUILD_BASE=/__rollcall_base__
 RUN npm run build
 
 # ---- Backend ----
-FROM rust:1-trixie@sha256:81a87d0b3d296888fc77f27fa8cd09a17b211a77f029254cbd6e67d148ec4539 AS backend
+FROM rust:1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS backend
 # Set by BuildKit; keeps each platform's build folder apart.
 ARG TARGETPLATFORM
 WORKDIR /src/backend
