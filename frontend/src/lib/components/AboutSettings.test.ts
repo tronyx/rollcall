@@ -54,6 +54,9 @@ describe('Settings › About', () => {
 			'/commit/'
 		);
 		expect(screen.getByRole('link', { name: 'GitHub repository' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Website' }).getAttribute('href')).toBe(
+			'https://rollcallapp.dev'
+		);
 		expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
 		expect(asked.map((a) => a.path)).toEqual(['/about']);
 	});

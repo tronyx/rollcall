@@ -272,7 +272,10 @@ jobs:
           context: .
           pull: true
           no-cache: true
-          labels: org.opencontainers.image.revision=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.url=https://rollcallapp.dev
+            org.opencontainers.image.documentation=https://tronyx.github.io/rollcall/
           # For the update notice: which build this is.
           build-args: |
             ROLLCALL_COMMIT=${{ github.sha }}
@@ -682,6 +685,8 @@ jobs:
               --annotation "index:org.opencontainers.image.title=rollcall" \
               --annotation "index:org.opencontainers.image.description=Self-hosted 3D printer filament inventory." \
               --annotation "index:org.opencontainers.image.source=$SOURCE" \
+              --annotation "index:org.opencontainers.image.url=https://rollcallapp.dev" \
+              --annotation "index:org.opencontainers.image.documentation=https://tronyx.github.io/rollcall/" \
               --annotation "index:org.opencontainers.image.revision=$REVISION" \
               --annotation "index:org.opencontainers.image.licenses=MIT" \
               --annotation "index:org.opencontainers.image.version=$VERSION" \

@@ -1,6 +1,6 @@
 # 📖 Documentation
 
-The [README](../README.md) tells you what Rollcall does and how to start. These pages have all the other information.
+The [README](../README.md) tells you what Rollcall does and how to start. These pages have all the other information. Rollcall's website is [rollcallapp.dev](https://rollcallapp.dev).
 
 | Page | Contents |
 | --- | --- |

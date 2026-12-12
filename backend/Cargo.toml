@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.94"
 description = "Self-hosted 3D printer filament inventory"
 license = "MIT"
+homepage = "https://rollcallapp.dev"
+repository = "https://github.com/tronyx/rollcall"
+documentation = "https://tronyx.github.io/rollcall/"
 publish = false
 
 [dependencies]

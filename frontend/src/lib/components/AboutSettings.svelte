@@ -187,6 +187,16 @@
 		<ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
 			<li>
 				<a
+					href="https://rollcallapp.dev"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="link-action"
+				>
+					Website
+				</a>
+			</li>
+			<li>
+				<a
 					href={about.repository_url}
 					target="_blank"
 					rel="noopener noreferrer"

@@ -12,6 +12,9 @@ copyright: Rollcall is MIT licensed.
 
 extra:
   social:
+    - icon: fontawesome/solid/globe
+      link: https://rollcallapp.dev
+      name: Rollcall's website
     - icon: fontawesome/solid/heart
       link: https://github.com/sponsors/tronyx
       name: Sponsor Rollcall on GitHub
