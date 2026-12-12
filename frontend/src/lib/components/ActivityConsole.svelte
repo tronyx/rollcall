@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import MenuIcon, { type IconName } from '#lib/components/MenuIcon.svelte';
 	import { resolve } from '$app/paths';
 	import type { Activity } from '#lib/api/types.ts';
@@ -44,20 +45,20 @@
 		printed: 'logged the print',
 		unprinted: 'deleted the print'
 	};
-	// What kind of change it was, as an icon as well as a color. Prints stand
-	// out in the theme's accent, as they do on the website.
-	const green = 'text-emerald-400';
+	// What kind of change it was, as an icon as well as a color, each kind in
+	// its own color as on the website: prints green, weights amber, and so on.
+	// The theme's accent is kept for the links.
 	const blue = 'text-sky-400';
 	const red = 'text-red-400';
 	const marks: Record<string, { icon: IconName; tint: string }> = {
-		added: { icon: 'plus', tint: green },
+		added: { icon: 'plus', tint: 'text-cyan-400' },
 		changed: { icon: 'pencil', tint: blue },
 		moved: { icon: 'move', tint: 'text-violet-400' },
 		weight: { icon: 'scale', tint: 'text-amber-400' },
 		deleted: { icon: 'trash', tint: red },
 		merged: { icon: 'merge', tint: blue },
-		split: { icon: 'split', tint: blue },
-		printed: { icon: 'printer', tint: 'text-orange-400' },
+		split: { icon: 'split', tint: 'text-fuchsia-400' },
+		printed: { icon: 'printer', tint: 'text-emerald-400' },
 		unprinted: { icon: 'trash', tint: red }
 	};
 	const otherMark = { icon: 'clock' as IconName, tint: 'text-slate-400' };
@@ -136,16 +137,16 @@
 					{#each d.items as a (a.id)}
 						{@const mark = marks[a.action] ?? otherMark}
 						<li
-							class="grid grid-cols-[auto_auto_minmax(0,1fr)] items-start gap-x-3 rounded-lg border-l-2 px-2 py-2 text-sm {a.action ===
+							class="grid grid-cols-[6rem_1rem_minmax(0,1fr)] items-start gap-x-3 rounded-lg border-l-2 px-2 py-2 text-sm {a.action ===
 							'printed'
-								? 'border-orange-400 bg-orange-400/8'
+								? 'border-emerald-400 bg-emerald-400/8'
 								: 'border-transparent'}"
 							class:feed-in={fresh.has(a.id)}
 						>
 							<time
 								datetime={a.created_at}
 								title={dateTime(a.created_at)}
-								class="pt-px font-mono text-xs text-slate-400 tabular-nums"
+								class="pt-px font-mono text-xs whitespace-nowrap text-slate-400 tabular-nums"
 							>
 								{time(a.created_at)}
 							</time>
@@ -154,6 +155,14 @@
 								<p class="break-words text-slate-300">
 									<span class="font-semibold text-white">{actor(a)}</span>
 									{verbs[a.action] ?? a.action}
+									{#if a.color_hex}
+										<ColorSwatch
+											hex={a.color_hex}
+											size="xs"
+											surface="dark"
+											class="mr-0.5 align-[-0.15em]"
+										/>
+									{/if}
 									{#if a.spool_id}
 										<a
 											href={resolve('/spools/[id]', { id: a.spool_id })}

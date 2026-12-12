@@ -108,6 +108,8 @@ pub struct Activity {
     /// The spool, while it still exists.
     pub spool_id: Option<Uuid>,
     pub print_id: Option<Uuid>,
+    /// The spool's color, for a swatch beside it, while the spool exists.
+    pub color_hex: Option<String>,
 }
 
 /// Your inventory's activity, what you did in others', and what happened to
@@ -127,11 +129,12 @@ pub async fn list(
                actor.username AS actor_username,
                CASE WHEN a.actor_id = $1 THEN true ELSE false END AS by_me,
                CASE WHEN a.owner_id = $1 THEN NULL ELSE o.username END AS owner_username,
-               a.spool_id, a.print_id
+               a.spool_id, a.print_id, f.color_hex
         FROM activity a
         JOIN users o ON o.id = a.owner_id
         LEFT JOIN users actor ON actor.id = a.actor_id
         LEFT JOIN spools s ON s.id = a.spool_id
+        LEFT JOIN filaments f ON f.id = s.filament_id
         WHERE (a.owner_id = $1 OR a.actor_id = $1
                OR EXISTS (SELECT 1 FROM location_shares ls
                           WHERE ls.location_id = s.location_id AND ls.user_id = $1))

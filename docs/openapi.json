@@ -168,6 +168,13 @@
             "description": "True when you did it.",
             "type": "boolean"
           },
+          "color_hex": {
+            "description": "The spool's color, for a swatch beside it, while the spool exists.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -212,6 +219,7 @@
           "action",
           "actor_username",
           "by_me",
+          "color_hex",
           "created_at",
           "detail",
           "id",

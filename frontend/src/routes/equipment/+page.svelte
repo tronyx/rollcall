@@ -25,6 +25,7 @@
 	import Printers from '#lib/components/Printers.svelte';
 	import WearSection from '#lib/components/WearSection.svelte';
 	import { lookups } from '#lib/state/lookups.svelte.ts';
+	import { activity } from '#lib/util/printerSlots.ts';
 	import { filterEquipment, fittedByPrinter, nozzleSetters, usedIds } from '#lib/util/equipment.ts';
 	import { onMount } from 'svelte';
 
@@ -121,6 +122,20 @@
 	const linked = $derived(
 		Object.fromEntries(
 			connections.filter((c) => c.enabled).map((c) => [c.printer_id, c.live.state])
+		)
+	);
+	// Connected printers that are printing now, with the percent done.
+	const printing = $derived(
+		Object.fromEntries(
+			connections
+				.filter(
+					(c) =>
+						c.enabled &&
+						c.live.state === 'online' &&
+						activity(c.live).printing &&
+						!activity(c.live).paused
+				)
+				.map((c) => [c.printer_id, c.live.progress])
 		)
 	);
 	const selectedConnection = $derived(
@@ -231,6 +246,7 @@
 			{fitted}
 			{nozzleFrom}
 			{linked}
+			{printing}
 			onchange={reloadItems}
 		/>
 	</section>

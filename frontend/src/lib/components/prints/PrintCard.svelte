@@ -277,7 +277,7 @@
 				</select>
 				{#if counted}
 					<a
-						href={resolve('/orders/[id]', { id: counted.order.id })}
+						href={resolve('/shop/orders/[id]', { id: counted.order.id })}
 						class="self-center text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
 					>
 						View order
