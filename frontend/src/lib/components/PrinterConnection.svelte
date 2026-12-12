@@ -371,8 +371,8 @@
 {:else if !connection}
 	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
 		Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer and Rollcall follows it over your
-		network: each print it finishes, or stops partway, comes off the right spool by itself, with no
-		slicer script.
+		network: each print it finishes, or stops partway, is logged from the spools in its slots. Bambu
+		Lab printers mostly don't share a print's grams, so set up the slicer script for them too.
 	</p>
 	<button type="button" class="link-action" onclick={startEdit}>+ Connect this printer</button>
 	<h3 class="mt-4 text-sm font-semibold">What's loaded</h3>

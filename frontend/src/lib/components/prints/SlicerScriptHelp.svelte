@@ -27,6 +27,11 @@
 			connected printer reporting it, or <strong>Printed it</strong>, takes them from the right
 			spool. Slicing again replaces the waiting slice. It needs Python 3.
 		</p>
+		<p>
+			<strong>Who needs it:</strong> Bambu Lab printers, even connected ones, since most don't share a
+			print's grams with Rollcall; and printers that aren't connected. A connected Klipper, Prusa or OctoPrint
+			printer reports the grams by itself.
+		</p>
 		<ol class="list-decimal space-y-2 pl-5">
 			<li>
 				Download <a href={asset('rollcall-print.py')} download class="tap-pad link-action">
