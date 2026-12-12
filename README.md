@@ -11,7 +11,7 @@
 
 Rollcall is a self-hosted home for your 3D printing: the filament you own, the prints you make with it, and the models you print. It keeps track of every spool, how much is left, where it lives, and the settings that print it well.
 
-Add a spool by pasting a store link, searching the community catalogs, taking a photo of its label for the AI to read, scanning its barcode or pasting an order email. Connect your Bambu Lab, Klipper, Prusa or OctoPrint printers, and each print is taken off the spool it used, with what it cost in filament and power. Rollcall tells you when a spool runs low, needs drying or should be reordered, prints QR labels and writes NFC tags, and shares locations with the other people in your workshop.
+Add a spool by pasting a store link, searching the community catalogs, taking a photo of its label for the AI to read, scanning its barcode or pasting an order email. Connect your Bambu Lab, Klipper, Prusa or OctoPrint printers, add the slicer script where a printer doesn't share its grams, and each print is taken off the spool it used, with what it cost in filament and power. Rollcall tells you when a spool runs low, needs drying or should be reordered, prints QR labels and writes NFC tags, and shares locations with the other people in your workshop.
 
 It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or SQLite, with scheduled backups, notifications, Home Assistant sensors and an API.
 
@@ -26,7 +26,7 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 ## ✨ Highlights
 
 - **Add spools fast**: paste a store link, search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), photograph the label for the AI to read, scan a barcode, or paste an order email.
-- **Prints logged by your printers**: Bambu Lab, Klipper, Prusa and OctoPrint printers on your network take each print off the spool in the slot it used. OrcaSlicer and Bambu Studio can send it too.
+- **Prints logged by your printers**: Bambu Lab, Klipper, Prusa and OctoPrint printers on your network log each print with the spool in the slot it used. OrcaSlicer and Bambu Studio send the grams through a small script, which Bambu Lab printers need.
 - **What it all costs**: filament and power for each print, and stats by month, material, brand, printer and project.
 - **Never run out**: low-stock alerts, and a reorder list that knows what runs out soon at the pace you print.
 - **Dry filament**: a **needs drying** tag when an open spool has been out too long, humidity readings, and drying runs with a timer.

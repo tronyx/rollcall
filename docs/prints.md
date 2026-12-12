@@ -6,8 +6,16 @@
 
 Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
 
-- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer. A Bambu Lab printer that doesn't share the print's file, such as one printing from internal storage, logs the print without grams, and you enter them on the Prints page.
-- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they slice, export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer, and with both together the printer and the slicer each fill in what the other can't.
+- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer), [Prusa](#-straight-from-a-prusa-printer) or [OctoPrint](#-straight-from-octoprint) printer over your network and logs each print when it ends, with the spools in the slots it used. The grams come from the print's file when the printer shares it. Bambu Lab printers mostly don't (never when printing from internal storage), so their prints come in without grams: use the slicer script for those, or enter the grams on the Prints page. Klipper, Prusa and OctoPrint connections are meant to read the grams with no script, but haven't been tested on real printers yet.
+- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they slice, export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer. With a Bambu Lab printer, use both: the printer says when a print ran and from which slots, and the script gives its grams.
+
+### What Rollcall does by itself, and what the script adds
+
+| Printer | Rollcall by itself (printer connected, no script) | What the slicer script adds |
+| --- | --- | --- |
+| **Bambu Lab** | Logs each print when it ends or stops, with the printer, the AMS slots it used and the spools in them. Reads the grams only when the printer shares the print's file, which most don't: never from internal storage (X2D, P3C), MakerWorld or the printer's screen. Otherwise the print waits with a **needs grams** tag and an AMS estimate when there is one, and a print you've run before takes the grams it had last time. | The grams of every print: the slice waits until the printer reports it, then its grams come off the spools in the slots it used. **Recommended.** |
+| **Klipper, Prusa, OctoPrint** | Logs each print with its grams, read from the file (Moonraker's metadata, PrusaLink's file, OctoPrint's analysis). Not yet tested on real printers. | Nothing needed. It still works: the printer's record replaces the waiting slice. |
+| **Not connected** | Nothing. Use **Log print** on a spool, or **+ Add from G-code** on the Prints page. | The grams of every slice. Mark it **Printed it** on the Prints page, or add `--printed` to the script's line to take the filament straight away. |
 
 ### ⏳ Slices wait until they're printed
 
@@ -31,7 +39,9 @@ Select **Prints** in the bar at the top to see them.
 
 ### 🔌 Straight from a Bambu Lab printer
 
-Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall downloads the print's file from the printer and reads how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
+Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall tries to download the print's file from the printer to read how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
+
+**Set up the [slicer script](#set-up-the-slicer-script-once) too.** Most Bambu Lab printers don't share the print's file: one printing from internal storage (such as the X2D and P3C) never does, and neither does a print started from MakerWorld or the printer's screen. Without the script, those prints are logged with no grams, and you enter them by hand. With it, the slice the script sent waits until the printer reports the print, and then takes its grams.
 
 1. On the printer's screen, find its **IP address** and **access code** in the network (WLAN) settings, and its **serial number** in the device settings.
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
@@ -68,11 +78,13 @@ Things to know:
 - The connection is encrypted, but Rollcall doesn't check the printer's certificate, which Bambu Lab signs itself. The access code keeps others out.
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
 - The access code isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address: a saved code is never sent to a new address.
-- Use one way per printer: a print sent from Bambu Studio with the script set up and the printer connected is logged twice. Remove the script line from that printer's process preset.
+- The script and the connection work together: the script's slice waits, and the printer's report prints it (or replaces it, when the printer shared its own file), so nothing is logged twice. Only a script line with `--printed` logs the print at once, and then the printer logs it again; leave `--printed` out for a connected printer.
 
 ### 🔌 Straight from a Klipper printer
 
 Rollcall follows a Klipper printer through Moonraker, the same API Mainsail and Fluidd use. It keeps a WebSocket open to Moonraker, which tells it right away when a print starts, moves on or ends, and when a print ends it reads the grams of each filament from what Moonraker found in the G-code. A print you cancel takes its share, from how much filament the printer pushed against the slicer's total.
+
+This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
 2. Pick **Klipper (Moonraker)** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
@@ -98,13 +110,15 @@ Things to know:
 
   This needs the WebSocket, and a Moonraker that lets Rollcall register as an agent; when another agent already holds the place Rollcall would take, it follows the printer as a plain client and the macro does nothing.
 - The API key isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address.
-- Use one way per printer, as with Bambu Lab: remove the script line from that printer's process preset.
+- With the slicer script set up too, leave `--printed` out of its line, as with Bambu Lab, or the print is logged twice.
 
 ### 🔌 Straight from a Prusa printer
 
 Rollcall follows a Prusa printer through PrusaLink, the web page the printer serves on your network. It checks the printer every few seconds, and when a print ends it takes the grams of each filament from the print file: from what PrusaLink read out of it, or by reading the file itself, binary G-code (`.bgcode`) included. A print you stop takes its share: one stopped at 40% takes 40% of its filament.
 
-This works with the MK4, MK3.9, CORE One, XL and MINI with PrusaLink turned on, and an MK3 with PrusaLink on a Raspberry Pi.
+This is meant for the MK4, MK3.9, CORE One, XL and MINI with PrusaLink turned on, and an MK3 with PrusaLink on a Raspberry Pi.
+
+This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. On the printer, open **Settings › Network › PrusaLink**, turn it on, and note the **IP address**, the **user name** (usually `maker`) and the **password**.
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
@@ -116,11 +130,13 @@ Things to know:
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it, and a print that ended while Rollcall was away is logged when it's back, as long as the printer still shows it.
 - PrusaLink signs in with HTTP Digest over plain HTTP, as the printer's own web page does. Keep the printer on a network you trust.
 - The password isn't in backups. Enter it again after restoring on a new server.
-- Use one way per printer: remove the script line from that printer's process preset.
+- With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
 
 ### 🔌 Straight from OctoPrint
 
 Rollcall follows any printer run by OctoPrint. It checks OctoPrint every few seconds, and when a print ends it works out the grams from OctoPrint's own analysis of the file: the length of filament per tool, turned into grams with the diameter and density of the spool you picked for that tool. A print you cancel takes its share: one stopped at 40% takes 40% of its filament.
+
+This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. In OctoPrint, open **Settings › Application Keys**, enter a name such as `Rollcall` and choose **Generate**. Copy the key.
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
@@ -134,7 +150,7 @@ Things to know:
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
 - Rollcall reads OctoPrint's job and printer state, and nothing else. It never starts, pauses or stops a print.
 - The key isn't in backups. Enter it again after restoring on a new server, and when you change the address.
-- Use one way per printer: remove the script line from that printer's process preset.
+- With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
 
 ### Set up the slicer script once
 

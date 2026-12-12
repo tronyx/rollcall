@@ -85,7 +85,7 @@ More: [printers and equipment](printers.md#-printers-and-equipment), [connecting
 
 ## 🧾 Prints
 
-Every print, newest first: where it came from, which spools it took from and how much, and what it cost in filament and power. Prints from a connected printer show up by themselves. Prints from the slicer script wait as **sliced, not printed yet** until a printer reports them. A print that needs you, to pick a spool or enter its grams, is under **Needs a spool**.
+Every print, newest first: where it came from, which spools it took from and how much, and what it cost in filament and power. Prints from a connected printer show up by themselves, with their grams from the printer or the slicer script. Prints from the slicer script wait as **sliced, not printed yet** until a printer reports them. A print that needs you, to pick a spool or enter its grams, is under **Needs a spool**.
 
 On each print you can pick or change a spool, add a filament, mark it failed, **Print again**, link it to a model, put it in a project, or undo it.
 
