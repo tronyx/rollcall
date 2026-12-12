@@ -2,6 +2,7 @@
 	// What your orders came to: sold, made, best sellers, customers and where
 	// they sold, over a range of months.
 	import Notice from '#lib/components/Notice.svelte';
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Order } from '#lib/api/types.ts';
@@ -41,8 +42,6 @@
 		);
 	}
 
-	const tile =
-		'rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
 	const muted = 'text-xs text-slate-500 dark:text-slate-400';
 </script>
 
@@ -87,17 +86,15 @@
 <p class="mb-2 text-sm">
 	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
 </p>
-<header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">Sales</h1>
+<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+	<PageTitle eyebrow="Selling" title="Sales" />
 	<div class="flex flex-wrap gap-1" role="group" aria-label="How far back">
 		{#each RANGES as r (r)}
 			<button
 				type="button"
 				aria-pressed={months === r}
 				onclick={() => (months = r)}
-				class="rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap {months === r
-					? 'bg-orange-700 text-white'
-					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+				class="pill-tab whitespace-nowrap {months === r ? 'pill-tab-on' : ''}"
 			>
 				{#if r}{r}&nbsp;<span class="sm:hidden">mo</span><span class="hidden sm:inline">
 						months
@@ -114,17 +111,17 @@
 {:else}
 	<div class="space-y-4">
 		<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
-			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Sold</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{m$(s.sold)}</div>
+			<div class="stat-tile">
+				<div class="stat-label">Sold</div>
+				<div class="stat-value">{m$(s.sold)}</div>
 				<div class="mt-0.5 {muted}">
 					{s.orders}
 					{s.orders === 1 ? 'order' : 'orders'}{#if s.unpaid}, {m$(s.unpaid)} not paid yet{/if}
 				</div>
 			</div>
-			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Profit</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">
+			<div class="stat-tile">
+				<div class="stat-label">Profit</div>
+				<div class="stat-value">
 					{s.madeOrders ? m$(s.made) : '–'}
 				</div>
 				<div class="mt-0.5 {muted}">
@@ -136,24 +133,24 @@
 					{/if}
 				</div>
 			</div>
-			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Pieces sold</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{s.pieces}</div>
+			<div class="stat-tile">
+				<div class="stat-label">Pieces sold</div>
+				<div class="stat-value">{s.pieces}</div>
 				<div class="mt-0.5 {muted}">items {m$(s.items)} after discounts</div>
 			</div>
-			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Average order</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{m$(s.average)}</div>
+			<div class="stat-tile">
+				<div class="stat-label">Average order</div>
+				<div class="stat-value">{m$(s.average)}</div>
 				<div class="mt-0.5 {muted}">shipping and tax included</div>
 			</div>
-			<a href="{resolve('/orders')}?view=open" class="{tile} hover:shadow-md">
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Open now</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{s.open}</div>
+			<a href="{resolve('/orders')}?view=open" class="stat-tile hover:shadow-md">
+				<div class="stat-label">Open now</div>
+				<div class="stat-value">{s.open}</div>
 				<div class="mt-0.5 {muted}">confirmed, printing or ready</div>
 			</a>
-			<a href="{resolve('/orders')}?view=quotes" class="{tile} hover:shadow-md">
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Quotes waiting</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{s.quotes}</div>
+			<a href="{resolve('/orders')}?view=quotes" class="stat-tile hover:shadow-md">
+				<div class="stat-label">Quotes waiting</div>
+				<div class="stat-value">{s.quotes}</div>
 				<div class="mt-0.5 {muted}">{s.quotes ? `worth ${m$(s.quoteValue)}` : 'none out'}</div>
 			</a>
 		</div>

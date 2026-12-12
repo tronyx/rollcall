@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Order } from '#lib/api/types.ts';
@@ -87,12 +88,12 @@
 
 <svelte:head><title>Orders · Rollcall</title></svelte:head>
 
-<header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">Orders</h1>
+<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+	<PageTitle eyebrow="Selling" title="Orders" />
 	<div class="flex flex-wrap gap-2">
 		<a href={resolve('/orders/sales')} class="btn-outline font-semibold">Sales</a>
 		<a href={resolve('/customers')} class="btn-outline font-semibold">Customers</a>
-		<a href={resolve('/orders/[id]', { id: 'new' })} class="btn-primary shadow-sm" data-write>
+		<a href={resolve('/orders/[id]', { id: 'new' })} class="btn-primary" data-write>
 			+ New order
 		</a>
 	</div>
@@ -132,9 +133,7 @@
 					type="button"
 					aria-pressed={view === v.id}
 					onclick={() => pick(v.id)}
-					class="rounded-full px-3 py-1.5 text-sm font-medium {view === v.id
-						? 'bg-orange-700 text-white'
-						: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+					class="pill-tab {view === v.id ? 'pill-tab-on' : ''}"
 				>
 					{v.label} <span class="tabular-nums opacity-80">{counts[v.id]}</span>
 				</button>

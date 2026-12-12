@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { goto, replaceState } from '$app/navigation';
@@ -277,19 +278,17 @@
 		}
 	}
 
-	const card =
-		'rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
+	const card = 'card';
 	const select =
 		'rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
-	const button =
-		'rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800';
+	const button = 'btn-outline px-4 py-2 font-semibold disabled:opacity-50';
 	const primary = 'btn-primary';
 </script>
 
 <svelte:head><title>Models · Rollcall</title></svelte:head>
 
-<header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">Models</h1>
+<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+	<PageTitle eyebrow="Library" title="Models" />
 	<div class="flex flex-wrap gap-2">
 		{#if session.user?.is_admin}
 			<LibraryScanButton class={button} />

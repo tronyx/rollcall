@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	// How much to charge for a print: what it costs to make (filament,
 	// electricity, the printer's wear, your time, failed prints and extras),
 	// then fees, profit and tax. A model from the library fills in its
@@ -199,7 +200,7 @@
 <svelte:head><title>Price calculator · Rollcall</title></svelte:head>
 
 <header class="mb-4">
-	<h1 class="text-xl font-bold tracking-tight">Price calculator</h1>
+	<PageTitle eyebrow="Pricing" title="Price calculator" />
 	<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
 		What a print costs to make, and what to charge for it. Pick a model to fill in its filament and
 		print time, or type them in.
@@ -473,7 +474,7 @@
 	<aside class="lg:sticky lg:top-[calc(var(--header-h)+1rem)] lg:self-start">
 		<section class="card" aria-live="polite">
 			<h2 class="font-semibold">What to charge</h2>
-			<p class="mt-2 text-3xl font-bold tracking-tight">{m(result.total)}</p>
+			<p class="mt-2 font-mono text-3xl font-bold tracking-tight tabular-nums">{m(result.total)}</p>
 			<p class="text-sm text-slate-600 dark:text-slate-300">
 				{#if result.pieces > 1}
 					{m(result.perPiece)} each for {result.pieces} pieces

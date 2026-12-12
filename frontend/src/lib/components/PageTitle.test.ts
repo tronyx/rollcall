@@ -11,4 +11,11 @@ describe('PageTitle', () => {
 		expect(label?.textContent).toBe('History');
 		expect(label?.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
+
+	it('wraps a long title with no spaces instead of widening the page', () => {
+		render(PageTitle, { eyebrow: 'Model', title: 'Benchy_v2_final_0.2mm.3mf' });
+		expect(screen.getByRole('heading', { level: 1 }).className).toMatch(
+			/break-words|overflow-wrap/
+		);
+	});
 });
