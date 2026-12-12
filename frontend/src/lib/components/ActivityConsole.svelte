@@ -11,12 +11,15 @@
 	let {
 		entries,
 		fresh,
-		status
+		status,
+		filtered = false
 	}: {
 		entries: Activity[];
 		/** Entries that arrived since the page loaded, which slide in. */
 		fresh: ReadonlySet<string>;
 		status: LiveStatus;
+		/** There is activity, but the You or Others filter hides all of it. */
+		filtered?: boolean;
 	} = $props();
 
 	// Entries grouped by day, newest first.
@@ -65,10 +68,9 @@
 	}
 	const time = (iso: string) =>
 		new Date(iso).toLocaleTimeString(undefined, {
-			hour: '2-digit',
+			hour: 'numeric',
 			minute: '2-digit',
-			second: '2-digit',
-			hour12: false
+			second: '2-digit'
 		});
 	const said: Record<LiveStatus, string> = {
 		connected: 'live',
@@ -107,7 +109,11 @@
 		</span>
 	</div>
 
-	{#if entries.length === 0}
+	{#if entries.length === 0 && filtered}
+		<p class="px-4 py-10 font-mono text-sm text-slate-400">
+			<span class="text-orange-400" aria-hidden="true">$</span> Nothing matches this filter.
+		</p>
+	{:else if entries.length === 0}
 		<p class="px-4 py-10 font-mono text-sm text-slate-400">
 			<span class="text-orange-400" aria-hidden="true">$</span> Waiting for activity<span
 				class="ml-0.5 inline-block w-2 animate-pulse bg-slate-400"
@@ -139,7 +145,7 @@
 							<time
 								datetime={a.created_at}
 								title={dateTime(a.created_at)}
-								class="pt-px font-mono text-xs text-slate-500 tabular-nums"
+								class="pt-px font-mono text-xs text-slate-400 tabular-nums"
 							>
 								{time(a.created_at)}
 							</time>

@@ -87,7 +87,7 @@
 
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
 
-<PageTitle eyebrow="Your setup" title="Settings" />
+<div class="mb-4"><PageTitle eyebrow="Your setup" title="Settings" /></div>
 
 {#if loadError}
 	<Notice kind="error">

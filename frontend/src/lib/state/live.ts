@@ -67,7 +67,7 @@ function disconnect() {
 	source?.close();
 	source = null;
 	opened = false;
-	status = 'connecting';
+	setStatus('connecting');
 	if (retry) clearTimeout(retry);
 	retry = null;
 }

@@ -243,4 +243,14 @@ describe('the connection status', () => {
 		stop();
 		stopStatus();
 	});
+
+	it('says connecting again once the last listener stops and a new one starts', () => {
+		const seen: string[] = [];
+		const stopStatus = live.onLiveStatus((s) => seen.push(s));
+		const stop = live.onLiveChange(['spools'], () => {});
+		newest().opens();
+		stop();
+		expect(seen.at(-1)).toBe('connecting');
+		stopStatus();
+	});
 });

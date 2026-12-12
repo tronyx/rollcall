@@ -185,7 +185,12 @@
 	<form onsubmit={save} class="grid gap-3 py-2 sm:grid-cols-3">
 		<div class="flex flex-wrap gap-2 sm:col-span-3" role="radiogroup" aria-label="Kind of printer">
 			{#each KINDS as k (k.kind)}
-				<label class="pill-tab cursor-pointer {form.kind === k.kind ? 'pill-tab-on' : ''}">
+				<label
+					class="pill-tab cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-orange-600 dark:has-focus-visible:outline-orange-400 {form.kind ===
+					k.kind
+						? 'pill-tab-on'
+						: ''}"
+				>
 					<input type="radio" class="sr-only" bind:group={form.kind} value={k.kind} />
 					{k.label}
 				</label>

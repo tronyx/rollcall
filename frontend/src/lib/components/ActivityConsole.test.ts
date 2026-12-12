@@ -67,4 +67,15 @@ describe('ActivityConsole', () => {
 		render(ActivityConsole, { entries: [], fresh: new Set<string>(), status: 'connected' });
 		expect(screen.getByText(/waiting for activity/i)).toBeTruthy();
 	});
+
+	it('says when a filter hides everything, rather than that nothing happened', () => {
+		render(ActivityConsole, {
+			entries: [],
+			fresh: new Set<string>(),
+			status: 'connected',
+			filtered: true
+		});
+		expect(screen.getByText(/nothing matches this filter/i)).toBeTruthy();
+		expect(screen.queryByText(/waiting for activity/i)).toBeNull();
+	});
 });

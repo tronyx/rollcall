@@ -774,7 +774,9 @@ html[data-contrast='high']:not(.dark) {
 	--line-strong: oklch(40% 0.02 var(--h));
 }
 
-html.dark[data-contrast='high'] {
+/* Also inside something dark on a light page, such as the Activity console. */
+html.dark[data-contrast='high'],
+html[data-contrast='high'] .dark {
 	--color-slate-300: oklch(93% 0.006 var(--h));
 	--color-slate-400: oklch(87% 0.008 var(--h));
 	--color-slate-500: oklch(76% 0.01 var(--h));

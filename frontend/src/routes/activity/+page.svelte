@@ -78,7 +78,11 @@
 			<button
 				type="button"
 				aria-pressed={who === value}
-				onclick={() => (who = value as typeof who)}
+				onclick={() => {
+					who = value as typeof who;
+					// What slid in already shouldn't slide in again when the list redraws.
+					fresh = new Set();
+				}}
 				class="pill-tab whitespace-nowrap {who === value ? 'pill-tab-on' : ''}"
 			>
 				{label}
@@ -100,7 +104,7 @@
 {#if loading}
 	<ListSkeleton rows count={5} label="Loading activity…" />
 {:else}
-	<ActivityConsole entries={shown} {fresh} {status} />
+	<ActivityConsole entries={shown} {fresh} {status} filtered={entries.length > 0} />
 	{#if more}
 		<div class="mt-4 text-center">
 			<button

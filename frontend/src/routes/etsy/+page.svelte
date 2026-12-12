@@ -36,7 +36,7 @@
 <svelte:head><title>Etsy · Rollcall</title></svelte:head>
 
 <section class="card mx-auto max-w-lg">
-	<PageTitle eyebrow="Shop" title="Etsy" />
+	<div class="mb-2"><PageTitle eyebrow="Shop" title="Etsy" /></div>
 	{#if error}
 		<p class="text-sm text-red-700 dark:text-red-400" role="alert">{error}</p>
 		<p class="mt-3">
