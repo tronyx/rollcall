@@ -81,8 +81,8 @@
 		},
 		{
 			value: 'local',
-			title: 'A model on your own server',
-			text: 'Ollama, llama.cpp, LM Studio or anything with an OpenAI-compatible API. Free, and photos stay on your network.'
+			title: 'OpenAI-compatible (local or hosted)',
+			text: 'Ollama, LM Studio or vLLM on your own server (photos stay on your network), or a hosted GPU such as RunPod.'
 		},
 		{
 			value: 'claude',
@@ -164,7 +164,9 @@
 				Any chat model reads product pages, such as <code>qwen2.5</code> or <code>llama3.2</code> in
 				Ollama. Reading labels needs one that takes pictures, such as <code>qwen2.5vl</code>,
 				<code>llama3.2-vision</code> or <code>gemma3</code>. The address is as Rollcall's server
-				sees it.
+				sees it; for RunPod, <code>https://api.runpod.ai/v2/</code><em>endpoint ID</em><code>
+					/openai/v1
+				</code> with your RunPod API key.
 			</p>
 		{:else if provider === 'claude'}
 			<label class="block sm:w-1/2">

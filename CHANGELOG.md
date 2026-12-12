@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- The AI step's **OpenAI-compatible (local or hosted)** choice (it was "A model on your own server") also takes a hosted GPU such as RunPod's Serverless vLLM, with its API key. [Running your own AI model](docs/local-ai.md#%EF%B8%8F-a-hosted-gpu-runpod) shows how.
 - **Etsy**: your Etsy shop's orders come in by themselves every 15 minutes (or on **Read orders now**). A paid order becomes a confirmed, paid order with its buyer as a customer, their address, its items with their options and SKU, and Etsy's discount, shipping and tax; orders shipped or cancelled on Etsy move on here, with the tracking number. Set it up under Settings › Orders › Etsy with your own Etsy app; Rollcall only reads your shop. See [Etsy](docs/orders.md#-etsy).
 
 ## 0.4.0 (beta), 2026-12-11
