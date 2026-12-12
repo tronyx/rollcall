@@ -188,7 +188,7 @@ pub async fn finish(pool: &Db, me: Uuid, code: &str, state: &str) -> AppResult<E
         return Err(AppError::NotFound("Etsy app"));
     };
     let tokens = token(
-        &app.keystring,
+        &api_key(&app),
         &[
             ("grant_type", "authorization_code"),
             ("client_id", &app.keystring),
@@ -246,6 +246,9 @@ impl Fail {
     }
 
     fn into_app(self) -> AppError {
+        // Said in the log too: a proxy in front of Rollcall may swap the
+        // answer for its own error page, and then this is the only trace.
+        tracing::warn!("Etsy: {}", self.message());
         AppError::BadRequest(self.message().to_string())
     }
 }
@@ -273,13 +276,23 @@ fn unreachable(e: reqwest::Error) -> Fail {
     Fail::Other("Couldn't reach Etsy. Try again later.".into())
 }
 
-async fn token(keystring: &str, form: &[(&str, &str)]) -> Result<Tokens, Fail> {
+/// Etsy wants `keystring:shared_secret` as the key on every request,
+/// getting a token included.
+fn api_key(app: &repo::Stored) -> String {
+    format!(
+        "{}:{}",
+        app.keystring,
+        app.shared_secret.as_deref().unwrap_or_default()
+    )
+}
+
+async fn token(api_key: &str, form: &[(&str, &str)]) -> Result<Tokens, Fail> {
     let body = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(form)
         .finish();
     let res = http()
         .post(format!("{}/v3/public/oauth/token", api()))
-        .header("x-api-key", keystring)
+        .header("x-api-key", api_key)
         .header(
             reqwest::header::CONTENT_TYPE,
             "application/x-www-form-urlencoded",
@@ -312,11 +325,7 @@ impl<'a> Client<'a> {
     }
 
     fn api_key(&self) -> String {
-        format!(
-            "{}:{}",
-            self.app.keystring,
-            self.app.shared_secret.as_deref().unwrap_or_default()
-        )
+        api_key(&self.app)
     }
 
     /// A new access token from the refresh token.
@@ -326,7 +335,7 @@ impl<'a> Client<'a> {
         };
         let keystring = self.app.keystring.clone();
         let t = token(
-            &keystring,
+            &self.api_key(),
             &[
                 ("grant_type", "refresh_token"),
                 ("client_id", &keystring),
