@@ -1,6 +1,6 @@
 # 🤖 Running your own AI model
 
-**Read a label** in **Add spool** reads a photo of a spool's label or box with an AI model that can look at pictures. You can use Claude with an API key, or run a free model on your own computer with [Ollama](https://ollama.com/), so the photos never leave your network. This page sets up Ollama on Windows or on Linux with Docker, and connects Rollcall to it.
+**Read a label** in **Add spool** reads a photo of a spool's label or box with an AI model that can look at pictures. You can use Claude with an API key, or run a free model on your own computer with [Ollama](https://ollama.com/), so the photos never leave your network. This page sets up Ollama on Windows or on Linux with Docker, and connects Rollcall to it. No graphics card at home? A [hosted GPU on RunPod](#%EF%B8%8F-a-hosted-gpu-runpod) works too, billed by the second.
 
 The same model also fills the gaps when you paste a link to a product page (see [Link parser](link-parser.md)).
 
@@ -201,14 +201,28 @@ Docker writes its own firewall rules for published ports, and they skip `ufw`. I
 
 Add the `ollama` service above to Rollcall's own `compose.yaml` (and `ollama:` under its `volumes:`), and leave out `ports:`. Rollcall then reaches it by its service name, `http://ollama:11434`, and nothing else on your network can.
 
+## ☁️ A hosted GPU: RunPod
+
+No graphics card to spare? [RunPod](https://www.runpod.io/) rents one by the second, and its **Serverless vLLM** endpoints answer the same OpenAI-compatible API that Ollama does. Your photos go to RunPod instead of staying on your network.
+
+1. In RunPod, open **Serverless**, create a **vLLM** endpoint, and give it a vision model from Hugging Face, such as `Qwen/Qwen2.5-VL-7B-Instruct`. A GPU with 24 GB is plenty for a 7B model. Set **Max model length** to `16384`, for the same reason as Ollama's context length [above](#-which-model-to-run).
+2. Copy the endpoint's **ID** from its page, and make an **API key** under **Settings › API Keys**.
+3. In Rollcall's **Settings › AI**, pick **OpenAI-compatible (local or hosted)**:
+    - **Server address**: `https://api.runpod.ai/v2/ENDPOINT_ID/openai/v1`, with your endpoint's ID in place of `ENDPOINT_ID`.
+    - **Model**: the Hugging Face name you deployed, exactly, such as `Qwen/Qwen2.5-VL-7B-Instruct` (or the name you set in `OPENAI_SERVED_MODEL_NAME_OVERRIDE`).
+    - **API key**: your RunPod API key.
+4. **Save**, then **Test**.
+
+With **Active workers** at 0 (the cheapest), RunPod starts a worker when a request comes in and stops it after a few seconds of quiet. The first label after a while then waits for the worker to start and load the model, often a minute or more; Rollcall waits up to 5 minutes, so a slow first **Test** is normal. One active worker answers at once but is billed all the time.
+
 ## ⚙️ Connect Rollcall
 
-1. In Rollcall, open **Settings › AI** (admins only) and pick **A model on your own server**.
+1. In Rollcall, open **Settings › AI** (admins only) and pick **OpenAI-compatible (local or hosted)**.
 2. **Server address**: Ollama's address as Rollcall's server sees it, such as `http://192.168.1.50:11434`, or `http://ollama:11434` when both run in the same Compose file. Leave the API key empty.
 3. **Model**: the name you pulled, such as `gemma3:12b`.
 4. **Save**, then **Test**. It reads a short sample and says **It works** with what it read.
 
-![Settings › AI with A model on your own server picked, the address of the Windows PC running Ollama, gemma3:12b, and Test saying It works](images/ai-local-model.png)
+![Settings › AI with OpenAI-compatible (local or hosted) picked, the address of the Windows PC running Ollama and gemma3:12b, saved and ready to Test](images/ai-local-model.png)
 
 Now **Add spool** has **Read a label**: take a photo of the label or box (up to 3 photos), and Rollcall offers the matching catalog filaments, or fills in a new one from the label, for you to check before saving. See [reading a label](spools.md#-reading-a-label).
 
