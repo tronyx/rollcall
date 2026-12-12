@@ -23,6 +23,7 @@ mod auth;
 mod backups;
 mod care;
 mod equipment;
+mod etsy;
 mod filaments;
 mod import_export;
 mod jobs;

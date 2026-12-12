@@ -97,6 +97,28 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 
 ![Editing a customer, with their addresses](images/customer-edit.png)
 
+## 🛒 Etsy
+
+Your Etsy orders can come into Rollcall by themselves. Every 15 minutes, Rollcall reads your shop's orders:
+
+- A new **paid** order becomes a **Confirmed** order here, already paid, with **Sold on** Etsy and its Etsy order number. Its buyer becomes a [customer](#-customers) (their next order finds them again) with their address as **Ship to**. Each item keeps its title, its options (such as `Color: Blue`), how many and the price, with the SKU in its notes. Etsy's discount, shipping and tax, any gift wrap, the buyer's message (in **Notes**) and the day it should ship by (as **Due**) come too.
+- An order **shipped** on Etsy is marked shipped here, with its carrier and tracking number. One **cancelled** or fully refunded on Etsy is cancelled here.
+
+Nothing else on an order changes once it's in, so your own edits stay. The first read goes back 90 days. Rollcall only reads your shop: it never changes anything on Etsy.
+
+To set it up, Etsy asks each shop to use its own app. It's free, and an app for your own shop ("personal access") is approved straight away.
+
+1. In **Settings › Orders › Etsy**, copy the **callback URL** it shows. It's Rollcall's address with `/etsy` on the end, such as `https://rollcall.example.com/etsy`. Etsy only sends you back to an `https://` address, so open Rollcall at the address people use, behind your [reverse proxy](reverse-proxy.md), when you do this.
+2. At [etsy.com/developers](https://www.etsy.com/developers/register), sign in with your shop's account and create an app. Give it a name and say it's for your own shop. Add the callback URL from step 1 under the app's callback URLs, exactly as shown.
+3. Copy the app's **keystring** and **shared secret** into Rollcall and **Save**.
+4. **Connect to Etsy**: sign in to Etsy if it asks, and allow the app to read your orders. Etsy sends you back to Settings, connected to your shop.
+
+![Settings › Orders › Etsy: the steps, the callback URL to copy, and boxes for the app's keystring and shared secret](images/etsy-settings.png)
+
+**Read orders now** reads them straight away. Untick **Every 15 minutes** to read them only when you ask. **Remove** forgets the app and the sign-in; the orders that came in stay. If Etsy stops taking the sign-in (say, you removed the app's access on Etsy), Settings says so: **Connect to Etsy** again.
+
+The shared secret and the sign-in are kept like Rollcall's other [saved passwords and tokens](configuration.md#-saved-passwords-and-tokens): encrypted when `SECRET_KEY` is set.
+
 ## 📈 Sales
 
 **Sales** on the Orders page shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
@@ -114,4 +136,4 @@ Amounts are in the currency most of your orders use. Orders in another currency 
 
 ## 🔌 In the API
 
-Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`. The setting only shows or hides the pages: the API works either way.
+Orders and customers are in the [API](api.md) under `/api/orders` and `/api/customers`, and the Etsy connection under `/api/orders/etsy`. The setting only shows or hides the pages: the API works either way.

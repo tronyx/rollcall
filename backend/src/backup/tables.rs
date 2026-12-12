@@ -47,6 +47,12 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("app_settings", "backup_remote_secret_key"),
     ("notification_channels", "token"),
     ("printer_connections", "secret"),
+    ("etsy_accounts", "shared_secret"),
+    ("etsy_accounts", "access_token"),
+    ("etsy_accounts", "refresh_token"),
+    // When the Etsy orders were last read, and how it went.
+    ("etsy_accounts", "synced_at"),
+    ("etsy_accounts", "last_error"),
     // How a channel's last message went.
     ("notification_channels", "last_sent_at"),
     ("notification_channels", "last_error"),
@@ -691,6 +697,19 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "etsy_accounts",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("keystring", Kind::Text),
+            ("token_expires_at", Kind::Time),
+            ("shop_id", Kind::Text),
+            ("shop_name", Kind::Text),
+            ("auto_sync", Kind::Bool),
+            ("synced_until", Kind::Time),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "payment_methods",
         columns: &[
             ("id", Kind::Uuid),
@@ -717,6 +736,7 @@ pub const TABLES: &[Table] = &[
             ("notes", Kind::Text),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("etsy_buyer_id", Kind::Text),
         ],
     },
     Table {

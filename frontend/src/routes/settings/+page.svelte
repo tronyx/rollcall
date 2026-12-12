@@ -174,6 +174,10 @@
 							/>{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/EtsySettings.svelte') then { default: EtsySettings }}<EtsySettings
+							/>{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/PaymentMethodsSettings.svelte') then { default: PaymentMethodsSettings }}<PaymentMethodsSettings
 								currency={settings?.default_currency}
 							/>{/await}

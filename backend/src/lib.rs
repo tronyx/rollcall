@@ -8,6 +8,7 @@ pub mod config;
 pub mod connect;
 pub mod db;
 pub mod error;
+pub mod etsy;
 pub mod events;
 pub mod gcode;
 pub mod jobs;

@@ -1,0 +1,401 @@
+//! Etsy: signing in to a shop (against a stand-in for Etsy's servers) and
+//! reading its receipts into orders.
+
+use super::*;
+use axum::{
+    Form, Json, Router,
+    extract::{Path as UrlPath, Query as UrlQuery, State as UrlState},
+    http::HeaderMap,
+    routing::{get, post},
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+#[derive(Default)]
+struct Fake {
+    /// The PKCE challenge the sign-in page was sent.
+    challenge: Option<String>,
+    receipts: Vec<Value>,
+    /// Every receipts request's query.
+    asked: Vec<HashMap<String, String>>,
+    tokens_given: u32,
+}
+
+type Shared = Arc<Mutex<Fake>>;
+
+fn signed(h: &HeaderMap) -> bool {
+    h.get("x-api-key").and_then(|v| v.to_str().ok()) == Some("abc123:s3cret")
+        && h.get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|a| a.starts_with("Bearer 77."))
+}
+
+async fn token(
+    UrlState(fake): UrlState<Shared>,
+    Form(form): Form<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    let mut f = fake.lock().unwrap();
+    match form.get("grant_type").map(String::as_str) {
+        Some("authorization_code") => {
+            let verifier = form.get("code_verifier").cloned().unwrap_or_default();
+            let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+            if form.get("code").map(String::as_str) != Some("the-code")
+                || f.challenge.as_deref() != Some(challenge.as_str())
+                || form.get("client_id").map(String::as_str) != Some("abc123")
+            {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": "invalid_grant" })),
+                );
+            }
+        }
+        Some("refresh_token") => {}
+        _ => return (StatusCode::BAD_REQUEST, Json(json!({ "error": "bad" }))),
+    }
+    f.tokens_given += 1;
+    (
+        StatusCode::OK,
+        Json(json!({
+            "access_token": format!("77.access{}", f.tokens_given),
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "refresh_token": "77.refresh",
+        })),
+    )
+}
+
+async fn me(headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    if !signed(&headers) {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "no" })));
+    }
+    (
+        StatusCode::OK,
+        Json(json!({ "user_id": 77, "shop_id": 555 })),
+    )
+}
+
+async fn shop(UrlPath(id): UrlPath<i64>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    if !signed(&headers) || id != 555 {
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": "no shop" })));
+    }
+    (
+        StatusCode::OK,
+        Json(json!({ "shop_id": 555, "shop_name": "SamsPrints" })),
+    )
+}
+
+async fn receipts(
+    UrlState(fake): UrlState<Shared>,
+    UrlPath(id): UrlPath<i64>,
+    UrlQuery(query): UrlQuery<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> (StatusCode, Json<Value>) {
+    if !signed(&headers) || id != 555 {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "no" })));
+    }
+    let mut f = fake.lock().unwrap();
+    f.asked.push(query);
+    let results = f.receipts.clone();
+    (
+        StatusCode::OK,
+        Json(json!({ "count": results.len(), "results": results })),
+    )
+}
+
+fn money(cents: i64) -> Value {
+    json!({ "amount": cents, "divisor": 100, "currency_code": "USD" })
+}
+
+fn receipt(id: i64, buyer: i64, shipped: bool) -> Value {
+    json!({
+        "receipt_id": id,
+        "buyer_user_id": buyer,
+        "buyer_email": null,
+        "name": "Robin Buyer",
+        "first_line": "1 Main St",
+        "second_line": "Apt 2",
+        "city": "Springfield",
+        "state": "IL",
+        "zip": "62701",
+        "country_iso": "US",
+        "status": if shipped { "Completed" } else { "Paid" },
+        "is_paid": true,
+        "is_shipped": shipped,
+        "message_from_buyer": "Blue please",
+        "grandtotal": money(3449),
+        "subtotal": money(3000),
+        "total_shipping_cost": money(500),
+        "total_tax_cost": money(249),
+        "total_vat_cost": money(0),
+        "discount_amt": money(300),
+        "gift_wrap_price": money(0),
+        "created_timestamp": 1_765_000_000,
+        "updated_timestamp": 1_765_000_000 + id,
+        "transactions": [
+            {
+                "title": "Articulated dragon",
+                "quantity": 2,
+                "price": money(1000),
+                "sku": "DRG-1",
+                "variations": [{ "formatted_name": "Color", "formatted_value": "Blue" }],
+                "expected_ship_date": 1_765_300_000,
+            },
+            { "title": "Keychain", "quantity": 1, "price": money(1000), "variations": [] },
+        ],
+        "shipments": if shipped {
+            json!([{ "carrier_name": "usps", "tracking_code": "9400100000000000000000" }])
+        } else {
+            json!([])
+        },
+    })
+}
+
+async fn fake_etsy() -> (Shared, String) {
+    let fake: Shared = Default::default();
+    let app = Router::new()
+        .route("/v3/public/oauth/token", post(token))
+        .route("/v3/application/users/me", get(me))
+        .route("/v3/application/shops/{id}", get(shop))
+        .route("/v3/application/shops/{id}/receipts", get(receipts))
+        .with_state(fake.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (fake, format!("http://{addr}"))
+}
+
+fn query_of(url: &str) -> HashMap<String, String> {
+    url::Url::parse(url)
+        .unwrap()
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect()
+}
+
+#[tokio::test]
+async fn etsy_orders_come_in_once_and_move_on() {
+    let (fake, base) = fake_etsy().await;
+    rollcall::etsy::use_servers(&base, "https://etsy.test/oauth/connect");
+    let app = app(test_db().await).await;
+
+    // Nothing yet.
+    let (_, s) = call(&app, Method::GET, "/orders/etsy", None).await;
+    assert_eq!(s["connected"], false);
+    assert_eq!(s["keystring"], Value::Null);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/orders/etsy/connect",
+        Some(json!({ "redirect_uri": "https://rollcall.example/etsy" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The app: a keystring needs its secret.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/orders/etsy",
+        Some(json!({ "keystring": "abc123" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, s) = call(
+        &app,
+        Method::PUT,
+        "/orders/etsy",
+        Some(json!({ "keystring": " abc123 ", "shared_secret": "s3cret" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["keystring"], "abc123");
+    assert_eq!(s["has_secret"], true);
+    assert_eq!(s["connected"], false);
+    assert_eq!(s.get("shared_secret"), None);
+
+    // Signing in: the address carries the app and a PKCE challenge.
+    let (status, c) = call(
+        &app,
+        Method::POST,
+        "/orders/etsy/connect",
+        Some(json!({ "redirect_uri": "https://rollcall.example/etsy" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let url = c["url"].as_str().unwrap();
+    assert!(url.starts_with("https://etsy.test/oauth/connect?"), "{url}");
+    let q = query_of(url);
+    assert_eq!(q["client_id"], "abc123");
+    assert_eq!(q["redirect_uri"], "https://rollcall.example/etsy");
+    assert_eq!(q["scope"], "transactions_r");
+    assert_eq!(q["code_challenge_method"], "S256");
+    fake.lock().unwrap().challenge = Some(q["code_challenge"].clone());
+
+    // A state Rollcall didn't make is refused.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/orders/etsy/callback",
+        Some(json!({ "code": "the-code", "state": "made-up" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, s) = call(
+        &app,
+        Method::POST,
+        "/orders/etsy/callback",
+        Some(json!({ "code": "the-code", "state": q["state"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["connected"], true);
+    assert_eq!(s["shop_name"], "SamsPrints");
+    assert_eq!(s["shop_id"], "555");
+    // A state is good once.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/orders/etsy/callback",
+        Some(json!({ "code": "the-code", "state": q["state"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A paid receipt becomes a confirmed, paid order, with its buyer and
+    // their address.
+    fake.lock().unwrap().receipts = vec![receipt(9001, 42, false)];
+    let (status, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(
+        (r["added"].as_u64(), r["updated"].as_u64()),
+        (Some(1), Some(0))
+    );
+    assert!(r["status"]["synced_at"].is_string());
+    assert_eq!(r["status"]["last_error"], Value::Null);
+    // The first read goes back 90 days.
+    let first = fake.lock().unwrap().asked[0].clone();
+    let since: i64 = first["min_last_modified"].parse().unwrap();
+    let ago = chrono::Utc::now().timestamp() - since;
+    assert!((89 * 86_400..91 * 86_400).contains(&ago), "{ago}");
+
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    let o = &list[0];
+    assert_eq!(o["source"], "Etsy");
+    assert_eq!(o["external_ref"], "9001");
+    assert_eq!(o["status"], "confirmed");
+    assert_eq!(o["currency"], "USD");
+    assert_eq!(o["notes"], "Blue please");
+    assert_eq!(o["due_date"], "2025-12-09");
+    let items = o["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["description"], "Articulated dragon (Color: Blue)");
+    assert_eq!(items[0]["quantity"], 2);
+    assert_eq!(items[0]["unit_price"], 10.0);
+    assert_eq!(items[0]["notes"], "SKU DRG-1");
+    assert_eq!(o["discount"], 3.0);
+    assert_eq!(o["shipping"], 5.0);
+    assert_eq!(o["tax"], 2.49);
+    assert_eq!(o["total"], 34.49);
+    assert!(o["paid_at"].is_string(), "{o}");
+    assert_eq!(o["balance"], 0.0);
+    let order_id = o["id"].as_str().unwrap().to_string();
+    let customer_id = o["customer_id"].as_str().unwrap().to_string();
+    let (_, customer) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{customer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(customer["name"], "Robin Buyer");
+    let a = &customer["addresses"][0];
+    assert_eq!(a["label"], "Etsy");
+    assert_eq!(a["line1"], "1 Main St");
+    assert_eq!(a["postal_code"], "62701");
+    assert_eq!(o["address_id"], a["id"]);
+
+    // Reading again changes nothing, and starts from the newest change.
+    let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(
+        (r["added"].as_u64(), r["updated"].as_u64()),
+        (Some(0), Some(0))
+    );
+    let second = fake.lock().unwrap().asked[1].clone();
+    let since: i64 = second["min_last_modified"].parse().unwrap();
+    assert_eq!(since, 1_765_000_000 + 9001 - 300);
+
+    // Shipped on Etsy: the order moves on with its tracking. The buyer's
+    // next order finds them, at the same address.
+    fake.lock().unwrap().receipts = vec![receipt(9001, 42, true), receipt(9002, 42, false)];
+    let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(
+        (r["added"].as_u64(), r["updated"].as_u64()),
+        (Some(1), Some(1))
+    );
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{order_id}"), None).await;
+    assert_eq!(o["status"], "shipped");
+    assert_eq!(o["carrier"], "usps");
+    assert_eq!(o["tracking"], "9400100000000000000000");
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    let newer = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["external_ref"] == "9002")
+        .unwrap()
+        .clone();
+    assert_eq!(newer["customer_id"], customer_id.as_str());
+    let (_, customer) = call(
+        &app,
+        Method::GET,
+        &format!("/customers/{customer_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(customer["addresses"].as_array().unwrap().len(), 1);
+
+    // Cancelled on Etsy: so is the order. An unpaid receipt doesn't come in.
+    let mut cancelled = receipt(9002, 42, false);
+    cancelled["status"] = json!("Canceled");
+    let mut unpaid = receipt(9003, 43, false);
+    unpaid["is_paid"] = json!(false);
+    fake.lock().unwrap().receipts = vec![cancelled, unpaid];
+    let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(
+        (r["added"].as_u64(), r["updated"].as_u64()),
+        (Some(0), Some(1))
+    );
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["external_ref"] == "9002" && o["status"] == "cancelled")
+    );
+
+    // Another app forgets the shop; removing it all keeps the orders.
+    let (_, s) = call(
+        &app,
+        Method::PUT,
+        "/orders/etsy",
+        Some(json!({ "keystring": "zzz999", "shared_secret": "x" })),
+    )
+    .await;
+    assert_eq!(s["connected"], false);
+    assert_eq!(s["shop_name"], Value::Null);
+    let (status, _) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&app, Method::DELETE, "/orders/etsy", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, s) = call(&app, Method::GET, "/orders/etsy", None).await;
+    assert_eq!(s["keystring"], Value::Null);
+    let (_, list) = call(&app, Method::GET, "/orders", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+}

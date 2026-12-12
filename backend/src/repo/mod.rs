@@ -10,6 +10,7 @@ pub mod connections;
 pub mod custom;
 pub mod drying;
 pub mod equipment;
+pub mod etsy;
 pub mod filaments;
 pub mod hueforge;
 pub mod humidity;

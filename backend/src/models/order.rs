@@ -404,3 +404,65 @@ pub struct OrderSettings {
     /// Whether Orders shows in the menu for this account.
     pub enabled: bool,
 }
+
+/// `GET /api/orders/etsy`: your Etsy app and shop, and how reading its
+/// orders last went. The shared secret and the tokens are never sent.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct EtsyStatus {
+    /// The app's keystring (its API key), once saved.
+    pub keystring: Option<String>,
+    /// Whether the app's shared secret is saved.
+    pub has_secret: bool,
+    /// Whether Rollcall is signed in to your shop.
+    pub connected: bool,
+    pub shop_id: Option<String>,
+    pub shop_name: Option<String>,
+    /// New orders are read every 15 minutes.
+    pub auto_sync: bool,
+    /// When the orders were last read.
+    pub synced_at: Option<DateTime<Utc>>,
+    /// Why the last read failed, if it did.
+    pub last_error: Option<String>,
+}
+
+/// `PUT /api/orders/etsy`: your Etsy app's keystring and shared secret,
+/// from etsy.com/developers/your-apps.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct SaveEtsy {
+    pub keystring: String,
+    /// Leave out to keep the saved one.
+    pub shared_secret: Option<String>,
+    #[serde(default = "yes")]
+    pub auto_sync: bool,
+}
+
+/// `POST /api/orders/etsy/connect`.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct EtsyConnect {
+    /// The address Etsy sends you back to: the callback URL registered for
+    /// your app, exactly as it is there.
+    pub redirect_uri: String,
+}
+
+/// Where to send the browser to sign in to Etsy.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct EtsyConnectUrl {
+    pub url: String,
+}
+
+/// `POST /api/orders/etsy/callback`: what Etsy sent back.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct EtsyCallback {
+    pub code: String,
+    pub state: String,
+}
+
+/// `POST /api/orders/etsy/sync`: what reading the orders changed.
+#[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
+pub struct EtsySync {
+    /// New orders.
+    pub added: u32,
+    /// Orders that moved on (shipped or cancelled on Etsy).
+    pub updated: u32,
+    pub status: EtsyStatus,
+}

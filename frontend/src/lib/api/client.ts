@@ -5,6 +5,9 @@ import type {
 	AdminSettings,
 	EmailInvoice,
 	InvoiceEmailSettings,
+	EtsyStatus,
+	SaveEtsy,
+	EtsySync,
 	AiSettings,
 	AiStatus,
 	LabelPhoto,
@@ -870,6 +873,14 @@ export const api = {
 	invoiceEmailSettings: () => request<InvoiceEmailSettings>('GET', '/orders/email'),
 	setInvoiceEmailSettings: (body: InvoiceEmailSettings) =>
 		request<InvoiceEmailSettings>('PUT', '/orders/email', body),
+	etsy: () => request<EtsyStatus>('GET', '/orders/etsy'),
+	saveEtsy: (body: SaveEtsy) => request<EtsyStatus>('PUT', '/orders/etsy', body),
+	removeEtsy: () => request<void>('DELETE', '/orders/etsy'),
+	etsyConnect: (redirect_uri: string) =>
+		request<{ url: string }>('POST', '/orders/etsy/connect', { redirect_uri }),
+	etsyCallback: (code: string, state: string) =>
+		request<EtsyStatus>('POST', '/orders/etsy/callback', { code, state }),
+	etsySync: () => request<EtsySync>('POST', '/orders/etsy/sync'),
 	emailInvoice: (id: string, body: EmailInvoice) =>
 		request<Order>('POST', `/orders/${id}/email`, body, SLOW),
 	paymentMethods: () => request<PaymentMethod[]>('GET', '/payment-methods'),
