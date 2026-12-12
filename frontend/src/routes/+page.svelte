@@ -291,7 +291,7 @@
 			type="button"
 			data-write
 			onclick={() => (addOpen = true)}
-			class="hidden rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-orange-800 sm:block"
+			class="btn-primary hidden whitespace-nowrap sm:block"
 		>
 			+ Add spool
 		</button>

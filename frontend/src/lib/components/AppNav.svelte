@@ -152,13 +152,17 @@
 	}
 
 	const item =
-		'flex min-h-11 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 xl:flex-row xl:gap-1.5 xl:text-sm';
+		'flex min-h-11 flex-col items-center justify-center rounded-xl px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 xl:flex-row xl:gap-1.5 xl:text-sm';
 	const on =
 		'bg-orange-50 text-orange-800 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-800';
 	const off = 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800';
 </script>
 
-<header class="mb-4 flex items-center justify-between gap-2 print:hidden">
+<!-- Sticky, see-through and blurred, as on the website. It spans the page's
+	padding so the bar runs edge to edge; --header-h in app.css is its height. -->
+<header
+	class="sticky top-0 z-30 -mx-4 -mt-4 mb-4 flex min-h-(--header-h) items-center justify-between gap-2 border-b border-line-soft bg-page/80 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 print:hidden"
+>
 	<a
 		href={resolve('/')}
 		class="-m-1.5 flex shrink-0 items-center gap-2 rounded-lg p-1.5 text-xl font-bold tracking-tight"
