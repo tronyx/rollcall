@@ -36,9 +36,16 @@ fn signed(h: &HeaderMap) -> bool {
 
 async fn token(
     UrlState(fake): UrlState<Shared>,
+    headers: HeaderMap,
     Form(form): Form<HashMap<String, String>>,
 ) -> (StatusCode, Json<Value>) {
     let mut f = fake.lock().unwrap();
+    if headers.get("x-api-key").and_then(|v| v.to_str().ok()) != Some("abc123:s3cret") {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "Invalid API key" })),
+        );
+    }
     match form.get("grant_type").map(String::as_str) {
         Some("authorization_code") => {
             let verifier = form.get("code_verifier").cloned().unwrap_or_default();
