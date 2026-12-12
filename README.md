@@ -9,6 +9,8 @@
 [![arm64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&label=arm64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE.md)
 
+🌐 [rollcallapp.dev](https://rollcallapp.dev) · 📖 [Documentation](https://tronyx.github.io/rollcall/)
+
 Rollcall is a self-hosted home for your 3D printing: the filament you own, the prints you make with it, and the models you print. It keeps track of every spool, how much is left, where it lives, and the settings that print it well.
 
 Add a spool by pasting a store link, searching the community catalogs, taking a photo of its label for the AI to read, scanning its barcode or pasting an order email. Connect your Bambu Lab, Klipper, Prusa or OctoPrint printers, add the slicer script where a printer doesn't share its grams, and each print is taken off the spool it used, with what it cost in filament and power. Rollcall tells you when a spool runs low, needs drying or should be reordered, prints QR labels and writes NFC tags, and shares locations with the other people in your workshop.
@@ -65,7 +67,7 @@ Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing 
 | [🔀 Reverse proxy](docs/reverse-proxy.md) | HTTPS, your own address, and sub-paths |
 | [🩺 Troubleshooting](docs/troubleshooting.md) | Common problems, and what to do |
 
-The same pages are on the [documentation site](https://tronyx.github.io/rollcall/). [All documentation](docs/README.md) also covers webhooks and metrics, the link parser, the architecture and how it is tested.
+The same pages are on the [documentation site](https://tronyx.github.io/rollcall/), and [rollcallapp.dev](https://rollcallapp.dev) is Rollcall's website. [All documentation](docs/README.md) also covers webhooks and metrics, the link parser, the architecture and how it is tested.
 
 ## 🤝 Contributing
 
