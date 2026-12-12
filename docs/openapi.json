@@ -2086,6 +2086,135 @@
         ],
         "type": "string"
       },
+      "EtsyCallback": {
+        "description": "`POST /api/orders/etsy/callback`: what Etsy sent back.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "type": "object"
+      },
+      "EtsyConnect": {
+        "description": "`POST /api/orders/etsy/connect`.",
+        "properties": {
+          "redirect_uri": {
+            "description": "The address Etsy sends you back to: the callback URL registered for\nyour app, exactly as it is there.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_uri"
+        ],
+        "type": "object"
+      },
+      "EtsyConnectUrl": {
+        "description": "Where to send the browser to sign in to Etsy.",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "EtsyStatus": {
+        "description": "`GET /api/orders/etsy`: your Etsy app and shop, and how reading its\norders last went. The shared secret and the tokens are never sent.",
+        "properties": {
+          "auto_sync": {
+            "description": "New orders are read every 15 minutes.",
+            "type": "boolean"
+          },
+          "connected": {
+            "description": "Whether Rollcall is signed in to your shop.",
+            "type": "boolean"
+          },
+          "has_secret": {
+            "description": "Whether the app's shared secret is saved.",
+            "type": "boolean"
+          },
+          "keystring": {
+            "description": "The app's keystring (its API key), once saved.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error": {
+            "description": "Why the last read failed, if it did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shop_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shop_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "synced_at": {
+            "description": "When the orders were last read.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "auto_sync",
+          "connected",
+          "has_secret",
+          "keystring",
+          "last_error",
+          "shop_id",
+          "shop_name",
+          "synced_at"
+        ],
+        "type": "object"
+      },
+      "EtsySync": {
+        "description": "`POST /api/orders/etsy/sync`: what reading the orders changed.",
+        "properties": {
+          "added": {
+            "description": "New orders.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EtsyStatus"
+          },
+          "updated": {
+            "description": "Orders that moved on (shipped or cancelled on Etsy).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "status",
+          "updated"
+        ],
+        "type": "object"
+      },
       "FacetCount": {
         "properties": {
           "count": {
@@ -7150,6 +7279,28 @@
         "required": [
           "category",
           "name"
+        ],
+        "type": "object"
+      },
+      "SaveEtsy": {
+        "description": "`PUT /api/orders/etsy`: your Etsy app's keystring and shared secret,\nfrom etsy.com/developers/your-apps.",
+        "properties": {
+          "auto_sync": {
+            "type": "boolean"
+          },
+          "keystring": {
+            "type": "string"
+          },
+          "shared_secret": {
+            "description": "Leave out to keep the saved one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "keystring"
         ],
         "type": "object"
       },
@@ -15717,6 +15868,245 @@
           }
         ],
         "summary": "Change how your invoices and quotes are emailed",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/etsy": {
+      "delete": {
+        "description": "The orders that came from Etsy stay.",
+        "operationId": "orders_remove_etsy",
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Forget your Etsy app and the sign-in to your shop",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "get": {
+        "operationId": "orders_etsy_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsyStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your Etsy app and shop, and how reading its orders last went",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "description": "From etsy.com/developers/your-apps. A different keystring signs Rollcall out of the shop the old app was signed in to.",
+        "operationId": "orders_save_etsy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEtsy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsyStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Save your Etsy app's keystring and shared secret",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/etsy/callback": {
+      "post": {
+        "operationId": "orders_etsy_callback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtsyCallback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsyStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Finish signing in to your Etsy shop with the code Etsy sent back",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/etsy/connect": {
+      "post": {
+        "description": "Answers the Etsy address to send the browser to. Etsy sends it back to `redirect_uri` with a code for `POST /orders/etsy/callback`.",
+        "operationId": "orders_etsy_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtsyConnect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsyConnectUrl"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Start signing in to your Etsy shop",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/etsy/sync": {
+      "post": {
+        "description": "New paid orders come in with their buyer and address; orders shipped or cancelled on Etsy move on. It also happens every 15 minutes.",
+        "operationId": "orders_etsy_sync",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsySync"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Read your Etsy orders now",
         "tags": [
           "Orders"
         ]

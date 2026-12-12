@@ -1606,6 +1606,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/etsy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your Etsy app and shop, and how reading its orders last went */
+        get: operations["orders_etsy_status"];
+        /**
+         * Save your Etsy app's keystring and shared secret
+         * @description From etsy.com/developers/your-apps. A different keystring signs Rollcall out of the shop the old app was signed in to.
+         */
+        put: operations["orders_save_etsy"];
+        post?: never;
+        /**
+         * Forget your Etsy app and the sign-in to your shop
+         * @description The orders that came from Etsy stay.
+         */
+        delete: operations["orders_remove_etsy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/etsy/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish signing in to your Etsy shop with the code Etsy sent back */
+        post: operations["orders_etsy_callback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/etsy/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start signing in to your Etsy shop
+         * @description Answers the Etsy address to send the browser to. Etsy sends it back to `redirect_uri` with a code for `POST /orders/etsy/callback`.
+         */
+        post: operations["orders_etsy_connect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/etsy/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read your Etsy orders now
+         * @description New paid orders come in with their buyer and address; orders shipped or cancelled on Etsy move on. It also happens every 15 minutes.
+         */
+        post: operations["orders_etsy_sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders/invoice": {
         parameters: {
             query?: never;
@@ -3645,6 +3727,60 @@ export interface components {
         };
         /** @enum {string} */
         EquipmentCategory: "equipment" | "accessory";
+        /** @description `POST /api/orders/etsy/callback`: what Etsy sent back. */
+        EtsyCallback: {
+            code: string;
+            state: string;
+        };
+        /** @description `POST /api/orders/etsy/connect`. */
+        EtsyConnect: {
+            /**
+             * @description The address Etsy sends you back to: the callback URL registered for
+             *     your app, exactly as it is there.
+             */
+            redirect_uri: string;
+        };
+        /** @description Where to send the browser to sign in to Etsy. */
+        EtsyConnectUrl: {
+            url: string;
+        };
+        /**
+         * @description `GET /api/orders/etsy`: your Etsy app and shop, and how reading its
+         *     orders last went. The shared secret and the tokens are never sent.
+         */
+        EtsyStatus: {
+            /** @description New orders are read every 15 minutes. */
+            auto_sync: boolean;
+            /** @description Whether Rollcall is signed in to your shop. */
+            connected: boolean;
+            /** @description Whether the app's shared secret is saved. */
+            has_secret: boolean;
+            /** @description The app's keystring (its API key), once saved. */
+            keystring: string | null;
+            /** @description Why the last read failed, if it did. */
+            last_error: string | null;
+            shop_id: string | null;
+            shop_name: string | null;
+            /**
+             * Format: date-time
+             * @description When the orders were last read.
+             */
+            synced_at: string | null;
+        };
+        /** @description `POST /api/orders/etsy/sync`: what reading the orders changed. */
+        EtsySync: {
+            /**
+             * Format: int32
+             * @description New orders.
+             */
+            added: number;
+            status: components["schemas"]["EtsyStatus"];
+            /**
+             * Format: int32
+             * @description Orders that moved on (shipped or cancelled on Etsy).
+             */
+            updated: number;
+        };
         FacetCount: {
             /** Format: int64 */
             count: number;
@@ -5446,6 +5582,16 @@ export interface components {
             /** Format: int32 */
             quantity?: number;
             retired?: boolean;
+        };
+        /**
+         * @description `PUT /api/orders/etsy`: your Etsy app's keystring and shared secret,
+         *     from etsy.com/developers/your-apps.
+         */
+        SaveEtsy: {
+            auto_sync?: boolean;
+            keystring: string;
+            /** @description Leave out to keep the saved one. */
+            shared_secret?: string | null;
         };
         /**
          * @description `PUT /api/admin/integrations`. A password left out keeps the saved one;
@@ -9534,6 +9680,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoiceEmailSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_etsy_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsyStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_save_etsy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEtsy"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsyStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_etsy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_etsy_callback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EtsyCallback"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsyStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_etsy_connect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EtsyConnect"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsyConnectUrl"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_etsy_sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsySync"];
                 };
             };
             default: components["responses"]["Error"];
