@@ -161,7 +161,7 @@
 <!-- Sticky, see-through and blurred, as on the website. It spans the page's
 	padding so the bar runs edge to edge; --header-h in app.css is its height. -->
 <header
-	class="sticky top-0 z-30 -mx-4 -mt-4 mb-4 flex min-h-(--header-h) items-center justify-between gap-2 border-b border-line-soft bg-page/80 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 print:hidden"
+	class="sticky top-0 z-45 -mx-4 -mt-4 mb-4 flex min-h-(--header-h) items-center justify-between gap-2 border-b border-line bg-page/80 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 dark:border-line-soft print:hidden"
 >
 	<a
 		href={resolve('/')}

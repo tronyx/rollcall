@@ -31,8 +31,9 @@
 <header class="flex items-start gap-4">
 	<ColorSwatch of={spool} label="{spool.color_name} swatch" />
 	<div class="min-w-0 flex-1">
-		<div class="flex flex-wrap items-center gap-2">
-			<h1 class="text-xl font-bold tracking-tight">{spool.color_name}</h1>
+		<p class="eyebrow">Spool</p>
+		<div class="mt-1 flex flex-wrap items-center gap-2">
+			<h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">{spool.color_name}</h1>
 			{#if canEdit}<FavoriteButton {spool} onChanged={onchanged} />{/if}
 			<span class="rounded-full px-2 py-0.5 text-xs font-medium {statusStyles[spool.status]}">
 				{spool.status}
@@ -83,7 +84,7 @@
 <div class="mt-4">
 	<div class="flex items-baseline justify-between">
 		<span
-			class="text-3xl font-bold tabular-nums {spool.is_low_stock
+			class="font-mono text-3xl font-bold tracking-tight tabular-nums {spool.is_low_stock
 				? 'text-red-600 dark:text-red-400'
 				: ''}"
 		>

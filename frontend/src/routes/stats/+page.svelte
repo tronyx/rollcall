@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { inventoryCard, shareImage } from '#lib/util/shareCard.ts';
 	import { resolve } from '$app/paths';
@@ -71,8 +72,7 @@
 		);
 	}
 
-	const tile =
-		'rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800';
+	const tile = 'stat-tile';
 	const muted = 'text-xs text-slate-500 dark:text-slate-400';
 
 	// An image of your whole stock, to post or send.
@@ -100,7 +100,7 @@
 {#snippet ranking(title: string, groups: UsageGroup[], empty: string, link = false)}
 	{@const max = Math.max(1, ...groups.map((g) => g.grams + g.other_grams))}
 	<section class="card">
-		<h2 class="mb-3 font-semibold">{title}</h2>
+		<h2 class="stat-label mb-3">{title}</h2>
 		{#if groups.length}
 			<ul class="space-y-2.5">
 				{#each groups as g (g.name + g.id)}
@@ -158,7 +158,7 @@
 {/snippet}
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">Stats</h1>
+	<PageTitle eyebrow="Your printing" title="Stats" />
 	<a
 		href={resolve('/activity')}
 		class="tap-pad text-sm font-semibold text-orange-700 sm:hidden dark:text-orange-400"
@@ -182,9 +182,7 @@
 				type="button"
 				aria-pressed={months === r}
 				onclick={() => (months = r)}
-				class="rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap {months === r
-					? 'bg-orange-700 text-white'
-					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+				class="pill-tab whitespace-nowrap {months === r ? 'pill-tab-on' : ''}"
 			>
 				{r}&nbsp;<span class="sm:hidden">mo</span><span class="hidden sm:inline">months</span>
 			</button>
@@ -213,15 +211,15 @@
 
 		<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
 			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Prints</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{t.prints}</div>
+				<div class="stat-label">Prints</div>
+				<div class="stat-value">{t.prints}</div>
 				{#if t.hours}
 					<div class="mt-0.5 {muted}">{t.hours} h printing</div>
 				{/if}
 			</div>
 			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Filament used</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">
+				<div class="stat-label">Filament used</div>
+				<div class="stat-value">
 					{used >= 1000 ? `${(used / 1000).toFixed(2)} kg` : grams(used)}
 				</div>
 				{#if t.other_grams}
@@ -231,8 +229,8 @@
 				{/if}
 			</div>
 			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Failed prints</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{t.failed_prints}</div>
+				<div class="stat-label">Failed prints</div>
+				<div class="stat-value">{t.failed_prints}</div>
 				{#if t.failed_grams}
 					<div class="mt-0.5 {muted}">
 						{grams(t.failed_grams)} wasted ({failedShare}%){#if costs(t.failed_costs)}&nbsp;· {costs(
@@ -242,8 +240,8 @@
 				{/if}
 			</div>
 			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Filament cost</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{costs(filamentCosts) || '–'}</div>
+				<div class="stat-label">Filament cost</div>
+				<div class="stat-value">{costs(filamentCosts) || '–'}</div>
 				{#if !costs(filamentCosts) && used}
 					<div class="mt-0.5 {muted}">Add purchase prices to spools to see it</div>
 				{:else if costs(t.other_costs)}
@@ -251,8 +249,8 @@
 				{/if}
 			</div>
 			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Electricity cost</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">
+				<div class="stat-label">Electricity cost</div>
+				<div class="stat-value">
 					{t.power_cost != null && t.power_currency ? money(t.power_cost, t.power_currency) : '–'}
 				</div>
 				{#if t.power_cost != null && t.power_currency}
@@ -265,8 +263,8 @@
 				{/if}
 			</div>
 			<div class={tile}>
-				<div class="text-xs font-medium text-slate-500 dark:text-slate-400">Total cost</div>
-				<div class="mt-1 text-2xl font-semibold tabular-nums">{costs(totalCosts) || '–'}</div>
+				<div class="stat-label">Total cost</div>
+				<div class="stat-value">{costs(totalCosts) || '–'}</div>
 				{#if costs(totalCosts)}
 					<div class="mt-0.5 {muted}">Filament and electricity</div>
 				{/if}
@@ -283,7 +281,7 @@
 
 		<section class="card">
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-				<h2 class="font-semibold">Filament by month</h2>
+				<h2 class="stat-label">Filament by month</h2>
 				<div class="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
 					<span class="flex items-center gap-1.5">
 						<span class="size-3 rounded-sm bg-orange-600 dark:bg-orange-500" aria-hidden="true"

@@ -243,19 +243,19 @@ input[type='date']::-webkit-date-and-time-value {
 /* A number tile, like the facts under the website's headline: a small
    monospace label, a big number and a line under it. */
 @utility stat-tile {
-	@apply rounded-2xl bg-card p-4 shadow-sm ring-1 ring-line;
+	@apply min-w-0 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-line;
 }
 @utility stat-label {
 	@apply font-mono text-[0.6875rem] font-semibold tracking-[0.1em] text-slate-500 uppercase dark:text-slate-400;
 }
 @utility stat-value {
-	@apply mt-1 font-mono text-2xl font-semibold tracking-tight tabular-nums;
+	@apply mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-2xl;
 }
 
 /* Tabs as pills, as on the website's screenshot tabs; the chosen one is
    filled with the accent. */
 @utility pill-tab {
-	@apply rounded-full px-4 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-line hover:text-slate-900 dark:text-slate-300 dark:hover:text-white;
+	@apply rounded-full px-4 py-1.5 text-sm font-semibold text-slate-600 ring-1 ring-line-strong hover:text-slate-900 dark:text-slate-300 dark:hover:text-white;
 }
 @utility pill-tab-on {
 	@apply bg-orange-700 text-white ring-orange-700 hover:text-white;
@@ -534,7 +534,7 @@ html[data-width='full'] {
 /* Primary buttons on dark pages: the 700 step is too close to the card in most
    themes, so each theme says how much of its accent the fill keeps. The result
    is 3:1 or better against the card with white text still at 4.5:1 or better. */
-.dark[data-theme] :is(.bg-orange-700, .btn-primary) {
+.dark[data-theme] :is(.bg-orange-700, .btn-primary, .pill-tab-on) {
 	--color-orange-700: color-mix(in oklab, var(--accent) var(--dark-fill), black);
 	--color-orange-800: color-mix(in oklab, var(--color-orange-700) 88%, black);
 }
