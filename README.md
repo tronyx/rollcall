@@ -73,7 +73,7 @@ You can send bug reports, ideas, and pull requests. The [contributing guide](.gi
 
 ## 💖 Sponsoring
 
-Rollcall is free, and everything in it is available to everyone. If it's useful to you and you'd like to support it, you can [sponsor @tronyx on GitHub](https://github.com/sponsors/tronyx). [Sponsoring Rollcall](.github/SPONSORS.md) says where the money goes and the other ways to help.
+Rollcall is free, and everything in it is available to everyone. If it's useful to you and you'd like to support it, you can [sponsor @tronyx on GitHub](https://github.com/sponsors/tronyx) or [leave a tip on Ko-fi](https://ko-fi.com/tronyx). [Sponsoring Rollcall](.github/SPONSORS.md) says where the money goes and the other ways to help.
 
 ## 🤖 A note on how this was built
 

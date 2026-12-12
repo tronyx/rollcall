@@ -25,6 +25,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 - **Email** an order's invoice or quote to the customer as a PDF file, from a pop-up on the order page with the customer's address, a subject and a message filled in. It's noted in the order's history. Under Settings › Orders, **Invoice emails** sets where replies go and the subject and message each email starts with. The invoice page also has **Download PDF**.
 - **Send a test email** under Settings › Email.
+- **Support Rollcall** under Settings › About Rollcall, with links to GitHub Sponsors and Ko-fi. The documentation site has them at the bottom of each page.
 
 ### Changed
 

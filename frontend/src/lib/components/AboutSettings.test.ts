@@ -58,6 +58,17 @@ describe('Settings › About', () => {
 		expect(asked.map((a) => a.path)).toEqual(['/about']);
 	});
 
+	it('shows the ways to support Rollcall', async () => {
+		session.user = makeUser('member');
+		fakeServer(() => about());
+		render(AboutSettings);
+		const sponsors = await screen.findByRole('link', { name: 'GitHub Sponsors' });
+		expect(sponsors.getAttribute('href')).toBe('https://github.com/sponsors/tronyx');
+		expect(screen.getByRole('link', { name: 'Ko-fi' }).getAttribute('href')).toBe(
+			'https://ko-fi.com/tronyx'
+		);
+	});
+
 	it('lets an admin check for updates and shows what was found', async () => {
 		session.user = makeUser('admin');
 		const asked = fakeServer((a) => {
