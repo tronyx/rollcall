@@ -4,11 +4,11 @@
 
 ## 🛍️ Orders and customers
 
-If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Orders**, tick **Track orders and customers**. **Orders** then shows in the bar at the top (on a phone or tablet, under **More**). Each account turns it on for itself and has its own orders and customers.
+If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Shop**, tick **Track orders and customers**. **Shop** then shows in the bar at the top (on a phone or tablet, under **More**). Each account turns it on for itself and has its own orders and customers.
 
 ![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
 
-The **Orders** page lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, ready or pending pickup), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The line above them counts your open orders, the pieces still to print and the orders past their due date. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, ready or pending pickup), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
 
 ## 📝 An order
 
@@ -49,11 +49,11 @@ A new order starts as **A quote** unless you pick **A confirmed order** at the t
 
 The **Payments** card on an order lists what the customer has paid, with the **Paid** total and the **Balance due**. **+ Add payment** records another: the amount (what's still owed, to start with), how it was paid, the day and a note. **Delete** takes one off. A customer can pay for part of an order now and the rest later, such as two items up front and a third they asked for a week after. Adding an item leaves the balance owing until it's paid.
 
-An order shows **Paid** once its payments cover the total, and **Part paid** before that, on the order and in the list. **Sales** counts what is still owed as not paid yet. Orders ticked **Paid** before payments came along became one payment of their total, on the day they were ticked.
+An order shows **Paid** once its payments cover the total, and **Part paid** before that, on the order and in the list. The **Sales report** counts what is still owed as not paid yet. Orders ticked **Paid** before payments came along became one payment of their total, on the day they were ticked.
 
 ### Payment methods
 
-Under **Settings › Orders**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
+Under **Settings › Shop**, **Payment methods** lists how customers can pay you, such as Venmo, cash or card. Each has a name, details the customer needs (a username, an email, who to make checks out to), and a surcharge if paying that way costs extra: a percent, a fixed amount, or both. Mark the ones you'd rather be paid with **Recommended**, and untick **Show on invoices and quotes** to keep one off them. The names are offered when you add a payment. Deleting a method keeps the payments made with it.
 
 ## 🧾 What's printed
 
@@ -65,11 +65,11 @@ It also counts [prints](prints.md) toward its items. Pick a print, say how many 
 
 **Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Download PDF** saves it as a PDF file, and **Print** opens your browser's print window. The address is the order's **Ship to**. The order's notes stay off it.
 
-Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Orders**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
+Your business goes at the top: its logo, name and the details under it, with the customer under **Bill to**. Your note, such as "We appreciate your business!", goes at the bottom, or the order's own **Note on the invoice** when it has one. Set them under **Settings › Shop**, **Invoices and quotes**: **Choose a logo** takes a picture (PNG keeps a see-through background) and makes it small enough to keep.
 
 ![An invoice ready to print: a logo and business name, the customer, the items, the total, a payment, the balance due, the ways to pay and a thank-you note](images/order-invoice.png)
 
-![Settings › Orders: tracking turned on, the invoices' logo, business name, details and note, the invoice emails and the payment methods](images/invoice-settings.png)
+![Settings › Shop: tracking turned on, the invoices' logo, business name, details and note, the invoice emails and the payment methods](images/invoice-settings.png)
 
 ### Emailing an invoice
 
@@ -77,9 +77,9 @@ Changes to an order's details, items and charges are kept when you press **Save 
 
 **Email** on an order sends its invoice (or quote) to the customer, as a PDF file attached to a message. The pop-up fills in the customer's email address, a subject and a message, which you can change before pressing **Send**. **Download the PDF to check it** saves the same PDF the email carries, and you can leave the PDF off. The email is noted in the order's history, such as `Invoice emailed to pat@example.com`.
 
-It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Orders**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. In them, `{Kind}` (or `{kind}`), `{number}`, `{customer}` (first name), `{business}`, `{total}` and `{due}` are filled in. Empty, they say "Invoice #12 from Sam's Prints" and a short note with the amount due.
+It goes through the mail server an admin sets under **Settings › Email**, from its **Send from** address but showing your business name. Under **Settings › Shop**, **Invoice emails** sets where customers' replies go (your own address) and the subject and message each email starts with. In them, `{Kind}` (or `{kind}`), `{number}`, `{customer}` (first name), `{business}`, `{total}` and `{due}` are filled in. Empty, they say "Invoice #12 from Sam's Prints" and a short note with the amount due.
 
-Since the email goes out through the admin's mail account, a member (any account that isn't an admin) sends it only to the customer's saved email address, at most 20 emails an hour, and only with Orders turned on. To send it somewhere else, change the address on the customer. If the email can't be sent, a member is told it didn't go through, and an admin can see why with **Send a test email** under **Settings › Email**. Admins can send to any address. The PDF can be up to 5 MB.
+Since the email goes out through the admin's mail account, a member (any account that isn't an admin) sends it only to the customer's saved email address, at most 20 emails an hour, and only with the Shop turned on. To send it somewhere else, change the address on the customer. If the email can't be sent, a member is told it didn't go through, and an admin can see why with **Send a test email** under **Settings › Email**. Admins can send to any address. The PDF can be up to 5 MB.
 
 ![Emailing an invoice: to, subject and message filled in, with the PDF attached](images/order-email.png)
 
@@ -89,7 +89,7 @@ The PDF uses the fonts every PDF reader has, which cover Western European letter
 
 ## 👥 Customers
 
-**Customers** on the Orders page lists the people and shops you sell to, with how many orders each has and what they spent. Click a customer to see everything about them in a pop-up: email, phone, notes, their orders and their addresses, with **New order**, **Edit** and **Delete**. The order count opens their orders. Deleting a customer keeps their orders, without a customer.
+**Customers** in the Shop's menu lists the people and shops you sell to, with how many orders each has and what they spent. Click a customer to see everything about them in a pop-up: email, phone, notes, their orders and their addresses, with **New order**, **Edit** and **Delete**. The order count opens their orders. Deleting a customer keeps their orders, without a customer.
 
 ![A customer's pop-up: email, orders, and their Home and Work addresses](images/customers.png)
 
@@ -108,12 +108,12 @@ Nothing else on an order changes once it's in, so your own edits stay. The first
 
 To set it up, Etsy asks each shop to use its own app. It's free, and an app for your own shop ("personal access") is approved straight away.
 
-1. In **Settings › Orders › Etsy**, copy the **callback URL** it shows. It's Rollcall's address with `/etsy` on the end, such as `https://rollcall.example.com/etsy`. Etsy only sends you back to an `https://` address, so open Rollcall at the address people use, behind your [reverse proxy](reverse-proxy.md), when you do this.
+1. In **Settings › Shop › Etsy**, copy the **callback URL** it shows. It's Rollcall's address with `/etsy` on the end, such as `https://rollcall.example.com/etsy`. Etsy only sends you back to an `https://` address, so open Rollcall at the address people use, behind your [reverse proxy](reverse-proxy.md), when you do this.
 2. At [etsy.com/developers](https://www.etsy.com/developers/register), sign in with your shop's account and create an app. Give it a name and say it's for your own shop. Add the callback URL from step 1 under the app's callback URLs, exactly as shown.
 3. Copy the app's **keystring** and **shared secret** into Rollcall and **Save**.
 4. **Connect to Etsy**: sign in to Etsy if it asks, and allow the app to read your orders. Etsy sends you back to Settings, connected to your shop.
 
-![Settings › Orders › Etsy: the steps, the callback URL to copy, and boxes for the app's keystring and shared secret](images/etsy-settings.png)
+![Settings › Shop › Etsy: the steps, the callback URL to copy, and boxes for the app's keystring and shared secret](images/etsy-settings.png)
 
 **Read orders now** reads them straight away. Untick **Every 15 minutes** to read them only when you ask. **Remove** forgets the app and the sign-in; the orders that came in stay. If Etsy stops taking the sign-in (say, you removed the app's access on Etsy), Settings says so: **Connect to Etsy** again.
 
@@ -121,7 +121,7 @@ The shared secret and the sign-in are kept like Rollcall's other [saved password
 
 ## 📈 Sales
 
-**Sales** on the Orders page shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
+**Sales report** in the Shop's menu shows what your orders came to over the last 3, 6, 12 or 24 months, or all of them. An order counts once it's confirmed; quotes and cancelled orders are left out.
 
 - **Sold**: what the orders came to, with shipping and tax, and how much of it isn't paid yet.
 - **Profit**: the items, less the discount and what the counted prints cost, over the orders that have prints counted. It says how many of the orders that is, such as "on 1 of 11 orders, after filament and power".
