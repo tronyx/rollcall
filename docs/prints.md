@@ -207,6 +207,16 @@ With [Orders](orders.md) on, each print also has an order menu that lists the it
 
 **Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose. Under a failed print, **Why it failed** says what went wrong: it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else, with a short note if you like. Nothing is picked for you.
 
+### 📋 The print queue
+
+**Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, or with **Add to queue** on the model's page, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
+
+Each print of the model ticks off a copy of the top entry for it that was queued before the print finished, as long as the print didn't fail. Prints are tied to a model by name, as on the model's page. Copies printed before you queued it, or without Rollcall seeing them, go in **Done by hand** under **Change**. **Clear done** takes finished entries off.
+
+When the model has a sliced 3MF, each entry shows the filament its remaining copies take, from the slicer's grams, and whether your spools cover it: **Spools cover it**, or **Short of filament** with how many grams short. Spools count when they're of the same material and color family and not empty or archived. Entries higher up take their filament first, so a short entry lower down shows what runs out. The page also adds up the slicer's time estimates for everything left.
+
+With [Orders](orders.md) on, **For your orders** lists open order items of a model that still need pieces and aren't queued; **Queue** adds them with the pieces left.
+
 ### ⚡ Power costs
 
 Give each printer its **Power while printing (W)** on the Printers page, and **Electricity per kWh** under **Settings › General** (in your default currency, up to five decimal places as on your bill, such as 0.10263). Each print then shows how long it ran and what that cost in power next to its filament cost, with the two added up as its total, and projects and the Stats page add it up. A print from the slicer uses the default printer's watts.

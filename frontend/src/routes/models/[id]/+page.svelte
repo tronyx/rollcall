@@ -67,6 +67,21 @@
 	/** Grams and cost are known: it's from a sliced 3MF or a print. */
 	const needsGrams = $derived(needs.every((n) => n.grams != null));
 	let printers = $state<Printer[]>([]);
+	// Added to the print queue from here, this visit.
+	let queued = $state(false);
+	let queueing = $state(false);
+	async function addToQueue() {
+		if (!model) return;
+		queueing = true;
+		try {
+			await api.addToQueue({ model_id: model.id });
+			queued = true;
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not add it to the queue.';
+		} finally {
+			queueing = false;
+		}
+	}
 	let ratePerKwh = $state<number | null>(null);
 	let currency = $state<string | null>(null);
 	/** Electricity for the source: the slicer's time (or the print's) at the printer's watts. */
@@ -334,6 +349,21 @@
 					<a href={serverUrl(`/api/models/${model.id}/download`)} class="btn-primary" download>
 						Download all
 					</a>
+					{#if queued}
+						<a href={resolve('/prints/queue')} class="btn-outline py-2 font-semibold">
+							In the queue
+						</a>
+					{:else}
+						<button
+							type="button"
+							data-write
+							class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
+							disabled={queueing}
+							onclick={addToQueue}
+						>
+							Add to queue
+						</button>
+					{/if}
 					<button
 						type="button"
 						data-write
