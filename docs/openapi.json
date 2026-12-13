@@ -3966,6 +3966,28 @@
             "format": "int64",
             "type": "integer"
           },
+          "size_x_mm": {
+            "description": "How big it is, in mm: the width and depth (the longer side first)\nand height of its largest part. None for STEP, or a file that\ncouldn't be measured.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "size_y_mm": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "size_z_mm": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "source": {
             "description": "`upload` or `library`.",
             "type": "string"
@@ -3984,6 +4006,9 @@
           "plates",
           "sha256",
           "size_bytes",
+          "size_x_mm",
+          "size_y_mm",
+          "size_z_mm",
           "source",
           "url"
         ],
@@ -4760,6 +4785,28 @@
       "NewPrinter": {
         "description": "`POST /api/printers` and `PUT /api/printers/{id}`.",
         "properties": {
+          "build_x_mm": {
+            "description": "Its build volume in mm: all three, or none.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build_y_mm": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build_z_mm": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "extra_nozzles": {
             "description": "The nozzles of tools 1 and up. Left out, they stay as they are; a\nlist, even an empty one, replaces them.",
             "items": {
@@ -6524,6 +6571,28 @@
       },
       "Printer": {
         "properties": {
+          "build_x_mm": {
+            "description": "How big a print it takes, in mm: width, depth and height. None when\nnot set.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build_y_mm": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build_z_mm": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "extra_nozzles": {
             "description": "The nozzles of the tools after the first, on a printer with more\nthan one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.",
             "items": {
@@ -6586,6 +6655,9 @@
           }
         },
         "required": [
+          "build_x_mm",
+          "build_y_mm",
+          "build_z_mm",
           "extra_nozzles",
           "filament_slots",
           "hardened_nozzle",

@@ -10,6 +10,7 @@ mod files;
 mod prints;
 mod queries;
 mod scan;
+mod sizes;
 
 pub use change::{
     add_files, batch, create, delete, free_name, replace_files, update, upload_duplicates,
@@ -23,6 +24,7 @@ pub use prints::{link_print, set_print_model, with_plates};
 use queries::row;
 pub use queries::{MAX_PAGE, facets, get, list, page, summary};
 pub use scan::{library_folder, scan};
+pub use sizes::fill as fill_sizes;
 
 use crate::{
     db::{Db, Dec, q},

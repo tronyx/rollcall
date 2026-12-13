@@ -218,6 +218,9 @@ describe('a spool that is not in a printer', () => {
 			power_w: null,
 			extra_nozzles: [],
 			filament_slots: 4,
+			build_x_mm: null,
+			build_y_mm: null,
+			build_z_mm: null,
 			loaded: [{ slot: 0, spool_id: 'other', name: 'Bambu Lab PLA Jade White', color_hex: null }]
 		};
 		render(SpoolCard, { spool: makeSpool({ in_printers: [] }), onChanged: () => {} });
