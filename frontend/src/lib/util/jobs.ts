@@ -57,5 +57,8 @@ export function scanSummary(scan: LibraryScan): string {
 	const gone = scan.files_removed
 		? `; ${scan.files_removed} ${scan.files_removed === 1 ? 'file is' : 'files are'} gone from the folder`
 		: '';
-	return `Found ${models} and ${files}${gone}.`;
+	const moved = scan.files_moved
+		? `; ${scan.files_moved} ${scan.files_moved === 1 ? 'file was' : 'files were'} moved or renamed and kept ${scan.files_moved === 1 ? 'its' : 'their'} place`
+		: '';
+	return `Found ${models} and ${files}${moved}${gone}.`;
 }

@@ -33,7 +33,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 
 - **Prints from your printers**: Rollcall connects to Bambu Lab (over MQTT, with AMS RFID tags, humidity and faults), Klipper (Moonraker), Prusa (PrusaLink) and OctoPrint printers on your network and logs each print from the spool in the slot it used. Bambu Lab printers mostly don't share the print's file, so their grams come from the slicer script, or you enter them (with an estimate from the AMS when it has one). Klipper, Prusa and OctoPrint connections read the grams themselves, but aren't tested on real printers yet.
 - **Prints from your slicer**: OrcaSlicer and Bambu Studio send each print's grams through a small script, and Rollcall remembers which spool each slicer preset means, per color.
-- **The Prints page**: pick spools, add or remove filaments, mark failed prints, print again, and group prints into projects with planned filament and how much you're short.
+- **The Prints page**: pick spools, add or remove filaments, mark failed prints and say why, print again, and group prints into projects with planned filament and how much you're short.
 - **Costs**: what each print cost in filament and in power, from your spools' prices, each printer's watts and your electricity rate.
 - **Tuned settings**: the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, exported as OrcaSlicer or Bambu Studio presets.
 - **Printers and equipment**: your printers, and the nozzles, AMS units, dryers, build plates, tools and spares for each, with print hours and grams counted for what's on a printer and a badge when it's due for replacement, plus a full-screen wall view of the printers and their spools.

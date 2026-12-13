@@ -457,14 +457,15 @@ async fn split(
 /// Where a spool taken out of a printer goes.
 #[derive(Debug, Default, serde::Deserialize, utoipa::ToSchema)]
 pub struct Shelve {
-    /// A location of the spool's owner, such as a dry box. The shelf when
-    /// left out.
+    /// A location of the spool's owner, such as a dry box. Left out, the
+    /// spool goes back to the location it had, or the Shelf if that was a
+    /// printer's.
     pub location_id: Option<Uuid>,
 }
 
-/// Takes a spool out of every printer slot it's in and puts it back on the
-/// shelf (or in the location given). Filament only comes off a spool
-/// that's in a printer slot.
+/// Takes a spool out of every printer slot it's in and puts it back where
+/// it lives: the location given, else its own (such as its dry box), else
+/// the Shelf. Filament only comes off a spool that's in a printer slot.
 #[utoipa::path(
     post,
     path = "/spools/{id}/shelf",

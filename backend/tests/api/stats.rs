@@ -320,6 +320,61 @@ async fn projects_failed_prints_and_usage() {
     )
     .await;
     assert_eq!(p["outcome"], "failed");
+    assert_eq!(
+        p["failure_reason"],
+        Value::Null,
+        "nothing is picked for you"
+    );
+    // Why it failed, with a note; left out, they stay.
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({
+            "project_id": pid,
+            "outcome": "failed",
+            "failure_reason": "adhesion",
+            "failure_note": "  came off at layer 3  ",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["failure_reason"], "adhesion");
+    assert_eq!(p["failure_note"], "came off at layer 3");
+    let (_, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": pid, "outcome": "failed" })),
+    )
+    .await;
+    assert_eq!(p["failure_reason"], "adhesion", "{p}");
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": pid, "outcome": "failed", "failure_reason": "gremlins" })),
+    )
+    .await;
+    assert!(status.is_client_error(), "{e}");
+    let (status, e) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{hinge}"),
+        Some(json!({ "project_id": pid, "outcome": "failed", "failure_note": "x".repeat(501) })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    // A print that didn't fail has no reason.
+    let (_, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{bracket}"),
+        Some(json!({ "project_id": pid, "outcome": "success", "failure_reason": "clog" })),
+    )
+    .await;
+    assert_eq!(p["failure_reason"], Value::Null, "{p}");
+    assert_eq!(p["failure_note"], Value::Null, "{p}");
     // Setting the same again is fine (MySQL calls that no change).
     let (status, _) = call(
         &app,
@@ -380,6 +435,13 @@ async fn projects_failed_prints_and_usage() {
     assert_eq!(usage["by_material"][0]["name"], "PETG");
     assert_eq!(usage["by_brand"][0]["prints"], 2);
     assert_eq!(usage["top_projects"][0]["name"], "Shelf");
+    // Why prints failed, and how often each printer's prints failed.
+    assert_eq!(
+        usage["failure_reasons"],
+        json!([{ "reason": "adhesion", "prints": 1, "grams": 20.0 }]),
+    );
+    assert_eq!(usage["by_printer"][0]["prints"], 2);
+    assert_eq!(usage["by_printer"][0]["failed_prints"], 1);
     let (_, theirs) = call(&bob, Method::GET, "/stats/usage", None).await;
     assert_eq!(theirs["totals"]["prints"], 0);
     assert_eq!(theirs["months"].as_array().unwrap().len(), 12);
