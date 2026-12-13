@@ -87,7 +87,7 @@ Rollcall follows a Klipper printer through Moonraker, the same API Mainsail and 
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
-2. Pick **Klipper (Moonraker)** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
+2. Pick **Klipper (Moonraker), Snapmaker U1** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
 3. If Moonraker asks for an API key, copy it from the Mainsail or Fluidd settings (or open `http://<printer>:7125/access/api_key` from a trusted computer). Leave it empty if Rollcall's address is in `trusted_clients` under `[authorization]` in `moonraker.conf`. Choose **Connect**.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With a toolchanger or a filament changer, slicer filament 1 is tool T0, filament 2 is T1, and so on, as the `T` commands number them.
 
@@ -111,6 +111,17 @@ Things to know:
   This needs the WebSocket, and a Moonraker that lets Rollcall register as an agent; when another agent already holds the place Rollcall would take, it follows the printer as a plain client and the macro does nothing.
 - The API key isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address.
 - With the slicer script set up too, leave `--printed` out of its line, as with Bambu Lab, or the print is logged twice.
+
+#### Snapmaker U1
+
+A Snapmaker U1 runs Klipper and Moonraker, so it connects as above: pick **Klipper (Moonraker), Snapmaker U1** and enter the printer's address. Rollcall sees that it's a U1 and reads more from it:
+
+- **What's in each toolhead**: the four tools, T0 to T3, show the filament the printer's screen shows, with its brand, type and color, read from the spool's tag or set on the screen. An empty toolhead shows as empty.
+- **Spool tags**: a Snapmaker spool's RFID tag works like a Bambu Lab one. Pick the spool for its toolhead once and Rollcall links the tag to it; after that the spool goes to whichever toolhead reads its tag.
+- **Which toolhead each filament printed on**: the U1 maps the slicer's filaments to its toolheads before a print (filament 1 can print on T2). Rollcall takes each filament's grams from the spool on the toolhead it was mapped to, not from tool N-1.
+- The U1's own Moonraker names the grams and colors in the G-code differently (`filament_weight` and `filament_colour`); Rollcall reads both names, on any Klipper printer.
+
+Like the rest of the Klipper connection, this is tested against a simulated U1 built from Snapmaker's published firmware, not yet on a real one. Spools without a Snapmaker tag show what was set on the screen, but aren't linked by tag.
 
 ### 🔌 Straight from a Prusa printer
 
