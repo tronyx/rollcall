@@ -5,8 +5,8 @@ use crate::{
     db::{Db, OptDec, q},
     error::{AppError, AppResult},
     models::{
-        OrderStatus, Print, PrintFilter, PrintOrder, PrintOutcome, PrintSlot, PrintSlotStatus,
-        PrintSpool, UsedFilament,
+        OrderStatus, Print, PrintFailureReason, PrintFilter, PrintOrder, PrintOutcome, PrintSlot,
+        PrintSlotStatus, PrintSpool, UsedFilament,
     },
     repo::page::Page,
 };
@@ -104,6 +104,8 @@ struct PrintRow {
     model_id: Option<Uuid>,
     model_name: Option<String>,
     outcome: PrintOutcome,
+    failure_reason: Option<PrintFailureReason>,
+    failure_note: Option<String>,
     duration_s: Option<i32>,
     #[sqlx(try_from = "OptDec")]
     power_wh: Option<Decimal>,
@@ -191,7 +193,8 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
         SELECT p.id, p.name, p.slicer, p.printer_preset, p.created_at, p.started_at,
                p.finished_at, p.printer_id,
                pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
-               md.name AS model_name, p.outcome, p.duration_s, p.power_wh, p.power_cost,
+               md.name AS model_name, p.outcome, p.failure_reason, p.failure_note,
+               p.duration_s, p.power_wh, p.power_cost,
                p.power_currency, p.awaiting_print
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
@@ -353,6 +356,8 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
             model_id: p.model_id,
             model_name: p.model_name,
             outcome: p.outcome,
+            failure_reason: p.failure_reason,
+            failure_note: p.failure_note,
             duration_s: p.duration_s,
             power_cost: p.power_cost.map(|c| c.round_dp(2)),
             power_currency: p

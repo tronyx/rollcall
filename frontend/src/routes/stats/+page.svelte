@@ -7,6 +7,7 @@
 	import type { UsageGroup, UsageStats } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { costs, grams, money } from '#lib/util/format.ts';
+	import { failureLabel, successRate } from '#lib/util/failure.ts';
 	import { onMount } from 'svelte';
 
 	const RANGES = [3, 6, 12, 24];
@@ -97,7 +98,7 @@
 	<title>Stats · Rollcall</title>
 </svelte:head>
 
-{#snippet ranking(title: string, groups: UsageGroup[], empty: string, link = false)}
+{#snippet ranking(title: string, groups: UsageGroup[], empty: string, link = false, rate = false)}
 	{@const max = Math.max(1, ...groups.map((g) => g.grams + g.other_grams))}
 	<section class="card">
 		<h2 class="stat-label mb-3">{title}</h2>
@@ -120,9 +121,10 @@
 								{grams(g.grams + g.other_grams)}
 								<span class={muted}>
 									· {g.prints}
-									{g.prints === 1
-										? 'print'
-										: 'prints'}{#if costs(addCosts(g.costs, g.other_costs))}&nbsp;·
+									{g.prints === 1 ? 'print' : 'prints'}{#if rate && g.failed_prints}&nbsp;· {successRate(
+											g.prints,
+											g.failed_prints
+										)}% succeeded{/if}{#if costs(addCosts(g.costs, g.other_costs))}&nbsp;·
 										{costs(addCosts(g.costs, g.other_costs))}{/if}
 								</span>
 							</span>
@@ -402,13 +404,45 @@
 			<div class="grid gap-4 md:grid-cols-2">
 				{@render ranking('By material', usage.by_material, 'Nothing yet.')}
 				{@render ranking('By brand', usage.by_brand, 'Nothing yet.')}
-				{@render ranking('By printer', usage.by_printer, 'Nothing yet.')}
+				{@render ranking('By printer', usage.by_printer, 'Nothing yet.', false, true)}
 				{@render ranking(
 					'Projects',
 					usage.top_projects,
 					'Put prints in a project on the Prints page to see what each one took.',
 					true
 				)}
+				{#if usage.failure_reasons.length}
+					{@const most = Math.max(1, ...usage.failure_reasons.map((r) => r.prints))}
+					<section class="card">
+						<h2 class="stat-label mb-3">Why prints failed</h2>
+						<ul class="space-y-2.5">
+							{#each usage.failure_reasons as r (r.reason ?? '')}
+								<li>
+									<div class="flex items-baseline justify-between gap-2 text-sm">
+										<span class="min-w-0 truncate font-medium {r.reason ? '' : muted}">
+											{failureLabel(r.reason)}
+										</span>
+										<span class="shrink-0 tabular-nums">
+											{r.prints}
+											{r.prints === 1 ? 'print' : 'prints'}
+											<span class={muted}>· {grams(r.grams)}</span>
+										</span>
+									</div>
+									<div
+										class="mt-1 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+										aria-hidden="true"
+									>
+										<div
+											class="h-2 bg-slate-600 dark:bg-slate-400"
+											style="width: {Math.max(2, (r.prints / most) * 100)}%"
+										></div>
+									</div>
+								</li>
+							{/each}
+						</ul>
+						<p class="mt-3 {muted}">Pick a reason under a failed print on the Prints page.</p>
+					</section>
+				{/if}
 			</div>
 		{/if}
 	</div>

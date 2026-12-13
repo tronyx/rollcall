@@ -246,6 +246,8 @@ async fn update(
         id,
         body.project_id,
         body.outcome,
+        body.failure_reason,
+        body.failure_note,
         body.duration_s,
     )
     .await?;

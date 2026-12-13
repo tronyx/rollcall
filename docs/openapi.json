@@ -2239,6 +2239,35 @@
         ],
         "type": "object"
       },
+      "FailureReasonCount": {
+        "description": "How many failed prints had one reason, and the filament they took.",
+        "properties": {
+          "grams": {
+            "format": "double",
+            "type": "number"
+          },
+          "prints": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintFailureReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "grams",
+          "prints",
+          "reason"
+        ],
+        "type": "object"
+      },
       "FavoriteSpool": {
         "properties": {
           "favorite": {
@@ -6099,6 +6128,24 @@
               "null"
             ]
           },
+          "failure_note": {
+            "description": "A short note on how it failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintFailureReason",
+                "description": "Why it failed, if that was said. Always None for a success."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "finished_at": {
             "description": "When it finished, or was marked printed. None while it waits to be\nprinted. Prints are listed, and counted into months, by this.",
             "format": "date-time",
@@ -6219,6 +6266,8 @@
           "awaiting_print",
           "created_at",
           "duration_s",
+          "failure_note",
+          "failure_reason",
           "finished_at",
           "id",
           "model_id",
@@ -6239,6 +6288,20 @@
           "started_at"
         ],
         "type": "object"
+      },
+      "PrintFailureReason": {
+        "description": "Why a print failed, picked when marking it failed.",
+        "enum": [
+          "adhesion",
+          "spaghetti",
+          "clog",
+          "layer_shift",
+          "warping",
+          "filament",
+          "power",
+          "other"
+        ],
+        "type": "string"
       },
       "PrintOrder": {
         "description": "An order item a print counts toward.",
@@ -7966,7 +8029,7 @@
         "description": "Where a spool taken out of a printer goes.",
         "properties": {
           "location_id": {
-            "description": "A location of the spool's owner, such as a dry box. The shelf when\nleft out.",
+            "description": "A location of the spool's owner, such as a dry box. Left out, the\nspool goes back to the location it had, or the Shelf if that was a\nprinter's.",
             "format": "uuid",
             "type": [
               "string",
@@ -9019,6 +9082,24 @@
               "null"
             ]
           },
+          "failure_note": {
+            "description": "A note on how it failed, at most 500 characters. Left out, it\nstays; null or blank clears it. Cleared with a success too.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintFailureReason",
+                "description": "Why it failed. Left out, it stays; null clears it. Ignored, and\ncleared, when `outcome` is a success."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "outcome": {
             "$ref": "#/components/schemas/PrintOutcome"
           },
@@ -9337,6 +9418,11 @@
             },
             "type": "object"
           },
+          "failed_prints": {
+            "description": "Of `prints`, the ones that failed: a printer's success rate is the\nrest of them.",
+            "format": "int64",
+            "type": "integer"
+          },
           "grams": {
             "description": "Grams its prints took.",
             "format": "double",
@@ -9374,6 +9460,7 @@
         },
         "required": [
           "costs",
+          "failed_prints",
           "grams",
           "id",
           "name",
@@ -9460,6 +9547,13 @@
             },
             "type": "array"
           },
+          "failure_reasons": {
+            "description": "Why the failed prints failed: most prints first. A reason of null\nis the failed prints nobody gave a reason for.",
+            "items": {
+              "$ref": "#/components/schemas/FailureReasonCount"
+            },
+            "type": "array"
+          },
           "months": {
             "description": "One per month from the first in range to now, oldest first.",
             "items": {
@@ -9481,6 +9575,7 @@
           "by_brand",
           "by_material",
           "by_printer",
+          "failure_reasons",
           "months",
           "top_projects",
           "totals"

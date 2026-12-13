@@ -9,6 +9,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Added
 
 - **What a 3MF is set up for**: a 3MF from Bambu Studio, OrcaSlicer or PrusaSlicer shows the printer, nozzle, layer height and build plate it was set up for, and the Models page filters by printer and nozzle. 3MFs you already have are read once when Rollcall starts.
+- **Why a print failed**: under a failed print on the Prints page, pick a reason (it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else) and add a note. The Stats page counts failed prints by reason and shows each printer's success rate.
 - Links to Rollcall's new website, [rollcallapp.dev](https://rollcallapp.dev): in Settings › About Rollcall, the README, the docs site and the image's labels.
 - The AI step's **OpenAI-compatible (local or hosted)** choice (it was "A model on your own server") also takes a hosted GPU such as RunPod's Serverless vLLM, with its API key. [Running your own AI model](docs/local-ai.md#-a-hosted-gpu-runpod) shows how.
 - **Etsy**: your Etsy shop's orders come in by themselves every 15 minutes (or on **Read orders now**). A paid order becomes a confirmed, paid order with its buyer as a customer, their address, its items with their options and SKU, and Etsy's discount, shipping and tax; orders shipped or cancelled on Etsy move on here, with the tracking number. Set it up under Settings › Orders › Etsy with your own Etsy app; Rollcall only reads your shop. See [Etsy](docs/orders.md#-etsy).
@@ -25,6 +26,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - **A new look**, matching the [Rollcall website](https://rollcallapp.dev): the Inter and JetBrains Mono fonts (part of Rollcall, so nothing is loaded from elsewhere), rounder buttons and fields, a header that stays at the top as you scroll, and new number tiles on the spools page. Every theme, light and dark, and workshop mode keep their colors.
 - The docs' headings use one-character emojis, so links to them no longer end in `%EF%B8%8F`, the emoji variation selector.
 - The docs' screenshots show the new look: the Shop, the folded prints, and every page's new headings and fonts.
+- **Back to shelf** puts a spool back where it lives, such as its dry box, instead of on the bare Shelf. A spool without a place of its own still goes to the Shelf.
 - The Price calculator's bar turns red and striped when fees and profit add up to 100% or more, instead of showing a split no price can meet. Its colors are darker on light themes, so each one is easy to see against the card.
 - A library scan keeps a model whose folder you renamed or moved, and a file you renamed: before, the scan dropped the model and added it again, losing its tags, notes, picture and print links. Rollcall finds them by their contents.
 - Prints on the Prints page fold to one line (colors, date, printer, time, grams, cost and order) so the list is quick to scan; select a print's name to open it. Prints that aren't printed yet or need a spool start open, and **Expand all** and **Collapse all** open or fold them all.
