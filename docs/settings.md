@@ -77,7 +77,7 @@ Text that a spreadsheet would run as a formula, such as a note starting with `=`
 
 **Download for HueForge (CSV)** below it saves your filaments that have a color and a TD value in HueForge's filament library layout, to load into HueForge's library. Filaments with more than one color are left out, as HueForge models one color, and the ones you have in stock are marked as owned.
 
-To add many spools at once, fill in a CSV file with the same columns and choose it under **Add spools from a CSV file**:
+To add many spools at once, fill in a CSV file with the same columns and choose it under **Add spools from a file**:
 
 | Column | Notes |
 | --- | --- |
@@ -92,6 +92,14 @@ To add many spools at once, fill in a CSV file with the same columns and choose 
 | `label_code`, `lot_number`, `notes` | |
 
 Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added (no spools and none of the locations the file names), and the message lists the lines to fix. A label code can be on only one row, and not on a spool you already have.
+
+The same box takes files from other inventory apps. Rollcall tells them apart by their columns, shows the first five spools as it reads them, and adds them when you choose **Add N spools**:
+
+- **Spoolman**: the spools export, as CSV or JSON. Vendor, material, name, color (with multi-color ones), diameter, weights, empty spool weight, price, location, lot number and comment come across. What's left is the weight new less the weight used, and archived spools stay archived. Spoolman keeps no color names, so each spool gets the name of its color family, such as Black or Red.
+- **OctoPrint's SpoolManager**: its CSV export. Its spool name becomes the product, its serial number goes in the notes, and dates and currency signs (€, $, £, ¥) are turned into Rollcall's.
+- **Any other CSV or JSON file**: pick which of its columns holds the brand, material, color name, weight new and the rest. Rollcall guesses from the column names first. Without a status column, a spool with some used is active and one with none left is empty.
+
+A spool needs a brand, material, color name and weight new; a file from Spoolman or SpoolManager without a vendor or color name gets `Generic` or `Unknown`. The rows are then checked like a Rollcall file, so if any row has a problem, nothing is added.
 
 ## ✋ Unsaved changes
 
