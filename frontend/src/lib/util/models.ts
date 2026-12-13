@@ -103,17 +103,6 @@ export function pickRandom<T>(items: T[], random = Math.random): T | null {
 	return items[Math.min(items.length - 1, Math.floor(random() * items.length))];
 }
 
-/** Slicers that open a file from a link, and how. */
-export const SLICERS = [
-	{ name: 'Bambu Studio', scheme: 'bambustudio' },
-	{ name: 'OrcaSlicer', scheme: 'orcaslicer' }
-] as const;
-
-/** The link that opens a file (fetched from `fileUrl`) in a slicer. */
-export function slicerLink(scheme: string, fileUrl: string): string {
-	return `${scheme}://open?file=${encodeURIComponent(fileUrl)}`;
-}
-
 /** `Not sliced · 6 plates · PLA, PETG`, for a 3MF project saved without slicing. */
 export function unslicedLine(plates: SlicedPlate[]): string {
 	const parts = ['Not sliced'];

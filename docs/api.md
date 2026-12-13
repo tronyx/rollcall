@@ -141,7 +141,7 @@ The main endpoints are:
 | `GET`, `PUT`, `DELETE /api/models/{id}/thumbnail` | A model's picture |
 | `POST /api/models/batch` | Tag, move or delete several models at once |
 | `GET /api/models/duplicates`; `GET /api/models/facets` | Files that are in your library more than once; the tags, file kinds and sources, for filters |
-| `POST /api/model-files/{id}/open-link`; `GET /api/open/{token}/{name}` | A short-lived link a slicer opens a model file with (**Open in Bambu Studio** or **OrcaSlicer**), and the file by that link, without a sign-in |
+| `POST /api/model-files/{id}/open-link`; `GET /api/open/{token}/{name}` | A short-lived link a slicer opens a model file with (**Open in** a slicer on a model's page), and the file by that link, without a sign-in |
 | `PUT /api/prints/{id}/model` | Say which model a print was: `{ "model_id" }`, or null |
 | `GET /api/brands`, `GET /api/materials` | Lookup lists. Each material has `filament_count`, the filaments of every account that use it |
 | `POST /api/materials`; `PUT`, `DELETE /api/materials/{id}` | Add a material by its `code` (the rest is optional and otherwise worked out from the code), change one (its defaults, and its `code` and `family` when sent), or remove one that no filament uses (`409` otherwise). Admins only; anyone adds a material by using a new `material_code` on a filament |
