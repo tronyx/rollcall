@@ -162,13 +162,14 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
         .iter()
         .map(|i| Decimal::from(i.quantity) * i.unit_price)
         .sum();
-    if discount > subtotal {
-        return Err(AppError::BadRequest(
-            "The discount is more than the items come to.".into(),
-        ));
-    }
     let shipping = money(input.shipping, "shipping")?;
     let tax = money(input.tax, "tax")?;
+    // Up to the whole total, shipping and tax included, so an order can be free.
+    if discount > subtotal + shipping + tax {
+        return Err(AppError::BadRequest(
+            "The discount is more than the order comes to, with shipping and tax.".into(),
+        ));
+    }
 
     if created {
         let last: i32 = tx

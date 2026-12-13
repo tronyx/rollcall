@@ -288,6 +288,8 @@ async fn orders_are_checked() {
         json!({ "items": [{ "description": "A", "unit_price": -1 }] }),
         json!({ "discount": -5 }),
         json!({ "discount": 10.01, "items": [{ "description": "A", "quantity": 2, "unit_price": 5 }] }),
+        json!({ "discount": 13.01, "shipping": 2, "tax": 1,
+                "items": [{ "description": "A", "quantity": 2, "unit_price": 5 }] }),
         json!({ "currency": "dollars" }),
         json!({ "customer_id": "01890000-0000-7000-8000-000000000000" }),
     ];
@@ -304,6 +306,17 @@ async fn orders_are_checked() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{r}");
+    // So is one of the whole total, shipping and tax included: a free order.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "discount": 13, "shipping": 2, "tax": 1,
+                     "items": [{ "description": "A", "quantity": 2, "unit_price": 5 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{r}");
+    assert_eq!(r["total"], 0.0);
     let (status, _) = call(
         &app,
         Method::POST,
