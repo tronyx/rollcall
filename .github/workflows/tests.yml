@@ -522,8 +522,18 @@ jobs:
   # The FreeBSD download, built, tested and installed in a FreeBSD virtual
   # machine (14.x, so it also runs on 15). The web interface is built on the
   # runner and synced in.
+  #
+  # The virtual machine takes far longer than the other jobs, so it runs only
+  # for a release: a pull request into main and the push to main, plus the
+  # weekly run and a run started by hand. Pull requests into develop and
+  # pushes to it skip it, so develop-build has no FreeBSD download.
   native-freebsd:
     name: Native build (freebsd-x86_64)
+    if: >-
+      github.event_name == 'schedule'
+      || github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && github.base_ref == 'main')
+      || (github.event_name == 'push' && github.ref_name == 'main')
     runs-on: ubuntu-latest
     env:
       NAME: rollcall-freebsd-x86_64
@@ -708,8 +718,19 @@ jobs:
   native-release:
     name: Publish the native downloads
     needs: [lint, backend, frontend, docker, native, native-freebsd, newest]
+    # FreeBSD may be skipped on develop (see native-freebsd), which would
+    # skip this job too without !cancelled(); so each job it needs is checked.
     if: >-
-      needs.newest.outputs.current == 'true'
+      !cancelled()
+      && needs.lint.result == 'success'
+      && needs.backend.result == 'success'
+      && needs.frontend.result == 'success'
+      && needs.docker.result == 'success'
+      && needs.native.result == 'success'
+      && (needs.native-freebsd.result == 'success'
+          || (needs.native-freebsd.result == 'skipped' && github.ref_name == 'develop'))
+      && needs.newest.result == 'success'
+      && needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
       && (github.ref_name == 'main' || github.ref_name == 'develop')
@@ -755,6 +776,11 @@ jobs:
               --title "Rollcall ($BRANCH)" --notes "$notes"
           fi
           gh release upload "$TAG" --clobber -- *.tar.gz SHA256SUMS
+          # A build without FreeBSD (develop, see native-freebsd) takes down
+          # the one from an earlier build, so no download is older than the rest.
+          for old in $(gh release view "$TAG" --json assets -q '.assets[].name'); do
+            case "$old" in *.tar.gz) test -e "$old" || gh release delete-asset "$TAG" "$old" --yes ;; esac
+          done
       - name: Publish the version
         if: github.ref_name == 'main'
         working-directory: dist
