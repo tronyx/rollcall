@@ -40,7 +40,10 @@
 		notes: '',
 		hardened_nozzle: false,
 		power_w: null,
-		filament_slots: null
+		filament_slots: null,
+		build_x_mm: null,
+		build_y_mm: null,
+		build_z_mm: null
 	});
 	let editingId = $state<string | null>(null);
 	let form = $state<NewPrinter>(empty());
@@ -67,6 +70,15 @@
 		error = null;
 	}
 
+	/** All three sides of the build volume, or none of them. */
+	function buildVolume() {
+		const sides = [form.build_x_mm, form.build_y_mm, form.build_z_mm].map((v) =>
+			Number(v) > 0 ? Math.round(Number(v)) : null
+		);
+		const [x, y, z] = sides.every((v) => v != null) ? sides : [null, null, null];
+		return { build_x_mm: x, build_y_mm: y, build_z_mm: z };
+	}
+
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (!form.name.trim()) return;
@@ -84,6 +96,7 @@
 				Number(form.filament_slots) > 0
 					? Math.min(32, Math.round(Number(form.filament_slots)))
 					: null,
+			...buildVolume(),
 			extra_nozzles: nozzles
 				.map((n) => ({ tool: n.tool, diameter_mm: Number(n.diameter_mm) }))
 				.filter((n) => n.diameter_mm > 0)
@@ -203,6 +216,30 @@
 				For loading spools by hand. A connected printer reports its own.
 			</span>
 		</label>
+		<fieldset class="col-span-2">
+			<legend class="field-label">Build volume (mm)</legend>
+			<div class="mt-1 grid grid-cols-3 gap-2">
+				{#each [['build_x_mm', 'Width'], ['build_y_mm', 'Depth'], ['build_z_mm', 'Height']] as const as [key, label] (key)}
+					<label>
+						<span class="sr-only">{label}</span>
+						<input
+							type="number"
+							inputmode="numeric"
+							step="1"
+							min="1"
+							max="10000"
+							bind:value={form[key]}
+							placeholder={label}
+							aria-label="Build {label.toLowerCase()} in mm"
+							class="field w-full"
+						/>
+					</label>
+				{/each}
+			</div>
+			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+				A model's page says which printers it fits. Bambu Lab P1S, X1 and A1: 256 each.
+			</span>
+		</fieldset>
 		<label class="mt-6 flex items-center gap-2 text-sm">
 			<input type="checkbox" bind:checked={form.is_default} class="size-4 accent-orange-600" />
 			Default printer
