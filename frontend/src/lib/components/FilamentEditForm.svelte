@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Filament, Material } from '#lib/api/types.ts';
@@ -23,6 +24,10 @@
 
 	// The PUT replaces every field, so start from the whole filament.
 	let form = $state(untrack(() => $state.snapshot(filament) as Filament));
+	// What the form opened with, to tell whether anything's changed.
+	const opened = $state.snapshot(form);
+	let done = false;
+	unsaved(() => !done && changed(form, opened), 'this filament');
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 
@@ -64,6 +69,7 @@
 				image_url: blank(form.image_url),
 				is_abrasive: form.is_abrasive
 			});
+			done = true;
 			onSaved(updated);
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the filament.';

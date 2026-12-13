@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { onMount, untrack } from 'svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
@@ -99,6 +100,8 @@
 		if (problems.length) error = problems.join(' ');
 		if (ok.length) changed();
 	}
+
+	unsaved(() => open !== null && caption.trim() !== (photos[open]?.caption ?? ''), 'the caption');
 
 	function show(i: number) {
 		open = i;

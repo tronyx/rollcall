@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Sensors read from the server's MQTT broker: a hygrometer in a dry box
 	// or with one spool, or a scale that weighs a spool.
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
@@ -28,6 +29,7 @@
 	let where = $state<'location' | 'spool'>('location');
 	let spoolId = $state<string | null>(null);
 	let locationId = $state('');
+	unsaved(() => open && !!topic.trim(), 'the new sensor');
 
 	// Only your own places: a shared one is its owner's to wire up.
 	const mine = $derived(locations.filter((l) => l.access === 'owner'));

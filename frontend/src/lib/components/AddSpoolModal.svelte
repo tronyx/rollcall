@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
@@ -197,6 +198,9 @@
 		if (refill && form.tare_weight_g === catalogTare) form.tare_weight_g = null;
 		if (!refill && form.tare_weight_g == null) form.tare_weight_g = catalogTare;
 	}
+
+	// Something typed, read or picked that isn't a spool yet.
+	unsaved(() => open && !created && (step !== 'url' || !!url.trim()), 'the new spool');
 
 	function reset() {
 		step = 'url';

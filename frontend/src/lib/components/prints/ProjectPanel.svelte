@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The project whose prints are showing: its totals, its plan, and
 	// renaming, archiving or deleting it. Made anew for each project.
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Project } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -21,6 +22,7 @@
 
 	let newName = $state('');
 	let renaming = $state(false);
+	unsaved(() => renaming && newName.trim() !== project.name, 'the project name');
 	let confirmProjectDelete = $state(false);
 
 	async function saveProject(changes: { name?: string; archived?: boolean }) {

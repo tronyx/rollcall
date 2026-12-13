@@ -1,5 +1,5 @@
 //! How much room an account's uploads take: the photos of its spools,
-//! filaments and equipment, and the model files it uploaded. The admin may
+//! filaments, equipment and prints, and the model files it uploaded. The admin may
 //! cap it for every account; with no cap there is nothing to check.
 
 use crate::{
@@ -46,7 +46,8 @@ pub async fn used(pool: &Db, account: Uuid) -> AppResult<i64> {
             LEFT JOIN spools s ON s.id = p.spool_id
             LEFT JOIN filaments f ON f.id = p.filament_id
             LEFT JOIN equipment e ON e.id = p.equipment_id
-            WHERE s.owner_id = $1 OR f.owner_id = $1 OR e.owner_id = $1
+            LEFT JOIN prints pr ON pr.id = p.print_id
+            WHERE s.owner_id = $1 OR f.owner_id = $1 OR e.owner_id = $1 OR pr.owner_id = $1
             "#)
             .bind(account),
         )

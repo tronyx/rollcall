@@ -101,6 +101,10 @@ The same box takes files from other inventory apps. Rollcall tells them apart by
 
 A spool needs a brand, material, color name and weight new; a file from Spoolman or SpoolManager without a vendor or color name gets `Generic` or `Unknown`. The rows are then checked like a Rollcall file, so if any row has a problem, nothing is added.
 
+## ✋ Unsaved changes
+
+A form you've changed but not saved asks before it goes away. Following a link, using the back button or opening another settings section asks **Leave without saving your changes to …?**, naming what would be lost, such as the spool or the general settings. Choose **Cancel** to stay and keep what you typed. Closing the tab or reloading the page asks too, in your browser's own words. A form you opened and left as it was doesn't ask, and neither does one you've just saved.
+
 ## 🔄 Live updates
 
 Open pages keep up by themselves. When you change something in another tab or on your phone, or someone you share a location with changes one of its spools, the dashboard, the spool page and the prints page reload what changed within a moment. A spool page waits while you're editing or weighing, and reloads once you're done.

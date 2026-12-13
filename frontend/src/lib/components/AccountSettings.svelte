@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import NoticeIcon, { NOTICE_TINT } from '#lib/components/NoticeIcon.svelte';
 	import { copyText } from '#lib/util/clipboard.ts';
@@ -47,6 +48,8 @@
 	let current = $state('');
 	let next = $state('');
 	let pwSaved = $state(false);
+	unsaved(() => !!(current || next), 'your password');
+	unsaved(() => !!tokenName.trim(), 'the new token');
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);

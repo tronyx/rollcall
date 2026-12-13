@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
@@ -54,6 +55,10 @@
 		viewOpen = true;
 	}
 
+	// The customer as the form opened or was last saved.
+	let opened: unknown = null;
+	unsaved(() => editOpen && changed(form, opened), 'the customer');
+
 	function edit(c: Customer | null) {
 		editingId = c?.id ?? 'new';
 		formError = null;
@@ -63,6 +68,7 @@
 			: { name: '', email: '', phone: '', notes: '' };
 		viewOpen = false;
 		editOpen = true;
+		opened = $state.snapshot(form);
 	}
 
 	async function save(e: SubmitEvent) {
@@ -73,6 +79,7 @@
 		try {
 			if (editingId === 'new') {
 				const added = await api.createCustomer(form);
+				opened = $state.snapshot(form);
 				await load();
 				// Stay here, so their addresses can go in next.
 				editingId = added.id;

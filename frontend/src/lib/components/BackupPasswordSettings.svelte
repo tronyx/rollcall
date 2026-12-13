@@ -1,5 +1,6 @@
 <script lang="ts">
 	// The password backups are encrypted with: set, changed or removed.
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -21,6 +22,8 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let notice = $state<string | null>(null);
+
+	unsaved(() => open && !!(password || again), 'the backup password');
 
 	const MIN = 8;
 	const mismatch = $derived(again.length > 0 && password !== again);

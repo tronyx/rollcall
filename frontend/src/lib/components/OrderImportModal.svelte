@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Finish, Location, Material, OrderItem, Spool } from '#lib/api/types.ts';
@@ -43,6 +44,8 @@
 	let reading = $state(false);
 	let saving = $state(false);
 	let error = $state<string | null>(null);
+
+	unsaved(() => open && (!!text.trim() || rows !== null), 'the order import');
 
 	function close() {
 		open = false;
