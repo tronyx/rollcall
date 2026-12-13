@@ -37,7 +37,7 @@ The OpenAPI document is made from the code (see [the architecture](architecture.
 
 Queries aren't checked when the code compiles, since one query runs on three databases. The API tests are what catch a broken query, so a change to a query or the schema should be tested on all of them; CI does that on every push. A schema change needs a migration for each database: a new file in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
 
-## 🖥️ Frontend
+## 💻 Frontend
 
 ```bash
 cd frontend
@@ -78,7 +78,7 @@ E2E_BASE_URL=http://127.0.0.1:8099 npm run e2e
 
 Delete the database file before each run. CI doesn't run this test: it is for checking a larger change to the interface by hand before it is merged.
 
-## ⚙️ On GitHub
+## 🔧 On GitHub
 
 `.github/workflows/tests.yml` runs on every push and pull request:
 

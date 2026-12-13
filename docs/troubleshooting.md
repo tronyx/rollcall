@@ -30,7 +30,7 @@ A volume made by PostgreSQL 17 or older, mounted at `/var/lib/postgresql/data`, 
 
 Each database keeps its own data. Pointing `DATABASE_URL` at another database, or at another kind (say from PostgreSQL to SQLite), starts with empty tables; nothing is copied over. Point it back to see your data again.
 
-## 🗄️ MySQL or MariaDB: "Incorrect string value" or garbled names
+## 💾 MySQL or MariaDB: "Incorrect string value" or garbled names
 
 The database was created with a character set other than `utf8mb4`. Create it again with `CREATE DATABASE rollcall CHARACTER SET utf8mb4`, or change it with `ALTER DATABASE rollcall CHARACTER SET utf8mb4` before Rollcall first starts.
 
@@ -60,7 +60,7 @@ Rollcall refuses a change that a browser says another site's page sent. If you s
 
 An admin turned off **Let everyone connect to addresses on the local network** in **Settings › Accounts**. Ask an admin to turn it on, to set up the printer or channel for you, or use a public address.
 
-## 🖥️ "Only an admin can use an address on the machine Rollcall runs on"
+## 💻 "Only an admin can use an address on the machine Rollcall runs on"
 
 A printer connection or notification channel of an account that isn't an admin can't point at Rollcall's own machine (`localhost`, `127.0.0.1`, `::1`) or at a link-local address (`169.254.x.x`, `fe80::...`), whatever the local network setting says. Use the device's address on your network, such as `192.168.1.50`, or ask an admin to set it up. A connection saved before this rule stays offline with the same message.
 
@@ -144,7 +144,7 @@ The backup was made on a server with another `SECRET_KEY`. Set that key and rest
 
 The backup was made while a backup password was set, and the password this server has saved isn't that one (or it has none: a new server, or the password was changed or removed since). Type the password the backup was made with when the page asks, or give it to `rollcall restore FILE --password-file FILE`. "That isn't this backup's password" means the one you gave doesn't open it; nothing was changed. There is no way around a lost password: see [password-protected backups](docker.md#-password-protected-backups).
 
-## ☁️ Backups aren't copied to the remote storage
+## ⛅ Backups aren't copied to the remote storage
 
 **Settings › Backups** shows what the storage answered, and **Save and try it** asks it again:
 
@@ -154,7 +154,7 @@ The backup was made while a backup password was set, and the password this serve
 - A certificate error: the storage's certificate isn't one the server trusts. Use an address whose certificate is, or plain `http://` on your own network.
 - "didn't pass its check": a backup that fails its [check](docker.md#-checking-that-a-backup-restores) is never copied. The message says what the check found.
 
-## ✉️ Emails don't send
+## 📧 Emails don't send
 
 **Send a test email** under **Settings › Email** says what went wrong:
 

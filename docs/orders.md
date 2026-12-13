@@ -1,8 +1,8 @@
-# 🛍️ Orders
+# 🛒 Orders
 
 [← Usage](usage.md) · [All documentation](README.md)
 
-## 🛍️ Orders and customers
+## 🛒 Orders and customers
 
 If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Shop**, tick **Track orders and customers**. **Shop** then shows in the bar at the top (on a phone or tablet, under **More**). Each account turns it on for itself and has its own orders and customers.
 
@@ -61,7 +61,7 @@ Under the order, **What's printed** lists each item with how many of it are done
 
 It also counts [prints](prints.md) toward its items. Pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. A plate that made pieces for more than one order charges each order its share of the filament and electricity, by pieces: a plate of four clips, one for one order and three for another, charges them a quarter and three quarters. If a print was costed in another currency than the order's, the order shows no cost rather than one that leaves it out. Failed prints, and prints still waiting for a spool, don't count as printed pieces. You can also count a print from the [Prints](prints.md#-projects-and-failed-prints) page, with the order menu under the print.
 
-## 🖨️ Quotes and invoices
+## 🧾 Quotes and invoices
 
 **Quote** (for an order still at Quote) or **Invoice** opens a page made for printing: your customer's name and address, the items and the totals. On an invoice with payments, the total is followed by each payment and then the **Balance due**, even when that's nothing. While something is owed (and on every quote), **Ways to pay** lists your payment methods shown on invoices, recommended ones first, with what each one's surcharge adds to the balance. **Download PDF** saves it as a PDF file, and **Print** opens your browser's print window. The address is the order's **Ship to**. The order's notes stay off it.
 

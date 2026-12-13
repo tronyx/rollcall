@@ -1,8 +1,8 @@
-# ⚙️ Settings and more
+# 🔧 Settings and more
 
 [← Usage](usage.md) · [All documentation](README.md)
 
-## ⚙️ Settings
+## 🔧 Settings
 
 Select **Settings** in the bar at the top (on a phone or tablet, under **More**). The menu down the side holds your own settings, then the server's (admins only), then **About Rollcall**. A view-only account sees Appearance, Locations, Your account, AI assistants and About Rollcall.
 
@@ -20,7 +20,7 @@ Select **Settings** in the bar at the top (on a phone or tablet, under **More**)
 - **Accounts** (admins only): turn registration on or off, set the [storage for each account](accounts.md#-accounts-and-signing-in), and manage accounts and their [roles](accounts.md#-accounts-and-signing-in).
 - **Materials** (admins only): the materials every account picks from, and what new filaments of each start with. Add one, rename it, or remove one that no filament uses. See [the spool page](spools.md#-the-spool-page).
 - **Reusable spools** (admins only): the reusable spools that refills go on, with what each weighs empty. See [adding a spool](spools.md#-adding-a-spool).
-- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, check, restore or delete. Each backup is [checked](docker.md#-checking-that-a-backup-restores) after it is made, by restoring it into an empty database on the side, and the list says how that went. **Password protection** [encrypts](docker.md#-password-protected-backups) new backups with a password only you have, and **A copy somewhere else** [copies](docker.md#%EF%B8%8F-a-copy-somewhere-else) each one to S3-compatible storage. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When a backup fails, the page says why, and admins can be [told](notifications.md#-notifications). See [Docker](docker.md#-backups).
+- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, check, restore or delete. Each backup is [checked](docker.md#-checking-that-a-backup-restores) after it is made, by restoring it into an empty database on the side, and the list says how that went. **Password protection** [encrypts](docker.md#-password-protected-backups) new backups with a password only you have, and **A copy somewhere else** [copies](docker.md#-a-copy-somewhere-else) each one to S3-compatible storage. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When a backup fails, the page says why, and admins can be [told](notifications.md#-notifications). See [Docker](docker.md#-backups).
 - **AI** (admins only): the model that helps read product pages and [labels](spools.md#-reading-a-label). See [the AI step](configuration.md#-the-ai-step).
 - **Email** (admins only): the mail server for email notifications and [emailed invoices](orders.md#emailing-an-invoice): its host, port, security, username and password, and the **Send from** address. **Send a test email** checks the saved settings. With **None** as the security, mail and its password cross the network unencrypted; pick it only for a relay on the same machine or your own network. The page also says whether saved passwords and tokens are [encrypted](configuration.md#-saved-passwords-and-tokens).
 

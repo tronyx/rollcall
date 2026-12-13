@@ -123,7 +123,7 @@ Each account lists the topics of its own sensors under **Settings › Notificati
 | Kind | The message | What happens |
 | --- | --- | --- |
 | Humidity | A number in percent (`47.5`), or JSON with it under `humidity`, `humidity_pct`, `relative_humidity`, `rh` or `value`, and optionally the temperature in °C under `temperature`, `temperature_c` or `temp` | A humidity reading for the spool, or one for the location, which goes for every spool kept there. A reading is kept when it differs from the last one kept by a point or more, or after 30 minutes, so a sensor that reports every few seconds doesn't fill the history |
-| Scale | A number in grams (`812.4`), or JSON with it under `weight_g`, `weight`, `grams` or `value`. Without a spool picked for the topic, the JSON also names it: `spool` (its label code or id) or `tag_uid` (its NFC tag) | The spool is weighed, as with [a scale that reads NFC tags](spools.md#%EF%B8%8F-a-scale-that-reads-nfc-tags): the weight is with the spool on, and its empty weight is taken off |
+| Scale | A number in grams (`812.4`), or JSON with it under `weight_g`, `weight`, `grams` or `value`. Without a spool picked for the topic, the JSON also names it: `spool` (its label code or id) or `tag_uid` (its NFC tag) | The spool is weighed, as with [a scale that reads NFC tags](spools.md#-a-scale-that-reads-nfc-tags): the weight is with the spool on, and its empty weight is taken off |
 
 Zigbee2MQTT, ESPHome and Tasmota sensors fit as they are. For example a Zigbee2MQTT hygrometer publishes `{"battery":97,"humidity":41.2,"temperature":22.6}` to `zigbee2mqtt/drybox`.
 

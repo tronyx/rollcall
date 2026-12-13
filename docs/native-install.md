@@ -1,4 +1,4 @@
-# 🖥️ Installing without Docker
+# 💻 Installing without Docker
 
 [← All documentation](README.md)
 
@@ -62,7 +62,7 @@ What goes where:
 | Service | `rollcall.service` | `/usr/local/etc/rc.d/rollcall` |
 | Log | `journalctl -u rollcall` | `/var/log/rollcall.log` |
 
-## ⚙️ Settings
+## 🔧 Settings
 
 The settings file holds the same settings as the Docker image's environment variables; [Configuration](configuration.md) lists them all. One `KEY=value` per line; put a value in double quotes if it has spaces or characters such as `$`, `&`, `;` or `#`. Restart Rollcall after a change:
 
@@ -75,7 +75,7 @@ Rollcall listens on every network interface, port 8080 (`BIND_ADDR=0.0.0.0:8080`
 
 The install script writes the settings file once and never overwrites it, so upgrades keep your settings. It's readable by root and the `rollcall` user only, since it can hold a database password.
 
-## 🗄️ The database
+## 💾 The database
 
 SQLite, the default, needs nothing else: the database is the file `rollcall.db` in the data folder. For PostgreSQL or MySQL/MariaDB, install the server, create a database and a user for Rollcall, set `DATABASE_URL` in the settings file, and restart Rollcall. It creates its tables when it starts. To bring your spools over from SQLite, see [moving to another database](docker.md#-moving-to-another-database).
 
@@ -184,7 +184,7 @@ sudo rollcall --version
 
 Backups work as in [Docker](docker.md#-backups): set the schedule under **Settings › Backups**, and copy the `backups` folder somewhere else now and then. Back up the settings file too.
 
-## ⬆️ Upgrading
+## 🔼 Upgrading
 
 Download and unpack the new version the same way, and run its `install.sh` again. It replaces the server and the web interface, keeps your settings and data, and restarts Rollcall, which updates its tables when it starts. Take a backup first:
 
@@ -193,7 +193,7 @@ sudo rollcall backup
 cd rollcall-linux-x86_64 && sudo ./install.sh
 ```
 
-## 🗑️ Uninstalling
+## 🧹 Uninstalling
 
 ```bash
 sudo ./install.sh --uninstall

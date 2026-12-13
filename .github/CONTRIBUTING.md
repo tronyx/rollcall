@@ -17,7 +17,7 @@ Found a security vulnerability? Please don't open an issue: see the [security po
 
 [Open a feature request](https://github.com/tronyx/rollcall/issues/new?template=feature_request.yml) describing what you'd like to do and why. For anything bigger than a small fix, please do this before writing code, so we can agree on the approach and your time isn't wasted.
 
-## 🛠️ Making a change
+## 🔨 Making a change
 
 1. Fork the repository, then clone your fork:
 

@@ -3,7 +3,7 @@
 ![Rollcall logo](frontend/static/logo.svg)
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/tronyx/rollcall/tests.yml?branch=develop&label=tests)](https://github.com/tronyx/rollcall/actions/workflows/tests.yml?query=branch%3Adevelop)
-[![Databases](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite%20%7C%20MySQL%2FMariaDB-blue)](docs/configuration.md#%EF%B8%8F-the-database)
+[![Databases](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite%20%7C%20MySQL%2FMariaDB-blue)](docs/configuration.md#-the-database)
 [![Docker pulls](https://img.shields.io/docker/pulls/tronyx/rollcall?label=docker%20pulls)](https://hub.docker.com/r/tronyx/rollcall)
 [![amd64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=amd64&label=amd64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![arm64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&label=arm64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
@@ -51,7 +51,7 @@ docker compose up -d
 
 Open <http://localhost:8080> and create the first account, which is the admin. Rollcall sets up its database tables when it starts.
 
-Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing without Docker](docs/native-install.md). To build it yourself, see [From source](docs/installation.md#%EF%B8%8F-from-source).
+Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing without Docker](docs/native-install.md). To build it yourself, see [From source](docs/installation.md#-from-source).
 
 ## 📖 Documentation
 

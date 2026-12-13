@@ -1,4 +1,4 @@
-# 🏗️ Architecture
+# 🧱 Architecture
 
 [← All documentation](README.md)
 
@@ -37,7 +37,7 @@ During development the SvelteKit dev server (port 5173) proxies `/api` to the ba
 
 The frontend highlights fields that came from guesses (amber) or were not found (red). Nothing is saved until the user confirms.
 
-## 🗂️ Repository layout
+## 📁 Repository layout
 
 ```text
 rollcall/
@@ -187,7 +187,7 @@ The API is described by one OpenAPI 3.1 document that is made from the code, so 
 
 What keeps it honest is in [How it is tested](testing.md#-the-apis-description). Not described: `GET /metrics` (plain text for Prometheus, outside `/api`) and `GET`/`DELETE /api/mcp`, which only answer 405.
 
-## 🗃️ Data model
+## 📇 Data model
 
 See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the single-file schema for [SQLite](../backend/migrations/sqlite/0001_initial_schema.sql) and [MySQL/MariaDB](../backend/migrations/mysql/0001_initial_schema.sql). Key choices:
 

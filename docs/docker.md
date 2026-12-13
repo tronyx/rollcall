@@ -22,7 +22,7 @@ Rollcall applies any new database migrations when it starts.
 
 ## 💾 Backups
 
-Rollcall backs itself up: once a day by default, keeping the last 7, into `/app/data/backups` (`BACKUP_DIR`). Mount a volume on `/app/data`, as every example in [Installation](installation.md#-the-two-volumes) does, or the backups are lost with the container. Each backup is one zip file with every account, spool, setting and photo. An admin changes the schedule, makes a backup now, checks, downloads, restores or deletes backups in **Settings › Backups**, and can have each one [copied to other storage](#%EF%B8%8F-a-copy-somewhere-else) and [protected with a password](#-password-protected-backups). A backup file restored from your computer can be up to 4 GB; a larger one goes into `BACKUP_DIR` and is restored from the list or the command line. From the command line:
+Rollcall backs itself up: once a day by default, keeping the last 7, into `/app/data/backups` (`BACKUP_DIR`). Mount a volume on `/app/data`, as every example in [Installation](installation.md#-the-two-volumes) does, or the backups are lost with the container. Each backup is one zip file with every account, spool, setting and photo. An admin changes the schedule, makes a backup now, checks, downloads, restores or deletes backups in **Settings › Backups**, and can have each one [copied to other storage](#-a-copy-somewhere-else) and [protected with a password](#-password-protected-backups). A backup file restored from your computer can be up to 4 GB; a larger one goes into `BACKUP_DIR` and is restored from the list or the command line. From the command line:
 
 ```bash
 docker compose exec rollcall rollcall backup                 # prints the new file's path
@@ -51,7 +51,7 @@ Nothing you have is touched. The list shows when each backup was last checked an
 
 **Check each backup after it is made** under **Settings › Backups** turns the automatic check off or on; it is on unless you change it, for scheduled backups, **Back up now** and `rollcall backup` alike. The check needs about as much free space in the temporary folder (`TMPDIR`, `/tmp` in the image) as your database takes; where that folder can't be written, Rollcall uses a hidden folder next to the backup. Backups made by older versions have no list of contents, so their check reads and restores them without comparing counts, and says so.
 
-### ☁️ A copy somewhere else
+### ⛅ A copy somewhere else
 
 Backups in `BACKUP_DIR` share a disk with everything else. Under **Settings › Backups › A copy somewhere else** an admin can name one S3-compatible storage, and Rollcall copies each backup there after it is made and checked: Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, or MinIO or Garage on a machine of your own.
 
@@ -91,7 +91,7 @@ How it works, for the curious: the key is derived from the password with Argon2i
 2. Start Rollcall on the new database, with a new `DATABASE_URL`.
 3. Restore the backup, from the command line or in **Settings › Backups**. The command line works before anyone has signed in: copy the file into the container with `docker compose cp`, then run `rollcall restore` on it.
 
-### 🗃️ The database's own tools
+### 📇 The database's own tools
 
 You can also back up with each database's own tools. Everything is in the database, except the photos you upload, which are files in the `uploads` volume. Back up the photos the same way for every database:
 

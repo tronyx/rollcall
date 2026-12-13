@@ -30,7 +30,7 @@ On a phone, the same page:
 
 <img src="images/phone-dashboard.png" alt="The dashboard on a phone" width="300">
 
-More: [the dashboard](spools.md#-dashboard), [updating the weight](spools.md#%EF%B8%8F-updating-the-weight), [locations and status](spools.md#-locations-and-status), [time to reorder](spools.md#-time-to-reorder).
+More: [the dashboard](spools.md#-dashboard), [updating the weight](spools.md#-updating-the-weight), [locations and status](spools.md#-locations-and-status), [time to reorder](spools.md#-time-to-reorder).
 
 ## ➕ Adding a spool
 
@@ -71,7 +71,7 @@ Hygrometer readings, for a spool or a whole dry box, get a trend line:
 
 ![Humidity readings with a trend line](images/humidity.png)
 
-More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-care.md#-tuned-settings), [humidity](filament-care.md#-humidity), [drying](filament-care.md#%EF%B8%8F-drying), [NFC tags](labels-and-tags.md#-nfc-tags).
+More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-care.md#-tuned-settings), [humidity](filament-care.md#-humidity), [drying](filament-care.md#-drying), [NFC tags](labels-and-tags.md#-nfc-tags).
 
 ## 🧰 Printers and equipment
 
@@ -81,7 +81,7 @@ Your printers, and for each one its nozzles, AMS units, dryers, build plates, to
 
 The **wall view** shows your connected printers and the spool in each slot, full screen, for a tablet on the workshop wall.
 
-More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#%EF%B8%8F-wall-view).
+More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#-wall-view).
 
 ## 🧾 Prints
 
@@ -105,7 +105,7 @@ A model's page shows its files in 3D. It also has **What it takes**: each filame
 
 More: [model library](models.md#-model-library).
 
-## 🛍️ Shop
+## 🛒 Shop
 
 Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
 
@@ -129,7 +129,7 @@ Who added, changed, moved, weighed or printed with what, newest first. It covers
 
 More: [activity](spools.md#-activity).
 
-## 🏷️ Labels
+## 🔖 Labels
 
 Pick spools and print QR labels for them, one per page on a label printer or a sheet on paper. Scanning a label opens the spool on your phone. Set **QR codes open** to the address your phone uses for Rollcall.
 
@@ -139,9 +139,9 @@ Pick spools and print QR labels for them, one per page on a label printer or a s
 
 ![The label designer, with the lines of a label and a preview](images/label-designer.png)
 
-More: [QR labels](labels-and-tags.md#%EF%B8%8F-qr-labels), [designing labels](labels-and-tags.md#-designing-labels).
+More: [QR labels](labels-and-tags.md#-qr-labels), [designing labels](labels-and-tags.md#-designing-labels).
 
-## ⚙️ Settings
+## 🔧 Settings
 
 Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, custom fields and spreadsheets. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant.
 
@@ -163,4 +163,4 @@ Your own settings come first: general, appearance, locations, your account, noti
 
 ![Settings › About Rollcall](images/about.png)
 
-More: [settings](settings.md#%EF%B8%8F-settings), [themes](settings.md#-themes), [notifications](notifications.md#-notifications), [backups](docker.md#-backups).
+More: [settings](settings.md#-settings), [themes](settings.md#-themes), [notifications](notifications.md#-notifications), [backups](docker.md#-backups).
