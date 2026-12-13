@@ -124,6 +124,15 @@
 			{/each}
 		</select>
 	{/if}
+	{#if view.shown.length}
+		<button
+			type="button"
+			class="btn-outline ml-auto px-3 py-1.5 text-sm"
+			onclick={() => view.openAll(!view.allOpen)}
+		>
+			{view.allOpen ? 'Collapse all' : 'Expand all'}
+		</button>
+	{/if}
 </div>
 
 {#if project}

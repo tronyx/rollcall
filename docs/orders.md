@@ -14,8 +14,8 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 **New order** opens an empty order. Fill in:
 
-- **Customer**: pick one, or **New customer** to add one without leaving the order.
-- **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. **New address** adds one in a pop-up.
+- **Customer**: pick one. While making a new order, **New customer** adds one without leaving it.
+- **Ship to**: one of the customer's [addresses](#-customers), the first one to start with. While making a new order, **New address** adds one in a pop-up.
 - **Due**: the day it should go out. An open order past it shows its date in red.
 - **Sold on** and **Its order number there**: where the order came from, such as Etsy or a craft fair, and its number on that site.
 - **Items**: what you're making. Each has a description, how many and the price of each, and, if you like, the filament and the [model](models.md) it uses. While you type the description, items from your earlier orders are suggested, with their last price; picking one fills in that price if the item has none yet.

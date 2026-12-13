@@ -116,6 +116,7 @@ export type EquipmentFilter = With<Query<'equipment_list'>, { category?: Equipme
 export type Photo = S['Photo'];
 export type PrintSlotStatus = S['PrintSlotStatus'];
 export type Print = S['Print'];
+export type PrintOrder = S['PrintOrder'];
 export type PrintOutcome = S['PrintOutcome'];
 export type Project = S['Project'];
 export type Customer = S['Customer'];

@@ -5,7 +5,8 @@ use crate::{
     db::{Db, OptDec, q},
     error::{AppError, AppResult},
     models::{
-        Print, PrintFilter, PrintOutcome, PrintSlot, PrintSlotStatus, PrintSpool, UsedFilament,
+        OrderStatus, Print, PrintFilter, PrintOrder, PrintOutcome, PrintSlot, PrintSlotStatus,
+        PrintSpool, UsedFilament,
     },
     repo::page::Page,
 };
@@ -110,6 +111,16 @@ struct PrintRow {
     power_cost: Option<Decimal>,
     power_currency: Option<String>,
     awaiting_print: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct OrderLink {
+    print_id: Uuid,
+    order_id: Uuid,
+    number: i32,
+    status: OrderStatus,
+    item_id: Uuid,
+    description: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -237,6 +248,32 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
         query = query.bind(p.id);
     }
     let rows: Vec<SlotJoin> = pool.all(query).await?;
+    let mut query = q(format!(
+        r#"
+        SELECT l.print_id, o.id AS order_id, o.number, o.status, i.id AS item_id, i.description
+        FROM order_item_prints l
+        JOIN order_items i ON i.id = l.item_id
+        JOIN orders o ON o.id = i.order_id
+        WHERE o.owner_id = $1 AND l.print_id IN ({})
+        ORDER BY o.number, i.sort_order, i.id
+        "#,
+        placeholders.join(", ")
+    ))
+    .bind(me);
+    for p in &prints {
+        query = query.bind(p.id);
+    }
+    let links: Vec<OrderLink> = pool.all(query).await?;
+    let mut orders: HashMap<Uuid, Vec<PrintOrder>> = HashMap::new();
+    for l in links {
+        orders.entry(l.print_id).or_default().push(PrintOrder {
+            order_id: l.order_id,
+            number: l.number,
+            status: l.status,
+            item_id: l.item_id,
+            description: l.description,
+        });
+    }
     let mut slots: HashMap<Uuid, Vec<PrintSlot>> = HashMap::new();
     for r in rows {
         // To the cent for showing; totals add the kept amounts up first.
@@ -300,6 +337,7 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
         .into_iter()
         .map(|p| Print {
             slots: slots.remove(&p.id).unwrap_or_default(),
+            orders: orders.remove(&p.id).unwrap_or_default(),
             id: p.id,
             name: p.name,
             slicer: p.slicer,

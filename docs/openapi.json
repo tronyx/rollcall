@@ -6074,6 +6074,13 @@
           "name": {
             "type": "string"
           },
+          "orders": {
+            "description": "The order items it counts toward, whatever the order's status. Only\nyour own orders are listed.",
+            "items": {
+              "$ref": "#/components/schemas/PrintOrder"
+            },
+            "type": "array"
+          },
           "outcome": {
             "$ref": "#/components/schemas/PrintOutcome"
           },
@@ -6163,6 +6170,7 @@
           "model_id",
           "model_name",
           "name",
+          "orders",
           "outcome",
           "power_cost",
           "power_currency",
@@ -6175,6 +6183,38 @@
           "slicer",
           "slots",
           "started_at"
+        ],
+        "type": "object"
+      },
+      "PrintOrder": {
+        "description": "An order item a print counts toward.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "description": "The order's number, as in #12.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "order_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          }
+        },
+        "required": [
+          "description",
+          "item_id",
+          "number",
+          "order_id",
+          "status"
         ],
         "type": "object"
       },
