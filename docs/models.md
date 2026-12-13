@@ -29,7 +29,7 @@ A scan runs in the background: the page shows how far it is and what it found, a
 
 A model's page shows its files in 3D: drag to turn, pinch or scroll to zoom, and **Show in 3D** on another file to look at that one. Files over 40 MB wait for **Show in 3D**. STEP files download but can't be shown. Each model gets a picture: the one a slicer saved in a 3MF, otherwise one Rollcall draws from its first file. **Use as picture** saves the 3D view as it is, and **Upload a picture** takes a photo of the print.
 
-A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials. One never sliced says **Not sliced** with its plates and materials.
+A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials. One never sliced says **Not sliced** with its plates and materials. A 3MF from Bambu Studio, OrcaSlicer or PrusaSlicer also says what it was set up to print on: the printer, the nozzle, the layer height and the build plate.
 
 **What it takes** on a model's page lists each filament it needs, by material and color, with the grams, and whether you have it:
 
@@ -61,6 +61,6 @@ Prints are linked to a model by name: a print called `Benchy_plate_1` from the s
 
 **Edit** sets the name, designer, where it's from, license, tags, notes, and **Part of**, for a part or remix of another model, which then lists it. **Download all** gets every file in one ZIP.
 
-On the Models page, search names, file names, tags and notes, filter by tag, designer, license or file type, and sort by name, age or size. **Duplicates** lists files that are in your library more than once. **Select** picks models to tag, give a designer or license, or delete together.
+On the Models page, search names, file names, tags and notes, filter by tag, designer, license, file type, printer or nozzle, and sort by name, age or size. The printer and nozzle come from what each 3MF was set up for in the slicer. **Duplicates** lists files that are in your library more than once. **Select** picks models to tag, give a designer or license, or delete together.
 
 Uploaded model files are in [backups](docker.md#-backups). Files in the library folder aren't, so back that folder up yourself.

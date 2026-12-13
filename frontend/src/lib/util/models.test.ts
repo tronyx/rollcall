@@ -5,6 +5,7 @@ import {
 	formatOf,
 	parseTags,
 	pickRandom,
+	printSetupLine,
 	plateLine,
 	unslicedLine,
 	slicerLink,
@@ -23,7 +24,11 @@ const file = (format: string, size: number, id = format): ModelFile => ({
 	sha256: '',
 	created_at: '',
 	url: `/api/model-files/${id}/file`,
-	plates: []
+	plates: [],
+	print_printer: null,
+	print_nozzle_mm: null,
+	print_layer_mm: null,
+	print_bed_type: null
 });
 
 describe('model library helpers', () => {
@@ -96,5 +101,20 @@ describe('model library helpers', () => {
 		expect(slicerLink('bambustudio', 'http://rc.lan/api/open/abc/Benchy.3mf')).toBe(
 			'bambustudio://open?file=http%3A%2F%2Frc.lan%2Fapi%2Fopen%2Fabc%2FBenchy.3mf'
 		);
+	});
+
+	it('says what a 3MF was set up to print on', () => {
+		const f = file('3mf', 1);
+		expect(printSetupLine(f)).toBeNull();
+		expect(
+			printSetupLine({
+				...f,
+				print_printer: 'Bambu Lab A1',
+				print_nozzle_mm: '0.4',
+				print_layer_mm: '0.16',
+				print_bed_type: 'Textured PEI Plate'
+			})
+		).toBe('For Bambu Lab A1 · 0.4 mm nozzle · 0.16 mm layers · Textured PEI Plate');
+		expect(printSetupLine({ ...f, print_nozzle_mm: '0.6' })).toBe('0.6 mm nozzle');
 	});
 });

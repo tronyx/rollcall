@@ -38,6 +38,7 @@
 		modelLine,
 		parseTags,
 		plateLine,
+		printSetupLine,
 		previewFile,
 		SLICERS,
 		slicerLink,
@@ -191,7 +192,13 @@
 
 	// Editing.
 	let editing = $state(false);
-	let facets = $state<ModelFacets>({ tags: [], designers: [], licenses: [] });
+	let facets = $state<ModelFacets>({
+		tags: [],
+		designers: [],
+		licenses: [],
+		printers: [],
+		nozzles: []
+	});
 	let others = $state<LibraryModel[]>([]);
 	let form = $state({
 		name: '',
@@ -443,6 +450,9 @@
 										? ' · in the library folder'
 										: ''}
 								</p>
+								{#if printSetupLine(f)}
+									<p class="text-xs text-slate-600 dark:text-slate-300">{printSetupLine(f)}</p>
+								{/if}
 								{#if f.plates.length && !isSliced(f)}
 									<p class="text-xs text-slate-600 dark:text-slate-300">{unslicedLine(f.plates)}</p>
 								{:else}

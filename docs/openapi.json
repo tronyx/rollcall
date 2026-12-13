@@ -3888,6 +3888,20 @@
             },
             "type": "array"
           },
+          "nozzles": {
+            "description": "The nozzles your 3MFs are set up for, in mm.",
+            "items": {
+              "$ref": "#/components/schemas/FacetCount"
+            },
+            "type": "array"
+          },
+          "printers": {
+            "description": "The printers your 3MFs are set up for, by how many models.",
+            "items": {
+              "$ref": "#/components/schemas/FacetCount"
+            },
+            "type": "array"
+          },
           "tags": {
             "items": {
               "$ref": "#/components/schemas/FacetCount"
@@ -3898,6 +3912,8 @@
         "required": [
           "designers",
           "licenses",
+          "nozzles",
+          "printers",
           "tags"
         ],
         "type": "object"
@@ -3930,6 +3946,34 @@
             },
             "type": "array"
           },
+          "print_bed_type": {
+            "description": "The build plate, like `Textured PEI Plate`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "print_layer_mm": {
+            "description": "The layer height in mm, like `0.2`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "print_nozzle_mm": {
+            "description": "The nozzle in mm, like `0.4`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "print_printer": {
+            "description": "What a 3MF was set up to print on, from the slicer's project\nsettings: the printer, like `Bambu Lab X1 Carbon`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sha256": {
             "type": "string"
           },
@@ -3953,6 +3997,10 @@
           "model_id",
           "original_name",
           "plates",
+          "print_bed_type",
+          "print_layer_mm",
+          "print_nozzle_mm",
+          "print_printer",
           "sha256",
           "size_bytes",
           "source",
@@ -14534,6 +14582,24 @@
           {
             "in": "query",
             "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only models with a 3MF set up for this printer.",
+            "in": "query",
+            "name": "printer",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only models with a 3MF set up for this nozzle, in mm.",
+            "in": "query",
+            "name": "nozzle",
             "required": false,
             "schema": {
               "type": "string"

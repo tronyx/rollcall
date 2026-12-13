@@ -5,6 +5,7 @@
 use crate::gcode::{self, SlicedPrint, SlotUsage};
 use regex::Regex;
 use rust_decimal::Decimal;
+use std::collections::HashMap;
 use std::{
     io::{BufRead, Cursor, Read, Seek},
     str::FromStr,
@@ -310,6 +311,97 @@ impl<R: Read + Seek> Archive<R> {
     /// See [`project_plates`].
     pub fn project_plates(&mut self) -> Vec<(u32, Vec<ProjectFilament>)> {
         project_plates_in(self)
+    }
+
+    /// What the 3MF was set up to print on.
+    pub fn print_settings(&mut self) -> PrintSettings {
+        print_settings_in(self)
+    }
+}
+
+/// What a 3MF was set up to print on, from the slicer's project settings.
+/// Each is None when the file doesn't say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrintSettings {
+    /// Like `Bambu Lab X1 Carbon`.
+    pub printer: Option<String>,
+    /// Like `0.4`.
+    pub nozzle_mm: Option<String>,
+    /// Like `0.2`.
+    pub layer_mm: Option<String>,
+    /// Like `Textured PEI Plate`.
+    pub bed_type: Option<String>,
+}
+
+pub fn print_settings(bytes: &[u8]) -> PrintSettings {
+    Archive::open(Cursor::new(bytes))
+        .map(|mut z| z.print_settings())
+        .unwrap_or_default()
+}
+
+fn print_settings_in<R: Read + Seek>(zip: &mut Archive<R>) -> PrintSettings {
+    // Bambu Studio and OrcaSlicer keep them as JSON, each a string or a
+    // list (one per extruder); PrusaSlicer as `; key = value` lines.
+    let settings: HashMap<String, String> = if let Some(json) = zip
+        .text("Metadata/project_settings.config")
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+    {
+        json.as_object()
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, v)| {
+                        let s = v.as_str().or_else(|| v.as_array()?.first()?.as_str())?;
+                        Some((k.clone(), s.to_string()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else if let Some(ini) = zip
+        .text("Metadata/Slic3r_PE.config")
+        .or_else(|| zip.text("Metadata/PrusaSlicer.config"))
+    {
+        ini.lines()
+            .filter_map(|l| {
+                let (k, v) = l.trim_start_matches(';').split_once('=')?;
+                let first = v.split(',').next().unwrap_or_default();
+                Some((k.trim().to_string(), first.trim().to_string()))
+            })
+            .collect()
+    } else {
+        return PrintSettings::default();
+    };
+    let get = |key: &str| settings.get(key).cloned();
+    let text = |key: &str| {
+        get(key)
+            .map(|v| v.trim().chars().take(100).collect::<String>())
+            .filter(|v| !v.is_empty())
+    };
+    // `0.40` is 0.4; anything that isn't a sensible size is left out.
+    let mm = |key: &str| {
+        let n: f64 = text(key)?.parse().ok()?;
+        (n > 0.0 && n < 10.0).then(|| {
+            let s = format!("{n:.3}");
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        })
+    };
+    static NOZZLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\s+\S*\d+(\.\d+)?\s*(mm\s*)?nozzle\s*$").unwrap());
+    let preset = text("printer_settings_id").map(|p| NOZZLE.replace(&p, "").trim().to_string());
+    // PrusaSlicer's printer_model is a code (`MK4S`); its preset reads better.
+    let prusa = zip
+        .names()
+        .iter()
+        .any(|n| n.ends_with("Slic3r_PE.config") || n.ends_with("PrusaSlicer.config"));
+    let printer = if prusa {
+        preset.clone().or_else(|| text("printer_model"))
+    } else {
+        text("printer_model").or(preset)
+    };
+    PrintSettings {
+        printer: printer.filter(|p| !p.is_empty()),
+        nozzle_mm: mm("nozzle_diameter"),
+        layer_mm: mm("layer_height"),
+        bed_type: text("curr_bed_type"),
     }
 }
 
@@ -771,5 +863,63 @@ mod tests {
         assert!(Archive::open(Cursor::new(file.as_slice())).is_none());
         assert_eq!(describe(&file), "not a readable 3MF");
         assert!(parse(&file, None).is_none());
+    }
+
+    #[test]
+    fn reads_what_a_3mf_was_set_up_for() {
+        // Bambu Studio and OrcaSlicer: the project settings, as JSON.
+        let bambu = zip(&[(
+            "Metadata/project_settings.config",
+            r#"{"printer_model": "Bambu Lab X1 Carbon",
+                "printer_settings_id": "Bambu Lab X1 Carbon 0.4 nozzle",
+                "nozzle_diameter": ["0.40"], "layer_height": "0.20",
+                "curr_bed_type": "Textured PEI Plate"}"#,
+        )]);
+        assert_eq!(
+            print_settings(&bambu),
+            PrintSettings {
+                printer: Some("Bambu Lab X1 Carbon".into()),
+                nozzle_mm: Some("0.4".into()),
+                layer_mm: Some("0.2".into()),
+                bed_type: Some("Textured PEI Plate".into()),
+            }
+        );
+        // Without a printer model, the printer preset's name, less its nozzle.
+        let orca = zip(&[(
+            "Metadata/project_settings.config",
+            r#"{"printer_settings_id": "Voron 2.4 350 0.6 nozzle",
+                "nozzle_diameter": "0.6", "layer_height": "0.3"}"#,
+        )]);
+        let got = print_settings(&orca);
+        assert_eq!(got.printer.as_deref(), Some("Voron 2.4 350"));
+        assert_eq!(got.nozzle_mm.as_deref(), Some("0.6"));
+        assert_eq!(got.bed_type, None);
+        // PrusaSlicer: `; key = value` lines.
+        let prusa = zip(&[(
+            "Metadata/Slic3r_PE.config",
+            "; generated by PrusaSlicer 2.8.1\n; layer_height = 0.15\n\
+             ; nozzle_diameter = 0.4,0.4\n; printer_model = MK4S\n\
+             ; printer_settings_id = Original Prusa MK4S HF0.4 nozzle\n",
+        )]);
+        assert_eq!(
+            print_settings(&prusa),
+            PrintSettings {
+                printer: Some("Original Prusa MK4S".into()),
+                nozzle_mm: Some("0.4".into()),
+                layer_mm: Some("0.15".into()),
+                bed_type: None,
+            }
+        );
+        // Nothing to go on, or nonsense.
+        assert_eq!(
+            print_settings(&zip(&[("3D/3dmodel.model", "<model/>")])),
+            PrintSettings::default()
+        );
+        let odd = zip(&[(
+            "Metadata/project_settings.config",
+            r#"{"printer_model": "  ", "nozzle_diameter": ["wide"], "layer_height": "-1"}"#,
+        )]);
+        assert_eq!(print_settings(&odd), PrintSettings::default());
+        assert_eq!(print_settings(b"not a zip"), PrintSettings::default());
     }
 }
