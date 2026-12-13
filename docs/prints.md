@@ -207,6 +207,8 @@ With [Orders](orders.md) on, each print also has an order menu that lists the it
 
 **Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose. Under a failed print, **Why it failed** says what went wrong: it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else, with a short note if you like. Nothing is picked for you.
 
+**Add photos** under a print keeps pictures of how it came out: the first layer, a flaw to fix next time, or the finished piece. Once it has some, the button says how many, as in **Photos (2)**, and opens them. Click a photo to see it large, give it a caption or delete it. Deleting a print deletes its photos too, and backups keep them like any other photos.
+
 ### ⚡ Power costs
 
 Give each printer its **Power while printing (W)** on the Printers page, and **Electricity per kWh** under **Settings › General** (in your default currency, up to five decimal places as on your bill, such as 0.10263). Each print then shows how long it ran and what that cost in power next to its filament cost, with the two added up as its total, and projects and the Stats page add it up. A print from the slicer uses the default printer's watts.
