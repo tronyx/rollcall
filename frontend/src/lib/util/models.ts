@@ -125,6 +125,11 @@ export function unslicedLine(plates: SlicedPlate[]): string {
 	return parts.join(' · ');
 }
 
+/** Where the picture of a plate of a 3MF is, or null when it has none. */
+export function platePicture(fileId: string, p: SlicedPlate): string | null {
+	return p.picture ? `/api/model-files/${fileId}/plates/${p.plate}/picture` : null;
+}
+
 /** `Plate 2: 13.5 g · 1 h 20 min · PETG, PLA`. */
 export function plateLine(p: SlicedPlate, plates: number): string {
 	const parts = [`${p.grams} g`];
