@@ -35,7 +35,10 @@ struct File {
 /// `routes::security_headers` adds to every response. Product photos come
 /// from any shop, so images can come from anywhere; scripts can't.
 fn page_csp(html: &str) -> String {
+    // The browser hashes a script's text with each CRLF or lone CR as LF,
+    // so a page built from a Windows checkout matches too.
     let hashes: String = inline_scripts(html)
+        .map(|s| s.replace("\r\n", "\n").replace('\r', "\n"))
         .map(|s| format!(" 'sha256-{}'", base64(&Sha256::digest(s.as_bytes()))))
         .collect();
     format!(
@@ -250,5 +253,14 @@ mod tests {
         assert_eq!(found, ["alert(1)", "x()"]);
         // echo -n 'alert(1)' | openssl dgst -sha256 -binary | base64
         assert!(page_csp(html).contains("'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='"));
+    }
+
+    #[test]
+    fn hashes_a_script_with_its_newlines_as_the_browser_reads_them() {
+        // A page built from a Windows checkout has CRLF (and maybe a lone
+        // CR); the browser hashes the script with each one turned into LF.
+        let html = "<script>a();\r\nb();\rc();</script>";
+        // printf 'a();\nb();\nc();' | openssl dgst -sha256 -binary | base64
+        assert!(page_csp(html).contains("'sha256-VdchsQXMF4B+6HyWonTG3jDVuro98k0jCZ1GcYTVXu4='"));
     }
 }
