@@ -9,7 +9,6 @@
 		LibraryModel,
 		LibraryModelDetail,
 		ModelFacets,
-		ModelFile,
 		Print,
 		Printer,
 		Spool
@@ -40,11 +39,10 @@
 		plateLine,
 		platePicture,
 		previewFile,
-		SLICERS,
-		slicerLink,
 		unslicedLine
 	} from '#lib/util/models.ts';
 	import { fitsOn, modelSize, sizeLine } from '#lib/util/modelSize.ts';
+	import SlicerMenu from '#lib/components/SlicerMenu.svelte';
 	import { onMount } from 'svelte';
 
 	const id = $derived(page.params.id ?? '');
@@ -104,19 +102,6 @@
 	}
 
 	/** Hands a file to a slicer through a short-lived link it can fetch. */
-	let opening = $state<string | null>(null);
-	async function openIn(scheme: string, f: ModelFile) {
-		opening = f.id + scheme;
-		try {
-			const link = await api.modelFileOpenLink(f.id);
-			window.location.href = slicerLink(scheme, window.location.origin + serverUrl(link.url));
-		} catch (e) {
-			error = e instanceof ApiError ? e.message : 'Could not make a link for the slicer.';
-		} finally {
-			opening = null;
-		}
-	}
-
 	const printGrams = (p: Print) => p.slots.reduce((n, s) => n + (s.grams ?? 0), 0);
 	let error = $state<string | null>(null);
 	let loading = $state(true);
@@ -504,20 +489,9 @@
 									</ul>
 								{/if}
 								{#if canPreview(f.format)}
-									<!-- The slicer fetches the file through a link made for it,
-									     and making one is a change on the server. -->
-									<p class="mt-1 flex flex-wrap gap-x-3 text-xs" data-write>
-										{#each SLICERS as sl (sl.scheme)}
-											<button
-												type="button"
-												class={link}
-												disabled={opening !== null}
-												onclick={() => openIn(sl.scheme, f)}
-											>
-												Open in {sl.name}
-											</button>
-										{/each}
-									</p>
+									<div class="mt-1.5">
+										<SlicerMenu file={f} onerror={(m) => (error = m)} />
+									</div>
 								{/if}
 							</div>
 							{#if confirmFile === f.id}
