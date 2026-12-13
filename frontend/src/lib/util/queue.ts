@@ -1,0 +1,78 @@
+// The print queue: ordering it, and saying what's left.
+import type { QueueNeed } from '#lib/api/types.ts';
+
+/** The ids with `id` moved one place up (-1) or down (1), if it can go. */
+export function moved(ids: string[], id: string, by: -1 | 1): string[] {
+	const i = ids.indexOf(id);
+	const j = i + by;
+	if (i < 0 || j < 0 || j >= ids.length) return ids;
+	const out = [...ids];
+	[out[i], out[j]] = [out[j], out[i]];
+	return out;
+}
+
+/** `31.5 g PETG (6.5 g short)`. */
+export function needLine(n: QueueNeed): string {
+	const g = `${Number(n.grams.toFixed(1))} g ${n.filament_type ?? 'filament'}`;
+	return n.short_g > 0 ? `${g} (${Number(n.short_g.toFixed(1))} g short)` : g;
+}
+
+/** Seconds of printing left, or null when the 3MF doesn't say. */
+export function timeLeft(e: { copies: number; done: number; seconds_each: number | null }) {
+	if (e.seconds_each == null) return null;
+	return Math.max(0, e.copies - e.done) * e.seconds_each;
+}
+
+type OrderLike = {
+	id: string;
+	number: number;
+	customer_name: string | null;
+	items: {
+		id: string;
+		description: string;
+		model_id: string | null;
+		model_name: string | null;
+		quantity: number;
+		printed: number;
+	}[];
+};
+
+/** An open order's item that could go in the queue. */
+export type OrderLineToQueue = {
+	order_id: string;
+	number: number;
+	customer_name: string | null;
+	line_id: string;
+	description: string;
+	model_id: string;
+	model_name: string | null;
+	/** Pieces still to print. */
+	left: number;
+};
+
+/** Open order items of a model, with pieces still to print, whose model
+ * isn't in the queue with copies to go. */
+export function orderLinesToQueue(
+	orders: OrderLike[],
+	queue: { model_id: string; copies: number; done: number }[]
+): OrderLineToQueue[] {
+	const waiting = new Set(queue.filter((e) => e.done < e.copies).map((e) => e.model_id));
+	const out: OrderLineToQueue[] = [];
+	for (const o of orders) {
+		for (const i of o.items) {
+			const left = i.quantity - i.printed;
+			if (!i.model_id || left <= 0 || waiting.has(i.model_id)) continue;
+			out.push({
+				order_id: o.id,
+				number: o.number,
+				customer_name: o.customer_name,
+				line_id: i.id,
+				description: i.description,
+				model_id: i.model_id,
+				model_name: i.model_name,
+				left
+			});
+		}
+	}
+	return out;
+}

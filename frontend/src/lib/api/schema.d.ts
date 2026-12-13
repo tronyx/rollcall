@@ -2289,6 +2289,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The print queue, with copies done and whether your spools cover the rest */
+        get: operations["print_queue_list"];
+        put?: never;
+        /** Add a model to the bottom of the print queue */
+        post: operations["print_queue_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/queue/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder the print queue */
+        put: operations["print_queue_reorder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/queue/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a print queue entry */
+        put: operations["print_queue_update"];
+        post?: never;
+        /** Take an entry off the print queue */
+        delete: operations["print_queue_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reorder": {
         parameters: {
             query?: never;
@@ -4740,6 +4793,21 @@ export interface components {
             name: string;
             notes?: string | null;
         };
+        /** @description `POST /api/queue`: a model to print, added at the bottom. */
+        NewQueueEntry: {
+            /**
+             * Format: int32
+             * @description 1 to 1000; 1 when not given.
+             */
+            copies?: number | null;
+            /** Format: uuid */
+            model_id: string;
+            note?: string | null;
+            /** Format: int32 */
+            plate?: number | null;
+            /** Format: uuid */
+            printer_id?: string | null;
+        };
         /** @description `POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins). */
         NewReusableSpool: {
             name: string;
@@ -5490,6 +5558,86 @@ export interface components {
             power_currency: string | null;
             /** Format: int64 */
             print_count: number;
+        };
+        /**
+         * @description A model waiting in the print queue, with how many copies are wanted and
+         *     how many are done.
+         */
+        QueueEntry: {
+            /** Format: int32 */
+            copies: number;
+            /**
+             * @description Whether your spools have enough for the copies still to print, after
+             *     the entries above it take theirs. None when that isn't known: no
+             *     sliced 3MF, or nothing left to print.
+             */
+            covered: boolean | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Copies done: the ones counted by hand, then prints of the model
+             *     finished since it was queued. At most `copies`.
+             */
+            done: number;
+            /**
+             * Format: int32
+             * @description Copies you counted by hand, for ones printed before or elsewhere.
+             */
+            done_by_hand: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            model_id: string;
+            model_name: string;
+            /**
+             * @description The filament the copies still to print take, from its sliced 3MF.
+             *     Empty when the 3MF wasn't sliced or there is none.
+             */
+            needs: components["schemas"]["QueueNeed"][];
+            note: string | null;
+            /**
+             * Format: int32
+             * @description The plate of its 3MF to print, or None for all of them.
+             */
+            plate: number | null;
+            /** Format: int32 */
+            position: number;
+            /** Format: uuid */
+            printer_id: string | null;
+            printer_name: string | null;
+            /**
+             * Format: int64
+             * @description The slicer's estimate for one copy, in seconds, if its 3MF says.
+             */
+            seconds_each: number | null;
+            /** @description `/api/models/{id}/thumbnail`, or None without one. */
+            thumbnail_url: string | null;
+        };
+        /** @description One filament an entry still needs. */
+        QueueNeed: {
+            color_hex: string | null;
+            filament_type: string | null;
+            /**
+             * Format: double
+             * @description For all the copies still to print.
+             */
+            grams: number;
+            /**
+             * Format: double
+             * @description On spools of this material and color family, after the entries
+             *     above take theirs.
+             */
+            in_stock_g: number;
+            /**
+             * Format: double
+             * @description How much more it takes than that; zero when there's enough.
+             */
+            short_g: number;
+        };
+        /** @description `PUT /api/queue/order`: every entry's id, top first. */
+        QueueOrder: {
+            ids: string[];
         };
         ReadLabel: {
             /**
@@ -6320,6 +6468,18 @@ export interface components {
             outcome: components["schemas"]["PrintOutcome"];
             /** Format: uuid */
             project_id?: string | null;
+        };
+        /** @description `PUT /api/queue/{id}`: everything but the model and its place. */
+        UpdateQueueEntry: {
+            /** Format: int32 */
+            copies: number;
+            /** Format: int32 */
+            done_by_hand?: number;
+            note?: string | null;
+            /** Format: int32 */
+            plate?: number | null;
+            /** Format: uuid */
+            printer_id?: string | null;
         };
         /**
          * @description `PUT /api/spools/:id`. Replaces the editable fields. Remaining weight is
@@ -11317,6 +11477,125 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PlannedFilament"][];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewQueueEntry"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_reorder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateQueueEntry"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

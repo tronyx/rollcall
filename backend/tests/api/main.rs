@@ -38,6 +38,7 @@ mod photos;
 mod printers;
 mod printers_bambu;
 mod prints;
+mod queue;
 mod security;
 mod sharing;
 mod shelf;

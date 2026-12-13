@@ -27,6 +27,7 @@ pub mod photos;
 pub mod power;
 pub mod prints;
 pub mod projects;
+pub mod queue;
 pub mod reorder;
 pub mod scale;
 pub mod settings;
