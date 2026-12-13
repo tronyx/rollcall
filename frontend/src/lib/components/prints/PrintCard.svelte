@@ -6,6 +6,7 @@
 	import type { Print } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import PrintSlotRow from '#lib/components/prints/PrintSlotRow.svelte';
 	import type { PrintsView } from '#lib/state/printsView.svelte.ts';
 	import { dateTime, duration, grams, money, printedAt } from '#lib/util/format.ts';
@@ -16,6 +17,10 @@
 	let { view, print: p }: { view: PrintsView; print: Print } = $props();
 
 	let confirmDelete = $state(false);
+	// Its photos, shown on asking. The count follows uploads and deletes
+	// until the print is read again.
+	let showPhotos = $state(false);
+	let photoCount = $derived(p.photo_count);
 	const open = $derived(view.isOpen(p));
 	const details = $derived(`print-${p.id}`);
 	// What the folded card shows: the filament it took, and its colors.
@@ -403,6 +408,15 @@
 						>
 							{p.duration_s == null ? 'Add time' : 'Change time'}
 						</button>
+						<button
+							type="button"
+							aria-expanded={showPhotos}
+							class="rounded-lg px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							title="Photos of how it came out."
+							onclick={() => (showPhotos = !showPhotos)}
+						>
+							{photoCount ? `Photos (${photoCount})` : 'Add photos'}
+						</button>
 					{/if}
 				{/if}
 			</div>
@@ -478,6 +492,16 @@
 						Cancel
 					</button>
 				</form>
+			{/if}
+			{#if showPhotos && !p.awaiting_print}
+				<div class="mt-3">
+					<PhotosSection
+						owner={{ print_id: p.id }}
+						title="Photos of this print"
+						hint="How it came out: the first layer, a flaw, the finished piece."
+						onchange={(photos) => (photoCount = photos.length)}
+					/>
+				</div>
 			{/if}
 		</div>
 	{/if}

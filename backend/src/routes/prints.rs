@@ -4,8 +4,8 @@ use crate::{
     auth::CurrentUser,
     error::{AppError, AppResult},
     gcode,
-    models::{AssignSlot, ByHandPrint, Print, PrintFilter, SlicerProfile, UpdatePrint},
-    repo::{activity, prints, projects},
+    models::{AssignSlot, ByHandPrint, PhotoOwner, Print, PrintFilter, SlicerProfile, UpdatePrint},
+    repo::{activity, photos, prints, projects},
 };
 use axum::{
     Json,
@@ -301,7 +301,13 @@ async fn remove(
     Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
     let print = prints::get(&s.pool, me.id, id).await?;
+    let owner = PhotoOwner {
+        print_id: Some(id),
+        ..Default::default()
+    };
+    let files = photos::file_names(&s.pool, &owner).await?;
     prints::delete(&s.pool, me.id, id).await?;
+    photos::remove_files(&s.uploads, &files).await;
     activity::record(
         &s.pool,
         activity::Entry {

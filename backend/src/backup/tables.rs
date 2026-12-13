@@ -467,21 +467,6 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
-        name: "photos",
-        columns: &[
-            ("id", Kind::Uuid),
-            ("spool_id", Kind::Uuid),
-            ("filament_id", Kind::Uuid),
-            ("equipment_id", Kind::Uuid),
-            ("file_name", Kind::Text),
-            ("content_type", Kind::Text),
-            ("size_bytes", Kind::I32),
-            ("original_name", Kind::Text),
-            ("caption", Kind::Text),
-            ("created_at", Kind::Time),
-        ],
-    },
-    Table {
         name: "models",
         columns: &[
             ("id", Kind::Uuid),
@@ -563,6 +548,22 @@ pub const TABLES: &[Table] = &[
             ("power_wh", Kind::Dec),
             ("power_cost", Kind::Dec),
             ("power_currency", Kind::Text),
+        ],
+    },
+    Table {
+        name: "photos",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("spool_id", Kind::Uuid),
+            ("filament_id", Kind::Uuid),
+            ("equipment_id", Kind::Uuid),
+            ("print_id", Kind::Uuid),
+            ("file_name", Kind::Text),
+            ("content_type", Kind::Text),
+            ("size_bytes", Kind::I32),
+            ("original_name", Kind::Text),
+            ("caption", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
     Table {
