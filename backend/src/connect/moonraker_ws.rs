@@ -175,8 +175,20 @@ impl Feed {
 
     /// Asks to be told when the print's state changes, and returns the
     /// state as it is now. Klipper forgets this when it restarts.
-    pub async fn subscribe(&mut self) -> Result<Value, String> {
-        let objects = json!({ "objects": { "print_stats": null, "virtual_sdcard": null } });
+    /// Asks for the print's state as it changes, and on a Snapmaker U1
+    /// (`snapmaker`) for its toolheads' filament too.
+    pub async fn subscribe(&mut self, snapmaker: bool) -> Result<Value, String> {
+        let mut objects = json!({ "objects": { "print_stats": null, "virtual_sdcard": null } });
+        if snapmaker {
+            objects["objects"]["print_task_config"] = json!([
+                "filament_type",
+                "filament_vendor",
+                "filament_sub_type",
+                "filament_color_rgba",
+                "filament_exist"
+            ]);
+            objects["objects"]["filament_detect"] = json!(["info"]);
+        }
         let result = self.call("printer.objects.subscribe", objects).await??;
         Ok(result.get("status").cloned().unwrap_or(Value::Null))
     }

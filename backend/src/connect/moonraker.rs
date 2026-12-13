@@ -131,10 +131,18 @@ impl Job {
     }
 }
 
+/// The slicer's grams per filament. Snapmaker's own Moonraker, on the U1,
+/// calls it `filament_weight`.
+fn weights_of(m: &Value) -> Option<&Vec<Value>> {
+    ["filament_weights", "filament_weight"]
+        .iter()
+        .find_map(|k| m.get(*k).and_then(Value::as_array))
+}
+
 /// The grams per tool, from the metadata Moonraker read out of the G-code.
 /// Slicer filament N runs on tool N-1, as with the `T` commands.
 pub fn sliced_from_metadata(m: &Value) -> Option<SlicedPrint> {
-    let weights: Vec<f64> = match m.get("filament_weights").and_then(Value::as_array) {
+    let weights: Vec<f64> = match weights_of(m) {
         Some(w) if !w.is_empty() => w.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect(),
         _ => vec![m.get("filament_weight_total")?.as_f64()?],
     };
@@ -151,7 +159,11 @@ pub fn sliced_from_metadata(m: &Value) -> Option<SlicedPrint> {
     let (types, names, colors) = (
         list("filament_type"),
         list("filament_name"),
-        list("filament_colors"),
+        // `filament_colour` on a Snapmaker U1.
+        match list("filament_colors") {
+            c if c.is_empty() => list("filament_colour"),
+            c => c,
+        },
     );
     let nonempty = |v: Option<&String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let slicer = match (
@@ -190,12 +202,112 @@ pub fn sliced_from_metadata(m: &Value) -> Option<SlicedPrint> {
 
 /// The printer's tools, from the slicer's filaments in the last job.
 pub fn trays(tools: usize, m: &Value) -> Vec<Tray> {
-    let tools = tools.max(
-        m.get("filament_weights")
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len),
-    );
+    let tools = tools.max(weights_of(m).map_or(0, Vec::len));
     super::http::tool_trays(tools, sliced_from_metadata(m).as_ref())
+}
+
+/// A Snapmaker U1's text for "nothing here".
+fn named(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+        .map(str::to_string)
+}
+
+/// An RFID tag's UID as hex: a list of bytes, or a number. None for a
+/// toolhead without a tag, which reads as zeros.
+fn tag_uid(v: &Value) -> Option<String> {
+    let hex = match v {
+        Value::Array(bytes) => bytes
+            .iter()
+            .map(|b| b.as_u64().map(|b| format!("{:02X}", b & 0xFF)))
+            .collect::<Option<String>>()?,
+        Value::Number(n) => format!("{:X}", n.as_u64()?),
+        Value::String(s) => s.trim().to_ascii_uppercase(),
+        _ => return None,
+    };
+    (!hex.is_empty() && hex.chars().any(|c| c != '0')).then_some(hex)
+}
+
+/// What is in each toolhead of a Snapmaker U1, from its `print_task_config`
+/// (the filament the screen shows, read from the spool's tag or set by
+/// hand) and `filament_detect` (the tag itself). Empty for a printer
+/// without them.
+pub fn snapmaker_trays(status: &Value) -> Vec<Tray> {
+    let config = &status["print_task_config"];
+    let Some(types) = config["filament_type"].as_array() else {
+        return Vec::new();
+    };
+    (0..types.len())
+        .map(|i| {
+            let at = |key: &str| &config[key][i];
+            let mut tray = Tray {
+                slot: i as i16,
+                label: format!("Tool T{i}"),
+                ..Default::default()
+            };
+            if at("filament_exist").as_bool() == Some(false) {
+                return tray;
+            }
+            let kind = named(at("filament_type"));
+            let name: Vec<String> = [
+                at("filament_vendor"),
+                at("filament_type"),
+                at("filament_sub_type"),
+            ]
+            .into_iter()
+            .filter_map(named)
+            .collect();
+            tray.name = (!name.is_empty()).then(|| name.join(" "));
+            tray.color_hex = at("filament_color_rgba")
+                .as_str()
+                .and_then(|c| c.get(..6))
+                .and_then(hex_color)
+                .filter(|_| kind.is_some());
+            tray.filament_type = kind;
+            tray.tag = tag_uid(&status["filament_detect"]["info"][i]["CARD_UID"]);
+            tray
+        })
+        .collect()
+}
+
+/// Which toolhead each slicer filament prints on, from the 0: Snapmaker's
+/// `extruder_map_table`. Empty for a printer without one.
+pub fn extruder_map(status: &Value) -> Vec<usize> {
+    status["print_task_config"]["extruder_map_table"]
+        .as_array()
+        .map(|m| m.iter().map(|t| t.as_u64().unwrap_or(0) as usize).collect())
+        .unwrap_or_default()
+}
+
+/// The grams moved from slicer filaments to the toolheads they print on,
+/// adding up filaments that share one. With no map, slicer filament N is
+/// still tool N-1.
+pub fn on_toolheads(mut print: SlicedPrint, map: &[usize]) -> SlicedPrint {
+    if map.is_empty() {
+        return print;
+    }
+    let mut slots: Vec<SlotUsage> = Vec::new();
+    for mut s in std::mem::take(&mut print.slots) {
+        if let Some(tool) = map.get(s.slot as usize - 1) {
+            s.slot = *tool as i16 + 1;
+        }
+        match slots.iter_mut().find(|t| t.slot == s.slot) {
+            Some(t) => t.grams += s.grams,
+            None => slots.push(s),
+        }
+    }
+    slots.sort_by_key(|s| s.slot);
+    print.slots = slots;
+    print
+}
+
+/// What Klipper has: how many extruders, and whether it's a Snapmaker U1
+/// with its toolhead filament objects.
+#[derive(Debug, Clone, Copy)]
+pub struct Klipper {
+    pub tools: usize,
+    pub snapmaker: bool,
 }
 
 /// Talks to one Moonraker.
@@ -254,19 +366,35 @@ impl Client {
         }
     }
 
-    /// How many extruders Klipper has.
-    pub async fn tools(&self) -> Result<usize, Error> {
+    /// How many extruders Klipper has, and whether it's a Snapmaker U1.
+    pub async fn klipper(&self) -> Result<Klipper, Error> {
         let v = self.json("/printer/objects/list", &[]).await?;
-        Ok(v["objects"].as_array().map_or(1, |o| {
-            o.iter()
-                .filter_map(Value::as_str)
+        let objects: Vec<&str> = v["objects"]
+            .as_array()
+            .map(|o| o.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        Ok(Klipper {
+            tools: objects
+                .iter()
                 .filter(|n| {
                     n.strip_prefix("extruder")
                         .is_some_and(|r| r.chars().all(|c| c.is_ascii_digit()))
                 })
                 .count()
-                .max(1)
-        }))
+                .max(1),
+            snapmaker: objects.contains(&"print_task_config"),
+        })
+    }
+
+    /// A Snapmaker U1's toolhead filament objects, as one `status`.
+    pub async fn snapmaker(&self) -> Result<Value, Error> {
+        let v = self
+            .json(
+                "/printer/objects/query?print_task_config&filament_detect",
+                &[],
+            )
+            .await?;
+        Ok(v["status"].clone())
     }
 
     /// The latest jobs, newest first.
@@ -405,5 +533,85 @@ mod tests {
         assert_eq!(plan(&[], None).1, Some(""));
         assert_eq!(plan(&jobs[1..2], Some("")).0.len(), 1);
         assert!(knows(&jobs, "0002") && knows(&jobs, "") && !knows(&jobs, "0009"));
+    }
+
+    #[test]
+    fn a_snapmaker_names_its_grams_and_colors_its_own_way() {
+        let p = sliced_from_metadata(&json!({
+            "filament_weight": [4.5, 0.0, 12.25],
+            "filament_colour": "#FF0000;#00FF00;#0000FF",
+            "filament_type": "PLA;PLA;PETG"
+        }))
+        .unwrap();
+        assert_eq!(p.slots.len(), 2);
+        assert_eq!(p.slots[1].slot, 3);
+        assert_eq!(p.slots[1].grams, Decimal::new(1225, 2));
+        assert_eq!(p.slots[1].color_hex.as_deref(), Some("#0000FF"));
+        assert_eq!(
+            trays(1, &json!({"filament_weight": [1.0, 2.0, 3.0]})).len(),
+            3
+        );
+    }
+
+    fn u1() -> Value {
+        json!({
+            "print_task_config": {
+                "filament_vendor": ["Snapmaker", "NONE", "Elegoo", "NONE"],
+                "filament_type": ["PLA", "NONE", "PETG", "NONE"],
+                "filament_sub_type": ["Matte", "NONE", "NONE", "NONE"],
+                "filament_color_rgba": ["1E1E1EFF", "FFFFFFFF", "00FF0080", "FFFFFFFF"],
+                "filament_exist": [true, false, true, false],
+                "extruder_map_table": [2, 0, 1, 3, 0, 0]
+            },
+            "filament_detect": {
+                "info": [
+                    {"CARD_UID": [4, 161, 178, 10], "WEIGHT": 1000},
+                    {"CARD_UID": 0},
+                    {"CARD_UID": []},
+                    {"CARD_UID": [0, 0, 0, 0]}
+                ]
+            }
+        })
+    }
+
+    #[test]
+    fn a_snapmaker_says_what_is_in_each_toolhead() {
+        let t = snapmaker_trays(&u1());
+        assert_eq!(t.len(), 4);
+        assert_eq!(t[0].label, "Tool T0");
+        assert_eq!(t[0].filament_type.as_deref(), Some("PLA"));
+        assert_eq!(t[0].name.as_deref(), Some("Snapmaker PLA Matte"));
+        assert_eq!(t[0].color_hex.as_deref(), Some("#1E1E1E"));
+        assert_eq!(t[0].tag.as_deref(), Some("04A1B20A"));
+        // An empty toolhead shows nothing, even with the screen's defaults.
+        assert_eq!(t[1].slot, 1);
+        assert!(t[1].filament_type.is_none() && t[1].color_hex.is_none() && t[1].name.is_none());
+        assert_eq!(t[2].name.as_deref(), Some("Elegoo PETG"));
+        assert!(t[2].tag.is_none());
+        assert!(t[3].tag.is_none());
+        assert!(snapmaker_trays(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_snapmaker_prints_each_filament_on_the_toolhead_it_maps_to() {
+        let map = extruder_map(&u1());
+        assert_eq!(map, vec![2, 0, 1, 3, 0, 0]);
+        let p = sliced_from_metadata(&json!({
+            "filament_weight": [10.0, 2.5, 0.0, 0.0, 1.5],
+            "filament_colour": "#FF0000;#00FF00;#000000;#000000;#0000FF",
+            "filament_type": "PLA;PETG;PLA;PLA;TPU"
+        }))
+        .unwrap();
+        let p = on_toolheads(p, &map);
+        // Filament 1 on T2, 2 on T0, 5 on T0 too: slots count from 1.
+        let got: Vec<(i16, Decimal)> = p.slots.iter().map(|s| (s.slot, s.grams)).collect();
+        assert_eq!(
+            got,
+            vec![(1, Decimal::new(40, 1)), (3, Decimal::new(100, 1))]
+        );
+        assert_eq!(p.slots[0].filament_type.as_deref(), Some("PETG"));
+        // No map: as it was.
+        let q = sliced_from_metadata(&json!({"filament_weight": [1.0, 2.0]})).unwrap();
+        assert_eq!(on_toolheads(q.clone(), &[]).slots, q.slots);
     }
 }
