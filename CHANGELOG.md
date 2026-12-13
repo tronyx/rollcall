@@ -50,6 +50,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - A page built on Windows no longer has one of its scripts blocked by its own security policy. The policy's script hashes now treat Windows line endings the way the browser does.
+- Photos of a print now count toward the account's storage and its storage limit, as other photos do.
 
 ## 0.4.0 (beta), 2026-12-11
 

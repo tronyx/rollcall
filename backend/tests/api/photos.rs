@@ -393,6 +393,9 @@ async fn photos_of_a_print() {
     assert_eq!(list[0]["caption"], "Stringing on the mast");
     let (_, again) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
     assert_eq!(again["photo_count"], 1);
+    // It counts toward the account's storage, like any other photo.
+    let (_, usage) = call(&app, Method::GET, "/storage", None).await;
+    assert_eq!(usage["used_bytes"], PNG.len(), "{usage}");
     // Still one owner only.
     let (status, _) = upload(
         &app,
