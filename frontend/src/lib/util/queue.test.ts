@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { moved, needLine, orderLinesToQueue, timeLeft } from './queue.ts';
+
+describe('print queue', () => {
+	it('moves an entry up or down, staying in the list', () => {
+		expect(moved(['a', 'b', 'c'], 'c', -1)).toEqual(['a', 'c', 'b']);
+		expect(moved(['a', 'b', 'c'], 'a', 1)).toEqual(['b', 'a', 'c']);
+		expect(moved(['a', 'b', 'c'], 'a', -1)).toEqual(['a', 'b', 'c']);
+		expect(moved(['a', 'b', 'c'], 'c', 1)).toEqual(['a', 'b', 'c']);
+	});
+
+	it('says what an entry still needs', () => {
+		const need = {
+			filament_type: 'PETG',
+			color_hex: '#FF0000',
+			grams: 31.5,
+			in_stock_g: 25,
+			short_g: 6.5
+		};
+		expect(needLine(need)).toBe('31.5 g PETG (6.5 g short)');
+		expect(needLine({ ...need, short_g: 0 })).toBe('31.5 g PETG');
+		expect(needLine({ ...need, filament_type: null, short_g: 0 })).toBe('31.5 g filament');
+	});
+
+	it('adds up the time left', () => {
+		expect(timeLeft({ copies: 3, done: 1, seconds_each: 3600 })).toBe(7200);
+		expect(timeLeft({ copies: 3, done: 3, seconds_each: 3600 })).toBe(0);
+		expect(timeLeft({ copies: 3, done: 0, seconds_each: null })).toBeNull();
+	});
+
+	it('offers the open order items of a model not queued yet', () => {
+		const line = (id: string, model_id: string | null, quantity: number, printed: number) => ({
+			id,
+			description: id,
+			model_id,
+			model_name: model_id && `Model ${model_id}`,
+			quantity,
+			printed
+		});
+		const orders = [
+			{
+				id: 'o1',
+				number: 7,
+				customer_name: 'Ada',
+				items: [line('dragon', 'm1', 3, 1), line('done', 'm2', 2, 2), line('custom', null, 1, 0)]
+			},
+			{ id: 'o2', number: 8, customer_name: null, items: [line('cat', 'm3', 1, 0)] }
+		];
+		// m3 is already in the queue with copies to go.
+		const queued = [{ model_id: 'm3', copies: 2, done: 0 }];
+		expect(orderLinesToQueue(orders, queued)).toEqual([
+			{
+				order_id: 'o1',
+				number: 7,
+				customer_name: 'Ada',
+				line_id: 'dragon',
+				description: 'dragon',
+				model_id: 'm1',
+				model_name: 'Model m1',
+				left: 2
+			}
+		]);
+		// Once that entry is done, the cat is offered again.
+		expect(orderLinesToQueue(orders, [{ model_id: 'm3', copies: 2, done: 2 }])).toHaveLength(2);
+	});
+});
