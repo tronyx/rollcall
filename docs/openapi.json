@@ -3252,6 +3252,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "files_moved": {
+            "description": "Files found again under a new name or in a renamed folder, kept\nwith their model.",
+            "minimum": 0,
+            "type": "integer"
+          },
           "files_removed": {
             "minimum": 0,
             "type": "integer"
@@ -3272,6 +3277,7 @@
           "models_added",
           "files_added",
           "files_removed",
+          "files_moved",
           "problems"
         ],
         "type": "object"

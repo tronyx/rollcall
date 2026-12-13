@@ -217,6 +217,9 @@ pub struct LibraryScan {
     pub models_added: usize,
     pub files_added: usize,
     pub files_removed: usize,
+    /// Files found again under a new name or in a renamed folder, kept
+    /// with their model.
+    pub files_moved: usize,
     /// Files it couldn't read, with why.
     pub problems: Vec<String>,
 }

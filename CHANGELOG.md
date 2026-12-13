@@ -25,6 +25,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - The docs' headings use one-character emojis, so links to them no longer end in `%EF%B8%8F`, the emoji variation selector.
 - The docs' screenshots show the new look: the Shop, the folded prints, and every page's new headings and fonts.
 - The Price calculator's bar turns red and striped when fees and profit add up to 100% or more, instead of showing a split no price can meet. Its colors are darker on light themes, so each one is easy to see against the card.
+- A library scan keeps a model whose folder you renamed or moved, and a file you renamed: before, the scan dropped the model and added it again, losing its tags, notes, picture and print links. Rollcall finds them by their contents.
 - Prints on the Prints page fold to one line (colors, date, printer, time, grams, cost and order) so the list is quick to scan; select a print's name to open it. Prints that aren't printed yet or need a spool start open, and **Expand all** and **Collapse all** open or fold them all.
 - An order's discount can be as much as the whole order, shipping and tax included, so an order can be free. Before, it stopped at what the items came to. The order page says so beside **Discount** when it's more than the order, before saving.
 - A print counted toward an order keeps showing that order on the Prints page once the order is shipped, picked up or completed; before, its menu went back to "Not for an order" though the order still counted it. Prints in the API carry the `orders` they count toward.
