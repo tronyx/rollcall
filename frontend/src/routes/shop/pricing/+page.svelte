@@ -204,13 +204,13 @@
 			id: 'filament',
 			label: 'Filament',
 			value: result.filament,
-			color: 'bg-sky-400 dark:bg-sky-500'
+			color: 'bg-sky-600 dark:bg-sky-500'
 		},
 		{
 			id: 'electricity',
 			label: 'Electricity' + (result.kwh != null ? ` (${result.kwh} kWh)` : ''),
 			value: result.electricity,
-			color: 'bg-amber-400 dark:bg-amber-300'
+			color: 'bg-amber-600 dark:bg-amber-300'
 		},
 		{
 			id: 'wear',
@@ -225,11 +225,11 @@
 			value: result.failures,
 			color: 'bg-red-500 dark:bg-red-400'
 		},
-		{ id: 'extras', label: 'Extras', value: result.extras, color: 'bg-slate-400 dark:bg-slate-500' }
+		{ id: 'extras', label: 'Extras', value: result.extras, color: 'bg-slate-500' }
 	]);
-	const feeColor = 'bg-slate-600 dark:bg-slate-300';
-	const profitColor = 'bg-emerald-500 dark:bg-emerald-400';
-	const taxColor = 'bg-slate-800 dark:bg-slate-100';
+	const feeColor = 'bg-slate-700 dark:bg-slate-300';
+	const profitColor = 'bg-emerald-600 dark:bg-emerald-400';
+	const taxColor = 'bg-slate-900 dark:bg-slate-100';
 	const barParts = $derived(
 		[
 			...costParts,
@@ -561,7 +561,14 @@
 			{#if result.problem}
 				<div class="mt-3"><Notice kind="warning">{result.problem}</Notice></div>
 			{/if}
-			{#if barTotal > 0}
+			{#if result.problem}
+				<!-- No price covers the fees and profit, so there's no split to show. -->
+				<div
+					class="mt-5 h-3 rounded-full bg-red-600 bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.35)_6px_12px)] dark:bg-red-500"
+					role="img"
+					aria-label="No price covers these fees and profit"
+				></div>
+			{:else if barTotal > 0}
 				<!-- How the price splits; the colored squares in the rows below are its key. -->
 				<div
 					class="mt-5 flex h-3 gap-0.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"

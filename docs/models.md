@@ -55,7 +55,7 @@ A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what ea
 
 The price is the cost to make divided by what's left after fees and profit (30% profit on a $10 cost is $14.29, so profit really is 30% of the price). The result shows the price for the order and for each piece, with every part of it. Your rates (everything except the print itself) are kept in this browser; **Reset rates** puts back the defaults.
 
-![The price calculator with two filaments picked from stock: filament, electricity, printer wear, time, failed prints, cost to make, profit and the price](images/price-calculator.png)
+![The price calculator: filament, electricity, printer wear, time, failed prints, cost to make, fees, profit and the price](images/price-calculator.png)
 
 Prints are linked to a model by name: a print called `Benchy_plate_1` from the slicer or a printer goes with the model, or the model file, called Benchy, when only one matches. Pick a model for any print on the Prints page. The model's page then says how many times it was printed and lists its prints, and **Surprise me** on the Models page opens a random model from the list when you can't decide what to print.
 

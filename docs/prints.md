@@ -35,7 +35,7 @@ Prints you log by hand with **Log print** on a spool's card or page show on the 
 
 Select **Prints** in the bar at the top to see them.
 
-![The Prints page with prints two connected Bambu Lab printers logged, each filament taken from a spool with its cost](images/prints.png)
+![The Prints page: each print folded to one line with its colors, date, printer, time, grams, cost and order, and a slice waiting to be printed](images/prints.png)
 
 ### 🔌 Straight from a Bambu Lab printer
 

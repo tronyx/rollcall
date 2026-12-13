@@ -89,7 +89,7 @@ Every print, newest first: where it came from, which spools it took from and how
 
 On each print you can pick or change a spool, add a filament, mark it failed, **Print again**, link it to a model, put it in a project, or undo it.
 
-![The Prints page with prints two connected Bambu Lab printers logged, each filament taken from a spool with its cost](images/prints.png)
+![The Prints page: each print folded to one line with its colors, date, printer, time, grams, cost and order, and a slice waiting to be printed](images/prints.png)
 
 More: [prints from your slicer](prints.md#-prints-from-your-slicer), [how Rollcall picks the spool](prints.md#-how-rollcall-picks-the-spool), [projects and failed prints](prints.md#-projects-and-failed-prints), [power costs](prints.md#-power-costs).
 
@@ -125,7 +125,7 @@ More: [stats](prints.md#-stats), [share images](spools.md#-share-images).
 
 Who added, changed, moved, weighed or printed with what, newest first. It covers your inventory and the locations shared with you. Prints that a connected printer logged show as **A printer**.
 
-![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)
+![The Activity page: prints logged, the weights they took off each spool, and spools changed](images/activity.png)
 
 More: [activity](spools.md#-activity).
 
@@ -133,7 +133,7 @@ More: [activity](spools.md#-activity).
 
 Pick spools and print QR labels for them, one per page on a label printer or a sheet on paper. Scanning a label opens the spool on your phone. Set **QR codes open** to the address your phone uses for Rollcall.
 
-![The Labels page with nine spools chosen and a preview of their labels](images/labels-page.png)
+![The Labels page: the design, label size and printer, and the spools to choose from](images/labels-page.png)
 
 **Design your own** sets the size, where the QR code goes, and which lines the label shows:
 
@@ -153,7 +153,7 @@ Your own settings come first: general, appearance, locations, your account, noti
 
 **Reusable spools** lists the spools refills go on, with what each weighs empty:
 
-![Settings › Reusable spools, with the Bambu Lab, Marswork and Sunlu spools and their empty weights](images/reusable-spools.png)
+![Settings › Reusable spools, with the Bambu Lab, Marswork, Masterspool and Sunlu spools and their empty weights](images/reusable-spools.png)
 
 **Notifications** sends alerts where you want them, such as this reorder reminder in Discord:
 
