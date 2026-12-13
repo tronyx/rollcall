@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Spools**: add spools from another app's export. **Settings › Spreadsheet** now reads Spoolman exports (CSV or JSON), OctoPrint SpoolManager's CSV, and any other CSV or JSON file with its columns matched by hand, with a preview before anything is added.
 - **Why a print failed**: under a failed print on the Prints page, pick a reason (it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else) and add a note. The Stats page counts failed prints by reason and shows each printer's success rate.
 - Links to Rollcall's new website, [rollcallapp.dev](https://rollcallapp.dev): in Settings › About Rollcall, the README, the docs site and the image's labels.
 - The AI step's **OpenAI-compatible (local or hosted)** choice (it was "A model on your own server") also takes a hosted GPU such as RunPod's Serverless vLLM, with its API key. [Running your own AI model](docs/local-ai.md#-a-hosted-gpu-runpod) shows how.
