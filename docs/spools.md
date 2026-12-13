@@ -54,7 +54,7 @@ Under **This spool**, pick whether it **comes as** a **Spool** or a **Refill**. 
 
 For a refill, **Reusable spool it goes on** lists the reusable spools you keep, such as a Bambu Lab or Marswork spool. Picking one fills in its empty weight. An admin keeps the list under **Settings › Reusable spools**: each spool's name and what it weighs empty, weighed once on a kitchen scale. The list starts with Bambu Lab's reusable spool at 255 g (with its cardboard core), Marswork's at 203 g and Sunlu's at 180 g. These are typical weights; a maker can change its spools, so weigh one of yours and correct the entry if it differs.
 
-![Settings › Reusable spools, with the Bambu Lab, Marswork and Sunlu spools and their empty weights](images/reusable-spools.png)
+![Settings › Reusable spools, with the Bambu Lab, Marswork, Masterspool and Sunlu spools and their empty weights](images/reusable-spools.png)
 
 For a regular spool, Rollcall suggests the empty weights other people measured for that brand's spools, under **Empty spool weight (g)**. Tap one to fill it in. The weights come from [spoolz](https://github.com/jtrmal/spoolz), a public domain list built into Rollcall; weighing one of your own empty spools is still the surest.
 
@@ -264,4 +264,4 @@ Select a photo to see it larger, add a caption, go to the next one with the arro
 
 The **Activity** page (on a phone or tablet, under **More**; `g a`) lists who added, changed, moved, weighed, printed with, merged, took a spool out of or deleted what, newest first and grouped by day. It covers your inventory, what you did in someone else's, and the spools in locations shared with you, so you can see what a housemate took from the shared dry box. Prints a connected printer logs show as **A printer**. **You** and **Others** narrow it down, and **Show older** pages back.
 
-![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)
+![The Activity page: prints logged, the weights they took off each spool, and spools changed](images/activity.png)
