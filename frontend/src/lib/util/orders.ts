@@ -68,6 +68,19 @@ export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
 ];
 
 /**
+ * Whether an order belongs on a tab. One still owed money stays Open
+ * whatever its status, until it's paid; quotes and cancelled orders
+ * aren't owed anything, so they keep their own tabs.
+ */
+export function inView(o: Pick<Order, 'status' | 'balance'>, view: string): boolean {
+	const unpaid = o.balance > 0 && o.status !== 'quote' && o.status !== 'cancelled';
+	if (view === 'open' && unpaid) return true;
+	if (view === 'done' && unpaid) return false;
+	const statuses = VIEWS.find((v) => v.id === view)?.statuses ?? [];
+	return !statuses.length || statuses.includes(o.status);
+}
+
+/**
  * The next step for an order, as a button: confirm a quote, start
  * printing, and so on. None once it's done or cancelled.
  */

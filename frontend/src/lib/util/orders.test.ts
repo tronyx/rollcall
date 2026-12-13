@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	blankOrder,
 	discountTooBig,
+	inView,
 	itemKey,
 	localToday,
 	nextStep,
@@ -98,5 +99,31 @@ describe('pastItems', () => {
 			{ description: 'Dice towers', unit_price: 25 },
 			{ description: 'Dragon', unit_price: 40 }
 		]);
+	});
+});
+
+describe('order tabs', () => {
+	const o = (status: Order['status'], balance: number) => ({ status, balance });
+
+	it('keeps an unpaid order open, whatever else it is', () => {
+		expect(inView(o('shipped', 20), 'open')).toBe(true);
+		expect(inView(o('completed', 0.01), 'open')).toBe(true);
+		expect(inView(o('shipped', 20), 'done')).toBe(false);
+		// Paid, or overpaid: done.
+		expect(inView(o('shipped', 0), 'open')).toBe(false);
+		expect(inView(o('completed', -5), 'done')).toBe(true);
+	});
+
+	it('leaves quotes and cancelled orders where they are, owed or not', () => {
+		expect(inView(o('quote', 50), 'open')).toBe(false);
+		expect(inView(o('quote', 50), 'quotes')).toBe(true);
+		expect(inView(o('cancelled', 50), 'open')).toBe(false);
+		expect(inView(o('cancelled', 50), 'cancelled')).toBe(true);
+	});
+
+	it('shows orders still being made as open, paid or not', () => {
+		expect(inView(o('printing', 0), 'open')).toBe(true);
+		expect(inView(o('pickup', 30), 'open')).toBe(true);
+		expect(inView(o('printing', 0), 'all')).toBe(true);
 	});
 });
