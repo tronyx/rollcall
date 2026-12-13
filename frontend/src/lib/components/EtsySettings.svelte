@@ -108,7 +108,7 @@
 	customer and their address, already paid. Orders shipped or cancelled on Etsy move on here too.
 	Rollcall only reads your shop. <a
 		class="link-action"
-		href="https://tronyx.github.io/rollcall/orders/#-etsy"
+		href="https://docs.rollcallapp.dev/orders/#-etsy"
 		target="_blank"
 		rel="noopener"
 	>

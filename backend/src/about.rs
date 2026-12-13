@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 /// Where Rollcall's source, changes and documentation are.
 pub const REPOSITORY: &str = "https://github.com/tronyx/rollcall";
 /// The documentation site, built from docs/ (mkdocs.yml).
-pub const DOCS_SITE: &str = "https://tronyx.github.io/rollcall/";
+pub const DOCS_SITE: &str = "https://docs.rollcallapp.dev/";
 
 /// When this process started.
 static STARTED: OnceLock<DateTime<Utc>> = OnceLock::new();
