@@ -226,6 +226,21 @@ async fn run() -> anyhow::Result<()> {
             }
         });
     }
+    // Model files added before Rollcall measured them.
+    {
+        let (pool, uploads, library) = (
+            state.pool.clone(),
+            state.uploads.clone(),
+            state.library.clone(),
+        );
+        tokio::spawn(async move {
+            match rollcall::repo::library::fill_sizes(&pool, &uploads, &library, None).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("measured {n} model files"),
+                Err(e) => tracing::warn!("measuring model files: {e:#}"),
+            }
+        });
+    }
     rollcall::etsy::spawn(state.pool.clone(), &state.events);
     rollcall::repo::ai::apply(&state.pool, &state.scraper).await?;
     rollcall::backup::spawn_schedule(

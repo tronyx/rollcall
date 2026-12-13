@@ -171,6 +171,8 @@ async fn show(
 async fn detail(s: &AppState, me: Uuid, id: Uuid) -> AppResult<LibraryModelDetail> {
     // Its 3MFs not read yet (just added, say), before they're shown.
     library::fill_print_settings(&s.pool, &s.uploads, &s.library, Some(id)).await?;
+    // Its files not measured yet (just added, say), before they're shown.
+    library::fill_sizes(&s.pool, &s.uploads, &s.library, Some(id)).await?;
     let d = library::get(&s.pool, me, id).await?;
     library::with_plates(&s.pool, &s.uploads, &s.library, d).await
 }
@@ -258,6 +260,7 @@ async fn scan(
             let found: LibraryScan =
                 library::scan(&pool, me.id, &uploads, &root, &progress).await?;
             library::fill_print_settings(&pool, &uploads, &root, None).await?;
+            library::fill_sizes(&pool, &uploads, &root, None).await?;
             Ok(serde_json::to_value(found).map_err(anyhow::Error::from)?)
         },
     )

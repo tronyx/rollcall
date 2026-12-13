@@ -121,7 +121,7 @@ impl<R: Read + Seek> Archive<R> {
     /// Reads an XML file one tag at a time: `each` gets a tag with the text
     /// before it. A model's mesh is millions of short tags, so this reads a
     /// file of any size in little memory.
-    fn tags(&mut self, name: &str, mut each: impl FnMut(&str)) -> Option<()> {
+    pub fn tags(&mut self, name: &str, mut each: impl FnMut(&str)) -> Option<()> {
         self.unpack(name, u64::MAX, |r| {
             let mut r = std::io::BufReader::with_capacity(256 * 1024, r);
             let mut tag = Vec::new();

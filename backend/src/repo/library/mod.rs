@@ -11,6 +11,7 @@ mod prints;
 mod queries;
 mod scan;
 mod settings;
+mod sizes;
 
 pub use change::{
     add_files, batch, create, delete, free_name, replace_files, update, upload_duplicates,
@@ -25,6 +26,7 @@ use queries::row;
 pub use queries::{MAX_PAGE, facets, get, list, page, summary};
 pub use scan::{library_folder, scan};
 pub use settings::fill as fill_print_settings;
+pub use sizes::fill as fill_sizes;
 
 use crate::{
     db::{Db, Dec, q},

@@ -172,7 +172,8 @@ pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<LibraryModelDetail>
     let files: Vec<ModelFile> = pool
         .all(
             q("SELECT id, model_id, source, original_name, format, size_bytes, sha256, created_at, \
-               print_printer, print_nozzle_mm, print_layer_mm, print_bed_type \
+               print_printer, print_nozzle_mm, print_layer_mm, print_bed_type, \
+               size_x_mm, size_y_mm, size_z_mm \
                FROM model_files WHERE model_id = $1 ORDER BY lower(original_name), id")
             .bind(id),
         )

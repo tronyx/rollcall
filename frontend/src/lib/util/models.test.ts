@@ -28,7 +28,10 @@ const file = (format: string, size: number, id = format): ModelFile => ({
 	print_printer: null,
 	print_nozzle_mm: null,
 	print_layer_mm: null,
-	print_bed_type: null
+	print_bed_type: null,
+	size_x_mm: null,
+	size_y_mm: null,
+	size_z_mm: null
 });
 
 describe('model library helpers', () => {

@@ -9,6 +9,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Added
 
 - **What a 3MF is set up for**: a 3MF from Bambu Studio, OrcaSlicer or PrusaSlicer shows the printer, nozzle, layer height and build plate it was set up for, and the Models page filters by printer and nozzle. 3MFs you already have are read once when Rollcall starts.
+- **Model size, and which printers it fits**: a model's page shows how big it is, from its STL, OBJ and 3MF files, and with a **Build volume** set on your printers, which ones it fits on. Files you already have are measured once when Rollcall starts.
 - **Open in your slicer**: a model file's **Open in** button opens the slicer you used last, and its menu adds UltiMaker Cura, ElegooSlicer, Snapmaker Orca, Creality Print, QIDI Studio and a download for PrusaSlicer. Bambu Studio now opens on a Mac too.
 - **Plate pictures**: a 3MF from Bambu Studio or OrcaSlicer shows the picture the slicer saved of each plate, under the file on the model's page.
 - **Why a print failed**: under a failed print on the Prints page, pick a reason (it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else) and add a note. The Stats page counts failed prints by reason and shows each printer's success rate.
