@@ -9,6 +9,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Added
 
 - **Photos of a print**: under a print on the Prints page, **Add photos** keeps pictures of how it came out, with captions. The button shows how many it has.
+- **Plate pictures**: a 3MF from Bambu Studio or OrcaSlicer shows the picture the slicer saved of each plate, under the file on the model's page.
 - **Why a print failed**: under a failed print on the Prints page, pick a reason (it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else) and add a note. The Stats page counts failed prints by reason and shows each printer's success rate.
 - Links to Rollcall's new website, [rollcallapp.dev](https://rollcallapp.dev): in Settings › About Rollcall, the README, the docs site and the image's labels.
 - The AI step's **OpenAI-compatible (local or hosted)** choice (it was "A model on your own server") also takes a hosted GPU such as RunPod's Serverless vLLM, with its API key. [Running your own AI model](docs/local-ai.md#-a-hosted-gpu-runpod) shows how.
