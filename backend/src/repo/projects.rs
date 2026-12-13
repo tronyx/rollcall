@@ -232,7 +232,9 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Sets a print's project and outcome. The project must be yours.
+/// Sets a print's project, outcome, why it failed and time. The project
+/// must be yours.
+#[allow(clippy::too_many_arguments)]
 pub async fn set_print(
     pool: &Db,
     me: Uuid,
