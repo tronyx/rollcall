@@ -4464,6 +4464,17 @@ export interface components {
             sha256: string;
             /** Format: int64 */
             size_bytes: number;
+            /**
+             * Format: double
+             * @description How big it is, in mm: the width and depth (the longer side first)
+             *     and height of its largest part. None for STEP, or a file that
+             *     couldn't be measured.
+             */
+            size_x_mm: number | null;
+            /** Format: double */
+            size_y_mm: number | null;
+            /** Format: double */
+            size_z_mm: number | null;
             /** @description `upload` or `library`. */
             source: string;
             /** @description `/api/model-files/{id}/file`. */
@@ -4731,6 +4742,15 @@ export interface components {
         };
         /** @description `POST /api/printers` and `PUT /api/printers/{id}`. */
         NewPrinter: {
+            /**
+             * Format: int32
+             * @description Its build volume in mm: all three, or none.
+             */
+            build_x_mm?: number | null;
+            /** Format: int32 */
+            build_y_mm?: number | null;
+            /** Format: int32 */
+            build_z_mm?: number | null;
             /**
              * @description The nozzles of tools 1 and up. Left out, they stay as they are; a
              *     list, even an empty one, replaces them.
@@ -5388,6 +5408,16 @@ export interface components {
             remaining_weight_g: number;
         };
         Printer: {
+            /**
+             * Format: int32
+             * @description How big a print it takes, in mm: width, depth and height. None when
+             *     not set.
+             */
+            build_x_mm: number | null;
+            /** Format: int32 */
+            build_y_mm: number | null;
+            /** Format: int32 */
+            build_z_mm: number | null;
             /**
              * @description The nozzles of the tools after the first, on a printer with more
              *     than one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.

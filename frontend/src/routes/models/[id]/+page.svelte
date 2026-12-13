@@ -41,6 +41,7 @@
 		previewFile,
 		unslicedLine
 	} from '#lib/util/models.ts';
+	import { fitsOn, modelSize, sizeLine } from '#lib/util/modelSize.ts';
 	import SlicerMenu from '#lib/components/SlicerMenu.svelte';
 	import { onMount } from 'svelte';
 
@@ -81,6 +82,9 @@
 			queueing = false;
 		}
 	}
+	// The size of its largest part, and the printers (with a build volume) it fits.
+	const size = $derived(model ? modelSize(model.files) : null);
+	const fit = $derived(size ? fitsOn(size, printers) : { fits: [], tooBig: [] });
 	let ratePerKwh = $state<number | null>(null);
 	let currency = $state<string | null>(null);
 	/** Electricity for the source: the slicer's time (or the print's) at the printer's watts. */
@@ -449,6 +453,19 @@
 						onchange={(e) => addFiles(e.currentTarget.files)}
 					/>
 				</div>
+				{#if size}
+					<p class="mb-2 text-sm text-slate-600 dark:text-slate-300">
+						<span class="font-medium text-slate-800 dark:text-slate-100">{sizeLine(size)}</span>
+						{#if fit.fits.length}
+							· Fits {fit.fits.map((p) => p.name).join(', ')}
+						{/if}
+						{#if fit.tooBig.length}
+							<span class="text-red-700 dark:text-red-400">
+								· Too big for {fit.tooBig.map((p) => p.name).join(', ')}
+							</span>
+						{/if}
+					</p>
+				{/if}
 				<ul class="divide-y divide-slate-200 text-sm dark:divide-slate-800">
 					{#each model.files as f (f.id)}
 						<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
