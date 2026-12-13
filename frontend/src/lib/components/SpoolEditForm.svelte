@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { autofocus } from '#lib/actions/focus.ts';
 	import { inTreeOrder, locationLabel, placeable, roomNote } from '#lib/util/locations.ts';
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
@@ -44,6 +45,10 @@
 		last_dried_at: toLocalInput(start.last_dried_at),
 		notes: start.notes ?? ''
 	});
+	// What the form opened with, to tell whether anything's changed.
+	const opened = $state.snapshot(form);
+	let done = false;
+	unsaved(() => !done && changed(form, opened), 'this spool');
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 
@@ -85,6 +90,7 @@
 				last_dried_at: fromLocalInput(form.last_dried_at),
 				notes: blank(form.notes)
 			});
+			done = true;
 			onSaved(updated);
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the spool.';

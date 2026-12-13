@@ -9,6 +9,7 @@
 	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { onMount } from 'svelte';
+	import { okToLeave } from '#lib/state/unsaved.svelte.ts';
 
 	let settings = $state<AppSettings | null>(null);
 	let locations = $state<Location[]>([]);
@@ -79,6 +80,8 @@
 	});
 	function pick(id: string) {
 		if (id === active) return;
+		// Another section takes this one's form away.
+		if (!okToLeave()) return;
 		location.hash = id;
 		window.scrollTo({ top: 0 });
 	}

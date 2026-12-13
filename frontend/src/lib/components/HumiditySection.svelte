@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { onMount } from 'svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -100,6 +101,11 @@
 
 	// A sensor or another tab added a reading, for the spool or its place.
 	onMount(() => onLiveChange(['spools', 'humidity', 'locations'], refresh));
+
+	unsaved(
+		() => adding && (form.pct != null || form.temp != null || !!form.note.trim()),
+		'the humidity reading'
+	);
 
 	function open() {
 		form = { at: toLocalInput(new Date().toISOString()), pct: null, temp: null, note: '' };

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { CustomValue, Spool } from '#lib/api/types.ts';
@@ -23,8 +24,13 @@
 		return f.value ?? '';
 	}
 
+	// The values as the form opened, to tell whether any changed.
+	let opened: unknown = null;
+	unsaved(() => editing && changed(draft, opened), 'the custom fields');
+
 	function open() {
 		draft = Object.fromEntries(fields.map((f) => [f.field_id, f.value ?? '']));
+		opened = { ...draft };
 		error = null;
 		editing = true;
 	}

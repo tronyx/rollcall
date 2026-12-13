@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AiProvider, AiSettings } from '#lib/api/types.ts';
 	import { onMount } from 'svelte';
@@ -14,6 +15,19 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let notice = $state<string | null>(null);
+
+	// Like `changed` below, without counting settings that come from the
+	// environment: those aren't anything typed here.
+	unsaved(
+		() =>
+			!!saved &&
+			(provider !== saved.provider ||
+				url !== (saved.url ?? '') ||
+				model !== (saved.model ?? '') ||
+				!!key.trim() ||
+				removeKey),
+		'the AI settings'
+	);
 
 	const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 

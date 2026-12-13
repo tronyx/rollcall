@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
@@ -54,6 +55,9 @@
 	/** The installed nozzle item that decides Hardened nozzle for the printer being edited. */
 	const setBy = $derived(editingId && editingId !== 'new' ? nozzleFrom[editingId] : undefined);
 	let error = $state<string | null>(null);
+	// The printer form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => editingId !== null && changed({ form, nozzles }, opened), 'the printer');
 
 	function startAdd() {
 		form = empty();
@@ -61,6 +65,7 @@
 		nozzles = [];
 		editingId = 'new';
 		error = null;
+		opened = $state.snapshot({ form, nozzles });
 	}
 
 	function startEdit(p: Printer) {
@@ -68,6 +73,7 @@
 		nozzles = (p.extra_nozzles ?? []).map((n) => ({ ...n }));
 		editingId = p.id;
 		error = null;
+		opened = $state.snapshot({ form, nozzles });
 	}
 
 	/** All three sides of the build volume, or none of them. */

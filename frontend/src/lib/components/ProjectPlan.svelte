@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { PlannedFilament, Spool } from '#lib/api/types.ts';
@@ -20,6 +21,7 @@
 	let adding = $state(false);
 	let filamentId = $state('');
 	let amount = $state<number | null>(null);
+	unsaved(() => adding && (!!filamentId || amount != null), 'the planned filament');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 

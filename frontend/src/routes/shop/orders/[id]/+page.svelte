@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { goto } from '$app/navigation';
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -212,15 +213,7 @@
 		if (await saveNow()) await goto(resolve('/shop/orders/[id]/invoice', { id: order.id }));
 	}
 
-	beforeNavigate((nav) => {
-		if (leaving || !dirty || !write) return;
-		// Closing the tab or reloading: the browser asks in its own words.
-		if (nav.type === 'leave') {
-			nav.cancel();
-			return;
-		}
-		if (!confirm('Leave this order without saving your changes?')) nav.cancel();
-	});
+	unsaved(() => !leaving && dirty && write, 'this order');
 
 	let moveTo = $state<OrderStatus>('confirmed');
 	// The status picker starts at the order's own status.

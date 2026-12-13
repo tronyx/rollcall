@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Emails an order's invoice or quote to its customer, as a PDF with a
 	// message, in a pop-up.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -48,9 +49,14 @@
 		if (!open) return;
 		error = null;
 		mail = null;
+		opened = null;
 		attach = true;
 		load(order);
 	});
+
+	// The email as it was filled in, to tell whether it's been changed.
+	let opened: unknown = null;
+	unsaved(() => open && changed({ to, subject, message }, opened), 'the email');
 
 	async function load(o: Order) {
 		try {
@@ -67,6 +73,7 @@
 			subject = fillTemplate(s.subject || DEFAULT_SUBJECT, o, c, b);
 			message = fillTemplate(s.message || DEFAULT_MESSAGE, o, c, b);
 			mail = s;
+			opened = { to, subject, message };
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not get the email ready.';
 		}

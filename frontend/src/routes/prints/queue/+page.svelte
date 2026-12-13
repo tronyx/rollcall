@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { api, ApiError, serverUrl } from '#lib/api/client.ts';
@@ -81,6 +82,16 @@
 		}
 	}
 
+	// The printer stays picked after adding, for the next entry, so it
+	// isn't counted.
+	unsaved(
+		() => !!modelId || Number(copies) !== 1 || plate != null || !!note.trim(),
+		'the new queue entry'
+	);
+	// The entry as its form opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => editing !== null && changed(form, opened), 'the queue entry');
+
 	function add(e: SubmitEvent) {
 		e.preventDefault();
 		if (!modelId) return;
@@ -108,6 +119,7 @@
 			note: e.note ?? '',
 			byHand: e.done_by_hand
 		};
+		opened = $state.snapshot(form);
 	}
 
 	function save(ev: SubmitEvent, e: QueueEntry) {
