@@ -45,6 +45,8 @@ pub struct Print {
     /// The energy it took, in Wh, at the watts its printer drew when it
     /// was logged. None without a time or the printer's watts.
     pub power_wh: Option<Decimal>,
+    /// How many photos it has of how it came out.
+    pub photo_count: i64,
     pub slots: Vec<PrintSlot>,
     /// The order items it counts toward, whatever the order's status. Only
     /// your own orders are listed.

@@ -113,6 +113,7 @@ struct PrintRow {
     power_cost: Option<Decimal>,
     power_currency: Option<String>,
     awaiting_print: bool,
+    photo_count: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -195,7 +196,8 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
                pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
                md.name AS model_name, p.outcome, p.failure_reason, p.failure_note,
                p.duration_s, p.power_wh, p.power_cost,
-               p.power_currency, p.awaiting_print
+               p.power_currency, p.awaiting_print,
+               (SELECT count(*) FROM photos ph WHERE ph.print_id = p.id) AS photo_count
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
         LEFT JOIN projects pj ON pj.id = p.project_id
@@ -365,6 +367,7 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
                 .and(p.power_currency)
                 .map(|c| c.trim().to_string()),
             power_wh: p.power_wh.map(|w| w.round_dp(1)),
+            photo_count: p.photo_count,
         })
         .collect())
 }

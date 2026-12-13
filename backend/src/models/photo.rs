@@ -2,13 +2,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A photo you uploaded. Exactly one of the three owner ids is set.
+/// A photo you uploaded. Exactly one of the four owner ids is set.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Photo {
     pub id: Uuid,
     pub spool_id: Option<Uuid>,
     pub filament_id: Option<Uuid>,
     pub equipment_id: Option<Uuid>,
+    /// A photo of how a print came out.
+    pub print_id: Option<Uuid>,
     pub content_type: String,
     pub size_bytes: i32,
     pub original_name: Option<String>,
@@ -25,14 +27,20 @@ pub struct PhotoOwner {
     pub spool_id: Option<Uuid>,
     pub filament_id: Option<Uuid>,
     pub equipment_id: Option<Uuid>,
+    pub print_id: Option<Uuid>,
 }
 
 impl PhotoOwner {
     pub fn count(&self) -> usize {
-        [self.spool_id, self.filament_id, self.equipment_id]
-            .iter()
-            .filter(|o| o.is_some())
-            .count()
+        [
+            self.spool_id,
+            self.filament_id,
+            self.equipment_id,
+            self.print_id,
+        ]
+        .iter()
+        .filter(|o| o.is_some())
+        .count()
     }
 }
 
@@ -84,12 +92,13 @@ impl Photo {
         self
     }
 
-    /// The spool, filament or equipment this photo belongs to.
+    /// The spool, filament, equipment or print this photo belongs to.
     pub fn owner(&self) -> PhotoOwner {
         PhotoOwner {
             spool_id: self.spool_id,
             filament_id: self.filament_id,
             equipment_id: self.equipment_id,
+            print_id: self.print_id,
         }
     }
 }
