@@ -1,4 +1,4 @@
-use super::{OrderStatus, PrintOutcome, PrintSlotStatus};
+use super::{OrderStatus, PrintFailureReason, PrintOutcome, PrintSlotStatus};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,10 @@ pub struct Print {
     pub model_id: Option<Uuid>,
     pub model_name: Option<String>,
     pub outcome: PrintOutcome,
+    /// Why it failed, if that was said. Always None for a success.
+    pub failure_reason: Option<PrintFailureReason>,
+    /// A short note on how it failed.
+    pub failure_note: Option<String>,
     /// How long it ran (or the slicer's estimate), in seconds.
     pub duration_s: Option<i32>,
     /// What that time cost in electricity, in `power_currency`; None
@@ -63,6 +67,14 @@ pub struct PrintOrder {
 pub struct UpdatePrint {
     pub project_id: Option<Uuid>,
     pub outcome: PrintOutcome,
+    /// Why it failed. Left out, it stays; null clears it. Ignored, and
+    /// cleared, when `outcome` is a success.
+    #[serde(default, deserialize_with = "present")]
+    pub failure_reason: Option<Option<PrintFailureReason>>,
+    /// A note on how it failed, at most 500 characters. Left out, it
+    /// stays; null or blank clears it. Cleared with a success too.
+    #[serde(default, deserialize_with = "present")]
+    pub failure_note: Option<Option<String>>,
     /// How long it ran. Left out, it stays; null clears it.
     #[serde(default, deserialize_with = "present")]
     pub duration_s: Option<Option<i32>>,

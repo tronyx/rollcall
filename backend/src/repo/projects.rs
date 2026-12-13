@@ -4,7 +4,9 @@ use super::power::{self, Power};
 use crate::{
     db::{Db, Dec, OptDec, new_id, now, q},
     error::{AppError, AppResult},
-    models::{NewProject, PlanFilament, PlannedFilament, PrintOutcome, Project},
+    models::{
+        NewProject, PlanFilament, PlannedFilament, PrintFailureReason, PrintOutcome, Project,
+    },
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -237,8 +239,21 @@ pub async fn set_print(
     print_id: Uuid,
     project_id: Option<Uuid>,
     outcome: PrintOutcome,
+    failure_reason: Option<Option<PrintFailureReason>>,
+    failure_note: Option<Option<String>>,
     duration_s: Option<Option<i32>>,
 ) -> AppResult<()> {
+    let failure_note =
+        failure_note.map(|n| n.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()));
+    if failure_note
+        .as_ref()
+        .and_then(Option::as_ref)
+        .is_some_and(|n| n.chars().count() > 500)
+    {
+        return Err(AppError::BadRequest(
+            "a failure note can be at most 500 characters".into(),
+        ));
+    }
     if duration_s.flatten().is_some_and(|d| d < 0) {
         return Err(AppError::BadRequest(
             "a print can't run for negative time".into(),
@@ -273,6 +288,31 @@ pub async fn set_print(
             .bind(print_id),
     )
     .await?;
+    // A success has no reason; a failure keeps what isn't sent.
+    if outcome == PrintOutcome::Success {
+        pool.run(
+            q("UPDATE prints SET failure_reason = NULL, failure_note = NULL WHERE id = $1")
+                .bind(print_id),
+        )
+        .await?;
+    } else {
+        if let Some(reason) = failure_reason {
+            pool.run(
+                q("UPDATE prints SET failure_reason = $1 WHERE id = $2")
+                    .bind(reason)
+                    .bind(print_id),
+            )
+            .await?;
+        }
+        if let Some(note) = failure_note {
+            pool.run(
+                q("UPDATE prints SET failure_note = $1 WHERE id = $2")
+                    .bind(note)
+                    .bind(print_id),
+            )
+            .await?;
+        }
+    }
     if let Some(d) = duration_s {
         let before: Option<i32> = pool
             .scalar(q("SELECT duration_s FROM prints WHERE id = $1").bind(print_id))
