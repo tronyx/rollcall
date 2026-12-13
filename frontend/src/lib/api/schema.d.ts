@@ -5108,7 +5108,7 @@ export interface components {
              */
             surcharge_pct: number;
         };
-        /** @description A photo you uploaded. Exactly one of the three owner ids is set. */
+        /** @description A photo you uploaded. Exactly one of the four owner ids is set. */
         Photo: {
             caption: string | null;
             content_type: string;
@@ -5121,6 +5121,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             original_name: string | null;
+            /**
+             * Format: uuid
+             * @description A photo of how a print came out.
+             */
+            print_id: string | null;
             /** Format: int32 */
             size_bytes: number;
             /** Format: uuid */
@@ -5209,6 +5214,11 @@ export interface components {
              */
             orders: components["schemas"]["PrintOrder"][];
             outcome: components["schemas"]["PrintOutcome"];
+            /**
+             * Format: int64
+             * @description How many photos it has of how it came out.
+             */
+            photo_count: number;
             /**
              * Format: double
              * @description What that time cost in electricity, in `power_currency`; None
@@ -10433,6 +10443,7 @@ export interface operations {
                 spool_id?: string;
                 filament_id?: string;
                 equipment_id?: string;
+                print_id?: string;
             };
             header?: never;
             path?: never;
@@ -10459,7 +10470,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One of `spool_id`, `filament_id` or `equipment_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. */
+        /** @description One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. */
         requestBody: {
             content: {
                 "multipart/form-data": {
@@ -10473,6 +10484,8 @@ export interface operations {
                      * @description The picture: JPEG, PNG, WebP, GIF or AVIF, at most 20 MB.
                      */
                     file: string;
+                    /** Format: uuid */
+                    print_id?: string | null;
                     /** Format: uuid */
                     spool_id?: string | null;
                 };
