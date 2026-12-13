@@ -114,6 +114,20 @@ export function unslicedLine(plates: SlicedPlate[]): string {
 	return parts.join(' · ');
 }
 
+/** `For Bambu Lab A1 · 0.4 mm nozzle · 0.16 mm layers · Textured PEI Plate`: what a
+ * 3MF was set up to print on, or null when it doesn't say. */
+export function printSetupLine(
+	f: Pick<ModelFile, 'print_printer' | 'print_nozzle_mm' | 'print_layer_mm' | 'print_bed_type'>
+): string | null {
+	const parts = [
+		f.print_printer && `For ${f.print_printer}`,
+		f.print_nozzle_mm && `${f.print_nozzle_mm} mm nozzle`,
+		f.print_layer_mm && `${f.print_layer_mm} mm layers`,
+		f.print_bed_type
+	].filter(Boolean);
+	return parts.length ? parts.join(' · ') : null;
+}
+
 /** Where the picture of a plate of a 3MF is, or null when it has none. */
 export function platePicture(fileId: string, p: SlicedPlate): string | null {
 	return p.picture ? `/api/model-files/${fileId}/plates/${p.plate}/picture` : null;

@@ -54,6 +54,15 @@ pub struct ModelFile {
     pub size_bytes: i64,
     pub sha256: String,
     pub created_at: DateTime<Utc>,
+    /// What a 3MF was set up to print on, from the slicer's project
+    /// settings: the printer, like `Bambu Lab X1 Carbon`.
+    pub print_printer: Option<String>,
+    /// The nozzle in mm, like `0.4`.
+    pub print_nozzle_mm: Option<String>,
+    /// The layer height in mm, like `0.2`.
+    pub print_layer_mm: Option<String>,
+    /// The build plate, like `Textured PEI Plate`.
+    pub print_bed_type: Option<String>,
     /// How big it is, in mm: the width and depth (the longer side first)
     /// and height of its largest part. None for STEP, or a file that
     /// couldn't be measured.
@@ -145,6 +154,10 @@ pub struct ModelFilter {
     pub designer: Option<String>,
     pub license: Option<String>,
     pub format: Option<String>,
+    /// Only models with a 3MF set up for this printer.
+    pub printer: Option<String>,
+    /// Only models with a 3MF set up for this nozzle, in mm.
+    pub nozzle: Option<String>,
     /// Only the parts of this model.
     pub parent_id: Option<Uuid>,
     /// `name` (default), `newest`, `oldest` or `size`.
@@ -157,6 +170,10 @@ pub struct ModelFacets {
     pub tags: Vec<FacetCount>,
     pub designers: Vec<FacetCount>,
     pub licenses: Vec<FacetCount>,
+    /// The printers your 3MFs are set up for, by how many models.
+    pub printers: Vec<FacetCount>,
+    /// The nozzles your 3MFs are set up for, in mm.
+    pub nozzles: Vec<FacetCount>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]

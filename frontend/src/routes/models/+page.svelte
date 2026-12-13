@@ -37,7 +37,13 @@
 	import { onMount } from 'svelte';
 
 	let models = $state<LibraryModel[]>([]);
-	let facets = $state<ModelFacets>({ tags: [], designers: [], licenses: [] });
+	let facets = $state<ModelFacets>({
+		tags: [],
+		designers: [],
+		licenses: [],
+		printers: [],
+		nozzles: []
+	});
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let notice = $state<string | null>(null);
@@ -50,10 +56,20 @@
 		designer: params.get('designer') ?? '',
 		license: params.get('license') ?? '',
 		format: params.get('format') ?? '',
+		printer: params.get('printer') ?? '',
+		nozzle: params.get('nozzle') ?? '',
 		sort: (params.get('sort') as ModelFilter['sort']) ?? 'name'
 	});
 	const filtered = $derived(
-		!!(filter.q || filter.tag || filter.designer || filter.license || filter.format)
+		!!(
+			filter.q ||
+			filter.tag ||
+			filter.designer ||
+			filter.license ||
+			filter.format ||
+			filter.printer ||
+			filter.nozzle
+		)
 	);
 
 	// Typing in the search asks again and again: only the newest answer is shown.
@@ -88,7 +104,16 @@
 	}
 
 	function clearFilters() {
-		filter = { q: '', tag: '', designer: '', license: '', format: '', sort: filter.sort };
+		filter = {
+			q: '',
+			tag: '',
+			designer: '',
+			license: '',
+			format: '',
+			printer: '',
+			nozzle: '',
+			sort: filter.sort
+		};
 		filterChanged();
 	}
 
@@ -526,6 +551,31 @@
 		<option value="obj">OBJ</option>
 		<option value="step">STEP</option>
 	</select>
+	<!-- What the 3MFs were set up to print on, from their slicer settings. -->
+	{#if facets.printers.length}
+		<select
+			bind:value={filter.printer}
+			onchange={() => filterChanged()}
+			aria-label="Printer"
+			class={select}
+		>
+			<option value="">All printers</option>
+			{#each facets.printers as p (p.name)}<option value={p.name.toLowerCase()}>
+					{p.name}
+				</option>{/each}
+		</select>
+	{/if}
+	{#if facets.nozzles.length}
+		<select
+			bind:value={filter.nozzle}
+			onchange={() => filterChanged()}
+			aria-label="Nozzle"
+			class={select}
+		>
+			<option value="">All nozzles</option>
+			{#each facets.nozzles as n (n.name)}<option value={n.name}>{n.name} mm</option>{/each}
+		</select>
+	{/if}
 	<select
 		bind:value={filter.sort}
 		onchange={() => filterChanged()}

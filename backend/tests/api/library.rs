@@ -603,7 +603,9 @@ async fn model_prints() {
         ("3D/3dmodel.model", b"<model/>"),
         (
             "Metadata/project_settings.config",
-            br##"{"filament_type": ["PLA", "PETG"], "filament_colour": ["#FF0000", "#FFFFFF"]}"##,
+            br##"{"filament_type": ["PLA", "PETG"], "filament_colour": ["#FF0000", "#FFFFFF"],
+                 "printer_model": "Bambu Lab A1", "nozzle_diameter": ["0.4"],
+                 "layer_height": "0.16", "curr_bed_type": "Textured PEI Plate"}"##,
         ),
         (
             "Metadata/model_settings.config",
@@ -623,6 +625,36 @@ async fn model_prints() {
         json!([{"filament_type": "PETG", "color_hex": "#FFFFFF", "grams": 0.0}])
     );
     assert_eq!(m["files"][0]["plates"][0]["sliced"], true);
+
+    // What each 3MF was set up to print on, and the filters on it.
+    let lid = &unsliced["files"][0];
+    assert_eq!(lid["print_printer"], "Bambu Lab A1");
+    assert_eq!(lid["print_nozzle_mm"], "0.4");
+    assert_eq!(lid["print_layer_mm"], "0.16");
+    assert_eq!(lid["print_bed_type"], "Textured PEI Plate");
+    assert_eq!(m["files"][0]["print_printer"], Value::Null);
+    assert_eq!(plain["files"][0]["print_printer"], Value::Null);
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (status, by_printer) =
+        call(&app, Method::GET, "/models?printer=bambu%20lab%20a1", None).await;
+    assert_eq!(status, StatusCode::OK, "{by_printer}");
+    assert_eq!(names(&by_printer), ["Lid"]);
+    let (_, by_nozzle) = call(&app, Method::GET, "/models?nozzle=0.4", None).await;
+    assert_eq!(names(&by_nozzle), ["Lid"]);
+    let (_, none) = call(&app, Method::GET, "/models?nozzle=0.6", None).await;
+    assert_eq!(names(&none), Vec::<String>::new());
+    let (_, facets) = call(&app, Method::GET, "/models/facets", None).await;
+    assert_eq!(
+        facets["printers"],
+        json!([{"name": "Bambu Lab A1", "count": 1}])
+    );
+    assert_eq!(facets["nozzles"], json!([{"name": "0.4", "count": 1}]));
 
     // A print named for the model is linked to it.
     let (status, p) = post_gcode(&app, "Benchy_plate_1.gcode", &gcode).await;
