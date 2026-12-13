@@ -7981,7 +7981,7 @@
         "description": "Where a spool taken out of a printer goes.",
         "properties": {
           "location_id": {
-            "description": "A location of the spool's owner, such as a dry box. The shelf when\nleft out.",
+            "description": "A location of the spool's owner, such as a dry box. Left out, the\nspool goes back to the location it had, or the Shelf if that was a\nprinter's.",
             "format": "uuid",
             "type": [
               "string",

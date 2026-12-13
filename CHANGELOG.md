@@ -25,6 +25,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - **A new look**, matching the [Rollcall website](https://rollcallapp.dev): the Inter and JetBrains Mono fonts (part of Rollcall, so nothing is loaded from elsewhere), rounder buttons and fields, a header that stays at the top as you scroll, and new number tiles on the spools page. Every theme, light and dark, and workshop mode keep their colors.
 - The docs' headings use one-character emojis, so links to them no longer end in `%EF%B8%8F`, the emoji variation selector.
 - The docs' screenshots show the new look: the Shop, the folded prints, and every page's new headings and fonts.
+- **Back to shelf** puts a spool back where it lives, such as its dry box, instead of on the bare Shelf. A spool without a place of its own still goes to the Shelf.
 - The Price calculator's bar turns red and striped when fees and profit add up to 100% or more, instead of showing a split no price can meet. Its colors are darker on light themes, so each one is easy to see against the card.
 - A library scan keeps a model whose folder you renamed or moved, and a file you renamed: before, the scan dropped the model and added it again, losing its tags, notes, picture and print links. Rollcall finds them by their contents.
 - Prints on the Prints page fold to one line (colors, date, printer, time, grams, cost and order) so the list is quick to scan; select a print's name to open it. Prints that aren't printed yet or need a spool start open, and **Expand all** and **Collapse all** open or fold them all.

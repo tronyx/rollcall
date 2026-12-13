@@ -125,6 +125,86 @@ async fn spools_come_off_the_shelf_into_a_printer_and_back() {
 }
 
 #[tokio::test]
+async fn back_to_shelf_puts_a_spool_back_where_it_lives() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (_, shelf) = call(&app, Method::POST, "/locations/shelf", None).await;
+    let (status, dry_box) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Dry box 1", "kind": "dry_box", "parent_id": shelf["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dry_box}");
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "P1S" })),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let mut body = new_spool("Jade White", "#f0f0f0", 1000.0);
+    body["location_id"] = dry_box["id"].clone();
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let id = spool["id"].as_str().unwrap().to_string();
+
+    // Loaded and taken out again, it goes back to its dry box, not the
+    // bare Shelf.
+    let id = put_in_printer(&app, &printer_id, 1, &id).await;
+    let (status, back) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/shelf"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!(back["in_printers"], json!([]));
+    assert_eq!(back["location_id"], dry_box["id"]);
+
+    // Asked for somewhere else, it goes there.
+    put_in_printer(&app, &printer_id, 1, &id).await;
+    let (_, back) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/shelf"),
+        Some(json!({ "location_id": shelf["id"] })),
+    )
+    .await;
+    assert_eq!(back["location_id"], shelf["id"]);
+
+    // A spool whose location is a printer's (from before the shelf) goes
+    // to the Shelf.
+    let (_, at_printer) = call(
+        &app,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "P1S AMS", "kind": "ams_slot" })),
+    )
+    .await;
+    let at: uuid::Uuid = at_printer["id"].as_str().unwrap().parse().unwrap();
+    let sid: uuid::Uuid = id.parse().unwrap();
+    pool.run(
+        rollcall::db::q("UPDATE spools SET location_id = $1 WHERE id = $2")
+            .bind(at)
+            .bind(sid),
+    )
+    .await
+    .unwrap();
+    put_in_printer(&app, &printer_id, 1, &id).await;
+    let (_, back) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/shelf"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(back["location_id"], shelf["id"], "{back}");
+}
+
+#[tokio::test]
 async fn a_print_waits_for_a_spool_on_the_shelf_to_go_in_the_printer() {
     let pool = test_db().await;
     let (app, _) = as_user(&pool, "alice").await;
