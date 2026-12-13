@@ -6,7 +6,7 @@
 	import type { Order } from '#lib/api/types.ts';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { dateOnly, money } from '#lib/util/format.ts';
-	import { orderName, overdue, statusOf, VIEWS } from '#lib/util/orders.ts';
+	import { inView, orderName, overdue, statusOf, VIEWS } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
 
 	let orders = $state<Order[] | null>(null);
@@ -41,17 +41,13 @@
 
 	const counts = $derived(
 		Object.fromEntries(
-			VIEWS.map((v) => [
-				v.id,
-				(orders ?? []).filter((o) => !v.statuses.length || v.statuses.includes(o.status)).length
-			])
+			VIEWS.map((v) => [v.id, (orders ?? []).filter((o) => inView(o, v.id)).length])
 		)
 	);
 	const shown = $derived.by(() => {
-		const statuses = VIEWS.find((v) => v.id === view)?.statuses ?? [];
 		const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 		return (orders ?? []).filter((o) => {
-			if (statuses.length && !statuses.includes(o.status)) return false;
+			if (!inView(o, view)) return false;
 			if (!words.length) return true;
 			const hay = [
 				o.customer_name,
@@ -70,9 +66,7 @@
 		});
 	});
 	// What the open orders still need: pieces left to print, and how many are late.
-	const open = $derived(
-		(orders ?? []).filter((o) => ['confirmed', 'printing', 'ready', 'pickup'].includes(o.status))
-	);
+	const open = $derived((orders ?? []).filter((o) => inView(o, 'open')));
 	const late = $derived(open.filter((o) => overdue(o)).length);
 	const toPrint = $derived(open.reduce((n, o) => n + Math.max(0, o.pieces - o.printed), 0));
 
@@ -217,6 +211,13 @@
 										class="rounded-full px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
 									>
 										<span aria-hidden="true">◐</span> Part paid
+									</span>
+								{:else if o.balance > 0 && (o.status === 'shipped' || o.status === 'completed')}
+									<!-- Why a shipped order is still on the Open tab. -->
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-semibold text-rose-800 ring-1 ring-rose-300 dark:text-rose-300 dark:ring-rose-800"
+									>
+										Unpaid
 									</span>
 								{/if}
 							</span>

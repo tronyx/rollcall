@@ -18,6 +18,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- **Orders**: an order still owed money stays on the **Open** tab, marked **Unpaid**, even once it's shipped or completed, until it's paid. Quotes and cancelled orders keep their own tabs.
 - The FreeBSD build, which takes far longer than the rest of the tests, runs only for releases: pull requests into `main`, pushes to `main`, the weekly run and runs started by hand. The `develop-build` downloads no longer include FreeBSD.
 - **License**: Rollcall is now under the GNU AGPL v3 or later instead of MIT. You can still use, change and share it freely, but a changed version you share, or run as a service for other people, has to make its changes available under the same license. Releases up to 0.4.0 stay MIT. The Rollcall name and logo aren't covered by the license.
 - **Activity** is a live console, like the one on the website: dark in every mode, with the time of each change, the grams a print took, new changes sliding in as they happen, and whether live updates are connected.
