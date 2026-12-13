@@ -105,7 +105,7 @@ A spool needs a brand, material, color name and weight new; a file from Spoolman
 
 ## ✋ Unsaved changes
 
-A form you've changed but not saved asks before it goes away. Following a link, using the back button or opening another settings section asks **Leave without saving your changes to …?**, naming what would be lost, such as the spool or the general settings. Choose **Cancel** to stay and keep what you typed. Closing the tab or reloading the page asks too, in your browser's own words. A form you opened and left as it was doesn't ask, and neither does one you've just saved.
+A form you've changed but not saved asks before you leave it. Following a link, using the back button or opening another settings section asks **Leave without saving your changes to …?**, naming what would be lost, such as this spool or the general settings. Choose **Cancel** to stay and keep what you typed. Closing the tab or reloading the page asks too, in your browser's own words. A form you opened and left as it was doesn't ask, and neither does one you've just saved. A pop-up closed with **Cancel** doesn't ask either.
 
 ## 🔄 Live updates
 

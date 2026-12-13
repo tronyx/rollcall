@@ -75,7 +75,7 @@ Your business goes at the top: its logo, name and the details under it, with the
 
 ### Emailing an invoice
 
-Changes to an order's details, items and charges are kept when you press **Save changes**. Until then, a bar at the bottom says **Unsaved changes**, and leaving the page asks first. **Email** and **Invoice** (or **Quote**) save your changes before they open, so they always show what's on screen. The **Printed** ticks, payments and the status buttons save at once.
+Changes to an order's details, items and charges are kept when you press **Save changes**. Until then, a bar at the bottom says **Unsaved changes**, and leaving the page asks first (see [unsaved changes](settings.md#-unsaved-changes)). **Email** and **Invoice** (or **Quote**) save your changes before they open, so they always show what's on screen. The **Printed** ticks, payments and the status buttons save at once.
 
 **Email** on an order sends its invoice (or quote) to the customer, as a PDF file attached to a message. The pop-up fills in the customer's email address, a subject and a message, which you can change before pressing **Send**. **Download the PDF to check it** saves the same PDF the email carries, and you can leave the PDF off. The email is noted in the order's history, such as `Invoice emailed to pat@example.com`.
 
