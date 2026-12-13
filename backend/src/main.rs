@@ -209,6 +209,23 @@ async fn run() -> anyhow::Result<()> {
     rollcall::about::started();
     rollcall::update::spawn(config.update_check, &state.events);
     rollcall::repo::drying::spawn(state.pool.clone(), &state.events);
+    // 3MFs added before Rollcall read what they're set up to print on.
+    {
+        let (pool, uploads, library) = (
+            state.pool.clone(),
+            state.uploads.clone(),
+            state.library.clone(),
+        );
+        tokio::spawn(async move {
+            match rollcall::repo::library::fill_print_settings(&pool, &uploads, &library, None)
+                .await
+            {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("read the print settings of {n} 3MF files"),
+                Err(e) => tracing::warn!("reading 3MF print settings: {e:#}"),
+            }
+        });
+    }
     // Model files added before Rollcall measured them.
     {
         let (pool, uploads, library) = (
