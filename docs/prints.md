@@ -98,17 +98,6 @@ Things to know:
 - Rollcall logs prints from the printer's history, so a print that ends while Rollcall is down is logged when it's back. The first time it connects, it starts after the printer's latest print; older ones aren't logged.
 - A print cancelled with no slicer total to compare against isn't logged, and the card says so.
 - When the WebSocket can't open, for example behind a proxy that doesn't pass WebSockets on, Rollcall asks Moonraker every few seconds instead, as it did before, and tries the WebSocket again later. Nothing to set up either way.
-
-#### Snapmaker U1
-
-A Snapmaker U1 runs Klipper and Moonraker, so it connects as above: pick **Klipper (Moonraker), Snapmaker U1** and enter the printer's address. Rollcall sees that it's a U1 and reads more from it:
-
-- **What's in each toolhead**: the four tools, T0 to T3, show the filament the printer's screen shows, with its brand, type and color, read from the spool's tag or set on the screen. An empty toolhead shows as empty.
-- **Spool tags**: a Snapmaker spool's RFID tag works like a Bambu Lab one. Pick the spool for its toolhead once and Rollcall links the tag to it; after that the spool goes to whichever toolhead reads its tag.
-- **Which toolhead each filament printed on**: the U1 maps the slicer's filaments to its toolheads before a print (filament 1 can print on T2). Rollcall takes each filament's grams from the spool on the toolhead it was mapped to, not from tool N-1.
-- The U1's own Moonraker names the grams and colors in the G-code differently (`filament_weight` and `filament_colour`); Rollcall reads both names, on any Klipper printer.
-
-Like the rest of the Klipper connection, this is tested against a simulated U1 built from Snapmaker's published firmware, not yet on a real one. Spools without a Snapmaker tag show what was set on the screen, but aren't linked by tag.
 - Rollcall shows up in Moonraker as a client named Rollcall. It never sends G-code, and it starts, pauses or stops nothing.
 - A macro can tell Rollcall which spool is on a tool, so you don't pick it on the card after a swap. Rollcall registers `rollcall_set_spool` with Moonraker; call it with the spool's [label code](labels-and-tags.md#-qr-labels) (or its id), and the tool when it isn't T0. An empty `spool` empties the slot. For example, in `printer.cfg`:
 
@@ -122,6 +111,17 @@ Like the rest of the Klipper connection, this is tested against a simulated U1 b
   This needs the WebSocket, and a Moonraker that lets Rollcall register as an agent; when another agent already holds the place Rollcall would take, it follows the printer as a plain client and the macro does nothing.
 - The API key isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address.
 - With the slicer script set up too, leave `--printed` out of its line, as with Bambu Lab, or the print is logged twice.
+
+#### Snapmaker U1
+
+A Snapmaker U1 runs Klipper and Moonraker, so it connects as above: pick **Klipper (Moonraker), Snapmaker U1** and enter the printer's address. Rollcall sees that it's a U1 and reads more from it:
+
+- **What's in each toolhead**: the four tools, T0 to T3, show the filament the printer's screen shows, with its brand, type and color, read from the spool's tag or set on the screen. An empty toolhead shows as empty.
+- **Spool tags**: a Snapmaker spool's RFID tag works like a Bambu Lab one. Pick the spool for its toolhead once and Rollcall links the tag to it; after that the spool goes to whichever toolhead reads its tag.
+- **Which toolhead each filament printed on**: the U1 maps the slicer's filaments to its toolheads before a print (filament 1 can print on T2). Rollcall takes each filament's grams from the spool on the toolhead it was mapped to, not from tool N-1.
+- The U1's own Moonraker names the grams and colors in the G-code differently (`filament_weight` and `filament_colour`); Rollcall reads both names, on any Klipper printer.
+
+Like the rest of the Klipper connection, this is tested against a simulated U1 built from Snapmaker's published firmware, not yet on a real one. Spools without a Snapmaker tag show what was set on the screen, but aren't linked by tag.
 
 ### 🔌 Straight from a Prusa printer
 
