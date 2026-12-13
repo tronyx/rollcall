@@ -46,6 +46,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - Docs and the printer card no longer say a connected printer needs no slicer script. Bambu Lab printers mostly don't share a print's grams, so the script is recommended for them; a table in the prints docs shows what Rollcall does by itself and what the script adds, and Klipper, Prusa and OctoPrint connections are marked as not yet tested on real printers.
 - The "Taking longer than usual" note no longer blames a weak connection: it says Rollcall hasn't answered yet. While the AI model reads a label or answers Test, it says **Still working…** and that a sleeping model can take a minute or two to start.
 
+### Fixed
+
+- A page built on Windows no longer has one of its scripts blocked by its own security policy. The policy's script hashes now treat Windows line endings the way the browser does.
+
 ## 0.4.0 (beta), 2026-12-11
 
 ### Added
