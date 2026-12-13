@@ -23,7 +23,10 @@ const file = (format: string, size: number, id = format): ModelFile => ({
 	sha256: '',
 	created_at: '',
 	url: `/api/model-files/${id}/file`,
-	plates: []
+	plates: [],
+	size_x_mm: null,
+	size_y_mm: null,
+	size_z_mm: null
 });
 
 describe('model library helpers', () => {
