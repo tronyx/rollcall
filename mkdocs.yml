@@ -3,7 +3,7 @@
 #   pip install mkdocs-material && mkdocs serve
 site_name: Rollcall
 site_description: A self-hosted home for your 3D printing filament, prints and models.
-site_url: https://tronyx.github.io/rollcall/
+site_url: https://docs.rollcallapp.dev/
 repo_url: https://github.com/tronyx/rollcall
 repo_name: tronyx/rollcall
 edit_uri: edit/develop/docs/
