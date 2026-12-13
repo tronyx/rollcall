@@ -429,10 +429,75 @@ async fn model_library() {
     let (_, found) = call(&app, Method::GET, "/models?q=hook", None).await;
     assert_eq!(found, json!([]), "a scanned model with no files left goes");
 
+    // A folder that's renamed or moved, and a file renamed in it, keep
+    // the model: its id, what you set on it, and its files' ids.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{rocket_id}"),
+        Some(json!({ "name": "Rocket", "tags": ["space"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let file_ids = |m: &Value| {
+        let mut ids: Vec<(String, String)> = m["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                (
+                    f["original_name"].as_str().unwrap().to_string(),
+                    f["id"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        ids.sort();
+        ids
+    };
+    let (_, before) = call(&app, Method::GET, &format!("/models/{rocket_id}"), None).await;
+    std::fs::create_dir_all(library.join("Designers")).unwrap();
+    std::fs::rename(
+        library.join("Designer/Rocket"),
+        library.join("Designers/Rocket v2"),
+    )
+    .unwrap();
+    std::fs::rename(
+        library.join("Designers/Rocket v2/STL/nose.stl"),
+        library.join("Designers/Rocket v2/STL/nose cone.stl"),
+    )
+    .unwrap();
+    std::fs::rename(library.join("Loose.stl"), library.join("Loose bracket.stl")).unwrap();
+    let r = scan_library(&app).await;
+    assert_eq!(r["models_added"], 0, "{r}");
+    assert_eq!(r["files_added"], 0, "{r}");
+    assert_eq!(r["files_removed"], 0, "{r}");
+    assert_eq!(r["files_moved"], 5, "{r}");
+    let (status, after) = call(&app, Method::GET, &format!("/models/{rocket_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "the same model, not a new one");
+    assert_eq!(after["library_path"], "Designers/Rocket v2");
+    assert_eq!(after["name"], "Rocket", "the name stays");
+    assert_eq!(after["tags"], json!(["space"]));
+    let moved: Vec<String> = file_ids(&after).into_iter().map(|(_, id)| id).collect();
+    let mut was: Vec<String> = file_ids(&before).into_iter().map(|(_, id)| id).collect();
+    was.sort();
+    let mut moved_sorted = moved.clone();
+    moved_sorted.sort();
+    assert_eq!(moved_sorted, was, "the same files");
+    assert!(
+        file_ids(&after).iter().any(|(n, _)| n == "nose cone.stl"),
+        "{after}"
+    );
+    let (_, loose) = call(&app, Method::GET, "/models?q=loose", None).await;
+    assert_eq!(loose.as_array().unwrap().len(), 1, "{loose}");
+    assert_eq!(loose[0]["library_path"], "Loose bracket.stl");
+    assert_eq!(loose[0]["name"], "Loose");
+    let r = scan_library(&app).await;
+    assert_eq!(r["files_moved"], 0, "nothing more to do: {r}");
+
     // Deleting a scanned model leaves the folder alone.
     let (status, _) = call(&app, Method::DELETE, &format!("/models/{rocket_id}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert!(library.join("Designer/Rocket/STL/fins.stl").exists());
+    assert!(library.join("Designers/Rocket v2/STL/fins.stl").exists());
 
     // Backups hold uploaded files and pictures, not the library folder's.
     let (_, before) = call(&app, Method::GET, &format!("/models/{vase_id}"), None).await;

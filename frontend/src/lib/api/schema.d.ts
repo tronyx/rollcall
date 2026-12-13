@@ -4146,6 +4146,11 @@ export interface components {
         /** @description What a scan of the library folder found. */
         LibraryScan: {
             files_added: number;
+            /**
+             * @description Files found again under a new name or in a renamed folder, kept
+             *     with their model.
+             */
+            files_moved: number;
             files_removed: number;
             models_added: number;
             /** @description Files it couldn't read, with why. */
