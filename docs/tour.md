@@ -75,33 +75,37 @@ More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-car
 
 ## 🧰 Printers and equipment
 
-Your printers, and for each one its nozzles, AMS units, dryers, build plates, tools and spares. Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
+Your printers, and for each one its nozzles, AMS units, dryers, build plates, tools and spares. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
 
 ![The printers and equipment page, showing one printer's items](images/equipment.png)
 
 The **wall view** shows your connected printers and the spool in each slot, full screen, for a tablet on the workshop wall.
 
-More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#-wall-view).
+More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [a Klipper printer or Snapmaker U1](prints.md#-straight-from-a-klipper-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#-wall-view).
 
 ## 🧾 Prints
 
 Every print, newest first: where it came from, which spools it took from and how much, and what it cost in filament and power. Prints from a connected printer show up by themselves, with their grams from the printer or the slicer script. Prints from the slicer script wait as **sliced, not printed yet** until a printer reports them. A print that needs you, to pick a spool or enter its grams, is under **Needs a spool**.
 
-On each print you can pick or change a spool, add a filament, mark it failed, **Print again**, link it to a model, put it in a project, or undo it.
+On each print you can pick or change a spool, add a filament, mark it failed, **Print again**, link it to a model, put it in a project, keep photos of how it came out, or undo it.
 
-![The Prints page: each print folded to one line with its colors, date, printer, time, grams, cost and order, and a slice waiting to be printed](images/prints.png)
+**Queue** at the top lists what to print next, in your order. Prints tick off its copies as they finish, and each entry says whether your spools have the filament for it.
 
-More: [prints from your slicer](prints.md#-prints-from-your-slicer), [how Rollcall picks the spool](prints.md#-how-rollcall-picks-the-spool), [projects and failed prints](prints.md#-projects-and-failed-prints), [power costs](prints.md#-power-costs).
+![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
+
+![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, a slice waiting to be printed, and one print open with its spool, buttons and Photos (2)](images/prints.png)
+
+More: [prints from your slicer](prints.md#-prints-from-your-slicer), [how Rollcall picks the spool](prints.md#-how-rollcall-picks-the-spool), [projects and failed prints](prints.md#-projects-and-failed-prints), [the print queue](prints.md#-the-print-queue), [power costs](prints.md#-power-costs).
 
 ## 🧊 Models
 
-Your model library: STL, 3MF, OBJ and STEP files you upload or keep in a folder Rollcall scans. Search, filter by tag, designer or file type, find duplicates, or let **Surprise me** pick something to print.
+Your model library: STL, 3MF, OBJ and STEP files you upload or keep in a folder Rollcall scans. Search, filter by tag, designer, license, file type, printer or nozzle, find duplicates, or let **Surprise me** pick something to print.
 
-![The Models page, with a grid of model pictures](images/models.png)
+![The Models page, with filters by tag, file type, printer and nozzle over a grid of model pictures](images/models.png)
 
-A model's page shows its files in 3D. It also has **What it takes**: each filament the model needs, the spool in your stock that matches, and what a print costs in filament and electricity. **Open in Bambu Studio** or **OrcaSlicer** hands the file to your slicer.
+A model's page shows its files in 3D. It also has **What it takes**: each filament the model needs, the spool in your stock that matches, and what a print costs in filament and electricity. It says how big the model is and, with a **Build volume** set on your printers, which ones it fits on. A 3MF shows a picture of each plate and the printer, nozzle and layer height it was set up for. **Open in** hands a file to your slicer: the one you used last, or another from the arrow beside it. **Add to queue** puts the model on the print queue.
 
-![A model's page: its file in 3D, What it takes with the spool for each color, and what its last print cost in filament and electricity](images/model-page.png)
+![A model's page: its file in 3D; its size and the printers it fits; a 3MF's print setup, plate pictures and Open in button; Add to queue; and What it takes with the spool for each color and what a print costs](images/model-page.png)
 
 More: [model library](models.md#-model-library).
 
@@ -109,7 +113,7 @@ More: [model library](models.md#-model-library).
 
 Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
 
-![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
+![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
 More: [orders](orders.md).
 

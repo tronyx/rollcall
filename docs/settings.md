@@ -16,7 +16,7 @@ Select **Settings** in the bar at the top (on a phone or tablet, under **More**)
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](notifications.md#-sensors-over-mqtt). See [notifications](notifications.md#-notifications).
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](notifications.md#-ai-assistants).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
-- **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
+- **Spreadsheet**: download your spools as a CSV file, or add spools from a CSV or JSON file, exports from Spoolman and OctoPrint's SpoolManager among them. See [spreadsheets](#-spreadsheets).
 - **Accounts** (admins only): turn registration on or off, set the [storage for each account](accounts.md#-accounts-and-signing-in), and manage accounts and their [roles](accounts.md#-accounts-and-signing-in).
 - **Materials** (admins only): the materials every account picks from, and what new filaments of each start with. Add one, rename it, or remove one that no filament uses. See [the spool page](spools.md#-the-spool-page).
 - **Reusable spools** (admins only): the reusable spools that refills go on, with what each weighs empty. See [adding a spool](spools.md#-adding-a-spool).
@@ -99,11 +99,13 @@ The same box takes files from other inventory apps. Rollcall tells them apart by
 - **OctoPrint's SpoolManager**: its CSV export. Its spool name becomes the product, its serial number goes in the notes, and dates and currency signs (€, $, £, ¥) are turned into Rollcall's.
 - **Any other CSV or JSON file**: pick which of its columns holds the brand, material, color name, weight new and the rest. Rollcall guesses from the column names first. Without a status column, a spool with some used is active and one with none left is empty.
 
-A spool needs a brand, material, color name and weight new; a file from Spoolman or SpoolManager without a vendor or color name gets `Generic` or `Unknown`. The rows are then checked like a Rollcall file, so if any row has a problem, nothing is added.
+A spool needs a brand, material, color name and weight new; a file from Spoolman or SpoolManager without a vendor or color name gets `Generic` or `Unknown`. While any spool lacks one of these, **Add** stays off and Rollcall says how many do; match the columns, or fill them in in the file. The rows are then checked like a Rollcall file, so if any row has a problem, nothing is added.
+
+![Settings › Spreadsheet with a Spoolman export picked: the first five of its six spools with brand, material, color, weight and status, and Add 6 spools](images/settings-spreadsheet.png)
 
 ## ✋ Unsaved changes
 
-A form you've changed but not saved asks before it goes away. Following a link, using the back button or opening another settings section asks **Leave without saving your changes to …?**, naming what would be lost, such as the spool or the general settings. Choose **Cancel** to stay and keep what you typed. Closing the tab or reloading the page asks too, in your browser's own words. A form you opened and left as it was doesn't ask, and neither does one you've just saved.
+A form you've changed but not saved asks before you leave it. Following a link, using the back button or opening another settings section asks **Leave without saving your changes to …?**, naming what would be lost, such as this spool or the general settings. Choose **Cancel** to stay and keep what you typed. Closing the tab or reloading the page asks too, in your browser's own words. A form you opened and left as it was doesn't ask, and neither does one you've just saved. A pop-up closed with **Cancel** doesn't ask either.
 
 ## 🔄 Live updates
 

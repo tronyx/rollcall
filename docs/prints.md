@@ -35,7 +35,7 @@ Prints you log by hand with **Log print** on a spool's card or page show on the 
 
 Select **Prints** in the bar at the top to see them.
 
-![The Prints page: each print folded to one line with its colors, date, printer, time, grams, cost and order, and a slice waiting to be printed](images/prints.png)
+![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, a slice waiting to be printed, and one print open with its spool, buttons and Photos (2)](images/prints.png)
 
 ### 🔌 Straight from a Bambu Lab printer
 
@@ -222,13 +222,15 @@ With [Orders](orders.md) on, each print also has an order menu that lists the it
 
 ### 📋 The print queue
 
-**Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, or with **Add to queue** on the model's page, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
+**Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note, or with **Add to queue** on the model's page, which adds one copy of every plate. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
 
-Each print of the model ticks off a copy of the top entry for it that was queued before the print finished, as long as the print didn't fail. Prints are tied to a model by name, as on the model's page. Copies printed before you queued it, or without Rollcall seeing them, go in **Done by hand** under **Change**. **Clear done** takes finished entries off.
+![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
+
+Each print of the model ticks off a copy of the top entry for it that was queued before the print finished, as long as the print didn't fail. Prints are tied to a model by name, as on the model's page. Copies printed before you queued it, or without Rollcall seeing them, go in **Done by hand** under **Change**. **Clear 2 done** (with how many) takes finished entries off.
 
 When the model has a sliced 3MF, each entry shows the filament its remaining copies take, from the slicer's grams, and whether your spools cover it: **Spools cover it**, or **Short of filament** with how many grams short. Spools count when they're of the same material and color family and not empty or archived. Entries higher up take their filament first, so a short entry lower down shows what runs out. The page also adds up the slicer's time estimates for everything left.
 
-With [Orders](orders.md) on, **For your orders** lists open order items of a model that still need pieces and aren't queued; **Queue** adds them with the pieces left.
+With [Orders](orders.md) on, **For your orders** lists open order items of a model that still need pieces and aren't queued; **Queue 3** (with the pieces left) adds them.
 
 ### ⚡ Power costs
 
