@@ -90,7 +90,7 @@
 {:else}
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
 		<a
-			href={resolve('/orders/[id]', { id: order.id })}
+			href={resolve('/shop/orders/[id]', { id: order.id })}
 			class="link-action tap-pad inline-block text-sm"
 		>
 			← Order {orderName(order)}

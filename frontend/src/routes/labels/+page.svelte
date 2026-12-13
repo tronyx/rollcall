@@ -214,7 +214,24 @@
 	);
 
 	const label = 'mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400';
+
+	// The surface the labels lie on, so white paper stands out: a slate bench
+	// with a faint dot grid. Printed, it is just the page.
+	const bench =
+		'rounded-2xl bg-slate-200 shadow-inner ring-1 ring-slate-300 [background-image:radial-gradient(var(--color-slate-400)_1px,transparent_1px)] [background-size:14px_14px] dark:bg-slate-950 dark:ring-slate-800 dark:[background-image:radial-gradient(var(--color-slate-700)_1px,transparent_1px)]';
+	const benchPrint =
+		'print:rounded-none print:bg-transparent! print:p-0! print:shadow-none print:ring-0 print:[background-image:none]!';
 </script>
+
+<!-- A numbered heading for each stage, as on the website's "How it works". -->
+{#snippet stepNo(n: string)}
+	<span
+		class="eyebrow shrink-0 rounded-lg bg-orange-50 px-2 py-1 ring-1 ring-orange-200 dark:bg-orange-950 dark:ring-orange-900"
+		aria-hidden="true"
+	>
+		{n}
+	</span>
+{/snippet}
 
 <svelte:head>
 	<title>Labels · Rollcall</title>
@@ -238,7 +255,11 @@
 		</button>
 	</header>
 
-	<section class="card grid gap-3 sm:grid-cols-3">
+	<section class="card grid gap-4 p-5 sm:grid-cols-3">
+		<div class="flex items-center gap-3 sm:col-span-3">
+			{@render stepNo('01')}
+			<h2 class="text-lg font-semibold tracking-tight">Design and paper</h2>
+		</div>
 		<div>
 			<label class={label} for="label-template">Design</label>
 			<div class="flex gap-2">
@@ -307,7 +328,16 @@
 	</section>
 
 	{#if designing}
-		<section class="card space-y-4">
+		<section class="card space-y-4 p-5 ring-orange-200 dark:ring-orange-900">
+			<div class="flex items-center gap-3">
+				<span
+					class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-400 dark:ring-orange-900"
+					aria-hidden="true"
+				>
+					<MenuIcon name="pencil" class="size-4" />
+				</span>
+				<h2 class="text-lg font-semibold tracking-tight">Your design</h2>
+			</div>
 			<div class="flex flex-wrap items-end gap-3">
 				<div class="min-w-48 flex-1">
 					<label class={label} for="design-name">Template name</label>
@@ -367,13 +397,15 @@
 				{#if previewed[0] && baseOk}
 					<div class="lg:sticky lg:top-[calc(var(--header-h)+1rem)] lg:self-start">
 						<span class={label}>Preview</span>
-						<div class="inline-block shadow-sm ring-1 ring-slate-300">
-							<SpoolLabel
-								spool={previewed[0]}
-								filament={filaments[previewed[0].filament_id] ?? null}
-								link={spoolLink(base, resolve('/spools/[id]', { id: previewed[0].id }))}
-								{design}
-							/>
+						<div class="{bench} p-4">
+							<div class="inline-block bg-white shadow-md ring-1 ring-slate-300">
+								<SpoolLabel
+									spool={previewed[0]}
+									filament={filaments[previewed[0].filament_id] ?? null}
+									link={spoolLink(base, resolve('/spools/[id]', { id: previewed[0].id }))}
+									{design}
+								/>
+							</div>
 						</div>
 					</div>
 				{/if}
@@ -387,12 +419,15 @@
 		</Notice>
 	{/if}
 
-	<section class="card">
+	<section class="card p-5">
 		<div class="flex flex-wrap items-center justify-between gap-2">
-			<h2 class="font-semibold">
-				{chosen.length} of {spools.length}
-				{spools.length === 1 ? 'spool' : 'spools'} chosen
-			</h2>
+			<div class="flex items-center gap-3">
+				{@render stepNo('02')}
+				<h2 class="text-lg font-semibold tracking-tight">
+					{chosen.length} of {spools.length}
+					{spools.length === 1 ? 'spool' : 'spools'} chosen
+				</h2>
+			</div>
 			<button
 				type="button"
 				onclick={() => (pickerOpen = !pickerOpen)}
@@ -479,14 +514,23 @@
 	</section>
 
 	{#if previewed.length}
-		<h2 class="font-semibold">Preview, at the printed size</h2>
+		<div class="flex items-center gap-3">
+			{@render stepNo('03')}
+			<h2 class="text-lg font-semibold tracking-tight">Preview, at the printed size</h2>
+		</div>
 	{/if}
 </div>
 
 {#if baseOk}
-	<div class="label-sheet flex flex-wrap gap-3 print:gap-0">
+	<div
+		class="label-sheet mt-3 flex flex-wrap gap-4 print:mt-0 print:gap-0 {previewed.length
+			? `${bench} ${benchPrint} p-4 sm:p-6`
+			: ''}"
+	>
 		{#each previewed as s (s.id)}
-			<div class="shadow-sm ring-1 ring-slate-300 print:shadow-none print:ring-0">
+			<div
+				class="bg-white shadow-md ring-1 ring-slate-300 print:bg-transparent print:shadow-none print:ring-0"
+			>
 				<SpoolLabel
 					spool={s}
 					filament={filaments[s.filament_id] ?? null}

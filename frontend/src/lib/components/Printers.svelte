@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -11,6 +12,7 @@
 		fitted = {},
 		nozzleFrom = {},
 		linked = {},
+		printing = {},
 		onchange
 	}: {
 		printers: Printer[];
@@ -24,6 +26,8 @@
 		nozzleFrom?: Record<string, string>;
 		/** Connected printers' link state, by printer id. */
 		linked?: Record<string, string>;
+		/** Connected printers that are printing now, with the percent done if known, by printer id. */
+		printing?: Record<string, number | null>;
 		/** After a printer is renamed or deleted, so items can show the change. */
 		onchange?: () => void;
 	} = $props();
@@ -122,6 +126,17 @@
 	}
 
 	/** "0.4", or "0.4 + 0.6" on a printer with a nozzle for each tool. */
+	/** The color of the dot by a printer's name: printing, connected, offline, connecting or not connected. */
+	function dotOf(id: string) {
+		if (id in printing) return 'bg-sky-500 ring-sky-200 dark:bg-sky-400 dark:ring-sky-900';
+		const state = linked[id];
+		if (state === 'online')
+			return 'bg-emerald-500 ring-emerald-200 dark:bg-emerald-400 dark:ring-emerald-900';
+		if (state === 'offline') return 'bg-red-500 ring-red-200 dark:bg-red-400 dark:ring-red-900';
+		if (state) return 'bg-amber-500 ring-amber-200 dark:bg-amber-400 dark:ring-amber-900';
+		return 'bg-slate-300 ring-slate-200 dark:bg-slate-600 dark:ring-slate-800';
+	}
+
 	const nozzlesOf = (p: Printer) =>
 		[p.nozzle_diameter_mm, ...(p.extra_nozzles ?? []).map((n) => n.diameter_mm)].join(' + ');
 </script>
@@ -227,12 +242,14 @@
 {/snippet}
 
 <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-	<h2 class="font-semibold">Printers</h2>
+	<h2 class="text-lg font-semibold">Printers</h2>
 	{#if editingId !== 'new'}
-		<button type="button" class="btn-add" onclick={startAdd}>+ Add printer</button>
+		<button type="button" class="btn-add pointer-coarse:min-h-11" onclick={startAdd}>
+			+ Add printer
+		</button>
 	{/if}
 </div>
-<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
+<p class="mb-3 text-sm text-slate-500 dark:text-slate-400">
 	Select a printer to see its equipment and to connect it, so Rollcall logs its prints.
 </p>
 
@@ -241,18 +258,19 @@
 {#if printers.length === 0 && editingId !== 'new'}
 	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No printers yet.</p>
 {/if}
-<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 	{#if printers.length > 0}
-		<li class="py-2 text-sm">
+		<li class="text-sm">
 			<button
 				type="button"
-				class="w-full rounded-lg px-2 py-1 text-left {selected === ''
-					? 'bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950/40 dark:ring-orange-800'
-					: 'hover:bg-slate-50 dark:hover:bg-slate-800'}"
+				class="flex h-full w-full flex-col justify-center rounded-2xl p-4 text-left transition pointer-coarse:min-h-11 {selected ===
+				''
+					? 'bg-orange-50 ring-2 ring-orange-500 dark:bg-orange-950/40 dark:ring-orange-500'
+					: 'ring-1 ring-line hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
 				aria-pressed={selected === ''}
 				onclick={() => (selected = '')}
 			>
-				<p class="font-medium">All printers</p>
+				<p class="text-base font-semibold">All printers</p>
 				<p class="text-xs text-slate-600 dark:text-slate-400">
 					Every item, for any printer or none
 				</p>
@@ -260,23 +278,41 @@
 		</li>
 	{/if}
 	{#each printers as p (p.id)}
-		<li>
+		<li class={editingId === p.id ? 'col-span-full' : 'min-w-0'}>
 			{#if editingId === p.id}
 				{@render editor()}
 			{:else}
-				<div class="flex items-center gap-3 py-2 text-sm">
+				<div
+					class="flex h-full flex-col rounded-2xl bg-card text-sm shadow-sm transition motion-safe:hover:-translate-y-0.5 hover:shadow-md {selected ===
+					p.id
+						? 'ring-2 ring-orange-500'
+						: 'ring-1 ring-line'}"
+				>
 					<button
 						type="button"
-						class="min-w-0 flex-1 rounded-lg px-2 py-1 text-left {selected === p.id
-							? 'bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950/40 dark:ring-orange-800'
-							: 'hover:bg-slate-50 dark:hover:bg-slate-800'}"
+						class="min-w-0 flex-1 rounded-t-2xl p-4 text-left {selected === p.id
+							? 'bg-orange-50 dark:bg-orange-950/40'
+							: 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
 						aria-pressed={selected === p.id}
 						onclick={() => (selected = selected === p.id ? '' : p.id)}
 					>
-						<p class="font-medium">
-							{p.name}
+						<span class="flex items-start gap-2.5">
 							<span
-								class="ml-1 inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {linked[
+								class="mt-2 size-2.5 shrink-0 rounded-full ring-4 {dotOf(p.id)}"
+								aria-hidden="true"
+							></span>
+							<span class="min-w-0 flex-1">
+								<span class="block truncate text-lg leading-snug font-semibold">{p.name}</span>
+								{#if p.model}
+									<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+										{p.model}
+									</span>
+								{/if}
+							</span>
+						</span>
+						<span class="mt-2 flex flex-wrap gap-1.5">
+							<span
+								class="inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap {linked[
 									p.id
 								] === 'online'
 									? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
@@ -292,60 +328,82 @@
 											? 'connecting'
 											: 'not connected'}
 							</span>
+							{#if p.id in printing}
+								<span
+									class="inline-block rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
+								>
+									printing{printing[p.id] != null ? ` ${printing[p.id]}%` : ''}
+								</span>
+							{/if}
 							{#if p.is_default}
 								<span
-									class="ml-1 inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
+									class="inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-orange-800 dark:bg-orange-900/60 dark:text-orange-200"
 								>
 									default
 								</span>
 							{/if}
-						</p>
-						<p class="truncate text-xs text-slate-500 dark:text-slate-400">
-							{p.model ? `${p.model} · ` : ''}{nozzlesOf(p)} mm{p.hardened_nozzle
+						</span>
+						<span class="mt-3 block text-xs text-slate-600 dark:text-slate-400">
+							<span class="font-mono tabular-nums">{nozzlesOf(p)} mm</span>{p.hardened_nozzle
 								? ' hardened'
 								: ''}
-							{p.extra_nozzles?.length ? 'nozzles' : 'nozzle'}{p.power_w ? ` · ${p.power_w} W` : ''} ·
-							{itemCounts[p.id] ?? 0}
+							{p.extra_nozzles?.length ? 'nozzles' : 'nozzle'}{#if p.power_w}
+								· <span class="font-mono tabular-nums">{p.power_w} W</span>{/if} ·
+							<span class="font-mono tabular-nums">{itemCounts[p.id] ?? 0}</span>
 							{(itemCounts[p.id] ?? 0) === 1 ? 'item' : 'items'}{p.notes ? ` · ${p.notes}` : ''}
-						</p>
+						</span>
 						{#if fitted[p.id]?.length}
-							<p class="text-xs text-slate-600 dark:text-slate-300">
+							<span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">
 								On it now: {fitted[p.id].join(', ')}
-							</p>
+							</span>
 						{/if}
 						{#if p.loaded?.length}
-							<p class="text-xs text-slate-600 dark:text-slate-300">
-								Loaded: {p.loaded.map((l) => l.name).join(', ')}
-							</p>
+							<span class="mt-3 block">
+								<span class="stat-label">Loaded:</span>
+								<span class="mt-1 flex flex-wrap gap-1.5">
+									{#each p.loaded as l (l.slot)}
+										<span
+											class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pr-2 pl-1 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+										>
+											{#if l.color_hex}<ColorSwatch hex={l.color_hex} size="xs" />{/if}
+											<span class="truncate">{l.name}</span>
+										</span>
+									{/each}
+								</span>
+							</span>
 						{/if}
 					</button>
-					{#if confirmId === p.id}
-						<ConfirmInline
-							message="Delete {p.name}? Its items stay, for any printer. Its tuned settings go."
-							{busy}
-							onconfirm={() => remove(p.id)}
-							oncancel={() => (confirmId = null)}
-						/>
-					{:else}
-						<button
-							type="button"
-							data-write
-							class="link-action rounded px-2 py-2"
-							aria-label="Edit {p.name}"
-							onclick={() => startEdit(p)}
-						>
-							Edit
-						</button>
-						<button
-							type="button"
-							data-write
-							class="rounded px-2 py-2 text-sm text-slate-600 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
-							aria-label="Delete {p.name}"
-							onclick={() => (confirmId = p.id)}
-						>
-							Delete
-						</button>
-					{/if}
+					<div
+						class="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1 dark:border-slate-800"
+					>
+						{#if confirmId === p.id}
+							<ConfirmInline
+								message="Delete {p.name}? Its items stay, for any printer. Its tuned settings go."
+								{busy}
+								onconfirm={() => remove(p.id)}
+								oncancel={() => (confirmId = null)}
+							/>
+						{:else}
+							<button
+								type="button"
+								data-write
+								class="link-action rounded px-3 py-2 pointer-coarse:min-h-11"
+								aria-label="Edit {p.name}"
+								onclick={() => startEdit(p)}
+							>
+								Edit
+							</button>
+							<button
+								type="button"
+								data-write
+								class="rounded px-3 py-2 text-sm text-slate-600 hover:text-red-600 pointer-coarse:min-h-11 dark:text-slate-400 dark:hover:text-red-400"
+								aria-label="Delete {p.name}"
+								onclick={() => (confirmId = p.id)}
+							>
+								Delete
+							</button>
+						{/if}
+					</div>
 				</div>
 			{/if}
 		</li>

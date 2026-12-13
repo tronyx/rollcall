@@ -89,11 +89,9 @@
 <svelte:head><title>Orders · Rollcall</title></svelte:head>
 
 <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
-	<PageTitle eyebrow="Selling" title="Orders" />
+	<PageTitle eyebrow="Shop" title="Orders" />
 	<div class="flex flex-wrap gap-2">
-		<a href={resolve('/orders/sales')} class="btn-outline font-semibold">Sales</a>
-		<a href={resolve('/customers')} class="btn-outline font-semibold">Customers</a>
-		<a href={resolve('/orders/[id]', { id: 'new' })} class="btn-primary" data-write>
+		<a href={resolve('/shop/orders/[id]', { id: 'new' })} class="btn-primary" data-write>
 			+ New order
 		</a>
 	</div>
@@ -104,7 +102,7 @@
 	<div class="mb-3">
 		<Notice kind="info">
 			Orders is turned off for your account, so it isn't in the menu. Turn it on in
-			<a class="font-semibold underline" href="{resolve('/settings')}#orders">Settings › Orders</a>.
+			<a class="font-semibold underline" href="{resolve('/settings')}#orders">Settings › Shop</a>.
 		</Notice>
 	</div>
 {/if}
@@ -117,14 +115,37 @@
 {:else if !orders}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading orders…</p>
 {:else}
-	{#if open.length}
-		<p class="mb-3 text-sm text-slate-600 dark:text-slate-300">
-			{open.length === 1 ? '1 open order' : `${open.length} open orders`}{toPrint
-				? `, ${toPrint} ${toPrint === 1 ? 'piece' : 'pieces'} still to print`
-				: ''}{#if late}, <span class="font-semibold text-rose-700 dark:text-rose-400">
-					{late} past due
-				</span>{/if}.
-		</p>
+	{#if orders.length}
+		<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+			<div class="stat-tile">
+				<div class="stat-label">Open orders</div>
+				<div class="stat-value">{open.length}</div>
+			</div>
+			<div class="stat-tile">
+				<div class="stat-label">Still to print</div>
+				<div class="stat-value">
+					{toPrint}
+					<span class="text-sm font-medium text-slate-500 dark:text-slate-400">
+						{toPrint === 1 ? 'piece' : 'pieces'}
+					</span>
+				</div>
+			</div>
+			<div
+				class="stat-tile {late
+					? 'bg-red-50 ring-red-300 dark:bg-red-950/40 dark:ring-red-800'
+					: ''}"
+			>
+				<div class="stat-label">Past due</div>
+				<div class="stat-value {late ? 'text-red-700 dark:text-red-400' : ''}">
+					{#if late}<span aria-hidden="true">⚠</span>{/if}
+					{late}
+				</div>
+			</div>
+			<div class="stat-tile">
+				<div class="stat-label">Quotes</div>
+				<div class="stat-value">{counts.quotes ?? 0}</div>
+			</div>
+		</div>
 	{/if}
 	<div class="mb-4 flex flex-wrap items-center gap-2">
 		<div class="flex flex-wrap gap-1" role="group" aria-label="Show">
@@ -159,17 +180,47 @@
 	{:else if !shown.length}
 		<p class="py-8 text-center text-slate-500 dark:text-slate-400">No orders here.</p>
 	{:else}
-		<ul class="card divide-y divide-slate-100 p-0 dark:divide-slate-800">
+		<ul class="grid gap-3">
 			{#each shown as o (o.id)}
 				{@const s = statusOf(o.status)}
+				{@const showPieces = o.pieces && o.status !== 'quote' && o.status !== 'cancelled'}
 				<li>
 					<a
-						href={resolve('/orders/[id]', { id: o.id })}
-						class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+						href={resolve('/shop/orders/[id]', { id: o.id })}
+						class="card flex flex-wrap items-start gap-x-4 gap-y-3 transition hover:shadow-md hover:ring-orange-300 motion-safe:hover:-translate-y-0.5 dark:hover:ring-orange-800 {overdue(
+							o
+						)
+							? 'border-l-4 border-red-500 dark:border-red-500'
+							: ''}"
 					>
-						<span class="w-12 font-semibold tabular-nums">{orderName(o)}</span>
-						<span class="min-w-0 flex-1">
-							<span class="block truncate font-medium">
+						<span class="block min-w-0 flex-1 basis-64">
+							<span class="flex flex-wrap items-center gap-2">
+								<span
+									class="font-mono text-sm font-semibold text-orange-700 tabular-nums dark:text-orange-400"
+								>
+									{orderName(o)}
+								</span>
+								<span
+									class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold {s.badge}"
+								>
+									<span class="size-1.5 rounded-full bg-current" aria-hidden="true"></span>
+									{s.label}
+								</span>
+								{#if o.paid_at}
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
+									>
+										Paid
+									</span>
+								{:else if o.amount_paid > 0}
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+									>
+										<span aria-hidden="true">◐</span> Part paid
+									</span>
+								{/if}
+							</span>
+							<span class="mt-1.5 block truncate text-base font-semibold">
 								{o.customer_name ?? 'No customer'}{#if o.source}<span
 										class="font-normal text-slate-500 dark:text-slate-400"
 									>
@@ -179,42 +230,45 @@
 							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
 								{itemsLine(o) || 'No items'}
 							</span>
+							{#if showPieces || o.due_date}
+								<span class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+									{#if showPieces}
+										<span class="flex min-w-0 flex-1 basis-40 items-center gap-2">
+											<span
+												class="h-2 max-w-48 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+												aria-hidden="true"
+											>
+												<span
+													class="block h-full rounded-full {o.printed >= o.pieces
+														? 'bg-emerald-600 dark:bg-emerald-500'
+														: 'bg-orange-600 dark:bg-orange-500'}"
+													style="width: {Math.min(100, (o.printed / o.pieces) * 100)}%"
+												></span>
+											</span>
+											<span
+												class="font-mono text-xs whitespace-nowrap text-slate-600 tabular-nums dark:text-slate-300"
+											>
+												{o.printed} of {o.pieces} printed
+											</span>
+										</span>
+									{/if}
+									{#if o.due_date}
+										<span
+											class={overdue(o)
+												? 'rounded-full bg-red-50 px-2.5 py-0.5 font-semibold text-red-700 ring-1 ring-red-300 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-800'
+												: 'text-slate-600 dark:text-slate-300'}
+										>
+											{#if overdue(o)}<span aria-hidden="true">⚠</span> Late:{/if}
+											Due {dateOnly(o.due_date)}
+										</span>
+									{/if}
+								</span>
+							{/if}
 						</span>
-						<span class="flex w-full flex-wrap items-center gap-2 text-sm sm:w-auto">
-							{#if o.pieces && o.status !== 'quote' && o.status !== 'cancelled'}
-								<span class="text-slate-600 tabular-nums dark:text-slate-300">
-									{o.printed} of {o.pieces} printed
-								</span>
-							{/if}
-							{#if o.due_date}
-								<span
-									class={overdue(o)
-										? 'font-semibold text-rose-700 dark:text-rose-400'
-										: 'text-slate-600 dark:text-slate-300'}
-								>
-									{#if overdue(o)}<span aria-hidden="true">⚠</span> Late:{/if}
-									Due {dateOnly(o.due_date)}
-								</span>
-							{/if}
-							<span class="rounded-full px-2 py-0.5 text-xs font-semibold {s.badge}">
-								{s.label}
-							</span>
-							{#if o.paid_at}
-								<span
-									class="rounded-full px-2 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
-								>
-									Paid
-								</span>
-							{:else if o.amount_paid > 0}
-								<span
-									class="rounded-full px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
-								>
-									<span aria-hidden="true">◐</span> Part paid
-								</span>
-							{/if}
-							<span class="ml-auto w-24 text-right font-semibold tabular-nums">
-								{money(o.total, o.currency)}
-							</span>
+						<span
+							class="ml-auto self-center text-right font-mono text-xl font-semibold tracking-tight tabular-nums sm:text-2xl"
+						>
+							{money(o.total, o.currency)}
 						</span>
 					</a>
 				</li>

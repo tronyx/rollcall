@@ -45,7 +45,7 @@
 	const muted = 'text-xs text-slate-500 dark:text-slate-400';
 </script>
 
-<svelte:head><title>Sales · Rollcall</title></svelte:head>
+<svelte:head><title>Sales report · Rollcall</title></svelte:head>
 
 {#snippet ranking(title: string, rows: Sale[], by: 'amount' | 'pieces', empty: string)}
 	{@const max = Math.max(1, ...rows.map((r) => r[by]))}
@@ -83,11 +83,8 @@
 	</section>
 {/snippet}
 
-<p class="mb-2 text-sm">
-	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
-</p>
 <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
-	<PageTitle eyebrow="Selling" title="Sales" />
+	<PageTitle eyebrow="Shop" title="Sales report" />
 	<div class="flex flex-wrap gap-1" role="group" aria-label="How far back">
 		{#each RANGES as r (r)}
 			<button
@@ -143,12 +140,12 @@
 				<div class="stat-value">{m$(s.average)}</div>
 				<div class="mt-0.5 {muted}">shipping and tax included</div>
 			</div>
-			<a href="{resolve('/orders')}?view=open" class="stat-tile hover:shadow-md">
+			<a href="{resolve('/shop/orders')}?view=open" class="stat-tile hover:shadow-md">
 				<div class="stat-label">Open now</div>
 				<div class="stat-value">{s.open}</div>
 				<div class="mt-0.5 {muted}">confirmed, printing or ready</div>
 			</a>
-			<a href="{resolve('/orders')}?view=quotes" class="stat-tile hover:shadow-md">
+			<a href="{resolve('/shop/orders')}?view=quotes" class="stat-tile hover:shadow-md">
 				<div class="stat-label">Quotes waiting</div>
 				<div class="stat-value">{s.quotes}</div>
 				<div class="mt-0.5 {muted}">{s.quotes ? `worth ${m$(s.quoteValue)}` : 'none out'}</div>

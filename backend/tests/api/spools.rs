@@ -1373,6 +1373,15 @@ async fn taking_one_spool_out() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (_, feed) = call(&app, Method::GET, "/activity", None).await;
     assert!(feed.to_string().contains("\"split\""), "{feed}");
+    // Each entry carries its spool's color, for the swatch beside it.
+    let split = feed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["action"] == "split")
+        .unwrap();
+    assert!(left["color_hex"].is_string(), "{left}");
+    assert_eq!(split["color_hex"], left["color_hex"], "{split}");
 }
 
 #[tokio::test]

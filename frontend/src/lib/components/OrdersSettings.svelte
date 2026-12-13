@@ -37,6 +37,6 @@
 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
 	For selling what you print: adds <strong>Orders</strong> to the menu, with customers, each order's
 	items and status, invoices, and what the prints you link to an order cost.
-	{#if prefs.orders}<a class="link-action" href={resolve('/orders')}>Open Orders</a>{/if}
+	{#if prefs.orders}<a class="link-action" href={resolve('/shop/orders')}>Open the Shop</a>{/if}
 </p>
 {#if error}<p class="mt-2 text-sm text-red-700 dark:text-red-400" role="alert">{error}</p>{/if}

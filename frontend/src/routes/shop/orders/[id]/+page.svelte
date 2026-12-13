@@ -172,7 +172,7 @@
 			if (isNew) {
 				const made = await api.createOrder(body);
 				leaving = true;
-				await goto(resolve('/orders/[id]', { id: made.id }), { replaceState: true });
+				await goto(resolve('/shop/orders/[id]', { id: made.id }), { replaceState: true });
 				leaving = false;
 				await load();
 			} else {
@@ -203,7 +203,7 @@
 	async function openInvoice(e: MouseEvent) {
 		if (!dirty || !order) return;
 		e.preventDefault();
-		if (await saveNow()) await goto(resolve('/orders/[id]/invoice', { id: order.id }));
+		if (await saveNow()) await goto(resolve('/shop/orders/[id]/invoice', { id: order.id }));
 	}
 
 	beforeNavigate((nav) => {
@@ -283,7 +283,7 @@
 		try {
 			await api.deleteOrder(order.id);
 			leaving = true;
-			await goto(resolve('/orders'));
+			await goto(resolve('/shop/orders'));
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete the order.';
 			busy = false;
@@ -394,7 +394,7 @@
 </svelte:head>
 
 <p class="mb-2 text-sm">
-	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
+	<a href={resolve('/shop/orders')} class="link-action tap-pad inline-block">← Orders</a>
 </p>
 
 {#if loadError}
@@ -431,7 +431,7 @@
 		{#if order}
 			<div class="flex flex-wrap gap-2">
 				<a
-					href={resolve('/orders/[id]/invoice', { id: order.id })}
+					href={resolve('/shop/orders/[id]/invoice', { id: order.id })}
 					class="btn-outline font-semibold"
 					onclick={openInvoice}
 				>

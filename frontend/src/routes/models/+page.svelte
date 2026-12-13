@@ -279,17 +279,34 @@
 	}
 
 	const card = 'card';
-	const select =
-		'rounded-lg border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700';
+	const select = 'field min-h-11';
 	const button = 'btn-outline px-4 py-2 font-semibold disabled:opacity-50';
 	const primary = 'btn-primary';
+
+	/** The first letter of a name, for a tile without a picture. */
+	function initial(name: string): string {
+		return (name.trim().match(/\p{L}|\p{N}/u)?.[0] ?? '?').toUpperCase();
+	}
+	// A soft wash in one of a few colors, the same for a name every time.
+	const washes = [
+		'from-orange-100 to-orange-200 text-orange-800 dark:from-orange-950 dark:to-slate-900 dark:text-orange-300',
+		'from-sky-100 to-sky-200 text-sky-800 dark:from-sky-950 dark:to-slate-900 dark:text-sky-300',
+		'from-emerald-100 to-emerald-200 text-emerald-800 dark:from-emerald-950 dark:to-slate-900 dark:text-emerald-300',
+		'from-violet-100 to-violet-200 text-violet-800 dark:from-violet-950 dark:to-slate-900 dark:text-violet-300',
+		'from-amber-100 to-amber-200 text-amber-900 dark:from-amber-950 dark:to-slate-900 dark:text-amber-300'
+	];
+	function wash(name: string): string {
+		let h = 0;
+		for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+		return washes[h % washes.length];
+	}
 </script>
 
 <svelte:head><title>Models · Rollcall</title></svelte:head>
 
 <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
 	<PageTitle eyebrow="Library" title="Models" />
-	<div class="flex flex-wrap gap-2">
+	<div class="flex flex-wrap items-center gap-2">
 		{#if session.user?.is_admin}
 			<LibraryScanButton class={button} />
 		{/if}
@@ -318,6 +335,7 @@
 		>
 			{selecting ? 'Done' : 'Select'}
 		</button>
+		<span class="hidden h-8 w-px bg-line-strong sm:block" aria-hidden="true"></span>
 		<button type="button" data-write class={primary} onclick={() => fileInput?.click()}>
 			Add models
 		</button>
@@ -335,9 +353,9 @@
 <div
 	role="region"
 	aria-label="Drop model files here"
-	class="mb-4 rounded-2xl border-2 border-dashed px-4 py-4 text-center text-sm transition-colors {dragging
+	class="mb-4 rounded-2xl border-2 border-dashed px-4 py-5 text-center text-sm transition-colors {dragging
 		? 'border-orange-500 bg-orange-50 dark:bg-orange-950'
-		: 'border-slate-300 dark:border-slate-700'}"
+		: 'border-line-strong bg-card/60'}"
 	ondragover={(e) => {
 		e.preventDefault();
 		dragging = true;
@@ -390,6 +408,10 @@
 		</div>
 	{:else}
 		<p class="text-slate-600 dark:text-slate-400">
+			<MenuIcon
+				name="cube"
+				class="mr-1 inline size-5 align-text-bottom text-orange-700 dark:text-orange-400"
+			/>
 			Drop STL, 3MF, OBJ, STEP or ZIP files here, or
 			<button
 				type="button"
@@ -446,15 +468,16 @@
 	</section>
 {/if}
 
-<div class="mb-4 flex flex-wrap items-center gap-2">
+<div class="card mb-4 flex flex-wrap items-center gap-2 p-3">
 	<input
 		type="search"
 		placeholder="Search names, files, tags, notes"
 		aria-label="Search models"
 		bind:value={filter.q}
 		oninput={() => filterChanged(250)}
-		class="{select} min-w-0 basis-full sm:max-w-xs sm:flex-1 sm:basis-auto"
+		class="{select} min-w-0 basis-full sm:max-w-sm sm:flex-1 sm:basis-auto"
 	/>
+	<span class="hidden h-8 w-px bg-line sm:block" aria-hidden="true"></span>
 	<select bind:value={filter.tag} onchange={() => filterChanged()} aria-label="Tag" class={select}>
 		<option value="">All tags</option>
 		{#each facets.tags as t (t.name)}<option value={t.name}>{t.name} ({t.count})</option>{/each}
@@ -509,20 +532,18 @@
 		<option value="size">Largest</option>
 	</select>
 	{#if filtered}
-		<button
-			type="button"
-			class="text-sm font-semibold text-orange-700 dark:text-orange-400"
-			onclick={clearFilters}
-		>
-			Clear
-		</button>
+		<button type="button" class="link-action min-h-11 px-2" onclick={clearFilters}> Clear </button>
 	{/if}
 </div>
 
 {#if selecting}
 	<section class="{card} mb-4 space-y-3 text-sm" aria-label="Change selected models">
 		<div class="flex flex-wrap items-center gap-2">
-			<span class="font-medium">{selected.length} selected</span>
+			<span
+				class="rounded-full bg-orange-700 px-2.5 py-0.5 font-mono text-xs font-semibold text-white tabular-nums"
+			>
+				{selected.length} selected
+			</span>
 			<button
 				type="button"
 				class="text-orange-700 underline dark:text-orange-400"
@@ -615,9 +636,8 @@
 {#if loading}
 	<ListSkeleton label="Loading models…" />
 {:else if models.length === 0}
-	<div
-		class="rounded-2xl border-2 border-dashed border-slate-300 py-12 text-center dark:border-slate-700"
-	>
+	<div class="rounded-2xl border-2 border-dashed border-line-strong bg-card/60 py-12 text-center">
+		<MenuIcon name="cube" class="mx-auto mb-2 size-10 text-orange-700 dark:text-orange-400" />
 		{#if filtered}
 			<p class="font-medium">Nothing matches.</p>
 			<p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Try another search or filter.</p>
@@ -631,23 +651,23 @@
 		{/if}
 	</div>
 {:else}
-	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
-		{models.length}
+	<p class="mb-3 stat-label">
+		<span class="text-slate-900 tabular-nums dark:text-white">{models.length}</span>
 		{models.length === 1 ? 'model' : 'models'}
 	</p>
 	<ul
-		class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]"
+		class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]"
 	>
 		{#each models as m (m.id)}
 			{@const isSelected = selected.includes(m.id)}
 			<li
-				class="relative overflow-hidden rounded-2xl bg-white shadow-sm ring-1 dark:bg-slate-900 {isSelected
-					? 'ring-2 ring-orange-500'
-					: 'ring-slate-200 dark:ring-slate-800'}"
+				class="group relative flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm ring-1 transition hover:shadow-md hover:ring-2 hover:ring-orange-500 motion-safe:hover:-translate-y-0.5 {isSelected
+					? 'ring-2 ring-orange-600 dark:ring-orange-400'
+					: 'ring-line'}"
 			>
 				<a
 					href={resolve('/models/[id]', { id: m.id })}
-					class="block"
+					class="flex flex-1 flex-col"
 					onclick={(e) => {
 						if (selecting) {
 							e.preventDefault();
@@ -656,7 +676,9 @@
 					}}
 				>
 					<div
-						class="flex aspect-square items-center justify-center bg-slate-100 dark:bg-slate-800"
+						class="flex aspect-square items-center justify-center border-b border-line-soft {m.thumbnail_url
+							? 'bg-slate-100 dark:bg-slate-800'
+							: `bg-linear-to-br ${wash(m.name)}`}"
 					>
 						{#if m.thumbnail_url}
 							<img
@@ -665,42 +687,56 @@
 								loading="lazy"
 								width="320"
 								height="320"
-								class="size-full object-contain"
+								class="size-full object-contain p-2 transition motion-safe:group-hover:scale-[1.03]"
 							/>
 						{:else}
-							<MenuIcon name="cube" class="size-12 text-slate-500 dark:text-slate-400" />
+							<span class="text-5xl font-extrabold tracking-tight" aria-hidden="true">
+								{initial(m.name)}
+							</span>
 						{/if}
 					</div>
-					<div class="p-3">
-						<h2 class="truncate font-semibold" title={m.name}>{m.name}</h2>
-						<p class="truncate text-xs text-slate-500 dark:text-slate-400">{modelLine(m)}</p>
-						{#if m.tags.length}
-							<p class="mt-1 flex flex-wrap gap-1">
+					<div class="flex flex-1 flex-col gap-1.5 p-3">
+						<h2 class="truncate font-bold" title={m.name}>{m.name}</h2>
+						<p class="truncate text-xs text-slate-600 dark:text-slate-400">{modelLine(m)}</p>
+						{#if m.tags.length}<p class="flex flex-wrap gap-1">
 								{#each m.tags.slice(0, 3) as t (t)}
 									<span
-										class="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+										class="rounded-full bg-orange-50 px-2 py-0.5 text-xs font-medium text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900"
 									>
 										{t}
 									</span>
 								{/each}
-								{#if m.tags.length > 3}<span class="text-xs text-slate-500">
+								{#if m.tags.length > 3}<span class="text-xs text-slate-600 dark:text-slate-400">
 										+{m.tags.length - 3}
 									</span>{/if}
+							</p>{/if}
+						{#if m.print_count}
+							<p class="mt-auto pt-1 text-xs text-slate-600 dark:text-slate-400">
+								<span class="font-mono font-semibold text-slate-900 tabular-nums dark:text-white">
+									{m.print_count}
+								</span>
+								{m.print_count === 1 ? 'print' : 'prints'}
 							</p>
 						{/if}
 					</div>
 				</a>
+				{#if isSelected}
+					<span
+						class="pointer-events-none absolute inset-0 rounded-2xl bg-orange-500/10 dark:bg-orange-400/10"
+						aria-hidden="true"
+					></span>
+				{/if}
 				{#if selecting}
 					<input
 						type="checkbox"
-						class="absolute top-2 left-2 size-5 accent-orange-600"
+						class="absolute top-2 left-2 size-6 accent-orange-600"
 						checked={isSelected}
 						onchange={() => toggle(m.id)}
 						aria-label="Select {m.name}"
 					/>
 				{/if}
 				<span
-					class="absolute top-2 right-2 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 uppercase dark:bg-slate-900/90 dark:text-slate-200"
+					class="absolute top-2 right-2 rounded-md bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 uppercase shadow-sm ring-1 ring-line dark:bg-slate-900 dark:text-slate-200"
 				>
 					{m.formats.join(' ')}
 				</span>

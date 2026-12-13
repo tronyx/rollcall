@@ -296,6 +296,11 @@
 	}
 
 	const link = 'font-medium text-orange-700 hover:underline dark:text-orange-400';
+
+	/** Grams from "What it takes", for the numbers at the top. */
+	const needsGramsTotal = $derived(
+		needsGrams && needs.length ? needs.reduce((g, n) => g + (n.grams ?? 0), 0) : null
+	);
 </script>
 
 <svelte:head><title>{model?.name ?? 'Model'} · Rollcall</title></svelte:head>
@@ -313,39 +318,78 @@
 {#if loading}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else if model}
-	<header class="mb-4 flex flex-wrap items-start justify-between gap-3">
-		<div class="min-w-0">
-			<PageTitle eyebrow="Model" title={model.name} />
-			<p class="text-sm text-slate-600 dark:text-slate-400">
-				{modelLine(model)}{model.print_count
-					? ` · printed ${model.print_count} ${model.print_count === 1 ? 'time' : 'times'}`
-					: ''}
-			</p>
+	<!-- The 3D view below shows the model, so the header carries its name and numbers. -->
+	<header class="card mb-6 p-4 sm:p-6">
+		<div class="flex min-w-0 flex-col gap-3">
+			<div class="flex flex-wrap items-start justify-between gap-3">
+				<div class="min-w-0">
+					<PageTitle eyebrow="Model" title={model.name} />
+					<p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+						{modelLine(model)}{model.print_count
+							? ` · printed ${model.print_count} ${model.print_count === 1 ? 'time' : 'times'}`
+							: ''}
+					</p>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<a href={serverUrl(`/api/models/${model.id}/download`)} class="btn-primary" download>
+						Download all
+					</a>
+					<button
+						type="button"
+						data-write
+						class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
+						onclick={startEdit}
+					>
+						Edit
+					</button>
+				</div>
+			</div>
 			{#if model.tags.length}
-				<p class="mt-2 flex flex-wrap gap-1">
+				<p class="flex flex-wrap gap-1.5">
 					{#each model.tags as t (t)}
 						<a
 							href="{resolve('/models')}?tag={encodeURIComponent(t)}"
-							class="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 hover:bg-orange-100 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-orange-950"
+							class="rounded-full bg-orange-50 px-2.5 py-1 text-xs font-medium text-orange-800 ring-1 ring-orange-200 hover:bg-orange-100 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900 dark:hover:bg-orange-900"
 						>
 							{t}
 						</a>
 					{/each}
 				</p>
 			{/if}
-		</div>
-		<div class="flex flex-wrap gap-2">
-			<a href={serverUrl(`/api/models/${model.id}/download`)} class="btn-primary" download>
-				Download all
-			</a>
-			<button
-				type="button"
-				data-write
-				class="btn-outline py-2 font-semibold text-slate-700 dark:text-slate-200"
-				onclick={startEdit}
-			>
-				Edit
-			</button>
+			<dl class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+				<div class="stat-tile">
+					<dt class="stat-label">Files</dt>
+					<dd class="stat-value">{model.files.length}</dd>
+				</div>
+				<div class="stat-tile">
+					<dt class="stat-label">Size</dt>
+					<dd class="stat-value">{fileSize(model.size_bytes)}</dd>
+				</div>
+				<div class="stat-tile">
+					<dt class="stat-label">Printed</dt>
+					<dd class="stat-value">{model.print_count}×</dd>
+				</div>
+				{#if needsGramsTotal != null}
+					<div class="stat-tile">
+						<dt class="stat-label">Filament</dt>
+						<dd class="stat-value">{grams(needsGramsTotal)}</dd>
+					</div>
+				{/if}
+				{#if power}
+					<div class="stat-tile">
+						<dt class="stat-label">Time</dt>
+						<dd class="stat-value">{duration(power.seconds)}</dd>
+					</div>
+				{/if}
+				{#if costs(allCosts)}
+					<div class="stat-tile ring-orange-300 dark:ring-orange-800">
+						<dt class="stat-label">Cost</dt>
+						<dd class="stat-value text-orange-700 dark:text-orange-400">
+							{needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}{costs(allCosts)}
+						</dd>
+					</div>
+				{/if}
+			</dl>
 		</div>
 	</header>
 
@@ -357,7 +401,7 @@
 				{/key}
 			{:else}
 				<div
-					class="flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-xl bg-slate-100 p-4 text-center text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+					class="flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl bg-slate-100 p-4 ring-1 ring-line text-center text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300"
 				>
 					{#if model.thumbnail_url}
 						<img src={serverUrl(model.thumbnail_url)} alt="" class="max-h-full object-contain" />
@@ -369,8 +413,8 @@
 			{/if}
 
 			<section class="card" aria-labelledby="files-title">
-				<div class="mb-2 flex items-center justify-between gap-2">
-					<h2 id="files-title" class="font-semibold">Files</h2>
+				<div class="mb-3 flex items-center justify-between gap-2">
+					<h2 id="files-title" class="stat-label">Files</h2>
 					<button
 						type="button"
 						data-write
@@ -468,7 +512,7 @@
 		<div class="space-y-4">
 			{#if editing}
 				<form class="card space-y-3" onsubmit={save} aria-labelledby="edit-title">
-					<h2 id="edit-title" class="font-semibold">Edit {model.name}</h2>
+					<h2 id="edit-title" class="stat-label">Edit {model.name}</h2>
 					<label class="field-label">
 						Name
 						<input class="field mt-1 w-full" bind:value={form.name} required maxlength="300" />
@@ -540,7 +584,7 @@
 				</form>
 			{:else}
 				<section class="card text-sm" aria-labelledby="about-title">
-					<h2 id="about-title" class="mb-2 font-semibold">About</h2>
+					<h2 id="about-title" class="mb-3 stat-label">About</h2>
 					<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
 						<dt class="text-slate-500 dark:text-slate-400">Designer</dt>
 						<dd>{model.designer ?? 'Not set'}</dd>
@@ -577,8 +621,8 @@
 
 			<section class="card text-sm" aria-labelledby="needs-title">
 				<div class="mb-2 flex items-baseline justify-between gap-2">
-					<h2 id="needs-title" class="font-semibold">What it takes</h2>
-					<a href="{resolve('/calculator')}?model={model.id}" class="text-sm {link}">Price it</a>
+					<h2 id="needs-title" class="stat-label">What it takes</h2>
+					<a href="{resolve('/shop/pricing')}?model={model.id}" class="text-sm {link}">Price it</a>
 				</div>
 				{#if !source}
 					<p class="text-slate-600 dark:text-slate-300">
@@ -589,10 +633,7 @@
 					{#if sources.length > 1}
 						<label class="mb-2 block">
 							<span class="sr-only">Read it from</span>
-							<select
-								class="w-full rounded-lg border-0 bg-white px-3 py-1.5 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
-								bind:value={sourceIndex}
-							>
+							<select class="field w-full" bind:value={sourceIndex}>
 								{#each sources as src, i (i)}
 									<option value={i}>{sourceLabel(src)}</option>
 								{/each}
@@ -611,7 +652,7 @@
 									<p class="flex justify-between gap-2">
 										<span class="font-medium">{n.filament_type ?? 'Filament'}</span>
 										{#if n.grams != null}
-											<span class="tabular-nums">{grams(n.grams)}</span>
+											<span class="font-mono font-semibold tabular-nums">{grams(n.grams)}</span>
 										{/if}
 									</p>
 									{#if n.stock === 'yes'}
@@ -651,10 +692,7 @@
 					{#if power && printers.filter((p) => p.power_w).length > 1}
 						<label class="mt-2 flex items-center justify-between gap-2 text-xs">
 							<span class="text-slate-600 dark:text-slate-300">Power for printer</span>
-							<select
-								bind:value={powerPrinter}
-								class="min-w-0 rounded-lg border-0 bg-white px-3 py-1 text-xs shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-orange-500 dark:bg-slate-800 dark:ring-slate-700"
-							>
+							<select bind:value={powerPrinter} class="field min-w-0 py-1 text-xs">
 								<option value="">
 									{source?.kind === 'print' ? 'The one it printed on' : 'Default printer'}
 								</option>
@@ -687,9 +725,11 @@
 								</div>
 							{/if}
 							{#if costs(allCosts) && power?.cost != null && costs(needsTotal)}
-								<div class="flex justify-between gap-2 font-medium">
+								<div
+									class="mt-1 flex items-baseline justify-between gap-2 border-t border-line pt-1.5 font-semibold"
+								>
 									<dt>Total</dt>
-									<dd class="font-mono">
+									<dd class="font-mono text-lg text-orange-700 dark:text-orange-400">
 										{needs.some((n) => n.cost?.estimate) ? '≈ ' : ''}{costs(allCosts)}
 									</dd>
 								</div>
@@ -719,7 +759,7 @@
 			{#if prints.length}
 				<section class="card" aria-labelledby="prints-title">
 					<div class="mb-2 flex items-baseline justify-between gap-2">
-						<h2 id="prints-title" class="font-semibold">Prints</h2>
+						<h2 id="prints-title" class="stat-label">Prints</h2>
 						<a href={resolve('/prints')} class="text-sm {link}">All prints</a>
 					</div>
 					<ul class="space-y-1.5 text-sm">
@@ -733,7 +773,7 @@
 											· failed
 										</span>{/if}
 								</span>
-								<span class="text-slate-500 tabular-nums dark:text-slate-400">
+								<span class="font-mono text-slate-600 tabular-nums dark:text-slate-400">
 									{grams(printGrams(p))}
 								</span>
 							</li>
@@ -744,7 +784,7 @@
 
 			{#if model.children.length}
 				<section class="card" aria-labelledby="parts-title">
-					<h2 id="parts-title" class="mb-2 font-semibold">Parts and remixes</h2>
+					<h2 id="parts-title" class="mb-3 stat-label">Parts and remixes</h2>
 					<ul class="space-y-1 text-sm">
 						{#each model.children as c (c.id)}
 							<li>
@@ -757,7 +797,7 @@
 			{/if}
 
 			<section class="card" aria-labelledby="picture-title">
-				<h2 id="picture-title" class="mb-2 font-semibold">Picture</h2>
+				<h2 id="picture-title" class="mb-3 stat-label">Picture</h2>
 				{#if model.thumbnail_url}
 					<img
 						src={serverUrl(model.thumbnail_url)}
@@ -799,7 +839,7 @@
 				</p>
 			</section>
 
-			<section class="card text-sm" data-write>
+			<section class="card text-sm ring-red-200 dark:ring-red-900" data-write>
 				{#if confirmDelete}
 					<ConfirmInline
 						message={model.library_path
