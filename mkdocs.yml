@@ -8,7 +8,7 @@ repo_url: https://github.com/tronyx/rollcall
 repo_name: tronyx/rollcall
 edit_uri: edit/develop/docs/
 docs_dir: docs
-copyright: Rollcall is MIT licensed.
+copyright: Rollcall is licensed under the GNU AGPL v3 or later.
 
 extra:
   social:

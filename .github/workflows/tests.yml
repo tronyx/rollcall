@@ -63,13 +63,15 @@ jobs:
           dockerfile: Dockerfile
           config: .hadolint.yaml
       # The README, the pages in docs/, the changelog and everything in
-      # .github, with the settings in .markdownlint.json.
+      # .github, with the settings in .markdownlint.json. LICENSE.md is the
+      # GNU AGPL's own text, which has to stay exactly as published.
       - name: Lint the Markdown files
         uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           globs: |
             **/*.md
             !**/node_modules/**
+            !LICENSE.md
 
   # Builds and lints once, then runs the API tests against each database
   # Rollcall supports: PostgreSQL, SQLite, MariaDB and MySQL. Every test
@@ -688,7 +690,7 @@ jobs:
               --annotation "index:org.opencontainers.image.url=https://rollcallapp.dev" \
               --annotation "index:org.opencontainers.image.documentation=https://tronyx.github.io/rollcall/" \
               --annotation "index:org.opencontainers.image.revision=$REVISION" \
-              --annotation "index:org.opencontainers.image.licenses=MIT" \
+              --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
               --annotation "index:org.opencontainers.image.version=$VERSION" \
               "${digests[@]/#/$repo@sha256:}"
             docker buildx imagetools inspect "$repo:$TAG"

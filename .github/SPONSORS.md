@@ -1,6 +1,6 @@
 # 💖 Sponsoring Rollcall
 
-Rollcall is free and open source under the [MIT license](../LICENSE.md), and it always will be. There's no paid version, no account to sign up for, and nothing held back for sponsors. If it saves you time, money or wasted filament and you'd like to give something back, sponsorship is a welcome way to do it.
+Rollcall is free and open source under the [GNU AGPL v3](../LICENSE.md), and it always will be. There's no paid version, no account to sign up for, and nothing held back for sponsors. If it saves you time, money or wasted filament and you'd like to give something back, sponsorship is a welcome way to do it.
 
 ## 🎯 Where the money goes
 

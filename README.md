@@ -7,7 +7,7 @@
 [![Docker pulls](https://img.shields.io/docker/pulls/tronyx/rollcall?label=docker%20pulls)](https://hub.docker.com/r/tronyx/rollcall)
 [![amd64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=amd64&label=amd64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![arm64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&label=arm64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE.md)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE.md)
 
 🌐 [rollcallapp.dev](https://rollcallapp.dev) · 📖 [Documentation](https://tronyx.github.io/rollcall/)
 
@@ -85,6 +85,10 @@ I'd rather say that plainly than let it pass as fully hand-written. There's a lo
 
 ## 📄 License
 
-The license is MIT. See [LICENSE.md](LICENSE.md).
+Rollcall is © 2026 tronyx, licensed under the [GNU Affero General Public License](LICENSE.md), version 3 or (at your option) any later version. You can use, change and share it freely. If you share a changed version, or run one as a service that other people use, you have to make your changes available under the same license.
+
+Releases up to 0.4.0 came out under the MIT license, and copies of those stay under it.
+
+The Rollcall name and logo aren't covered by the license. Forks are welcome, but please give yours a name and logo of its own.
 
 The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, both under the MIT license. Rollcall downloads them when it runs and doesn't include a copy.

@@ -14,6 +14,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- **License**: Rollcall is now under the GNU AGPL v3 or later instead of MIT. You can still use, change and share it freely, but a changed version you share, or run as a service for other people, has to make its changes available under the same license. Releases up to 0.4.0 stay MIT. The Rollcall name and logo aren't covered by the license.
 - **Activity** is a live console, like the one on the website: dark in every mode, with the time of each change, the grams a print took, new changes sliding in as they happen, and whether live updates are connected.
 - **Sign in** shows the website's headline beside the form.
 - **Shop**: Orders is now the Shop, with its own menu on the left (Orders, Customers, Sales report, Price calculator, Shop settings) instead of buttons and back links. Its pages moved to `/shop/…`; old links and bookmarks still lead to them. The price calculator moved into the Shop, and Settings › Orders is now Settings › Shop.
