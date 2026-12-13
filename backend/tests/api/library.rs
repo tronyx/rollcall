@@ -500,6 +500,8 @@ async fn model_prints() {
         ("3D/3dmodel.model", b"<model/>"),
         ("Metadata/plate_1.gcode", gcode.as_bytes()),
         ("Metadata/plate_2.gcode", gcode.as_bytes()),
+        ("Metadata/plate_2.png", PNG),
+        ("Metadata/plate_2_small.png", PNG),
     ]);
     let (status, m) = post_files(&app, "/models", &[], &[("Benchy.gcode.3mf", &threemf)]).await;
     assert_eq!(status, StatusCode::CREATED, "{m}");
@@ -513,6 +515,21 @@ async fn model_prints() {
     // Read once, then kept.
     let (_, again) = call(&app, Method::GET, &format!("/models/{model_id}"), None).await;
     assert_eq!(again["files"][0]["plates"], *plates);
+
+    // Each plate says whether the 3MF has a picture of it, and serves it.
+    assert_eq!(plates[0]["picture"], false);
+    assert_eq!(plates[1]["picture"], true);
+    let file_id = m["files"][0]["id"].as_str().unwrap();
+    let (status, headers, bytes) =
+        get_bytes(&app, &format!("/model-files/{file_id}/plates/2/picture")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+    assert_eq!(bytes, PNG);
+    let (status, _, _) = get_bytes(&app, &format!("/model-files/{file_id}/plates/1/picture")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) =
+        get_bytes(&anon, &format!("/model-files/{file_id}/plates/2/picture")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (_, plain) = post_files(&app, "/models", &[], &[("Other.stl", b"solid o")]).await;
     assert_eq!(plain["files"][0]["plates"], json!([]));
 

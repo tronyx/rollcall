@@ -236,7 +236,42 @@ pub fn threemf_thumbnail(path: &Path) -> Option<Vec<u8>> {
         .min_by_key(|(r, n)| (*r, n.len()))?
         .1
         .clone();
-    let entry = zip.by_name(&best).ok()?;
+    read_picture(&mut zip, &best)
+}
+
+/// The picture a slicer saved of one plate of a 3MF
+/// (`Metadata/plate_N.png`), if there is one.
+pub fn threemf_plate_picture(path: &Path, plate: u32) -> Option<Vec<u8>> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut zip = zip::ZipArchive::new(file).ok()?;
+    let want = format!("metadata/plate_{plate}.png");
+    let name = zip
+        .file_names()
+        .filter_map(Result::ok)
+        .find(|n| n.to_ascii_lowercase() == want)?
+        .into_owned();
+    read_picture(&mut zip, &name)
+}
+
+/// The plates a 3MF with these entries has a picture of.
+fn plate_pictures(names: &[String]) -> std::collections::BTreeSet<u32> {
+    names
+        .iter()
+        .filter_map(|n| {
+            let lower = n.to_ascii_lowercase();
+            lower
+                .strip_prefix("metadata/plate_")?
+                .strip_suffix(".png")?
+                .parse()
+                .ok()
+        })
+        .collect()
+}
+
+/// One picture from a ZIP, if it's no larger than a thumbnail may be and
+/// is a picture.
+fn read_picture(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Option<Vec<u8>> {
+    let entry = zip.by_name(name).ok()?;
     if entry.size() > MAX_THUMBNAIL_BYTES {
         return None;
     }
@@ -278,6 +313,7 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
     else {
         return Vec::new();
     };
+    let pictures = plate_pictures(&zip.names());
     let mut numbers: Vec<u32> = zip
         .names()
         .iter()
@@ -315,6 +351,7 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
                         grams: s.grams.round_dp(1),
                     })
                     .collect(),
+                picture: pictures.contains(&p.unwrap_or(1)),
             })
         })
         .collect();
@@ -337,6 +374,7 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
                     grams: rust_decimal::Decimal::ZERO,
                 })
                 .collect(),
+            picture: pictures.contains(&plate),
         })
         .collect()
 }
