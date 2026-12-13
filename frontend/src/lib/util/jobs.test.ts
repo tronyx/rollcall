@@ -52,14 +52,52 @@ describe('background jobs', () => {
 	});
 
 	it('sums up a library scan', () => {
-		expect(scanSummary({ models_added: 1, files_added: 3, files_removed: 0, problems: [] })).toBe(
-			'Found 1 new model and 3 new files.'
-		);
-		expect(scanSummary({ models_added: 0, files_added: 1, files_removed: 1, problems: [] })).toBe(
-			'Found 0 new models and 1 new file; 1 file is gone from the folder.'
-		);
-		expect(scanSummary({ models_added: 2, files_added: 0, files_removed: 4, problems: [] })).toBe(
-			'Found 2 new models and 0 new files; 4 files are gone from the folder.'
+		expect(
+			scanSummary({
+				models_added: 1,
+				files_added: 3,
+				files_removed: 0,
+				files_moved: 0,
+				problems: []
+			})
+		).toBe('Found 1 new model and 3 new files.');
+		expect(
+			scanSummary({
+				models_added: 0,
+				files_added: 1,
+				files_removed: 1,
+				files_moved: 0,
+				problems: []
+			})
+		).toBe('Found 0 new models and 1 new file; 1 file is gone from the folder.');
+		expect(
+			scanSummary({
+				models_added: 2,
+				files_added: 0,
+				files_removed: 4,
+				files_moved: 0,
+				problems: []
+			})
+		).toBe('Found 2 new models and 0 new files; 4 files are gone from the folder.');
+		expect(
+			scanSummary({
+				models_added: 0,
+				files_added: 0,
+				files_removed: 0,
+				files_moved: 1,
+				problems: []
+			})
+		).toBe('Found 0 new models and 0 new files; 1 file was moved or renamed and kept its place.');
+		expect(
+			scanSummary({
+				models_added: 0,
+				files_added: 1,
+				files_removed: 2,
+				files_moved: 5,
+				problems: []
+			})
+		).toBe(
+			'Found 0 new models and 1 new file; 5 files were moved or renamed and kept their place; 2 files are gone from the folder.'
 		);
 	});
 });

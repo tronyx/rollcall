@@ -3788,6 +3788,14 @@ export interface components {
             count: number;
             name: string;
         };
+        /** @description How many failed prints had one reason, and the filament they took. */
+        FailureReasonCount: {
+            /** Format: double */
+            grams: number;
+            /** Format: int64 */
+            prints: number;
+            reason: components["schemas"]["PrintFailureReason"] | null;
+        };
         FavoriteSpool: {
             favorite: boolean;
         };
@@ -4146,6 +4154,11 @@ export interface components {
         /** @description What a scan of the library folder found. */
         LibraryScan: {
             files_added: number;
+            /**
+             * @description Files found again under a new name or in a renamed folder, kept
+             *     with their model.
+             */
+            files_moved: number;
             files_removed: number;
             models_added: number;
             /** @description Files it couldn't read, with why. */
@@ -5135,6 +5148,9 @@ export interface components {
              * @description How long it ran (or the slicer's estimate), in seconds.
              */
             duration_s: number | null;
+            /** @description A short note on how it failed. */
+            failure_note: string | null;
+            failure_reason: components["schemas"]["PrintFailureReason"] | null;
             /**
              * Format: date-time
              * @description When it finished, or was marked printed. None while it waits to be
@@ -5190,6 +5206,11 @@ export interface components {
              */
             started_at: string | null;
         };
+        /**
+         * @description Why a print failed, picked when marking it failed.
+         * @enum {string}
+         */
+        PrintFailureReason: "adhesion" | "spaghetti" | "clog" | "layer_shift" | "warping" | "filament" | "power" | "other";
         /** @description An order item a print counts toward. */
         PrintOrder: {
             description: string;
@@ -5816,8 +5837,9 @@ export interface components {
         Shelve: {
             /**
              * Format: uuid
-             * @description A location of the spool's owner, such as a dry box. The shelf when
-             *     left out.
+             * @description A location of the spool's owner, such as a dry box. Left out, the
+             *     spool goes back to the location it had, or the Shelf if that was a
+             *     printer's.
              */
             location_id?: string | null;
         };
@@ -6212,6 +6234,12 @@ export interface components {
              * @description How long it ran. Left out, it stays; null clears it.
              */
             duration_s?: number | null;
+            /**
+             * @description A note on how it failed, at most 500 characters. Left out, it
+             *     stays; null or blank clears it. Cleared with a success too.
+             */
+            failure_note?: string | null;
+            failure_reason?: components["schemas"]["PrintFailureReason"] | null;
             outcome: components["schemas"]["PrintOutcome"];
             /** Format: uuid */
             project_id?: string | null;
@@ -6317,6 +6345,12 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Format: int64
+             * @description Of `prints`, the ones that failed: a printer's success rate is the
+             *     rest of them.
+             */
+            failed_prints: number;
+            /**
              * Format: double
              * @description Grams its prints took.
              */
@@ -6368,6 +6402,11 @@ export interface components {
             /** @description Most grams first. */
             by_material: components["schemas"]["UsageGroup"][];
             by_printer: components["schemas"]["UsageGroup"][];
+            /**
+             * @description Why the failed prints failed: most prints first. A reason of null
+             *     is the failed prints nobody gave a reason for.
+             */
+            failure_reasons: components["schemas"]["FailureReasonCount"][];
             /** @description One per month from the first in range to now, oldest first. */
             months: components["schemas"]["UsageMonth"][];
             top_projects: components["schemas"]["UsageGroup"][];

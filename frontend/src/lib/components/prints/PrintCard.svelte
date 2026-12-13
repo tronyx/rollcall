@@ -11,6 +11,7 @@
 	import { dateTime, duration, grams, money, printedAt } from '#lib/util/format.ts';
 	import { printCost, printTotal, tempName } from '#lib/util/prints.ts';
 	import { orderName, statusOf } from '#lib/util/orders.ts';
+	import { FAILURE_REASONS, failureLabel } from '#lib/util/failure.ts';
 
 	let { view, print: p }: { view: PrintsView; print: Print } = $props();
 
@@ -96,7 +97,7 @@
 					<span
 						class="ml-1 rounded-full bg-slate-200 px-2 py-0.5 align-middle text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200"
 					>
-						failed
+						failed{p.failure_reason ? ` · ${failureLabel(p.failure_reason).toLowerCase()}` : ''}
 					</span>
 				{/if}
 				{#if p.awaiting_print}
@@ -405,6 +406,42 @@
 					{/if}
 				{/if}
 			</div>
+			{#if p.outcome === 'failed' && !p.awaiting_print}
+				<!-- Nothing is picked for you: a reason is only what you say. -->
+				<div class="mt-2 flex flex-wrap items-end gap-2">
+					<label class="min-w-0 flex-1 basis-full sm:max-w-64 sm:basis-0">
+						<span class="text-xs font-medium text-slate-600 dark:text-slate-300">
+							Why it failed
+						</span>
+						<select
+							class="field mt-1 w-full"
+							value={p.failure_reason ?? ''}
+							disabled={view.busy === p.id}
+							onchange={(e) =>
+								view.setPrint(p, {
+									failure_reason: (e.currentTarget.value || null) as Print['failure_reason']
+								})}
+						>
+							<option value="">Not said</option>
+							{#each FAILURE_REASONS as r (r.id)}
+								<option value={r.id}>{r.label}</option>
+							{/each}
+						</select>
+					</label>
+					<label class="min-w-0 flex-[2] basis-full sm:basis-0">
+						<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Note</span>
+						<input
+							class="field mt-1 w-full"
+							maxlength="500"
+							placeholder="Like: came off at layer 3"
+							value={p.failure_note ?? ''}
+							disabled={view.busy === p.id}
+							onchange={(e) =>
+								view.setPrint(p, { failure_note: e.currentTarget.value.trim() || null })}
+						/>
+					</label>
+				</div>
+			{/if}
 			{#if timing}
 				<form class="mt-2 flex flex-wrap items-end gap-2" onsubmit={saveTime}>
 					<label class="w-20">

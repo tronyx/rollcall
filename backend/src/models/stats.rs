@@ -53,6 +53,17 @@ pub struct UsageStats {
     pub by_brand: Vec<UsageGroup>,
     pub by_printer: Vec<UsageGroup>,
     pub top_projects: Vec<UsageGroup>,
+    /// Why the failed prints failed: most prints first. A reason of null
+    /// is the failed prints nobody gave a reason for.
+    pub failure_reasons: Vec<FailureReasonCount>,
+}
+
+/// How many failed prints had one reason, and the filament they took.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct FailureReasonCount {
+    pub reason: Option<crate::models::PrintFailureReason>,
+    pub prints: i64,
+    pub grams: Decimal,
 }
 
 #[derive(Debug, Clone, Default, Serialize, utoipa::ToSchema)]
@@ -98,6 +109,9 @@ pub struct UsageGroup {
     pub id: Option<Uuid>,
     pub name: String,
     pub prints: i64,
+    /// Of `prints`, the ones that failed: a printer's success rate is the
+    /// rest of them.
+    pub failed_prints: i64,
     /// Grams its prints took.
     pub grams: Decimal,
     pub costs: BTreeMap<String, Decimal>,
