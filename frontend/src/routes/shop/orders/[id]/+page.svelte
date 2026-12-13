@@ -554,7 +554,9 @@
 								{#each customers as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
 							</select>
 						</label>
-						{#if !addingCustomer}
+						<!-- Only while making an order: an existing order's customers
+						     and addresses are kept under Customers. -->
+						{#if isNew && !addingCustomer}
 							<button
 								type="button"
 								class="link-action mt-1 text-sm"
@@ -562,7 +564,7 @@
 							>
 								+ New customer
 							</button>
-						{:else}
+						{:else if isNew}
 							<div class="mt-2 grid gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
 								<input
 									bind:value={newName}
@@ -609,7 +611,7 @@
 								{/each}
 							</select>
 						</label>
-						{#if chosen}
+						{#if chosen && isNew}
 							<button
 								type="button"
 								class="link-action mt-1 text-sm"
