@@ -70,6 +70,7 @@ import type {
 	MqttInput,
 	MqttInputs,
 	SaveMqttInput,
+	PrintFailureReason,
 	PrintOutcome,
 	Reorder,
 	Project,
@@ -811,7 +812,13 @@ export const api = {
 	/** Sets what the print was for and whether it failed. */
 	updatePrint: (
 		id: string,
-		body: { project_id: string | null; outcome: PrintOutcome; duration_s?: number | null }
+		body: {
+			project_id: string | null;
+			outcome: PrintOutcome;
+			failure_reason?: PrintFailureReason | null;
+			failure_note?: string | null;
+			duration_s?: number | null;
+		}
 	) => request<Print>('PUT', `/prints/${id}`, body),
 	/** What the project plans to use, against what's in stock. */
 	plannedFilaments: (projectId: string) =>
