@@ -15,7 +15,7 @@ const about = (over: Partial<About> = {}): About => ({
 	image_tags: ['develop'],
 	repository_url: 'https://github.com/tronyx/rollcall',
 	changelog_url: 'https://github.com/tronyx/rollcall/blob/main/CHANGELOG.md',
-	docs_url: 'https://tronyx.github.io/rollcall/',
+	docs_url: 'https://docs.rollcallapp.dev/',
 	license: 'AGPL-3.0-or-later',
 	details: null,
 	...over
