@@ -176,6 +176,11 @@ export function totals(d: NewOrder): { subtotal: number; total: number } {
 	return { subtotal, total };
 }
 
+/** Whether the discount is more than the whole order, shipping and tax included: the server refuses it. */
+export function discountTooBig(d: NewOrder): boolean {
+	return totals(d).total < 0;
+}
+
 /** An address as it goes on a label: who it's for, the street, then town, region and code. */
 export function addressLines(
 	a: Pick<Address, 'recipient' | 'line1' | 'line2' | 'city' | 'region' | 'postal_code' | 'country'>,

@@ -24,6 +24,7 @@
 	import { dateTime, dayOf, grams, money, printedAt } from '#lib/util/format.ts';
 	import {
 		blankOrder,
+		discountTooBig,
 		nextStep,
 		otherStep,
 		orderName,
@@ -113,6 +114,7 @@
 	}
 
 	const sums = $derived(draft ? totals(draft) : { subtotal: 0, total: 0 });
+	const overDiscount = $derived(draft ? discountTooBig(draft) : false);
 	const step = $derived(order ? nextStep(order) : null);
 	const other = $derived(order ? otherStep(order) : null);
 
@@ -163,6 +165,10 @@
 		const body = bodyOf(draft);
 		if ((body.items ?? []).some((i) => (i.quantity ?? 0) < 1)) {
 			error = 'Each item needs a quantity of at least 1. To drop one, press Remove.';
+			return false;
+		}
+		if (discountTooBig(body)) {
+			error = 'The discount is more than the order comes to, with shipping and tax.';
 			return false;
 		}
 		busy = true;
@@ -755,8 +761,15 @@
 							min="0"
 							step="0.01"
 							bind:value={draft.discount}
+							aria-invalid={overDiscount}
+							aria-describedby={overDiscount ? 'discount-over' : undefined}
 							class="field mt-1 w-full"
 						/>
+						{#if overDiscount}
+							<span id="discount-over" class="mt-1 block text-xs text-red-600 dark:text-red-400">
+								More than the order comes to.
+							</span>
+						{/if}
 					</label>
 					<label class="block">
 						<span class="field-label">Shipping charged</span>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	blankOrder,
+	discountTooBig,
 	itemKey,
 	localToday,
 	nextStep,
@@ -24,6 +25,17 @@ describe('orders', () => {
 		d.shipping = 5.5;
 		d.tax = 1.25;
 		expect(totals(d)).toEqual({ subtotal: 25.3, total: 30.05 });
+	});
+	it('lets the discount cover the whole total, shipping and tax included', () => {
+		const d = blankOrder('USD');
+		d.items = [{ id: null, description: 'Dragon', quantity: 2, unit_price: 5 }];
+		d.shipping = 2;
+		d.tax = 1;
+		d.discount = 13;
+		expect(discountTooBig(d)).toBe(false);
+		expect(totals(d).total).toBe(0);
+		d.discount = 13.01;
+		expect(discountTooBig(d)).toBe(true);
 	});
 	it('offers the next step until it is done', () => {
 		expect(nextStep({ status: 'quote' })?.status).toBe('confirmed');

@@ -46,7 +46,7 @@ A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what ea
 
 ## 🧾 Pricing a print
 
-**Pricing** (in the menu) works out what a print costs to make and what to charge for it. Pick a model and it fills in each filament's grams and its price per kg (from a matching spool in stock) and the print time, the same way What it takes does; pick a plate or the last print when there's more than one. Or leave the model empty and pick each filament yourself: the filament fields are spool pickers you can type in to search, by brand, material, color or label, and picking a spool fills in its price per kg from what you paid. Pick **Not from my spools** to type a price instead.
+**Price calculator**, in the Shop's menu, works out what a print costs to make and what to charge for it. Pick a model and it fills in each filament's grams and its price per kg (from a matching spool in stock) and the print time, the same way What it takes does; pick a plate or the last print when there's more than one. Or leave the model empty and pick each filament yourself: the filament fields are spool pickers you can type in to search, by brand, material, color or label, and picking a spool fills in its price per kg from what you paid. Pick **Not from my spools** to type a price instead.
 
 - **The print**: the filaments for one plate, the time, how many pieces a plate holds and how many plates the order takes.
 - **Printer and electricity**: the printer's watts and your rate per kWh come from the printer and Settings. Its wear is the printer's price over the hours it lasts, plus upkeep per hour for nozzles, plates and repairs.
