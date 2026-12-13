@@ -5,6 +5,7 @@ import {
 	formatOf,
 	parseTags,
 	pickRandom,
+	printSetupLine,
 	plateLine,
 	platePicture,
 	unslicedLine,
@@ -24,6 +25,10 @@ const file = (format: string, size: number, id = format): ModelFile => ({
 	created_at: '',
 	url: `/api/model-files/${id}/file`,
 	plates: [],
+	print_printer: null,
+	print_nozzle_mm: null,
+	print_layer_mm: null,
+	print_bed_type: null,
 	size_x_mm: null,
 	size_y_mm: null,
 	size_z_mm: null
@@ -101,5 +106,20 @@ describe('model library helpers', () => {
 			'Not sliced · 2 plates · PETG, PLA'
 		);
 		expect(unslicedLine([{ ...project, filaments: [] }])).toBe('Not sliced');
+	});
+
+	it('says what a 3MF was set up to print on', () => {
+		const f = file('3mf', 1);
+		expect(printSetupLine(f)).toBeNull();
+		expect(
+			printSetupLine({
+				...f,
+				print_printer: 'Bambu Lab A1',
+				print_nozzle_mm: '0.4',
+				print_layer_mm: '0.16',
+				print_bed_type: 'Textured PEI Plate'
+			})
+		).toBe('For Bambu Lab A1 · 0.4 mm nozzle · 0.16 mm layers · Textured PEI Plate');
+		expect(printSetupLine({ ...f, print_nozzle_mm: '0.6' })).toBe('0.6 mm nozzle');
 	});
 });

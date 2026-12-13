@@ -4447,6 +4447,10 @@ export interface components {
         ModelFacets: {
             designers: components["schemas"]["FacetCount"][];
             licenses: components["schemas"]["FacetCount"][];
+            /** @description The nozzles your 3MFs are set up for, in mm. */
+            nozzles: components["schemas"]["FacetCount"][];
+            /** @description The printers your 3MFs are set up for, by how many models. */
+            printers: components["schemas"]["FacetCount"][];
             tags: components["schemas"]["FacetCount"][];
         };
         ModelFile: {
@@ -4461,6 +4465,17 @@ export interface components {
             original_name: string;
             /** @description What a sliced 3MF says each plate takes; empty for the rest. */
             plates: components["schemas"]["SlicedPlate"][];
+            /** @description The build plate, like `Textured PEI Plate`. */
+            print_bed_type: string | null;
+            /** @description The layer height in mm, like `0.2`. */
+            print_layer_mm: string | null;
+            /** @description The nozzle in mm, like `0.4`. */
+            print_nozzle_mm: string | null;
+            /**
+             * @description What a 3MF was set up to print on, from the slicer's project
+             *     settings: the printer, like `Bambu Lab X1 Carbon`.
+             */
+            print_printer: string | null;
             sha256: string;
             /** Format: int64 */
             size_bytes: number;
@@ -9279,6 +9294,10 @@ export interface operations {
                 designer?: string;
                 license?: string;
                 format?: string;
+                /** @description Only models with a 3MF set up for this printer. */
+                printer?: string;
+                /** @description Only models with a 3MF set up for this nozzle, in mm. */
+                nozzle?: string;
                 /** @description Only the parts of this model. */
                 parent_id?: string;
                 /** @description `name` (default), `newest`, `oldest` or `size`. */
