@@ -17,6 +17,7 @@ pub mod materials;
 pub mod mcp;
 pub mod metrics;
 pub mod model_files;
+pub mod model_size;
 pub mod models;
 pub mod net;
 pub mod notify;

@@ -7,7 +7,7 @@ use rust_decimal::Decimal;
 use uuid::Uuid;
 
 const PRINTER_COLUMNS: &str = "id, name, model, nozzle_diameter_mm, is_default, notes, hardened_nozzle, power_w, \
-     filament_slots";
+     filament_slots, build_x_mm, build_y_mm, build_z_mm";
 
 /// The most one tap of a quick-deduct button takes.
 const MAX_QUICK_DEDUCT_G: Decimal = Decimal::from_parts(5000, 0, 0, false, 0);
@@ -219,6 +219,16 @@ pub async fn save_printer(
             "a printer has 1 to 32 filament slots".into(),
         ));
     }
+    let build = [input.build_x_mm, input.build_y_mm, input.build_z_mm];
+    if !(build.iter().all(Option::is_none)
+        || build
+            .iter()
+            .all(|v| v.is_some_and(|v| (1..=10_000).contains(&v))))
+    {
+        return Err(AppError::BadRequest(
+            "give the build volume's width, depth and height, each 1 to 10000 mm".into(),
+        ));
+    }
     let at = now();
     let mut tx = pool.begin().await?;
     if input.is_default {
@@ -241,8 +251,9 @@ pub async fn save_printer(
                 q(r#"
                 INSERT INTO printers
                     (id, owner_id, name, model, nozzle_diameter_mm, is_default, notes,
-                     created_at, updated_at, hardened_nozzle, power_w, filament_slots)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11)
+                     created_at, updated_at, hardened_nozzle, power_w, filament_slots,
+                     build_x_mm, build_y_mm, build_z_mm)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14)
                 "#)
                 .bind(id)
                 .bind(me)
@@ -254,7 +265,10 @@ pub async fn save_printer(
                 .bind(at)
                 .bind(input.hardened_nozzle)
                 .bind(power_w)
-                .bind(input.filament_slots),
+                .bind(input.filament_slots)
+                .bind(build[0])
+                .bind(build[1])
+                .bind(build[2]),
             )
             .await?;
             id
@@ -265,7 +279,8 @@ pub async fn save_printer(
                     q(r#"
             UPDATE printers
             SET name = $2, model = $3, nozzle_diameter_mm = $4, is_default = $5, notes = $6,
-                updated_at = $8, hardened_nozzle = $9, power_w = $10, filament_slots = $11
+                updated_at = $8, hardened_nozzle = $9, power_w = $10, filament_slots = $11,
+                build_x_mm = $12, build_y_mm = $13, build_z_mm = $14
             WHERE id = $1 AND owner_id = $7
             "#)
                     .bind(id)
@@ -278,7 +293,10 @@ pub async fn save_printer(
                     .bind(at)
                     .bind(input.hardened_nozzle)
                     .bind(power_w)
-                    .bind(input.filament_slots),
+                    .bind(input.filament_slots)
+                    .bind(build[0])
+                    .bind(build[1])
+                    .bind(build[2]),
                 )
                 .await?;
             if n == 0 {

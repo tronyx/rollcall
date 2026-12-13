@@ -54,6 +54,15 @@ pub struct ModelFile {
     pub size_bytes: i64,
     pub sha256: String,
     pub created_at: DateTime<Utc>,
+    /// How big it is, in mm: the width and depth (the longer side first)
+    /// and height of its largest part. None for STEP, or a file that
+    /// couldn't be measured.
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub size_x_mm: Option<rust_decimal::Decimal>,
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub size_y_mm: Option<rust_decimal::Decimal>,
+    #[sqlx(try_from = "crate::db::OptDec")]
+    pub size_z_mm: Option<rust_decimal::Decimal>,
     /// `/api/model-files/{id}/file`.
     #[sqlx(skip)]
     pub url: String,

@@ -717,3 +717,75 @@ async fn scan_library(app: &Router) -> Value {
     assert_eq!(job["state"], "done", "{job}");
     job["result"].clone()
 }
+
+#[tokio::test]
+async fn model_sizes_and_printer_build_volumes() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let app = signed_in(st).await;
+
+    // One triangle 120 wide, 80 deep and 45 tall, as a binary STL.
+    let mut stl = vec![0u8; 80];
+    stl.extend(1u32.to_le_bytes());
+    stl.extend([0u8; 12]);
+    for v in [[0f32, 0.0, 0.0], [120.0, 80.0, 0.0], [10.0, 10.0, 45.0]] {
+        for c in v {
+            stl.extend(c.to_le_bytes());
+        }
+    }
+    stl.extend([0u8; 2]);
+    let (status, m) = post_files(&app, "/models", &[], &[("Box.stl", &stl)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{m}");
+    let f = &m["files"][0];
+    assert_eq!(
+        (&f["size_x_mm"], &f["size_y_mm"], &f["size_z_mm"]),
+        (&json!(120.0), &json!(80.0), &json!(45.0))
+    );
+    // A file that isn't a mesh has no size.
+    let (_, step) = post_files(&app, "/models", &[], &[("Part.step", b"ISO-10303-21;")]).await;
+    assert_eq!(step["files"][0]["size_x_mm"], Value::Null);
+
+    // A printer's build volume: all three, or none.
+    let (status, p) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "A1 mini", "build_x_mm": 180, "build_y_mm": 180, "build_z_mm": 180 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    assert_eq!(
+        (&p["build_x_mm"], &p["build_z_mm"]),
+        (&json!(180), &json!(180))
+    );
+    let id = p["id"].as_str().unwrap();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({ "name": "A1 mini", "build_x_mm": 180 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({ "name": "A1 mini", "build_x_mm": 0, "build_y_mm": 180, "build_z_mm": 180 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({ "name": "A1 mini" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["build_x_mm"], Value::Null);
+
+    std::fs::remove_dir_all(uploads).ok();
+}
