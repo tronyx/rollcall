@@ -47,7 +47,7 @@ To install or upgrade, run as root from this folder:
 It sets up a `rollcall` user, a service (systemd on Linux, rc.d on FreeBSD)
 and a settings file, and starts Rollcall on port 8080 with SQLite. The
 installation guide explains each step, other databases, and upgrades:
-https://tronyx.github.io/rollcall/native-install/
+https://docs.rollcallapp.dev/native-install/
 TXT
 
 mkdir -p "$OUT"
