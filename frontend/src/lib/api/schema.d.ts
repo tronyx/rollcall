@@ -5150,6 +5150,11 @@ export interface components {
             model_id: string | null;
             model_name: string | null;
             name: string;
+            /**
+             * @description The order items it counts toward, whatever the order's status. Only
+             *     your own orders are listed.
+             */
+            orders: components["schemas"]["PrintOrder"][];
             outcome: components["schemas"]["PrintOutcome"];
             /**
              * Format: double
@@ -5184,6 +5189,20 @@ export interface components {
              * @description When it started printing, if a connected printer was seen running it.
              */
             started_at: string | null;
+        };
+        /** @description An order item a print counts toward. */
+        PrintOrder: {
+            description: string;
+            /** Format: uuid */
+            item_id: string;
+            /**
+             * Format: int32
+             * @description The order's number, as in #12.
+             */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            status: components["schemas"]["OrderStatus"];
         };
         /**
          * @description How a print went. A failed print still used its filament.

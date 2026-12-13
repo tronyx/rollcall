@@ -9,12 +9,17 @@
 	import type { PrintsView } from '#lib/state/printsView.svelte.ts';
 	import { dateTime, duration, grams, money, printedAt } from '#lib/util/format.ts';
 	import { printCost, printTotal, tempName } from '#lib/util/prints.ts';
-	import { orderName } from '#lib/util/orders.ts';
+	import { orderName, statusOf } from '#lib/util/orders.ts';
 
 	let { view, print: p }: { view: PrintsView; print: Print } = $props();
 
 	let confirmDelete = $state(false);
 	const counted = $derived(view.orderOf(p));
+	// An order that's shipped or done isn't among the open ones: it's shown
+	// on its own, so the menu still says which order the print counted toward.
+	const countedElsewhere = $derived(
+		counted && !view.openOrders.some((o) => o.id === counted.order_id) ? counted : null
+	);
 	// Naming a new project for this print.
 	let naming = $state(false);
 	let newName = $state('');
@@ -256,15 +261,22 @@
 					</a>
 				{/if}
 			{/if}
-			{#if view.openOrders.length}
+			{#if view.openOrders.length || counted}
 				<select
 					class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:basis-0"
 					aria-label="Order for {p.name}"
-					value={counted ? `${counted.order.id}:${counted.itemId}` : ''}
+					value={counted ? `${counted.order_id}:${counted.item_id}` : ''}
 					disabled={view.busy === p.id}
 					onchange={(e) => view.forOrder(p, e.currentTarget.value)}
 				>
 					<option value="">Not for an order</option>
+					{#if countedElsewhere}
+						<option value="{countedElsewhere.order_id}:{countedElsewhere.item_id}">
+							For {orderName(countedElsewhere)}: {countedElsewhere.description} ({statusOf(
+								countedElsewhere.status
+							).label.toLowerCase()})
+						</option>
+					{/if}
 					{#each view.openOrders as o (o.id)}
 						<optgroup label="Order {orderName(o)}{o.customer_name ? ` · ${o.customer_name}` : ''}">
 							{#each o.items as i (i.id)}
@@ -277,7 +289,7 @@
 				</select>
 				{#if counted}
 					<a
-						href={resolve('/shop/orders/[id]', { id: counted.order.id })}
+						href={resolve('/shop/orders/[id]', { id: counted.order_id })}
 						class="self-center text-sm font-semibold text-orange-700 hover:underline dark:text-orange-400"
 					>
 						View order

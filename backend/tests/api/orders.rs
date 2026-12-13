@@ -250,6 +250,27 @@ async fn an_order_from_quote_to_completed() {
     let (status, _) = call(&app, Method::GET, "/orders?status=lost", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
+    // The print names the order it counts toward, even once the order is done.
+    let (_, o) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
+    assert_eq!(p["orders"].as_array().unwrap().len(), 1, "{p}");
+    assert_eq!(p["orders"][0]["order_id"], id.as_str());
+    assert_eq!(p["orders"][0]["item_id"], dragon.as_str());
+    assert_eq!(p["orders"][0]["number"], 1);
+    assert_eq!(p["orders"][0]["status"], o["status"]);
+    assert!(
+        ["shipped", "completed"].contains(&o["status"].as_str().unwrap()),
+        "{o}"
+    );
+    let (_, l) = call(&app, Method::GET, "/prints", None).await;
+    let listed = l
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == print_id.as_str())
+        .unwrap();
+    assert_eq!(listed["orders"][0]["order_id"], id.as_str());
+
     // Unlinking the print takes it off; deleting the customer keeps the order.
     let (_, unlinked) = call(
         &app,
@@ -260,6 +281,8 @@ async fn an_order_from_quote_to_completed() {
     .await;
     assert_eq!(unlinked["printed"], 0);
     assert_eq!(unlinked["cost"], Value::Null);
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
+    assert_eq!(p["orders"], json!([]), "{p}");
     let (status, _) = call(
         &app,
         Method::DELETE,

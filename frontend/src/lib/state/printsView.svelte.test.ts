@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeServer, type Asked } from '#lib/testing/server.ts';
+
+vi.mock('$app/paths', () => ({ asset: (p: string) => p }));
+
+import type { Order, Print, PrintOrder } from '#lib/api/types.ts';
+import { PrintsView } from './printsView.svelte.ts';
+
+let asked: Asked[];
+
+const done: PrintOrder = {
+	order_id: 'o1',
+	number: 12,
+	status: 'completed',
+	item_id: 'i1',
+	description: 'Dragon'
+};
+
+function print(orders: Print['orders']): Print {
+	return { id: 'p1', name: 'Dragon x2', slots: [], orders } as unknown as Print;
+}
+
+function order(
+	id: string,
+	number: number,
+	status: string,
+	item: string,
+	what: string,
+	linked: boolean
+) {
+	return {
+		id,
+		number,
+		status,
+		items: [{ id: item, description: what, prints: linked ? [{ print_id: 'p1' }] : [] }]
+	} as unknown as Order;
+}
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	asked = fakeServer((a) => {
+		if (a.method === 'DELETE')
+			return { status: 200, body: order('o1', 12, 'completed', 'i1', 'Dragon', false) };
+		if (a.method === 'POST')
+			return { status: 200, body: order('o2', 3, 'confirmed', 'i2', 'Vase', true) };
+		return [];
+	});
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
+
+describe("a print's order", () => {
+	it('is the one the print names, even once that order is done', () => {
+		const view = new PrintsView({ onlyPending: false, projectId: '' });
+		view.prints = [print([done])];
+		view.openOrders = [];
+		expect(view.orderOf(view.prints[0])).toEqual(done);
+	});
+
+	it('can be taken off a finished order, and moved to an open one', async () => {
+		const view = new PrintsView({ onlyPending: false, projectId: '' });
+		view.prints = [print([done])];
+		view.openOrders = [order('o2', 3, 'confirmed', 'i2', 'Vase', false)];
+		await view.forOrder(view.prints[0], 'o2:i2');
+		expect(asked.map((a) => `${a.method} ${a.path}`)).toEqual([
+			'DELETE /orders/o1/items/i1/prints/p1',
+			'POST /orders/o2/items/i2/prints'
+		]);
+		expect(view.prints[0].orders).toEqual([
+			{ order_id: 'o2', number: 3, status: 'confirmed', item_id: 'i2', description: 'Vase' }
+		]);
+		expect(view.openOrders[0].items[0].prints).toEqual([{ print_id: 'p1' }]);
+	});
+
+	it('is cleared with "Not for an order"', async () => {
+		const view = new PrintsView({ onlyPending: false, projectId: '' });
+		view.prints = [print([done])];
+		await view.forOrder(view.prints[0], '');
+		expect(asked.map((a) => a.method)).toEqual(['DELETE']);
+		expect(view.prints[0].orders).toEqual([]);
+		expect(view.error).toBeNull();
+	});
+});

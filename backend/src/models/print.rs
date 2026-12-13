@@ -1,4 +1,4 @@
-use super::{PrintOutcome, PrintSlotStatus};
+use super::{OrderStatus, PrintOutcome, PrintSlotStatus};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,20 @@ pub struct Print {
     /// was logged. None without a time or the printer's watts.
     pub power_wh: Option<Decimal>,
     pub slots: Vec<PrintSlot>,
+    /// The order items it counts toward, whatever the order's status. Only
+    /// your own orders are listed.
+    pub orders: Vec<PrintOrder>,
+}
+
+/// An order item a print counts toward.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PrintOrder {
+    pub order_id: Uuid,
+    /// The order's number, as in #12.
+    pub number: i32,
+    pub status: OrderStatus,
+    pub item_id: Uuid,
+    pub description: String,
 }
 
 /// `PUT /api/prints/{id}`: what it was for and how it went.
