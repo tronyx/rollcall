@@ -243,7 +243,8 @@ export type LibraryScan = S['LibraryScan'];
 // --- Frontend only: the server has no type of these. ---
 
 /** Whose photo it is: exactly one of these. */
-export type PhotoOwner = { spool_id: string } | { filament_id: string } | { equipment_id: string };
+export type PhotoOwner =
+	{ spool_id: string } | { filament_id: string } | { equipment_id: string } | { print_id: string };
 
 /** Amounts by currency code, e.g. `{ USD: 12.5 }`. */
 export type Costs = Record<string, number>;

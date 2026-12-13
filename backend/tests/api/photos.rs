@@ -339,3 +339,89 @@ async fn storage_quota() {
     assert_eq!(usage["quota_bytes"], Value::Null);
     std::fs::remove_dir_all(&uploads).ok();
 }
+
+#[tokio::test]
+async fn photos_of_a_print() {
+    let pool = test_db().await;
+    let dir = test_upload_dir();
+    let mut st = state(pool.clone());
+    st.uploads = Arc::new(dir.clone());
+    let app = signed_in(st.clone()).await;
+    let files = || std::fs::read_dir(&dir).unwrap().count();
+
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let spool_id = spool["id"].as_str().unwrap().to_string();
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "name": "Benchy", "filaments": [{ "spool_id": spool_id, "grams": 12 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    assert_eq!(print["photo_count"], 0);
+    let print_id = print["id"].as_str().unwrap().to_string();
+
+    // A photo of how it came out.
+    let (status, photo) = upload(
+        &app,
+        &[
+            ("print_id", &print_id),
+            ("caption", "Stringing on the mast"),
+        ],
+        Some(("benchy.png", PNG)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{photo}");
+    assert_eq!(photo["print_id"], print_id.as_str());
+    assert_eq!(photo["spool_id"], Value::Null);
+    let (status, list) = call(
+        &app,
+        Method::GET,
+        &format!("/photos?print_id={print_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["caption"], "Stringing on the mast");
+    let (_, again) = call(&app, Method::GET, &format!("/prints/{print_id}"), None).await;
+    assert_eq!(again["photo_count"], 1);
+    // Still one owner only.
+    let (status, _) = upload(
+        &app,
+        &[("print_id", &print_id), ("spool_id", &spool_id)],
+        Some(("both.png", PNG)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Someone else's print: not found, for its photos too.
+    let (other, _) = as_user_in(st, "other").await;
+    let (status, _) = call(
+        &other,
+        Method::GET,
+        &format!("/photos?print_id={print_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = upload(&other, &[("print_id", &print_id)], Some(("x.png", PNG))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Deleting the print takes its photos and their files with it.
+    assert_eq!(files(), 1);
+    let (status, _) = call(&app, Method::DELETE, &format!("/prints/{print_id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(files(), 0);
+    let photo_id = photo["id"].as_str().unwrap();
+    let (status, _) = call(&app, Method::GET, &format!("/photos/{photo_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    std::fs::remove_dir_all(dir).ok();
+}

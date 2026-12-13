@@ -9,6 +9,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Added
 
 - **Print queue**: **Queue** on the Prints page lists models to print next, in your order, with copies, plate, printer and a note. Prints of a model tick its copies off, and each entry says whether your spools cover the filament its sliced 3MF takes. Open order items can be queued from there, and models from their own page.
+- **Photos of a print**: under a print on the Prints page, **Add photos** keeps pictures of how it came out, with captions. The button shows how many it has.
 - **Model size, and which printers it fits**: a model's page shows how big it is, from its STL, OBJ and 3MF files, and with a **Build volume** set on your printers, which ones it fits on. Files you already have are measured once when Rollcall starts.
 - **Open in your slicer**: a model file's **Open in** button opens the slicer you used last, and its menu adds UltiMaker Cura, ElegooSlicer, Snapmaker Orca, Creality Print, QIDI Studio and a download for PrusaSlicer. Bambu Studio now opens on a Mac too.
 - **Plate pictures**: a 3MF from Bambu Studio or OrcaSlicer shows the picture the slicer saved of each plate, under the file on the model's page.

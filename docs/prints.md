@@ -207,6 +207,8 @@ With [Orders](orders.md) on, each print also has an order menu that lists the it
 
 **Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose. Under a failed print, **Why it failed** says what went wrong: it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else, with a short note if you like. Nothing is picked for you.
 
+**Add photos** under a print keeps pictures of how it came out: the first layer, a flaw to fix next time, or the finished piece. Once it has some, the button says how many, as in **Photos (2)**, and opens them. Click a photo to see it large, give it a caption or delete it. Deleting a print deletes its photos too, and backups keep them like any other photos.
+
 ### 📋 The print queue
 
 **Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, or with **Add to queue** on the model's page, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
