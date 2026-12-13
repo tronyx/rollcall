@@ -2,12 +2,16 @@ name: Docs site
 
 # Builds the documentation site from docs/ with Material for MkDocs
 # (mkdocs.yml) and publishes it on GitHub Pages, at
-# https://tronyx.github.io/rollcall/. A release (a push to main) publishes
+# https://docs.rollcallapp.dev/. A release (a push to main) publishes
 # it, so the site documents the released version; Run workflow on develop
 # publishes what develop has. Pull requests and develop pushes only build it,
 # with --strict, so a broken link or anchor fails the check.
 #
 # Pages has to be turned on once: Settings › Pages › Source: GitHub Actions.
+# The address is a custom domain, set once under Settings › Pages › Custom
+# domain (docs.rollcallapp.dev, with Enforce HTTPS), with a DNS CNAME record
+# from docs.rollcallapp.dev to tronyx.github.io. GitHub sends the old
+# tronyx.github.io/rollcall/ address there.
 on:
   push:
     branches: [main, develop]
