@@ -277,7 +277,7 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.url=https://rollcallapp.dev
-            org.opencontainers.image.documentation=https://tronyx.github.io/rollcall/
+            org.opencontainers.image.documentation=https://docs.rollcallapp.dev/
           # For the update notice: which build this is.
           build-args: |
             ROLLCALL_COMMIT=${{ github.sha }}
@@ -698,7 +698,7 @@ jobs:
               --annotation "index:org.opencontainers.image.description=Self-hosted 3D printer filament inventory." \
               --annotation "index:org.opencontainers.image.source=$SOURCE" \
               --annotation "index:org.opencontainers.image.url=https://rollcallapp.dev" \
-              --annotation "index:org.opencontainers.image.documentation=https://tronyx.github.io/rollcall/" \
+              --annotation "index:org.opencontainers.image.documentation=https://docs.rollcallapp.dev/" \
               --annotation "index:org.opencontainers.image.revision=$REVISION" \
               --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
               --annotation "index:org.opencontainers.image.version=$VERSION" \
@@ -764,7 +764,7 @@ jobs:
         working-directory: dist
         run: |
           sha256sum -- *.tar.gz | tee SHA256SUMS
-          notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://tronyx.github.io/rollcall/native-install/"
+          notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://docs.rollcallapp.dev/native-install/"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Move the tag to this commit, then replace the files.
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true >/dev/null
@@ -798,7 +798,7 @@ jobs:
           ' ../src/CHANGELOG.md > notes.md
           test -s notes.md || echo "Rollcall $version." > notes.md
           image="ghcr.io/$GH_REPO:$version"
-          printf '\nDocker: %s. Native downloads are below; see the [install guide](https://tronyx.github.io/rollcall/native-install/).\n' \
+          printf '\nDocker: %s. Native downloads are below; see the [install guide](https://docs.rollcallapp.dev/native-install/).\n' \
             "\`$image\`" >> notes.md
           flags=(--latest=false)
           title="Rollcall $version"
