@@ -7,6 +7,7 @@ import type {
 	LibraryModel,
 	Order,
 	Print,
+	PrintFailureReason,
 	PrintOrder,
 	PrintSlot,
 	Project,
@@ -391,15 +392,23 @@ export class PrintsView {
 		return ok;
 	}
 
-	/** Sets a print's project, outcome or time, keeping the project totals current. */
+	/** Sets a print's project, outcome, why it failed or its time, keeping the project totals current. */
 	setPrint(
 		p: Print,
-		change: { project_id?: string | null; failed?: boolean; duration_s?: number | null }
+		change: {
+			project_id?: string | null;
+			failed?: boolean;
+			failure_reason?: PrintFailureReason | null;
+			failure_note?: string | null;
+			duration_s?: number | null;
+		}
 	): Promise<boolean> {
 		return this.act(p.id, async () => {
 			const updated = await api.updatePrint(p.id, {
 				project_id: change.project_id !== undefined ? change.project_id : p.project_id,
 				outcome: change.failed !== undefined ? (change.failed ? 'failed' : 'success') : p.outcome,
+				...('failure_reason' in change ? { failure_reason: change.failure_reason } : {}),
+				...('failure_note' in change ? { failure_note: change.failure_note } : {}),
 				...('duration_s' in change ? { duration_s: change.duration_s } : {})
 			});
 			this.projects = await api.projects();

@@ -546,6 +546,8 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("project_id", Kind::Uuid),
             ("outcome", Kind::Text),
+            ("failure_reason", Kind::Text),
+            ("failure_note", Kind::Text),
             ("duration_s", Kind::I32),
             ("model_id", Kind::Uuid),
             ("awaiting_print", Kind::Bool),

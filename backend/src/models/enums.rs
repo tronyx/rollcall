@@ -118,6 +118,27 @@ pub enum PrintOutcome {
     Failed,
 }
 
+/// Why a print failed, picked when marking it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintFailureReason {
+    /// It came off the bed.
+    Adhesion,
+    /// Loose strands in the air: it lost its footing partway.
+    Spaghetti,
+    /// The nozzle clogged, or it under-extruded.
+    Clog,
+    /// The layers shifted sideways.
+    LayerShift,
+    /// Corners lifted, or it cracked between layers.
+    Warping,
+    /// The filament ran out, snapped or tangled.
+    Filament,
+    /// Power, the printer or the connection stopped it.
+    Power,
+    Other,
+}
+
 /// What another account may do in a shared location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -169,6 +190,7 @@ crate::text_enum!(AcquisitionKind { Bought => "bought", Gift => "gift", Other =>
 crate::text_enum!(EquipmentCategory { Equipment => "equipment", Accessory => "accessory" });
 crate::text_enum!(PrintSlotStatus { Pending => "pending", Logged => "logged", Skipped => "skipped" });
 crate::text_enum!(PrintOutcome { Success => "success", Failed => "failed" });
+crate::text_enum!(PrintFailureReason { Adhesion => "adhesion", Spaghetti => "spaghetti", Clog => "clog", LayerShift => "layer_shift", Warping => "warping", Filament => "filament", Power => "power", Other => "other" });
 crate::text_enum!(ShareAccess { View => "view", Edit => "edit" });
 crate::text_enum!(FieldKind { Text => "text", Number => "number", Boolean => "boolean", Choice => "choice", Date => "date" });
 crate::text_enum!(Access { View => "view", Edit => "edit", Owner => "owner" });
