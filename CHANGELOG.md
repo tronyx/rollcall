@@ -49,6 +49,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - A page built on Windows no longer has one of its scripts blocked by its own security policy. The policy's script hashes now treat Windows line endings the way the browser does.
+- The print queue's **For your orders** now shows when the page is opened from its address or reloaded, and keeps up as orders change.
 
 ## 0.4.0 (beta), 2026-12-11
 

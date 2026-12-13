@@ -58,14 +58,23 @@
 			.printers()
 			.then((p) => (printers = p))
 			.catch(() => {});
-		if (prefs.orders)
-			api
-				.orders({ status: 'confirmed,printing,ready' })
-				.then((o) => (orders = o))
-				.catch(() => {});
 		return onLiveChange(['prints', 'spools', 'models', 'queue'], () => {
 			if (!busy && !editing) load();
 		});
+	});
+
+	// Open orders' items to queue, with the Shop on. Whether it is may only
+	// be known after the page opens, as when it's opened from its address.
+	function loadOrders() {
+		api
+			.orders({ status: 'confirmed,printing,ready' })
+			.then((o) => (orders = o))
+			.catch(() => {});
+	}
+	$effect(() => {
+		if (!prefs.orders) return;
+		loadOrders();
+		return onLiveChange(['orders'], loadOrders);
 	});
 
 	async function act(fn: () => Promise<unknown>) {
