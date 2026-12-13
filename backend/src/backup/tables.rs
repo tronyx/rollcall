@@ -234,6 +234,9 @@ pub const TABLES: &[Table] = &[
             ("hardened_nozzle", Kind::Bool),
             ("power_w", Kind::I32),
             ("filament_slots", Kind::I32),
+            ("build_x_mm", Kind::I32),
+            ("build_y_mm", Kind::I32),
+            ("build_z_mm", Kind::I32),
         ],
     },
     Table {
@@ -512,6 +515,10 @@ pub const TABLES: &[Table] = &[
             ("sha256", Kind::Text),
             ("created_at", Kind::Time),
             ("print_info", Kind::Text),
+            ("size_x_mm", Kind::Dec),
+            ("size_y_mm", Kind::Dec),
+            ("size_z_mm", Kind::Dec),
+            ("size_read", Kind::Bool),
         ],
     },
     Table {
