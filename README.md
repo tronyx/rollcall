@@ -27,7 +27,7 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 
 ## ✨ Highlights
 
-- **Add spools fast**: paste a store link, search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), photograph the label for the AI to read, scan a barcode, or paste an order email.
+- **Add spools fast**: paste a store link, search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), photograph the label for the AI to read, scan a barcode, or paste an order email. Coming from Spoolman or OctoPrint's SpoolManager? Bring your spools over with their export file.
 - **Prints logged by your printers**: Bambu Lab, Klipper, Prusa and OctoPrint printers on your network log each print with the spool in the slot it used. OrcaSlicer and Bambu Studio send the grams through a small script, which Bambu Lab printers need.
 - **What it all costs**: filament and power for each print, and stats by month, material, brand, printer and project.
 - **Never run out**: low-stock alerts, and a reorder list that knows what runs out soon at the pace you print.

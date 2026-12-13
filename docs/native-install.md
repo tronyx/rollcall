@@ -10,7 +10,7 @@ Rollcall also runs straight on the machine, as a service, without Docker. A down
 | `rollcall-linux-aarch64.tar.gz` | Linux on 64-bit ARM, such as a Raspberry Pi 4 or 5 with a 64-bit OS |
 | `rollcall-freebsd-x86_64.tar.gz` | FreeBSD 14 and 15 on Intel or AMD |
 
-The Linux server is one static program, so it doesn't depend on the distribution's libraries. Every change is tested on Debian 13, Ubuntu 24.04, Rocky Linux 9 (for RHEL) and Oracle Linux 9, and on FreeBSD 14, before its downloads are published. For anything else, see [other systems](#-other-systems).
+The Linux server is one static program, so it doesn't depend on the distribution's libraries. Every change is tested on Debian 13, Ubuntu 24.04, Rocky Linux 9 (for RHEL) and Oracle Linux 9, and each release on FreeBSD 14 too, before its downloads are published. For anything else, see [other systems](#-other-systems).
 
 ## 📥 Download and install
 

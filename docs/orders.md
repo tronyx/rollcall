@@ -6,9 +6,9 @@
 
 If you sell what you print, Rollcall can keep your orders and customers next to the filament they use. It is off until you turn it on: in **Settings › Shop**, tick **Track orders and customers**. **Shop** then shows in the bar at the top (on a phone or tablet, under **More**). Each account turns it on for itself and has its own orders and customers.
 
-![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
+![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
-**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, ready or pending pickup, and any shipped or completed order still owed money, marked **Unpaid**, until it's paid), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, ready or pending pickup, and any shipped or completed order still owed money, until it's paid: it shows **Unpaid**, or **Part paid** once some has been paid), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
 
 ## 📝 An order
 
@@ -60,6 +60,8 @@ Under **Settings › Shop**, **Payment methods** lists how customers can pay you
 Under the order, **What's printed** lists each item with how many of it are done. Tick an item to mark it all printed, or type how many are done, such as 4 of 6.
 
 It also counts [prints](prints.md) toward its items. Pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. A plate that made pieces for more than one order charges each order its share of the filament and electricity, by pieces: a plate of four clips, one for one order and three for another, charges them a quarter and three quarters. If a print was costed in another currency than the order's, the order shows no cost rather than one that leaves it out. Failed prints, and prints still waiting for a spool, don't count as printed pieces. You can also count a print from the [Prints](prints.md#-projects-and-failed-prints) page, with the order menu under the print.
+
+With the [print queue](prints.md#-the-print-queue), **For your orders** on the queue page lists open order items that still need pieces, and **Queue 3** puts that model on the queue with the pieces left.
 
 ## 🧾 Quotes and invoices
 

@@ -26,6 +26,8 @@ On a phone, the cards stack in one column:
 
 ## ➕ Adding a spool
 
+Coming from Spoolman or OctoPrint's SpoolManager? Add all your spools at once from their export file: see [spreadsheets](settings.md#-spreadsheets).
+
 Select **+ Add spool**. The quickest way is **Search the community catalog**: type the brand, material and color, such as `Polymaker PETG blue`, and pick the color (or one of its sizes, when it comes in several). Rollcall fills in the brand, material, color, temperatures, drying, weight, diameter, and the empty spool's weight when it's known, and you check the form before saving.
 
 ![The Add spool form, filled in from the community catalog](images/add-spool.png)
@@ -252,13 +254,14 @@ The star on a spool's card or page marks the spools you use most, and **Starred 
 
 ## 📷 Photos
 
-Add your own photos to a spool, to a filament, or to a piece of equipment or an accessory. Select **+ Add photos** and pick one or more JPEG, PNG, WebP, GIF, or AVIF images, up to 20 MB each. On a phone, you can take the photo right away. If the admin set a [storage limit](accounts.md#-accounts-and-signing-in), a photo that doesn't fit in what the spool's owner has left is refused.
+Add your own photos to a spool, to a filament, to a piece of equipment or an accessory, or to a print. Select **+ Add photos** and pick one or more JPEG, PNG, WebP, GIF, or AVIF images, up to 20 MB each. On a phone, you can take the photo right away. If the admin set a [storage limit](accounts.md#-accounts-and-signing-in), a photo that doesn't fit in what the spool's owner has left is refused.
 
 - **Photos of this spool**, on the spool page: the label, the box, a print you made with it.
 - **Filament photos**, on the spool page too: shared by every spool of that filament, so add a swatch or a benchy once.
 - **Equipment and accessories**: edit an item to add photos. The first one shows on its card.
+- **Prints**: **Add photos** under a print on the Prints page keeps how it came out. See [prints](prints.md#-projects-and-failed-prints).
 
-Select a photo to see it larger, add a caption, go to the next one with the arrow keys, or delete it. Deleting a spool or an item deletes its photos too. Photos are saved as files in the `UPLOAD_DIR` folder (see [Configuration](configuration.md)), so include that folder in your [backups](docker.md#-backups).
+Select a photo to see it larger, add a caption, go to the next one with the arrow keys, or delete it. Deleting a spool, an item or a print deletes its photos too. Photos are saved as files in the `UPLOAD_DIR` folder (see [Configuration](configuration.md)), so include that folder in your [backups](docker.md#-backups).
 
 ## 🕑 Activity
 

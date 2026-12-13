@@ -22,7 +22,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Read a label**: take a photo of a spool's label or box, and the AI step (Claude, or a vision model on your own server or a hosted one) reads the brand, material, color, temperatures and lot number. Rollcall offers the matching catalog records first, and adds a new filament from the label when none fits. See [Reading a label](spools.md#-reading-a-label).
 - **Order emails**: paste an order confirmation and add everything in it at once, with quantities and prices.
 - **Barcodes**: a USB or Bluetooth scanner, or a phone's camera. Scan a new box to add its spool, and the barcode is linked to that filament, so the next box of it is a scan and a save.
-- **Spreadsheets**: import and export your spools as CSV, and export a HueForge filament library.
+- **Spreadsheets**: export your spools as CSV, add spools from a CSV or JSON file (Spoolman and OctoPrint SpoolManager exports among them), and export a HueForge filament library.
 
 ## Labels and tags
 
@@ -33,15 +33,16 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 
 - **Prints from your printers**: Rollcall connects to Bambu Lab (over MQTT, with AMS RFID tags, humidity and faults), Klipper (Moonraker, the Snapmaker U1 with its toolheads and spool tags among them), Prusa (PrusaLink) and OctoPrint printers on your network and logs each print from the spool in the slot it used. Bambu Lab printers mostly don't share the print's file, so their grams come from the slicer script, or you enter them (with an estimate from the AMS when it has one). Klipper, Prusa and OctoPrint connections read the grams themselves, but aren't tested on real printers yet.
 - **Prints from your slicer**: OrcaSlicer and Bambu Studio send each print's grams through a small script, and Rollcall remembers which spool each slicer preset means, per color.
-- **The Prints page**: pick spools, add or remove filaments, mark failed prints and say why, print again, and group prints into projects with planned filament and how much you're short.
+- **The Prints page**: pick spools, add or remove filaments, mark failed prints and say why, keep photos of how a print came out, print again, and group prints into projects with planned filament and how much you're short.
+- **Print queue**: the models to print next, in your order, with copies, a plate and a printer. Prints tick off their copies as they finish, each entry says whether your spools cover its filament, and open order items can be queued with the pieces they still need.
 - **Costs**: what each print cost in filament and in power, from your spools' prices, each printer's watts and your electricity rate.
 - **Tuned settings**: the temperatures, flow ratio, pressure advance, retraction and more that work for each filament on each printer, exported as OrcaSlicer or Bambu Studio presets.
 - **Printers and equipment**: your printers, and the nozzles, AMS units, dryers, build plates, tools and spares for each, with print hours and grams counted for what's on a printer and a badge when it's due for replacement, plus a full-screen wall view of the printers and their spools.
 
 ## Models
 
-- **Model library**: STL, 3MF, OBJ and STEP files with a 3D view, pictures, designer, license, tags and parts, from uploads or a folder Rollcall scans, with search, duplicate finding and ZIP downloads.
-- **Ready to print**: a model's page lists the filament it needs from its sliced 3MF, whether you have each one in stock, and what it costs, and opens the file in your slicer: Bambu Studio, OrcaSlicer, Cura, ElegooSlicer, Snapmaker Orca, Creality Print or QIDI Studio. Prints link to their model by name.
+- **Model library**: STL, 3MF, OBJ and STEP files with a 3D view, pictures, designer, license, tags and parts, from uploads or a folder Rollcall scans, with search, filters by tag, designer, license, file type, printer and nozzle, duplicate finding and ZIP downloads. A model's page says how big it is and which of your printers it fits on.
+- **Ready to print**: a model's page lists the filament it needs from its sliced 3MF, whether you have each one in stock, and what it costs, shows the slicer's picture of each plate and what each 3MF was set up for, puts the model on the print queue, and opens the file in your slicer: Bambu Studio, OrcaSlicer, Cura, ElegooSlicer, Snapmaker Orca, Creality Print or QIDI Studio. Prints link to their model by name.
 - **Shop**: if you sell prints, turn on the Shop for orders and customers (with named addresses such as Home and Work), with items, prices, discounts, shipping and tax, a status from quote to completed with its history, items ticked off as printed or prints counted toward them with what they cost and what you made, quotes and invoices to print or save as PDF, and a Sales page with what you sold, made and sold most.
 - **Price calculator**: what a print costs to make and what to charge, from a model's filament, grams and print time, with electricity, printer wear, your time, failed prints, extras, marketplace fees, profit and tax.
 
