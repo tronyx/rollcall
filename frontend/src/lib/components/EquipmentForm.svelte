@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
@@ -64,6 +65,10 @@
 		discount_note: start?.discount_note ?? '',
 		notes: start?.notes ?? ''
 	});
+	// What the form opened with, to tell whether anything's changed.
+	const opened = $state.snapshot(form);
+	let done = false;
+	unsaved(() => !done && changed(form, opened), start ? 'this item' : 'the new item');
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 	let confirmDelete = $state(false);
@@ -114,7 +119,11 @@
 			notes: blank(form.notes)
 		};
 		try {
-			onSaved(item ? await api.updateEquipment(item.id, body) : await api.createEquipment(body));
+			const saved = item
+				? await api.updateEquipment(item.id, body)
+				: await api.createEquipment(body);
+			done = true;
+			onSaved(saved);
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save.';
 		} finally {
@@ -126,6 +135,7 @@
 		if (!item) return;
 		try {
 			await api.deleteEquipment(item.id);
+			done = true;
 			onDeleted(item.id);
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete.';

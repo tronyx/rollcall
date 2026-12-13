@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { goto } from '$app/navigation';
@@ -193,6 +194,9 @@
 		tags: ''
 	});
 	let saving = $state(false);
+	// The model's details as the form opened, to tell whether any changed.
+	let opened: unknown = null;
+	unsaved(() => editing && changed(form, opened), 'this model');
 
 	async function startEdit() {
 		if (!model) return;
@@ -205,6 +209,7 @@
 			parent_id: model.parent_id ?? '',
 			tags: model.tags.join(', ')
 		};
+		opened = $state.snapshot(form);
 		editing = true;
 		[facets, others] = await Promise.all([api.modelFacets(), api.models()]);
 	}

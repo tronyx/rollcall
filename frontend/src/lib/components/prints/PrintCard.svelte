@@ -1,6 +1,7 @@
 <script lang="ts">
 	// One print: what it was and cost, its filaments, and what can be done
 	// with it. Its open forms (delete, new project, time) are its own.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.ts';
 	import type { Print } from '#lib/api/types.ts';
@@ -43,11 +44,17 @@
 	let hours = $state<number | null>(null);
 	let minutes = $state<number | null>(null);
 
+	// The time as its form opened, to tell whether it's been changed.
+	let opened: unknown = null;
+	unsaved(() => timing && changed({ hours, minutes }, opened), "the print's time");
+	unsaved(() => naming && !!newName.trim(), 'the new project');
+
 	function startTiming() {
 		timing = true;
 		const m = Math.round((p.duration_s ?? 0) / 60);
 		hours = p.duration_s == null ? null : Math.floor(m / 60);
 		minutes = p.duration_s == null ? null : m % 60;
+		opened = { hours, minutes };
 	}
 
 	/** Saves how long the print ran; both fields empty clears it. */

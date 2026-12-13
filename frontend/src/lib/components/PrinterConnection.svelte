@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { activity, amsAir, amsUnitLabel, slotTrays } from '#lib/util/printerSlots.ts';
@@ -74,6 +75,10 @@
 	let error = $state<string | null>(null);
 	let confirmRemove = $state(false);
 
+	// The connection form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => editing && changed(form, opened), 'the connection');
+
 	function startEdit() {
 		form = {
 			kind: connection?.kind ?? 'bambu',
@@ -85,6 +90,7 @@
 		};
 		editing = true;
 		error = null;
+		opened = $state.snapshot(form);
 	}
 
 	async function save(e: SubmitEvent) {

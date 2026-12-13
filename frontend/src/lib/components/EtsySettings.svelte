@@ -2,6 +2,7 @@
 	// Your Etsy shop's orders come in by themselves: your own Etsy app's
 	// keystring and shared secret, signing in to the shop, and reading the
 	// orders now or every 15 minutes.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { EtsyStatus } from '#lib/api/types.ts';
 	import { copyText } from '#lib/util/clipboard.ts';
@@ -21,6 +22,15 @@
 	let editing = $state(false);
 
 	const callback = etsyCallbackUrl(location.origin, resolve('/etsy'));
+
+	unsaved(
+		() =>
+			changed(
+				{ keystring, secret, autoSync },
+				status && { keystring: status.keystring, secret: '', autoSync: status.auto_sync ?? true }
+			),
+		'your Etsy app'
+	);
 
 	function take(s: EtsyStatus) {
 		status = s;

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// How this account's invoices and quotes are emailed to customers: where
 	// replies go, and the subject and message an email starts with.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { InvoiceEmailSettings } from '#lib/api/types.ts';
 	import { DEFAULT_MESSAGE, DEFAULT_SUBJECT, PLACEHOLDERS } from '#lib/util/invoiceEmail.ts';
@@ -12,10 +13,14 @@
 	let busy = $state(false);
 	let saved = $state(false);
 	let error = $state<string | null>(null);
+	// The settings as last loaded or saved.
+	let opened: unknown = null;
+	unsaved(() => changed(form, opened), 'the invoice email');
 
 	onMount(async () => {
 		try {
 			form = await api.invoiceEmailSettings();
+			opened = $state.snapshot(form);
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the email settings.';
 		} finally {
@@ -30,6 +35,7 @@
 		saved = false;
 		try {
 			form = await api.setInvoiceEmailSettings(form);
+			opened = $state.snapshot(form);
 			saved = true;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the email settings.';

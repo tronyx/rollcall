@@ -7,6 +7,7 @@
 	// sealed entry of it is already there, the new ones join it without
 	// asking: the spool it was opened from when that one is sealed, else the
 	// oldest sealed entry.
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool } from '#lib/api/types.ts';
 	import { grams } from '#lib/util/format.ts';
@@ -47,6 +48,14 @@
 		lot = '';
 		error = null;
 	});
+
+	unsaved(
+		() =>
+			open &&
+			!!spool &&
+			(count !== 1 || weight !== spool.spool_weight_g || price != null || !!lot.trim()),
+		'the new spools'
+	);
 
 	const refill = $derived(!!spool?.is_refill);
 	const n = $derived(Math.max(1, Math.floor(count ?? 1) || 1));

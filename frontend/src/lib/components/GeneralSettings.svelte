@@ -1,15 +1,33 @@
 <script lang="ts">
 	// Settings › General: the low-stock threshold, currency, power rate,
 	// humidity limit and the quick deduct amounts.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings } from '#lib/api/types.ts';
 	import { applyPrefs } from '#lib/state/prefs.svelte.ts';
 	import { AMAZONS, amazonDomain, setAmazonDomain } from '#lib/util/findIt.ts';
+	import { untrack } from 'svelte';
 
 	let { settings = $bindable() }: { settings: AppSettings } = $props();
 
 	// Which Amazon "Find it" searches: kept in this browser.
 	let amazon = $state(amazonDomain());
+
+	// The fields this form saves, as last loaded or saved.
+	const fields = (s: AppSettings) => ({
+		low_stock_threshold_g: s.low_stock_threshold_g,
+		default_currency: s.default_currency,
+		electricity_rate: s.electricity_rate,
+		humidity_alert_pct: s.humidity_alert_pct,
+		quick_deduct_1_g: s.quick_deduct_1_g,
+		quick_deduct_2_g: s.quick_deduct_2_g
+	});
+	let base: unknown = null;
+	$effect.pre(() => {
+		const s = settings;
+		base = untrack(() => $state.snapshot(fields(s)));
+	});
+	unsaved(() => changed(fields(settings), base), 'the general settings');
 
 	let saving = $state(false);
 	let saved = $state(false);

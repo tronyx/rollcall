@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { ChannelKind, NotificationChannel, SaveChannel } from '#lib/api/types.ts';
@@ -26,6 +27,9 @@
 	let form = $state<SaveChannel>(blank());
 	let token = $state('');
 	let removeToken = $state(false);
+	// The channel form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => open && changed({ form, token, removeToken }, opened), 'the channel');
 
 	const isAdmin = $derived(session.user?.is_admin ?? false);
 	const choices = $derived(eventChoices(isAdmin));
@@ -141,6 +145,7 @@
 		token = '';
 		removeToken = false;
 		open = true;
+		opened = $state.snapshot({ form, token, removeToken });
 		notice = null;
 	}
 
@@ -160,6 +165,7 @@
 		token = '';
 		removeToken = false;
 		open = true;
+		opened = $state.snapshot({ form, token, removeToken });
 		notice = null;
 	}
 

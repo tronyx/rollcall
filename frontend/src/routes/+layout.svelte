@@ -3,7 +3,7 @@
 	import '@fontsource-variable/inter';
 	import '@fontsource-variable/jetbrains-mono';
 	import '../app.css';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, handleSignedOut } from '#lib/api/client.ts';
@@ -22,8 +22,20 @@
 	import { apply, followDevice, savedMode, savedTheme } from '#lib/theme.ts';
 	import { watchInstall } from '#lib/state/install.svelte.ts';
 	import { onMount } from 'svelte';
+	import { okToLeave, pending } from '#lib/state/unsaved.svelte.ts';
 
 	let { children } = $props();
+
+	// A form with changes not saved yet: ask before a link or the back
+	// button takes the page away. Closing the tab or reloading gets the
+	// browser's own question instead, which is all a page may show then.
+	beforeNavigate((nav) => {
+		if (nav.type === 'leave') {
+			if (pending().length) nav.cancel();
+			return;
+		}
+		if (!okToLeave()) nav.cancel();
+	});
 
 	// The account's own settings that every page uses, such as the amounts
 	// on the quick-deduct buttons: loaded once someone is signed in, and

@@ -93,6 +93,10 @@ To add many spools at once, fill in a CSV file with the same columns and choose 
 
 Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added (no spools and none of the locations the file names), and the message lists the lines to fix. A label code can be on only one row, and not on a spool you already have.
 
+## ✋ Unsaved changes
+
+A form you've changed but not saved asks before it goes away. Following a link, using the back button or opening another settings section asks **Leave without saving your changes to …?**, naming what would be lost, such as the spool or the general settings. Choose **Cancel** to stay and keep what you typed. Closing the tab or reloading the page asks too, in your browser's own words. A form you opened and left as it was doesn't ask, and neither does one you've just saved.
+
 ## 🔄 Live updates
 
 Open pages keep up by themselves. When you change something in another tab or on your phone, or someone you share a location with changes one of its spools, the dashboard, the spool page and the prints page reload what changed within a moment. A spool page waits while you're editing or weighing, and reloads once you're done.

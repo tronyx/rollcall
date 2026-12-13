@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Role, User } from '#lib/api/types.ts';
 	import { ROLES } from '#lib/util/auth.ts';
@@ -24,6 +25,10 @@
 	let resetPassword = $state('');
 	let removeId = $state<string | null>(null);
 	let notice = $state<string | null>(null);
+
+	unsaved(() => loaded && changed(quotaValue, savedQuota), 'the storage limit');
+	unsaved(() => adding && !!(newName.trim() || newPassword), 'the new account');
+	unsaved(() => resetId !== null && !!resetPassword, 'the new password');
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewReusableSpool, ReusableSpool } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -12,6 +13,11 @@
 	let editing = $state<string | null>(null);
 	let form = $state<{ name: string; weight_g: number | null }>({ name: '', weight_g: null });
 	let confirmId = $state<string | null>(null);
+	unsaved(() => {
+		const s = spools.find((x) => x.id === editing);
+		return changed(form, s && { name: s.name, weight_g: Number(s.weight_g) });
+	}, 'the reusable spool');
+	unsaved(() => !!adding.name.trim() || adding.weight_g != null, 'the new reusable spool');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
