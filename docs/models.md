@@ -29,7 +29,7 @@ A scan runs in the background: the page shows how far it is and what it found, a
 
 A model's page shows its files in 3D: drag to turn, pinch or scroll to zoom, and **Show in 3D** on another file to look at that one. Files over 40 MB wait for **Show in 3D**. STEP files download but can't be shown. Each model gets a picture: the one a slicer saved in a 3MF, otherwise one Rollcall draws from its first file. **Use as picture** saves the 3D view as it is, and **Upload a picture** takes a photo of the print.
 
-A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials. One never sliced says **Not sliced** with its plates and materials.
+A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what each plate takes: grams, the slicer's time and the materials. One never sliced says **Not sliced** with its plates and materials. When the slicer saved a picture of each plate in the 3MF, as Bambu Studio and OrcaSlicer do, the pictures show under the file; select one to see it full size.
 
 Above a model's files is its size, in mm: the width, depth and height of its largest part, measured from its STL, OBJ and 3MF files (a 3MF's parts as they're placed on the plate). Give your printers a **Build volume** on the Printers page, and the line also says which printers the model fits on and which it's too big for. A part may be turned on the plate, but not tipped over.
 

@@ -55,6 +55,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(download_all))
             .routes(routes!(remove_file))
             .routes(routes!(file))
+            .routes(routes!(plate_picture))
             .routes(routes!(open_link))
             .routes(routes!(set_print_model)),
     )
@@ -834,6 +835,45 @@ async fn file(
         fq.download.then_some(f.original_name.as_str()),
     )
     .await
+}
+
+/// The picture a slicer saved of one plate of a 3MF.
+#[utoipa::path(
+    get,
+    path = "/model-files/{id}/plates/{plate}/picture",
+    summary = "The picture of one plate of a 3MF",
+    params(("id" = Uuid, Path, description = "The model file."), ("plate" = u32, Path, description = "The plate number, from 1.")),
+    responses((status = 200, description = "The picture.", body = crate::openapi::File, content_type = "image/*")),
+)]
+async fn plate_picture(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, plate)): Path<(Uuid, u32)>,
+) -> AppResult<Response> {
+    let (f, name) = library::file(&s.pool, me.id, id).await?;
+    if f.format != "3mf" {
+        return Err(AppError::NotFound("picture"));
+    }
+    let path =
+        library::file_path(&s.uploads, &s.library, &f, &name).ok_or(AppError::NotFound("file"))?;
+    let bytes =
+        tokio::task::spawn_blocking(move || model_files::threemf_plate_picture(&path, plate))
+            .await
+            .ok()
+            .flatten()
+            .ok_or(AppError::NotFound("picture"))?;
+    let (content_type, _) = sniff_image(&bytes).ok_or(AppError::NotFound("picture"))?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, content_type)
+        // The file can change in the library folder, so not for long.
+        .header(header::CACHE_CONTROL, "private, max-age=300")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox",
+        )
+        .body(Body::from(bytes))
+        .map_err(|e| AppError::Internal(e.into()))
 }
 
 #[utoipa::path(

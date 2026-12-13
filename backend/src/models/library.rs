@@ -89,6 +89,11 @@ pub struct SlicedPlate {
     /// The slicer's estimate.
     pub seconds: Option<i64>,
     pub filaments: Vec<SlicedFilament>,
+    /// Whether the 3MF has a picture of this plate, at
+    /// `/api/model-files/{id}/plates/{plate}/picture`.
+    #[serde(default)]
+    #[schema(required)]
+    pub picture: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]

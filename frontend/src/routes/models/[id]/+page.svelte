@@ -38,6 +38,7 @@
 		modelLine,
 		parseTags,
 		plateLine,
+		platePicture,
 		previewFile,
 		SLICERS,
 		slicerLink,
@@ -468,6 +469,39 @@
 											{plateLine(pl, f.plates.length)}
 										</p>
 									{/each}
+								{/if}
+								{#if f.plates.some((pl) => pl.picture)}
+									<!-- What the slicer drew of each plate, saved in the 3MF. -->
+									<ul class="mt-1.5 flex flex-wrap gap-2">
+										{#each f.plates as pl (pl.plate)}
+											{@const src = platePicture(f.id, pl)}
+											{#if src}
+												<li>
+													<a
+														href={serverUrl(src)}
+														target="_blank"
+														rel="noopener"
+														title="Plate {pl.plate}"
+														class="block overflow-hidden rounded-lg bg-slate-100 ring-1 ring-line dark:bg-slate-800"
+													>
+														<img
+															src={serverUrl(src)}
+															alt="Plate {pl.plate}"
+															loading="lazy"
+															class="size-20 object-contain"
+														/>
+													</a>
+													{#if f.plates.length > 1}
+														<p
+															class="mt-0.5 text-center text-xs text-slate-500 dark:text-slate-400"
+														>
+															Plate {pl.plate}
+														</p>
+													{/if}
+												</li>
+											{/if}
+										{/each}
+									</ul>
 								{/if}
 								{#if canPreview(f.format)}
 									<!-- The slicer fetches the file through a link made for it,
