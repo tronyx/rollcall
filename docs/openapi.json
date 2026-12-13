@@ -4885,6 +4885,47 @@
         ],
         "type": "object"
       },
+      "NewQueueEntry": {
+        "description": "`POST /api/queue`: a model to print, added at the bottom.",
+        "properties": {
+          "copies": {
+            "description": "1 to 1000; 1 when not given.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "model_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plate": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "model_id"
+        ],
+        "type": "object"
+      },
       "NewReusableSpool": {
         "description": "`POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins).",
         "properties": {
@@ -6920,6 +6961,175 @@
           "power_cost",
           "power_currency",
           "print_count"
+        ],
+        "type": "object"
+      },
+      "QueueEntry": {
+        "description": "A model waiting in the print queue, with how many copies are wanted and\nhow many are done.",
+        "properties": {
+          "copies": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "covered": {
+            "description": "Whether your spools have enough for the copies still to print, after\nthe entries above it take theirs. None when that isn't known: no\nsliced 3MF, or nothing left to print.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "done": {
+            "description": "Copies done: the ones counted by hand, then prints of the model\nfinished since it was queued. At most `copies`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "done_by_hand": {
+            "description": "Copies you counted by hand, for ones printed before or elsewhere.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model_name": {
+            "type": "string"
+          },
+          "needs": {
+            "description": "The filament the copies still to print take, from its sliced 3MF.\nEmpty when the 3MF wasn't sliced or there is none.",
+            "items": {
+              "$ref": "#/components/schemas/QueueNeed"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plate": {
+            "description": "The plate of its 3MF to print, or None for all of them.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "position": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seconds_each": {
+            "description": "The slicer's estimate for one copy, in seconds, if its 3MF says.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "thumbnail_url": {
+            "description": "`/api/models/{id}/thumbnail`, or None without one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "copies",
+          "covered",
+          "created_at",
+          "done",
+          "done_by_hand",
+          "id",
+          "model_id",
+          "model_name",
+          "needs",
+          "note",
+          "plate",
+          "position",
+          "printer_id",
+          "printer_name",
+          "seconds_each",
+          "thumbnail_url"
+        ],
+        "type": "object"
+      },
+      "QueueNeed": {
+        "description": "One filament an entry still needs.",
+        "properties": {
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filament_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grams": {
+            "description": "For all the copies still to print.",
+            "format": "double",
+            "type": "number"
+          },
+          "in_stock_g": {
+            "description": "On spools of this material and color family, after the entries\nabove take theirs.",
+            "format": "double",
+            "type": "number"
+          },
+          "short_g": {
+            "description": "How much more it takes than that; zero when there's enough.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "color_hex",
+          "filament_type",
+          "grams",
+          "in_stock_g",
+          "short_g"
+        ],
+        "type": "object"
+      },
+      "QueueOrder": {
+        "description": "`PUT /api/queue/order`: every entry's id, top first.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
         ],
         "type": "object"
       },
@@ -9157,6 +9367,43 @@
         },
         "required": [
           "outcome"
+        ],
+        "type": "object"
+      },
+      "UpdateQueueEntry": {
+        "description": "`PUT /api/queue/{id}`: everything but the model and its place.",
+        "properties": {
+          "copies": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "done_by_hand": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plate": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "copies"
         ],
         "type": "object"
       },
@@ -19167,6 +19414,233 @@
         ]
       }
     },
+    "/api/queue": {
+      "get": {
+        "operationId": "print_queue_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QueueEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The print queue, with copies done and whether your spools cover the rest",
+        "tags": [
+          "Print queue"
+        ]
+      },
+      "post": {
+        "operationId": "print_queue_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewQueueEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueEntry"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a model to the bottom of the print queue",
+        "tags": [
+          "Print queue"
+        ]
+      }
+    },
+    "/api/queue/order": {
+      "put": {
+        "operationId": "print_queue_reorder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QueueEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Reorder the print queue",
+        "tags": [
+          "Print queue"
+        ]
+      }
+    },
+    "/api/queue/{id}": {
+      "delete": {
+        "operationId": "print_queue_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take an entry off the print queue",
+        "tags": [
+          "Print queue"
+        ]
+      },
+      "put": {
+        "operationId": "print_queue_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQueueEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueEntry"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a print queue entry",
+        "tags": [
+          "Print queue"
+        ]
+      }
+    },
     "/api/reorder": {
       "get": {
         "operationId": "filaments_reorder_list",
@@ -22074,6 +22548,9 @@
     },
     {
       "name": "Photos"
+    },
+    {
+      "name": "Print queue"
     },
     {
       "name": "Printer connections"

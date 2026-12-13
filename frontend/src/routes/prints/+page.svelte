@@ -67,9 +67,11 @@
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
 	<PageTitle eyebrow="History" title="Prints" />
-	<div class="flex flex-wrap gap-2" data-write>
+	<div class="flex flex-wrap gap-2">
+		<a href={resolve('/prints/queue')} class="btn-outline px-4 py-2 font-semibold">Queue</a>
 		<button
 			type="button"
+			data-write
 			onclick={() => (loggingByHand = true)}
 			class="btn-outline px-4 py-2 font-semibold"
 		>
@@ -77,6 +79,7 @@
 		</button>
 		<button
 			type="button"
+			data-write
 			onclick={() => fileInput?.click()}
 			disabled={uploading}
 			class="btn-primary"

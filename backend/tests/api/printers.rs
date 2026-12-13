@@ -313,10 +313,14 @@ async fn prints_from_a_klipper_printer() {
             "status": "completed", "filament_used": 900.0,
             "metadata": {"filament_weights": [3.0], "filament_total": 900.0}}),
     );
-    // Waits for it to be logged, not only listed, as above.
+    // Waits for it to be logged, not only listed, as above, and for the
+    // card's note to clear, which happens once the whole pass is done.
     for _ in 0..200 {
         let list = prints().await;
-        if list.as_array().unwrap().len() >= 4 && list[0]["slots"][0]["status"] == "logged" {
+        if list.as_array().unwrap().len() >= 4
+            && list[0]["slots"][0]["status"] == "logged"
+            && live.read().await.message.is_none()
+        {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;

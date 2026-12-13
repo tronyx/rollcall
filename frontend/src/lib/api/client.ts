@@ -87,6 +87,9 @@ import type {
 	OrderStatus,
 	NewOrder,
 	PlannedFilament,
+	QueueEntry,
+	NewQueueEntry,
+	UpdateQueueEntry,
 	UsageStats,
 	StorageUse,
 	AssignSlot,
@@ -820,6 +823,14 @@ export const api = {
 			duration_s?: number | null;
 		}
 	) => request<Print>('PUT', `/prints/${id}`, body),
+	/** The print queue, top first. */
+	queue: () => request<QueueEntry[]>('GET', '/queue'),
+	addToQueue: (body: NewQueueEntry) => request<QueueEntry>('POST', '/queue', body),
+	updateQueueEntry: (id: string, body: UpdateQueueEntry) =>
+		request<QueueEntry>('PUT', `/queue/${id}`, body),
+	removeFromQueue: (id: string) => request<void>('DELETE', `/queue/${id}`),
+	/** Every entry's id, top first. */
+	reorderQueue: (ids: string[]) => request<QueueEntry[]>('PUT', '/queue/order', { ids }),
 	/** What the project plans to use, against what's in stock. */
 	plannedFilaments: (projectId: string) =>
 		request<PlannedFilament[]>('GET', `/projects/${projectId}/filaments`),
