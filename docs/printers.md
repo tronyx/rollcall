@@ -6,7 +6,7 @@
 
 Select **Printers** in the bar at the top for your printers and everything else besides filament.
 
-**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, how many **filament slots** it has (4 with an AMS, 5 with an MMU, for loading spools when Rollcall isn't connected to it), and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again, **All printers**, or **× Show all** to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](filament-care.md#-tuned-settings). Each printer lists the spools loaded in it, and selecting it shows **What's loaded**, slot by slot, where you can load a spool or take one out (see [the shelf and the printers](spools.md#%EF%B8%8F-the-shelf-and-the-printers)).
+**Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, how many **filament slots** it has (4 with an AMS, 5 with an MMU, for loading spools when Rollcall isn't connected to it), and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again, **All printers**, or **× Show all** to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](filament-care.md#-tuned-settings). Each printer lists the spools loaded in it, and selecting it shows **What's loaded**, slot by slot, where you can load a spool or take one out (see [the shelf and the printers](spools.md#-the-shelf-and-the-printers)).
 
 Below the printers are your items:
 
@@ -33,6 +33,6 @@ For an item that is **on the printer now**, Rollcall counts what it has been thr
 - **On the printer since**: when it went on. For items you already had on a printer this starts as the day you added them, so set it back if the nozzle has been in longer and its earlier prints should count.
 - **Replaced it: reset counters** starts the count from zero, for when you fit a new one and keep the same entry.
 
-### 🖥️ Wall view
+### 💻 Wall view
 
 **Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.

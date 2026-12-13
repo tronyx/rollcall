@@ -43,7 +43,7 @@ Under **Settings › Your account**, **API tokens** makes a token for a script, 
 
 | It can | What that means | For |
 | --- | --- | --- |
-| **Read and write** (`write`) | Everything a member can do, and nothing that needs an admin: no backups, accounts or server settings, even when the token is an admin's | The [slicer script](prints.md#-prints-from-your-slicer), a [scale](spools.md#%EF%B8%8F-a-scale-that-reads-nfc-tags), an AI assistant that may change things |
+| **Read and write** (`write`) | Everything a member can do, and nothing that needs an admin: no backups, accounts or server settings, even when the token is an admin's | The [slicer script](prints.md#-prints-from-your-slicer), a [scale](spools.md#-a-scale-that-reads-nfc-tags), an AI assistant that may change things |
 | **Read only** (`read`) | Looks, and changes nothing | A dashboard, Home Assistant sensors, an AI assistant that should only look |
 | **Full access** (`full`) | Whatever your account can do, admin features included | A script that downloads backups |
 

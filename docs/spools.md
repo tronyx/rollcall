@@ -14,7 +14,7 @@ If the list can't be loaded, for example when the server is restarting, Rollcall
 
 A request that gets no answer doesn't leave a button spinning for good. After a few seconds a note at the top says **Taking longer than usual**, with **Retry** (for loading) or **Stop waiting** (for a change that was sent). After 20 seconds the request is given up and an error says so; uploads, backups and reading a product page get longer. Searching while you type only shows the answer to what you typed last. While the AI model reads a label (or answers **Test**), the note says **Still working…** instead, since a model that was asleep can take a minute or two to start.
 
-### ⌨️ Keyboard shortcuts
+### 🔤 Keyboard shortcuts
 
 Press `?` on any page for the list. `/` searches, `g` then `s`, `e`, `p`, `u`, `a`, `w`, `l` or `t` goes to spools, printers and equipment, prints, stats, activity, the wall view, labels or settings, `n` adds a spool and `v` switches between cards and list on the dashboard, and `w`, `p` and `r` weigh, log a print and set remaining on a spool's page. They don't fire while you type in a field.
 
@@ -69,7 +69,7 @@ Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool
 - **Found**: **Is it one of these?** lists up to five records of that brand and material whose color fits, best first. Pick one, and the form is filled in from the catalog's record, in the size the label shows, with the lot number from the label and any temperature the catalog leaves out. **None of these: add a new filament from the label** fills it in from the label instead.
 - **Not found**: the form is filled in from the label as a new filament, and says so.
 
-Either way, if you already have that filament, the form says so and offers **Add spool(s) to it instead** (see [below](#%EF%B8%8F-adding-more-of-a-filament)).
+Either way, if you already have that filament, the form says so and offers **Add spool(s) to it instead** (see [below](#-adding-more-of-a-filament)).
 
 ![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
 
@@ -81,7 +81,7 @@ If you have several of the same spool, such as two 1 kg rolls, set **How many sp
 
 ![A spool card for an entry with two 1 kg spools](images/card-several-spools.png)
 
-### 🛍️ Adding more of a filament
+### 🛒 Adding more of a filament
 
 **Add spool(s)** adds new sealed spools of a filament you already have, such as a new box of one you buy often. It's on the card of a used-up or archived spool (tick **Show empty spools** to see them), on every spool's page, and next to each filament under **Time to reorder**.
 
@@ -136,7 +136,7 @@ To track one spool of an entry by itself, such as the one you put on a reusable 
 
 Check each one, untick what isn't filament, pick a location and the day you bought them, and **Add** puts each in as one entry of sealed spools. Nothing in the email is sent anywhere else, and no AI is used.
 
-## ⚖️ Updating the weight
+## 📉 Updating the weight
 
 Each spool card has these buttons:
 
@@ -153,7 +153,7 @@ Rollcall asks before a change uses a spool up. If you take more than is left, it
 
 For a print that used several filaments, select **Log print** and then **More than one filament? Log them together**. The form has a row for each filament, with its spool and grams, and **+ Another filament** adds a row. All of them are taken together as one print, or none are if something is wrong with one. **Log by hand** on the Prints page opens the same form.
 
-### ⚖️ A scale that reads NFC tags
+### 📡 A scale that reads NFC tags
 
 A scale you build (an ESP32 with a load cell and an NFC reader, say) can send its reading straight to Rollcall. Put the spool on it, and it sends what the spool's [NFC tag](labels-and-tags.md#-nfc-tags) holds with the weight:
 
@@ -213,7 +213,7 @@ Near a holiday (two weeks before it, or all of Pride Month), a spool whose color
 
 **Share image** on a spool's page makes a picture of it, with its color, what's left and its tags; **Share your stock** on the Stats page makes one of everything you have in stock, with its colors, weight, worth and materials. A phone opens its share sheet; a computer saves the PNG.
 
-## 🗄️ The shelf and the printers
+## 💾 The shelf and the printers
 
 A spool is either **in a printer** or **on the shelf**. On the shelf means in no printer slot, wherever it is: sealed boxes and opened spools in a dry box alike. Filament only comes off a spool that's in a printer, so a print or a quick deduct never takes from a box of sealed spools.
 
@@ -248,7 +248,7 @@ Moving several spools at once asks the same way. A full location is never a hard
 
 The star on a spool's card or page marks the spools you use most, and **Starred only** above the list shows just those.
 
-**Select** above the list lets you tap several spools, or **Select all** that the filters show, then move them to a location, set their status, star them, [dry them](filament-care.md#%EF%B8%8F-drying), or delete them in one go. Each spool changes as it would on its own: opening one of a sealed entry of several takes it out into its own entry, and the changes are in the activity feed. A spool shared with you to view only is left as it is, and the bar says why.
+**Select** above the list lets you tap several spools, or **Select all** that the filters show, then move them to a location, set their status, star them, [dry them](filament-care.md#-drying), or delete them in one go. Each spool changes as it would on its own: opening one of a sealed entry of several takes it out into its own entry, and the changes are in the activity feed. A spool shared with you to view only is left as it is, and the bar says why.
 
 ## 📷 Photos
 

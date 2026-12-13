@@ -203,7 +203,7 @@ services:
 
 Rollcall and Traefik must share a Docker network. Traefik sets the forwarded headers and sends live updates on at once by itself, and doesn't limit upload size unless you add a buffering middleware.
 
-## ⚖️ HAProxy
+## 🔀 HAProxy
 
 ```haproxy
 defaults
@@ -226,7 +226,7 @@ backend rollcall
 
 The `.pem` file holds the certificate chain followed by its private key. HAProxy passes the `Host` header through and doesn't buffer live updates or limit upload size.
 
-## ☁️ Cloudflare Tunnel
+## ⛅ Cloudflare Tunnel
 
 A tunnel needs no open ports. In the Cloudflare dashboard, under **Networks › Tunnels**, add a public hostname such as `rollcall.example.com` with the service `http://rollcall:8080` (or `http://localhost:8080` when `cloudflared` runs on the same machine as Rollcall). Cloudflare sets `X-Forwarded-Proto` and passes live updates through. For `TRUSTED_PROXIES`, the proxy is `cloudflared`: `127.0.0.1` when it runs on the same machine, or its Docker network's range.
 
