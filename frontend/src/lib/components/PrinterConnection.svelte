@@ -65,7 +65,7 @@
 	});
 	const KINDS: { kind: ConnectionKind; label: string }[] = [
 		{ kind: 'bambu', label: 'Bambu Lab' },
-		{ kind: 'moonraker', label: 'Klipper (Moonraker)' },
+		{ kind: 'moonraker', label: 'Klipper (Moonraker), Snapmaker U1' },
 		{ kind: 'prusalink', label: 'Prusa (PrusaLink)' },
 		{ kind: 'octoprint', label: 'OctoPrint' }
 	];
@@ -315,7 +315,7 @@
 				Mainsail or Fluidd at. Moonraker's own port, 7125, is used unless you add another, like
 				<code>voron.local:80</code>. If Moonraker asks for an <strong>API key</strong>, copy it from
 				the Mainsail or Fluidd settings; leave it empty if Rollcall's address is in
-				<code>trusted_clients</code>.
+				<code>trusted_clients</code>. A Snapmaker U1 connects the same way, at its own address.
 			</p>
 			<label class="sm:col-span-2">
 				<span class="field-label">Address *</span>
