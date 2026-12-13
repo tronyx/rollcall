@@ -8,6 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Printers**: the Snapmaker U1, over its Klipper connection. Rollcall shows what's in each of its four toolheads, links Snapmaker spool tags to spools as it does for Bambu Lab, and logs each filament's grams on the toolhead the printer mapped it to. Klipper prints sliced for the U1 (`filament_weight`, `filament_colour`) now have their grams per filament on any Klipper printer.
 - **Plate pictures**: a 3MF from Bambu Studio or OrcaSlicer shows the picture the slicer saved of each plate, under the file on the model's page.
 - **Why a print failed**: under a failed print on the Prints page, pick a reason (it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else) and add a note. The Stats page counts failed prints by reason and shows each printer's success rate.
 - Links to Rollcall's new website, [rollcallapp.dev](https://rollcallapp.dev): in Settings › About Rollcall, the README, the docs site and the image's labels.

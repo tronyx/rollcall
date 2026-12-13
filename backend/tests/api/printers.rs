@@ -1775,3 +1775,196 @@ async fn an_octoprint_error_is_told_once() {
     st.notify.scan(me).await.unwrap();
     assert_eq!(errors(&got).len(), 2);
 }
+
+/// A Snapmaker U1: Klipper with `print_task_config` and `filament_detect`.
+#[tokio::test]
+async fn prints_from_a_snapmaker_u1() {
+    use axum::{Json, Router, extract::State, http::Uri, routing::get};
+    use rollcall::connect::moonraker;
+    use std::sync::Mutex;
+
+    #[derive(Clone, Default)]
+    struct U1 {
+        jobs: Arc<Mutex<Vec<Value>>>,
+        /// Which toolhead holds the tagged spool.
+        tagged: Arc<Mutex<usize>>,
+    }
+    let u1 = U1::default();
+    let app_u1 = Router::new()
+        .route(
+            "/printer/objects/list",
+            get(|| async {
+                Json(json!({"result": {"objects": ["extruder", "extruder1", "extruder2",
+                    "extruder3", "print_stats", "print_task_config", "filament_detect"]}}))
+            }),
+        )
+        .route(
+            "/printer/objects/query",
+            get(|State(p): State<U1>, uri: Uri| async move {
+                if !uri.query().unwrap_or_default().contains("print_task_config") {
+                    return Json(json!({"result": {"status": {
+                        "print_stats": {"state": "standby", "filename": ""},
+                        "virtual_sdcard": {"progress": 0.0}}}}));
+                }
+                let t = *p.tagged.lock().unwrap();
+                let mut uids = vec![json!([0, 0, 0, 0]); 4];
+                uids[t] = json!([4, 161, 178, 10]);
+                let mut exist = vec![false, false, true, false];
+                exist[t] = true;
+                Json(json!({"result": {"status": {
+                    "print_task_config": {
+                        "filament_vendor": ["Snapmaker", "Snapmaker", "Elegoo", "NONE"],
+                        "filament_type": ["PLA", "PLA", "PETG", "NONE"],
+                        "filament_sub_type": ["Matte", "Matte", "NONE", "NONE"],
+                        "filament_color_rgba": ["1E1E1EFF", "1E1E1EFF", "00FF00FF", "FFFFFFFF"],
+                        "filament_exist": exist,
+                        "extruder_map_table": [2, t, 3, 1]
+                    },
+                    "filament_detect": {"info": uids.iter().map(|u| json!({"CARD_UID": u})).collect::<Vec<_>>()}
+                }}}))
+            }),
+        )
+        .route(
+            "/server/history/list",
+            get(|State(p): State<U1>| async move {
+                let jobs = p.jobs.lock().unwrap().clone();
+                Json(json!({"result": {"count": jobs.len(), "jobs": jobs}}))
+            }),
+        )
+        .with_state(u1.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app_u1).await.unwrap() });
+
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut ids = Vec::new();
+    for (name, hex) in [("Black", "#1e1e1e"), ("Green", "#00ff00")] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool(name, hex, 900.0)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let (_, printer) = call(&app, Method::POST, "/printers", Some(json!({"name": "U1"}))).await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(json!({"kind": "moonraker", "host": "127.0.0.1", "enabled": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // The green spool on T2 by hand; the tagged black one on T0.
+    for (slot, id) in [(2, &ids[1]), (0, &ids[0])] {
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            &format!("/printers/{printer_id}/slots/{slot}"),
+            Some(json!({"spool_id": id})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let _task = tokio::spawn(rollcall::connect::follow_moonraker(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        moonraker::Target {
+            base: moonraker::base_url(&format!("127.0.0.1:{port}")),
+            api_key: None,
+            every: std::time::Duration::from_millis(50),
+            public_only: false,
+        },
+        live.clone(),
+    ));
+    for _ in 0..100 {
+        if live.read().await.trays.len() == 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    {
+        let l = live.read().await;
+        assert_eq!(l.trays.len(), 4, "{:?}", l.message);
+        assert_eq!(l.trays[0].name.as_deref(), Some("Snapmaker PLA Matte"));
+        assert_eq!(l.trays[0].tag.as_deref(), Some("04A1B20A"));
+        assert_eq!(l.trays[2].filament_type.as_deref(), Some("PETG"));
+        assert!(l.trays[3].filament_type.is_none());
+    }
+    let slots = || {
+        let app = app.clone();
+        let printer_id = printer_id.clone();
+        async move {
+            let (_, c) = call(&app, Method::GET, "/printer-connections", None).await;
+            c.as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["printer_id"] == printer_id.as_str())
+                .unwrap()["slots"]
+                .clone()
+        }
+    };
+    // The tagged spool moves to T1: its spool follows the tag.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    *u1.tagged.lock().unwrap() = 1;
+    let mut s = json!([]);
+    for _ in 0..100 {
+        s = slots().await;
+        if s.as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["slot"] == 1 && x["spool_id"] == ids[0].as_str())
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(
+        s.as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["slot"] == 1 && x["spool_id"] == ids[0].as_str()),
+        "{s}"
+    );
+
+    // A print: filament 1 runs on T2 (green), filament 2 on T1 (black).
+    u1.jobs.lock().unwrap().insert(
+        0,
+        json!({"job_id": "000001", "filename": "Duo.gcode", "exists": true,
+            "status": "completed", "filament_used": 100.0,
+            "metadata": {"filament_total": 100.0, "filament_weight": [12.0, 3.0],
+                "filament_colour": "#00FF00;#1E1E1E", "filament_type": "PETG;PLA"}}),
+    );
+    let mut list = json!([]);
+    for _ in 0..100 {
+        list = call(&app, Method::GET, "/prints", None).await.1;
+        if list.as_array().unwrap().len() == 1
+            && list[0]["slots"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|s| s["status"] == "logged")
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    let (_, green) = call(&app, Method::GET, &format!("/spools/{}", ids[1]), None).await;
+    assert_eq!(green["remaining_weight_g"].as_f64(), Some(888.0), "{list}");
+    let (_, black) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
+    assert_eq!(black["remaining_weight_g"].as_f64(), Some(897.0), "{list}");
+}

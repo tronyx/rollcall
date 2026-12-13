@@ -18,7 +18,7 @@ use crate::{
     net::Reach,
     repo::{connections, connections::Stored},
 };
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
 use tokio::{sync::RwLock, time::Instant};
 use uuid::Uuid;
 
@@ -109,6 +109,7 @@ async fn follow_with(
         reach,
         socket_after: Instant::now(),
         socket_fails: 0,
+        tags_seen: BTreeMap::new(),
     };
     supervise(printer_id, live, link).await
 }
@@ -136,6 +137,8 @@ struct Moonraker {
     /// When the socket is tried next, and how often it failed in a row.
     socket_after: Instant,
     socket_fails: u32,
+    /// The spool tags a Snapmaker U1's toolheads read, as last matched.
+    tags_seen: BTreeMap<i16, connections::TagSeen>,
 }
 
 impl Link for Moonraker {
@@ -152,14 +155,14 @@ impl Link for Moonraker {
     async fn session(&mut self, live: &Arc<RwLock<Live>>) -> Result<Infallible, moonraker::Error> {
         // Over HTTP first: it says in plain terms why Moonraker can't be
         // reached or turned Rollcall away, which a socket doesn't.
-        let tools = self.client.tools().await?;
+        let klipper = self.client.klipper().await?;
         live.write().await.message = None;
         loop {
             if Instant::now() >= self.socket_after {
                 let ended = match self.open_feed().await {
                     Ok(feed) => {
                         self.socket_fails = 0;
-                        let why = self.listen(feed, tools, live).await?;
+                        let why = self.listen(feed, klipper, live).await?;
                         format!("ended ({why})")
                     }
                     Err(e) => format!("didn't open ({e})"),
@@ -177,7 +180,7 @@ impl Link for Moonraker {
                 self.socket_fails += 1;
                 self.socket_after = Instant::now() + wait;
             }
-            self.look(tools, None, live).await?;
+            self.look(klipper, None, live).await?;
             tokio::time::sleep(self.target.every).await;
         }
     }
@@ -201,8 +204,8 @@ impl Moonraker {
     /// Reads the print history, logs what ended, and shows the printer's
     /// state: `status` as the socket reported it, else asked for.
     async fn look(
-        &self,
-        tools: usize,
+        &mut self,
+        klipper: moonraker::Klipper,
         status: Option<moonraker::Status>,
         live: &Arc<RwLock<Live>>,
     ) -> Result<(), moonraker::Error> {
@@ -212,18 +215,48 @@ impl Moonraker {
             None => client.status().await?,
         };
         let jobs = client.history(5).await?;
+        // A Snapmaker U1 says what is in each toolhead, and which toolhead
+        // each slicer filament prints on; other printers show the last
+        // print's filaments.
+        let (trays, map) = if klipper.snapmaker {
+            let u1 = client.snapmaker().await?;
+            (
+                moonraker::snapmaker_trays(&u1),
+                moonraker::extruder_map(&u1),
+            )
+        } else {
+            let meta = jobs.first().map(|j| &j.metadata);
+            (
+                moonraker::trays(klipper.tools, meta.unwrap_or(&serde_json::Value::Null)),
+                Vec::new(),
+            )
+        };
+        let tags: Vec<(i16, String)> = trays
+            .iter()
+            .filter_map(|t| Some((t.slot, t.tag.clone()?)))
+            .collect();
         {
             let mut l = live.write().await;
             l.state = LinkState::Online;
-            let meta = jobs.first().map(|j| &j.metadata);
-            moonraker::live(
-                &mut l,
-                &status,
-                moonraker::trays(tools, meta.unwrap_or(&serde_json::Value::Null)),
-            );
+            moonraker::live(&mut l, &status, trays);
             l.last_seen_at = Some(chrono::Utc::now());
         }
-        match moonraker_history(pool, client, self.printer_id, self.owner, jobs).await? {
+        // A tagged spool goes in its toolhead's slot, as on a Bambu Lab
+        // printer.
+        if !tags.is_empty() || !self.tags_seen.is_empty() {
+            match connections::match_tags(pool, self.owner, self.printer_id, &tags, &self.tags_seen)
+                .await
+            {
+                Ok((seen, changed)) => {
+                    self.tags_seen = seen;
+                    if changed {
+                        announce_slots(pool, &self.events, self.owner).await;
+                    }
+                }
+                Err(e) => tracing::warn!("printer {}: matching tags: {e}", self.printer_id),
+            }
+        }
+        match moonraker_history(pool, client, self.printer_id, self.owner, jobs, &map).await? {
             Ok(true) => {
                 live.write().await.message = None;
                 announce(pool, &self.events, self.owner).await;
@@ -241,13 +274,13 @@ impl Moonraker {
     /// says why it did. An error is Moonraker's HTTP API failing, which
     /// ends the session.
     async fn listen(
-        &self,
+        &mut self,
         mut feed: moonraker_ws::Feed,
-        tools: usize,
+        klipper: moonraker::Klipper,
         live: &Arc<RwLock<Live>>,
     ) -> Result<String, moonraker::Error> {
         let mut watched = moonraker::Watched::default();
-        match feed.subscribe().await {
+        match feed.subscribe(klipper.snapmaker).await {
             Ok(status) => watched.merge(&status),
             Err(e) => return Ok(e),
         }
@@ -256,7 +289,7 @@ impl Moonraker {
             self.printer_id,
             if feed.agent { ", as an agent" } else { "" }
         );
-        self.look(tools, Some(watched.status()), live).await?;
+        self.look(klipper, Some(watched.status()), live).await?;
         let mut looked = Instant::now();
         let mut quiet = 0u8;
         loop {
@@ -279,6 +312,15 @@ impl Moonraker {
             };
             match notice {
                 Notice::Status(changes) => {
+                    // A U1's toolhead changed: show it, and match its tag.
+                    if changes.get("print_task_config").is_some()
+                        || changes.get("filament_detect").is_some()
+                    {
+                        watched.merge(&changes);
+                        self.look(klipper, Some(watched.status()), live).await?;
+                        looked = Instant::now();
+                        continue;
+                    }
                     watched.merge(&changes);
                     let status = watched.status();
                     let mut l = live.write().await;
@@ -290,15 +332,15 @@ impl Moonraker {
                     l.last_seen_at = Some(chrono::Utc::now());
                 }
                 Notice::History => {
-                    self.look(tools, Some(watched.status()), live).await?;
+                    self.look(klipper, Some(watched.status()), live).await?;
                     looked = Instant::now();
                 }
                 Notice::KlippyReady => {
-                    match feed.subscribe().await {
+                    match feed.subscribe(klipper.snapmaker).await {
                         Ok(status) => watched.merge(&status),
                         Err(e) => return Ok(e),
                     }
-                    self.look(tools, Some(watched.status()), live).await?;
+                    self.look(klipper, Some(watched.status()), live).await?;
                     looked = Instant::now();
                 }
                 Notice::KlippyDown(what) => {
@@ -312,7 +354,7 @@ impl Moonraker {
                 Notice::Nothing => {}
             }
             if looked.elapsed() > LOOK_EVERY {
-                self.look(tools, Some(watched.status()), live).await?;
+                self.look(klipper, Some(watched.status()), live).await?;
                 looked = Instant::now();
             }
         }
@@ -381,6 +423,7 @@ async fn moonraker_history(
     printer_id: Uuid,
     owner: Uuid,
     mut jobs: Vec<moonraker::Job>,
+    map: &[usize],
 ) -> Result<Result<bool, String>, moonraker::Error> {
     let mut seen = match connections::job(pool, printer_id).await {
         Ok((seen, _)) => seen,
@@ -407,7 +450,7 @@ async fn moonraker_history(
         // Remembered after it's logged, not before, so a failure on the way
         // doesn't lose the print. One that still fails after its tries is
         // remembered too: it mustn't hold up the prints after it.
-        let result = log_moonraker_job(pool, client, printer_id, owner, job).await;
+        let result = log_moonraker_job(pool, client, printer_id, owner, job, map).await;
         if let Err(e) = connections::set_job(pool, printer_id, &job.job_id, true).await {
             // The next look comes back to this job, and finds it logged.
             return Ok(Err(e.to_string()));
@@ -426,6 +469,7 @@ async fn log_moonraker_job(
     printer_id: Uuid,
     owner: Uuid,
     job: &moonraker::Job,
+    map: &[usize],
 ) -> Result<bool, String> {
     let name = job.name();
     let wait = client.every();
@@ -439,6 +483,9 @@ async fn log_moonraker_job(
         })
         .await?;
     }
+    // On a Snapmaker U1, the toolheads the print's filaments were mapped
+    // to. The map can't change during a print and stays until the next.
+    let sliced = sliced.map(|s| moonraker::on_toolheads(s, map));
     let Some(sliced) = sliced else {
         return Err(format!(
             "Couldn't find the filament used by \"{name}\". Slice it with OrcaSlicer, \
