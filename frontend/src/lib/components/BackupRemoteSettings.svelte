@@ -1,5 +1,6 @@
 <script lang="ts">
 	// The S3-compatible storage each backup is copied to after it is made.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { BackupRemote } from '#lib/api/types.ts';
@@ -31,6 +32,10 @@
 	let notice = $state<string | null>(null);
 	// Shown once there is something to show, or when asked for.
 	let open = $state(untrack(() => remote.enabled || !!remote.endpoint));
+	unsaved(
+		() => changed({ ...form, secretKey }, { ...fill(remote), secretKey: '' }),
+		'the backup storage'
+	);
 
 	async function store() {
 		remote = await api.saveBackupRemote({

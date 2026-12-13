@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { CustomField, FieldKind } from '#lib/api/types.ts';
 	import { onMount } from 'svelte';
@@ -13,6 +14,9 @@
 	let editId = $state<string | null>(null);
 	let removeId = $state<string | null>(null);
 	let form = $state({ name: '', kind: 'text' as FieldKind, choices: '', sort_order: 0 });
+	// The form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => (adding || editId !== null) && changed(form, opened), 'the custom field');
 
 	const KINDS: { value: FieldKind; label: string }[] = [
 		{ value: 'text', label: 'Text' },
@@ -41,6 +45,7 @@
 		form = { name: '', kind: 'text', choices: '', sort_order: fields.length };
 		editId = null;
 		adding = true;
+		opened = $state.snapshot(form);
 		error = null;
 	}
 
@@ -48,6 +53,7 @@
 		form = { name: f.name, kind: f.kind, choices: f.choices.join('\n'), sort_order: f.sort_order };
 		adding = false;
 		editId = f.id;
+		opened = $state.snapshot(form);
 		error = null;
 	}
 

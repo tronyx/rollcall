@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ListSkeleton from '#lib/components/ListSkeleton.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import PageTitle from '#lib/components/PageTitle.svelte';
@@ -264,6 +265,11 @@
 	let batchLicense = $state('');
 	let confirmDelete = $state(false);
 	let batchBusy = $state(false);
+	unsaved(() => picked.length > 0 && !uploading, 'the files picked to upload');
+	unsaved(
+		() => selecting && !!(batchTags.trim() || batchDesigner.trim() || batchLicense.trim()),
+		'the selected models'
+	);
 
 	function toggle(id: string) {
 		selected = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];

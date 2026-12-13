@@ -1,6 +1,7 @@
 <script lang="ts">
 	// How far ahead the reorder list warns, and how long what you're using
 	// lasts at the pace you use it. Yours alone, like the reorder list.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { ReorderOutlook, StockForecast } from '#lib/api/types.ts';
 	import { forecastWords } from '#lib/util/care.ts';
@@ -12,6 +13,8 @@
 	let busy = $state(false);
 	let saved = $state(false);
 	let error = $state<string | null>(null);
+
+	unsaved(() => changed(days, outlook?.days_ahead), 'the reorder settings');
 
 	async function load() {
 		outlook = await api.reorderOutlook().catch(() => outlook);

@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Integrations, SaveIntegrations } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 
 	/** Which part of the server's settings: the mail server or Home Assistant. */
 	let { part }: { part: 'email' | 'home-assistant' } = $props();
@@ -36,6 +37,13 @@
 		}
 	}
 
+	// The form as last loaded or saved, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(
+		() => changed({ form, smtpPassword, mqttPassword }, opened),
+		untrack(() => (part === 'email' ? 'the email settings' : 'the Home Assistant settings'))
+	);
+
 	function show(i: Integrations) {
 		saved = i;
 		form = {
@@ -54,6 +62,7 @@
 		};
 		smtpPassword = '';
 		mqttPassword = '';
+		opened = { form: $state.snapshot(form), smtpPassword: '', mqttPassword: '' };
 	}
 
 	async function refresh() {

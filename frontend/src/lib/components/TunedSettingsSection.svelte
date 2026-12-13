@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { onMount } from 'svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { onLiveChange, touches } from '#lib/state/live.ts';
@@ -104,6 +105,11 @@
 	);
 	const taken = $derived(editingId === 'new' && hasTuned(rows, target || null, newNozzle));
 
+	// The form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	const current = () => $state.snapshot({ form, target, nozzle, nozzleOther });
+	unsaved(() => editingId !== null && changed(current(), opened), 'the tuned settings');
+
 	function startNew() {
 		target = firstTarget;
 		nozzle = '';
@@ -111,6 +117,7 @@
 		form = { ...emptyValues(), notes: '', verified: false };
 		formError = null;
 		editingId = 'new';
+		opened = current();
 	}
 
 	function startEdit(row: TunedSettings) {
@@ -122,6 +129,7 @@
 		};
 		formError = null;
 		editingId = row.id;
+		opened = current();
 	}
 
 	async function save(e: SubmitEvent) {

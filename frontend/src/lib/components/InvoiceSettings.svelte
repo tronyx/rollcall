@@ -1,6 +1,7 @@
 <script lang="ts">
 	// What this account's invoices and quotes carry: the business's name and
 	// details, a logo, and a note at the bottom.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { InvoiceSettings } from '#lib/api/types.ts';
 	import { onMount } from 'svelte';
@@ -10,10 +11,14 @@
 	let busy = $state(false);
 	let saved = $state(false);
 	let error = $state<string | null>(null);
+	// The settings as last loaded or saved.
+	let opened: unknown = null;
+	unsaved(() => changed(form, opened), 'the invoice settings');
 
 	onMount(async () => {
 		try {
 			form = await api.invoiceSettings();
+			opened = $state.snapshot(form);
 		} catch (e) {
 			error = e instanceof ApiError ? e.message : 'Could not load the invoice settings.';
 		} finally {
@@ -61,6 +66,7 @@
 		saved = false;
 		try {
 			form = await api.setInvoiceSettings(form);
+			opened = $state.snapshot(form);
 			saved = true;
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not save the invoice settings.';
