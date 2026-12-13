@@ -615,6 +615,22 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "print_queue",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("model_id", Kind::Uuid),
+            ("plate", Kind::I32),
+            ("copies", Kind::I32),
+            ("printer_id", Kind::Uuid),
+            ("position", Kind::I32),
+            ("done_by_hand", Kind::I32),
+            ("note", Kind::Text),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "slicer_profiles",
         columns: &[
             ("name", Kind::Text),
