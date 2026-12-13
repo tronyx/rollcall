@@ -8,7 +8,6 @@ import {
 	plateLine,
 	platePicture,
 	unslicedLine,
-	slicerLink,
 	previewFile,
 	refused,
 	uploadGroups
@@ -75,7 +74,7 @@ describe('model library helpers', () => {
 		expect(pickRandom(['a', 'b', 'c'], () => 0)).toBe('a');
 	});
 
-	it('describes plates and slicer links', () => {
+	it('describes plates', () => {
 		const plate = {
 			plate: 2,
 			sliced: true,
@@ -99,8 +98,5 @@ describe('model library helpers', () => {
 			'Not sliced · 2 plates · PETG, PLA'
 		);
 		expect(unslicedLine([{ ...project, filaments: [] }])).toBe('Not sliced');
-		expect(slicerLink('bambustudio', 'http://rc.lan/api/open/abc/Benchy.3mf')).toBe(
-			'bambustudio://open?file=http%3A%2F%2Frc.lan%2Fapi%2Fopen%2Fabc%2FBenchy.3mf'
-		);
 	});
 });
