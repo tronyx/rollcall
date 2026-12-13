@@ -60,6 +60,9 @@ export class PrintsView {
 	/** Orders still being made, to count a print toward; none with Orders off. */
 	openOrders = $state<Order[]>([]);
 
+	/** Prints opened or folded by hand, by id; the rest follow needsYou. */
+	opened = $state<Record<string, boolean>>({});
+
 	/** What is being saved: a print's id, a slot's key, or 'project'. */
 	busy = $state<string | null>(null);
 
@@ -201,6 +204,32 @@ export class PrintsView {
 			.orders({ status: 'confirmed,printing,ready' })
 			.then((r) => (this.openOrders = r))
 			.catch(() => (this.openOrders = []));
+	}
+
+	/** A print waiting to be marked printed, or for a spool to be picked. */
+	needsYou(p: Print): boolean {
+		return p.awaiting_print || waiting(p);
+	}
+
+	/** Whether a print's card is open: folded to one line unless it needs you. */
+	isOpen(p: Print): boolean {
+		return this.opened[p.id] ?? this.needsYou(p);
+	}
+
+	toggle(p: Print) {
+		this.opened = { ...this.opened, [p.id]: !this.isOpen(p) };
+	}
+
+	/** Opens, or folds, every print shown. */
+	openAll(open: boolean) {
+		const next = { ...this.opened };
+		for (const p of this.shown) next[p.id] = open;
+		this.opened = next;
+	}
+
+	/** Whether every print shown is open. */
+	get allOpen(): boolean {
+		return this.shown.length > 0 && this.shown.every((p) => this.isOpen(p));
 	}
 
 	/** The order item a print counts toward, open or done; the first when it counts toward more. */

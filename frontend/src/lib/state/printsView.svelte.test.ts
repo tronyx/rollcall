@@ -85,3 +85,40 @@ describe("a print's order", () => {
 		expect(view.error).toBeNull();
 	});
 });
+
+describe('folding prints', () => {
+	const make = (id: string, extra: Partial<Print> = {}) =>
+		({ id, name: id, slots: [], orders: [], awaiting_print: false, ...extra }) as unknown as Print;
+	const done = make('done', { slots: [{ slot: 1, status: 'logged' }] as Print['slots'] });
+	const sliced = make('sliced', { awaiting_print: true });
+	const needsSpool = make('needs', { slots: [{ slot: 1, status: 'pending' }] as Print['slots'] });
+
+	it('starts folded, except the prints that need you', () => {
+		const view = new PrintsView({ onlyPending: false, projectId: '' });
+		view.prints = [done, sliced, needsSpool];
+		expect(view.isOpen(done)).toBe(false);
+		expect(view.isOpen(sliced)).toBe(true);
+		expect(view.isOpen(needsSpool)).toBe(true);
+	});
+
+	it('opens and folds one print at a time', () => {
+		const view = new PrintsView({ onlyPending: false, projectId: '' });
+		view.prints = [done, sliced];
+		view.toggle(done);
+		expect(view.isOpen(done)).toBe(true);
+		view.toggle(sliced);
+		expect(view.isOpen(sliced)).toBe(false);
+		expect(view.isOpen(done)).toBe(true);
+	});
+
+	it('opens or folds every print shown at once', () => {
+		const view = new PrintsView({ onlyPending: false, projectId: '' });
+		view.prints = [done, sliced, needsSpool];
+		view.openAll(true);
+		expect(view.prints.every((p) => view.isOpen(p))).toBe(true);
+		expect(view.allOpen).toBe(true);
+		view.openAll(false);
+		expect(view.prints.some((p) => view.isOpen(p))).toBe(false);
+		expect(view.allOpen).toBe(false);
+	});
+});
