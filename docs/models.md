@@ -38,7 +38,9 @@ A sliced 3MF (saved from Bambu Studio or OrcaSlicer after slicing) shows what ea
 - **✓** names the spool in stock that matches the material and color (within a few shades), and how much is left. **Only … left** means you have that color but not enough; **None in stock** means you have none.
 - The cost comes from that spool's price per gram. When no spool of that color has a price, it's **≈** your average price for that material. Spools without a price leave their filament out.
 - Below the list: the filament's grams and cost, the **Electricity** it takes (kWh over the slicer's time, or the print's, at your printer's watts and rate per kWh), and the **Total**. **Power for printer** picks whose watts to use when you have more than one. The grams and time come from the file, which was sliced for one printer; slice it for another and add that 3MF to compare.
-- Without a sliced 3MF or a print, it says what to add. **Open in Bambu Studio** and **Open in OrcaSlicer** hand a file to the slicer on this computer through a link that works for 15 minutes, so the slicer can fetch it without signing in.
+- Without a sliced 3MF or a print, it says what to add.
+
+**Open in** under a file hands it to the slicer on this computer through a link that works for 15 minutes, so the slicer can fetch it without signing in. The button opens the slicer you used last in this browser; the arrow beside it lists the others: Bambu Studio, OrcaSlicer (and Anycubic Slicer Next), UltiMaker Cura, ElegooSlicer, Snapmaker Orca, Creality Print and QIDI Studio. Bambu Studio and QIDI Studio may ask whether to trust the link. PrusaSlicer only opens links from Printables, so **Download for PrusaSlicer** downloads the file to open in it.
 
 ![A model's page: its file in 3D, What it takes with the spool for each color, and what its last print cost in filament and electricity](images/model-page.png)
 
