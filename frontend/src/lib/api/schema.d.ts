@@ -1277,6 +1277,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model-files/{id}/plates/{plate}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The picture of one plate of a 3MF */
+        get: operations["models_plate_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -5872,6 +5889,11 @@ export interface components {
             filaments: components["schemas"]["SlicedFilament"][];
             /** Format: double */
             grams: number;
+            /**
+             * @description Whether the 3MF has a picture of this plate, at
+             *     `/api/model-files/{id}/plates/{plate}/picture`.
+             */
+            picture: boolean;
             /** Format: int32 */
             plate: number;
             /**
@@ -9033,6 +9055,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    models_plate_picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The model file. */
+                id: string;
+                /** @description The plate number, from 1. */
+                plate: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": components["schemas"]["File"];
                 };
             };
             default: components["responses"]["Error"];

@@ -7,6 +7,7 @@ import {
 	pickRandom,
 	printSetupLine,
 	plateLine,
+	platePicture,
 	unslicedLine,
 	slicerLink,
 	previewFile,
@@ -85,6 +86,7 @@ describe('model library helpers', () => {
 			sliced: true,
 			grams: 13.5,
 			seconds: 4800,
+			picture: false,
 			filaments: [
 				{ filament_type: 'PETG', color_hex: null, grams: 10 },
 				{ filament_type: 'PLA', color_hex: null, grams: 3.5 },
@@ -93,6 +95,10 @@ describe('model library helpers', () => {
 		};
 		expect(plateLine(plate, 2)).toBe('Plate 2: 13.5 g · 1 h 20 min · PETG, PLA');
 		expect(plateLine({ ...plate, seconds: null, filaments: [] }, 1)).toBe('13.5 g');
+		expect(platePicture('f1', { ...plate, picture: true })).toBe(
+			'/api/model-files/f1/plates/2/picture'
+		);
+		expect(platePicture('f1', { ...plate, picture: false })).toBeNull();
 		const project = { ...plate, sliced: false, grams: 0, seconds: null };
 		expect(unslicedLine([project, { ...project, plate: 3 }])).toBe(
 			'Not sliced · 2 plates · PETG, PLA'

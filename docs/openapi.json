@@ -8078,6 +8078,10 @@
             "format": "double",
             "type": "number"
           },
+          "picture": {
+            "description": "Whether the 3MF has a picture of this plate, at\n`/api/model-files/{id}/plates/{plate}/picture`.",
+            "type": "boolean"
+          },
           "plate": {
             "format": "int32",
             "minimum": 0,
@@ -8099,6 +8103,7 @@
         "required": [
           "filaments",
           "grams",
+          "picture",
           "plate",
           "seconds",
           "sliced"
@@ -14633,6 +14638,65 @@
           }
         ],
         "summary": "Make a short-lived link a slicer can open a model file with",
+        "tags": [
+          "Models"
+        ]
+      }
+    },
+    "/api/model-files/{id}/plates/{plate}/picture": {
+      "get": {
+        "operationId": "models_plate_picture",
+        "parameters": [
+          {
+            "description": "The model file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The plate number, from 1.",
+            "in": "path",
+            "name": "plate",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/File"
+                }
+              }
+            },
+            "description": "The picture."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The picture of one plate of a 3MF",
         "tags": [
           "Models"
         ]
