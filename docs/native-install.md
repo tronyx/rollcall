@@ -16,7 +16,7 @@ The Linux server is one static program, so it doesn't depend on the distribution
 
 Downloads are on [GitHub Releases](https://github.com/tronyx/rollcall/releases), rebuilt on every change, like the Docker image tags:
 
-- **`develop-build`** follows the `develop` branch: the newest features, as with the `:develop` image.
+- **`develop-build`** follows the `develop` branch: the newest features, as with the `:develop` image. It has no FreeBSD download, which is built only for releases.
 - **`latest`** follows `main`, which has the newest release.
 - **`v0.1.0`** and later version tags keep the downloads of each release, for staying on one.
 
