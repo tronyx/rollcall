@@ -5816,8 +5816,9 @@ export interface components {
         Shelve: {
             /**
              * Format: uuid
-             * @description A location of the spool's owner, such as a dry box. The shelf when
-             *     left out.
+             * @description A location of the spool's owner, such as a dry box. Left out, the
+             *     spool goes back to the location it had, or the Shelf if that was a
+             *     printer's.
              */
             location_id?: string | null;
         };

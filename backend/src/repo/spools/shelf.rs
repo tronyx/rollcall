@@ -13,8 +13,11 @@ use crate::{
 };
 use uuid::Uuid;
 
-/// Takes a spool out of every printer slot it's in and puts it on the
-/// shelf, or in `location` (a dry box, say) when given.
+/// Takes a spool out of every printer slot it's in and puts it back where
+/// it lives: `location` (a dry box, say) when given, else the location it
+/// had (loading a spool leaves its location alone, so that's its dry box
+/// or wherever it was), else the Shelf. A location that's a printer's or
+/// an AMS slot's, kept from before the shelf, isn't a place to go back to.
 pub async fn shelve(pool: &Db, me: Uuid, id: Uuid, location: Option<Uuid>) -> AppResult<SpoolView> {
     require_edit(pool, me, id).await?;
     let owner: Uuid = pool
@@ -29,7 +32,18 @@ pub async fn shelve(pool: &Db, me: Uuid, id: Uuid, location: Option<Uuid>) -> Ap
     }
     let mut tx = pool.begin().await?;
     super::lock(&mut tx, id).await?;
-    let loc = match location {
+    let home: Option<Uuid> = tx
+        .scalar_opt::<Option<Uuid>>(
+            q(
+                "SELECT l.id FROM spools s JOIN locations l ON l.id = s.location_id \
+               WHERE s.id = $1 AND l.owner_id = s.owner_id \
+               AND l.kind NOT IN ('printer', 'ams_slot')",
+            )
+            .bind(id),
+        )
+        .await?
+        .flatten();
+    let loc = match location.or(home) {
         Some(loc) => loc,
         None => lookups::shelf_in(&mut tx, owner).await?,
     };
