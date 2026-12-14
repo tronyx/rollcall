@@ -24,6 +24,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- **Activity**: a thin line between entries, so they don't run together.
 - **Settings › Spreadsheet** is now **Settings › Export spools**, with the spools and HueForge downloads. Adding spools from a file moved to **+ Add spool › Import a file**, and links to the old section still open the new one.
 - **Docs**: the documentation site moves to <https://docs.rollcallapp.dev/>. Links in the app, the README, the packages and the release notes point there; the old `tronyx.github.io/rollcall/` address forwards to it.
 - **Orders**: an order still owed money stays on the **Open** tab, marked **Unpaid** (or **Part paid**), even once it's shipped or completed, until it's paid. Quotes and cancelled orders keep their own tabs.
