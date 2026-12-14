@@ -4,6 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { readFileSync } from 'node:fs';
+import { searchForWorkspaceRoot } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 // The versions of the main pieces the web app is built with, for Settings ›
@@ -43,6 +44,9 @@ export default defineConfig({
 		}
 	},
 	server: {
+		// The What's new window builds in the changelog, the one file it reads
+		// from outside frontend/.
+		fs: { allow: [searchForWorkspaceRoot(process.cwd()), '../CHANGELOG.md'] },
 		// Forward API calls to the Rust backend during development.
 		proxy: { '/api': process.env.API_URL ?? 'http://localhost:8080' }
 	},

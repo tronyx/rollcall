@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { showChangelog } from '#lib/state/whatsNew.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { About, UpdateStatus } from '#lib/api/types.ts';
@@ -206,9 +207,7 @@
 				</a>
 			</li>
 			<li>
-				<a href={about.changelog_url} target="_blank" rel="noopener noreferrer" class="link-action">
-					Changelog
-				</a>
+				<button type="button" onclick={showChangelog} class="link-action">Changelog</button>
 			</li>
 			<li>
 				<a href={about.docs_url} target="_blank" rel="noopener noreferrer" class="link-action">

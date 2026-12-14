@@ -11,6 +11,8 @@ FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
+# The What's new window builds in the changelog (src/lib/util/changelog.ts).
+COPY CHANGELOG.md /src/CHANGELOG.md
 COPY frontend/ ./
 # A placeholder base path, which Rollcall swaps for BASE_PATH when it starts.
 ENV ROLLCALL_BUILD_BASE=/__rollcall_base__
