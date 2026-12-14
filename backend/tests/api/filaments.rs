@@ -597,11 +597,16 @@ async fn filament_catalog() {
     assert_eq!(e["density_g_cm3"], 1.24);
     assert_eq!(
         e["sizes"],
+        // The 750 g size is only SpoolmanDB's: a correction to the
+        // Open Filament Database's id can't change it.
         json!([
-            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false },
-            { "weight_g": 750.0, "diameter_mm": 1.75, "tare_g": 180.0, "discontinued": false },
-            { "weight_g": 2000.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false },
-            { "weight_g": 1000.0, "diameter_mm": 2.85, "tare_g": null, "discontinued": false }
+            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false, "from_id": null },
+            {
+                "weight_g": 750.0, "diameter_mm": 1.75, "tare_g": 180.0, "discontinued": false,
+                "from_id": "spoolmandb:prusament_pla_galaxyblack"
+            },
+            { "weight_g": 2000.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false, "from_id": null },
+            { "weight_g": 1000.0, "diameter_mm": 2.85, "tare_g": null, "discontinued": false, "from_id": null }
         ])
     );
     assert_eq!(found[1]["discontinued"], true);
@@ -632,8 +637,8 @@ async fn filament_catalog() {
     assert_eq!(
         e["sizes"],
         json!([
-            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 250.0, "discontinued": false },
-            { "weight_g": 500.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false }
+            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 250.0, "discontinued": false, "from_id": null },
+            { "weight_g": 500.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false, "from_id": null }
         ])
     );
     let (_, r) = call(&app, Method::GET, "/catalog?q=polymaker%20tpu", None).await;

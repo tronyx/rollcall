@@ -1324,6 +1324,13 @@
           "discontinued": {
             "type": "boolean"
           },
+          "from_id": {
+            "description": "The id of the record in another source this size comes from, when\nthe entry's own record doesn't list it. A correction naming the\nentry's `id` can't change it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tare_g": {
             "description": "The empty spool's weight, when known.",
             "format": "double",
@@ -1340,6 +1347,7 @@
         "required": [
           "diameter_mm",
           "discontinued",
+          "from_id",
           "tare_g",
           "weight_g"
         ],
