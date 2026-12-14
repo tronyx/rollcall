@@ -137,7 +137,7 @@
 					{#each d.items as a (a.id)}
 						{@const mark = marks[a.action] ?? otherMark}
 						<li
-							class="grid grid-cols-[6rem_1rem_minmax(0,1fr)] items-start gap-x-3 rounded-lg border-l-2 px-2 py-2 text-sm {a.action ===
+							class="relative grid grid-cols-[6rem_1rem_minmax(0,1fr)] items-start gap-x-3 rounded-lg border-l-2 px-2 py-2 text-sm not-first:before:absolute not-first:before:inset-x-2 not-first:before:top-0 not-first:before:h-px not-first:before:bg-slate-800/70 {a.action ===
 							'printed'
 								? 'border-emerald-400 bg-emerald-400/8'
 								: 'border-transparent'}"
