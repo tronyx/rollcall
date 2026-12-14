@@ -320,26 +320,24 @@ impl View {
                 continue;
             };
             let (w, d) = (s.weight_g, s.diameter_mm);
-            // Its records in every source, in the order a search joins them.
-            let records: Vec<&Entry> = self
-                .entries
-                .iter()
-                .flat_map(|l| l.iter())
-                .filter(|r| {
-                    std::ptr::eq(*r, own)
-                        || (r.keys.iter().any(|k| own.keys.contains(k))
-                            && same_line(&own.line, &r.line))
-                })
-                .collect();
+            // Its records in every source, in the order a search joins them:
+            // once one with a product line has joined, only that line can.
+            let mut line = own.line.as_str();
+            let mut records: Vec<&Entry> = Vec::new();
+            for r in self.entries.iter().flat_map(|l| l.iter()) {
+                let joins = std::ptr::eq(r, own)
+                    || (r.keys.iter().any(|k| own.keys.contains(k)) && same_line(line, &r.line));
+                if joins {
+                    if line.is_empty() {
+                        line = &r.line;
+                    }
+                    records.push(r);
+                }
+            }
             let mut e = records[0].clone();
             for r in &records[1..] {
                 fill_in(&mut e, r);
             }
-            let line = records
-                .iter()
-                .map(|r| r.line.as_str())
-                .find(|l| !l.is_empty())
-                .unwrap_or("");
             self.correct(&mut e, &records, line);
             let Some(size) = e
                 .sizes
@@ -2568,6 +2566,65 @@ mod tests {
             serde_json::to_value(e).unwrap(),
             serde_json::to_value(hit).unwrap()
         );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_scan_joins_one_product_line_as_a_search_does() {
+        let dir = std::env::temp_dir().join(format!("rc-catalog-scan-line-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let ofd = dir.join("ofd-in.json");
+        std::fs::write(
+            &ofd,
+            r#"{
+  "brands": [{ "id": "b-sunlu", "name": "Sunlu" }],
+  "materials": [{ "id": "m-pla", "material": "PLA" }],
+  "filaments": [
+    { "id": "f-silk", "brand_id": "b-sunlu", "material_id": "m-pla", "name": "Sunlu PLA Silk" },
+    { "id": "f-matte", "brand_id": "b-sunlu", "material_id": "m-pla", "name": "Sunlu PLA Matte" }
+  ],
+  "variants": [
+    { "id": "v-silk-black", "filament_id": "f-silk", "name": "Black" },
+    { "id": "v-matte-black", "filament_id": "f-matte", "name": "Black" }
+  ],
+  "sizes": [
+    { "variant_id": "v-silk-black", "filament_weight": 1000, "diameter": 1.75 },
+    { "variant_id": "v-matte-black", "filament_weight": 250, "diameter": 1.75 }
+  ]
+}"#,
+        )
+        .unwrap();
+        let spoolmandb = dir.join("spoolmandb-in.json");
+        std::fs::write(&spoolmandb, "[]").unwrap();
+        let rollcalldb = dir.join("rollcalldb-in.json");
+        std::fs::write(
+            &rollcalldb,
+            r#"{"additions": [
+  {"id": "rollcall:data/additions/sunlu/pla-black.json", "brand": "Sunlu", "material": "PLA", "product": "PLA", "color": "Black", "sizes": [{"weight_g": 500, "diameter_mm": 1.75, "barcodes": ["6938936716518"]}]}
+], "corrections": []}"#,
+        )
+        .unwrap();
+        let catalog = Catalog::new(CatalogConfig {
+            urls: vec![ofd.display().to_string()],
+            cache: dir.join("catalog.json"),
+            spoolmandb_urls: vec![spoolmandb.display().to_string()],
+            spoolmandb_cache: dir.join("spoolmandb.json"),
+            rollcalldb_urls: vec![rollcalldb.display().to_string()],
+            rollcalldb_cache: dir.join("rollcalldb.json"),
+            share_url: None,
+        })
+        .unwrap();
+        catalog.search("sunlu", 10).await.unwrap();
+        let found = catalog.by_barcode("6938936716518").await;
+        assert_eq!(found.len(), 1, "{found:?}");
+        let weights: Vec<f64> = found[0].0.sizes.iter().map(|s| s.weight_g).collect();
+        // The silk's 1 kg or the matte's 250 g, never both lines at once.
+        assert!(
+            !(weights.contains(&1000.0) && weights.contains(&250.0)),
+            "{weights:?}"
+        );
+        assert_eq!(found[0].1.weight_g, 500.0);
         std::fs::remove_dir_all(dir).ok();
     }
 

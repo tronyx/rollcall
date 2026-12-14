@@ -224,8 +224,8 @@
 {#snippet inCatalog(matches: CatalogMatch[])}
 	{#if matches.length}
 		<div class="space-y-1">
-			<p class="field-label">In the catalog</p>
-			<ul class="divide-y divide-slate-200 dark:divide-slate-700">
+			<p id="scan-in-catalog" class="field-label">In the catalog</p>
+			<ul aria-labelledby="scan-in-catalog" class="divide-y divide-slate-200 dark:divide-slate-700">
 				{#each matches as m, i (i)}
 					<li class="flex items-center gap-2 py-2">
 						<ColorSwatch of={m.entry} size="sm" label="{m.entry.color_name} swatch" />
@@ -240,6 +240,7 @@
 								type="button"
 								data-write
 								class="btn-primary shrink-0 px-3 py-1 text-sm"
+								aria-label="Add spool: {name(m.entry)}, {sizeLabel(m.size)}"
 								onclick={() => addNew(m)}
 							>
 								Add spool

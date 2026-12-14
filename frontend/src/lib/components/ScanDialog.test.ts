@@ -121,7 +121,10 @@ describe('the scan dialog', () => {
 		expect(await screen.findByText('In the catalog')).toBeTruthy();
 		expect(screen.getByText('Prusament PLA Galaxy Black')).toBeTruthy();
 		expect(screen.getByText('1 kg · 1.75 mm')).toBeTruthy();
-		await fireEvent.click(screen.getByRole('button', { name: 'Add spool' }));
+		expect(screen.getByRole('list', { name: 'In the catalog' })).toBeTruthy();
+		await fireEvent.click(
+			screen.getByRole('button', { name: 'Add spool: Prusament PLA Galaxy Black, 1 kg · 1.75 mm' })
+		);
 		// The Spools page opens "Add spool" filled in from it, and links the code on save.
 		expect(addingFor.code).toBe('0012345678905');
 		expect(addingFor.match).toEqual(galaxy);
@@ -135,7 +138,8 @@ describe('the scan dialog', () => {
 				: []
 		);
 		expect(await screen.findByText('250 g · 1.75 mm')).toBeTruthy();
-		expect(screen.getAllByRole('button', { name: 'Add spool' })).toHaveLength(2);
+		expect(screen.getAllByRole('button', { name: /^Add spool:/ })).toHaveLength(2);
+		expect(screen.getByRole('button', { name: /Jet Black, 250 g/ })).toBeTruthy();
 	});
 
 	it('shows a view-only account the catalog filament, without Add spool', async () => {
@@ -144,7 +148,7 @@ describe('the scan dialog', () => {
 			path.startsWith('/barcodes/') ? result({ catalog: [match('Galaxy Black')] }) : []
 		);
 		expect(await screen.findByText('Prusament PLA Galaxy Black')).toBeTruthy();
-		expect(screen.queryByRole('button', { name: 'Add spool' })).toBeNull();
+		expect(screen.queryByRole('button', { name: /^Add spool/ })).toBeNull();
 	});
 
 	it('offers a view-only account neither', async () => {

@@ -436,7 +436,19 @@
 		error = null;
 		// The scanned code, then the catalog size's: each linked to the new
 		// spool's filament unless you've linked it to another already.
-		const codes = [...new Set([...(barcode ? [barcode] : []), ...catalogCodes])];
+		// The catalog's codes only while it's still the filament picked: one
+		// renamed after the pick is another filament, not that box.
+		const same = (a: string | null | undefined, b: string | null | undefined) =>
+			(a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+		const stillPicked =
+			fromCatalog != null &&
+			same(form.brand_name, fromCatalog.brand_name) &&
+			same(form.material_code, fromCatalog.material_code) &&
+			same(form.product_name, fromCatalog.product_name) &&
+			same(form.color_name, fromCatalog.color_name);
+		const codes = [
+			...new Set([...(barcode ? [barcode] : []), ...(stillPicked ? catalogCodes : [])])
+		];
 		try {
 			const usedLlm = parsed && Object.values(parsed.sources).includes('llm');
 			const spool = await api.createSpool({

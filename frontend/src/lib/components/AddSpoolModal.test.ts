@@ -175,6 +175,25 @@ describe('box barcodes', () => {
 		expect(screen.queryByRole('button', { name: 'Save spool' })).toBeNull();
 	});
 
+	it("doesn't link a catalog size's codes to a filament changed after the pick", async () => {
+		const asked = fakeServer(answer());
+		const e = galaxy(['8594173675339']);
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {},
+			barcode: '0012345678905',
+			prefill: { entry: e, size: e.sizes[0] }
+		});
+		await fireEvent.input(await screen.findByLabelText(/^Color name/), {
+			target: { value: 'Galaxy Purple' }
+		});
+		// The box you scanned is still yours to say; the catalog's codes are Galaxy Black's.
+		expect((await save(asked)).barcodes).toEqual(['0012345678905']);
+	});
+
 	it('sends no codes when there are none', async () => {
 		const asked = fakeServer(answer());
 		const e = galaxy([]);
