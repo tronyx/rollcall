@@ -19,8 +19,15 @@
 	let searching = $state(false);
 	let searched = $state(false);
 	let error = $state<string | null>(null);
-	// The sources that answered; both until a search says otherwise.
-	let sources = $state<CatalogSource[]>(['ofd', 'spoolmandb']);
+	// The sources that answered; all of them until a search says otherwise.
+	let sources = $state<CatalogSource[]>(['ofd', 'spoolmandb', 'rollcall']);
+	// Where a result comes from, after its name: the Open Filament Database,
+	// the usual source, goes unsaid.
+	const BADGES: Record<CatalogSource, string> = {
+		ofd: '',
+		spoolmandb: ' · SpoolmanDB',
+		rollcall: ' · Rollcall'
+	};
 	// A newer search cancels the one before it, so an old answer can't replace a new one.
 	const newest = latestOnly();
 
@@ -112,10 +119,7 @@
 								<span class="font-medium">{e.color_name}</span>
 								<span class="text-slate-500 dark:text-slate-400">
 									· {e.brand_name}
-									{e.product_name}{e.discontinued ? ' · discontinued' : ''}{e.source ===
-									'spoolmandb'
-										? ' · SpoolmanDB'
-										: ''}
+									{e.product_name}{e.discontinued ? ' · discontinued' : ''}{BADGES[e.source]}
 								</span>
 							</button>
 							{#if e.sizes.length > 1}

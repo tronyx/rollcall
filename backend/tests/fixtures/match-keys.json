@@ -1,0 +1,191 @@
+[
+  {
+    "brand": "eSUN",
+    "material": "PLA",
+    "product": "PLA+",
+    "color": "Black",
+    "keys": ["esun|pla|black", "esun|pla|plablack"]
+  },
+  {
+    "brand": "Esun",
+    "material": "PLA",
+    "product": "PLA+",
+    "color": "Black",
+    "keys": ["esun|pla|black", "esun|pla|plablack"]
+  },
+  {
+    "brand": "Bambu Lab",
+    "material": "PLA",
+    "product": "PLA Basic",
+    "color": "Jade-White",
+    "keys": ["bambulab|pla|jadewhite", "bambulab|pla|basicjadewhite"]
+  },
+  {
+    "brand": "Bambu Lab",
+    "material": "PLA",
+    "product": "",
+    "color": "Jade White",
+    "keys": ["bambulab|pla|jadewhite"]
+  },
+  {
+    "brand": "Polymaker",
+    "material": "PETG",
+    "product": "PolyLite PETG",
+    "color": "Blue",
+    "keys": ["polymaker|petg|blue", "polymaker|petg|polyliteblue"]
+  },
+  {
+    "brand": "Polymaker",
+    "material": "PETG",
+    "product": "PETG",
+    "color": "Blue",
+    "keys": ["polymaker|petg|blue"]
+  },
+  {
+    "brand": "Prusament",
+    "material": "PLA",
+    "product": "PLA Blend",
+    "color": "Galaxy Black",
+    "keys": ["prusament|pla|galaxyblack", "prusament|pla|blendgalaxyblack"]
+  },
+  {
+    "brand": "Fillamentum",
+    "material": "PLA",
+    "product": "Extrafill",
+    "color": "Café Crème",
+    "keys": ["fillamentum|pla|cafécrème", "fillamentum|pla|extrafillcafécrème"]
+  },
+  {
+    "brand": "Überfilament",
+    "material": "PETG",
+    "product": "Ünique",
+    "color": "Grün",
+    "keys": ["überfilament|petg|grün", "überfilament|petg|üniquegrün"]
+  },
+  {
+    "brand": "Rouge",
+    "material": "PLA",
+    "product": "",
+    "color": "Éclat",
+    "keys": ["rouge|pla|éclat"]
+  },
+  {
+    "brand": "Rouge",
+    "material": "PLA",
+    "product": "",
+    "color": "Éclat",
+    "keys": ["rouge|pla|eclat"]
+  },
+  {
+    "brand": "拓竹",
+    "material": "PLA",
+    "product": "基础款 PLA",
+    "color": "珍珠白",
+    "keys": ["拓竹|pla|珍珠白", "拓竹|pla|基础款珍珠白"]
+  },
+  {
+    "brand": "Пластик",
+    "material": "ABS",
+    "product": "Стандарт",
+    "color": "Синий",
+    "keys": ["пластик|abs|синий", "пластик|abs|стандартсиний"]
+  },
+  {
+    "brand": "Ελληνικά",
+    "material": "PLA",
+    "product": "",
+    "color": "ΣΑΣ Ωμέγα",
+    "keys": ["ελληνικά|pla|σασωμέγα"]
+  },
+  {
+    "brand": "Elegoo",
+    "material": "PLA",
+    "product": "PLA 2.0",
+    "color": "Black 001",
+    "keys": ["elegoo|pla|black001", "elegoo|pla|20black001"]
+  },
+  {
+    "brand": "Sunlu",
+    "material": "pla",
+    "product": "Silk pla Gold",
+    "color": "Gold",
+    "keys": ["sunlu|pla|gold", "sunlu|pla|silkgoldgold"]
+  },
+  {
+    "brand": "eSUN",
+    "material": "PLA+",
+    "product": "PLA+ Pro",
+    "color": "Red",
+    "keys": ["esun|pla|red", "esun|pla|prored"]
+  },
+  {
+    "brand": "Polymaker",
+    "material": "PETG-CF",
+    "product": "PolyMax PETG-CF",
+    "color": "Black",
+    "keys": ["polymaker|petgcf|black", "polymaker|petgcf|polymaxblack"]
+  },
+  {
+    "brand": "Poly Maker",
+    "material": "PLA",
+    "product": "Poly  Lite\tPLA Matte",
+    "color": "Teal",
+    "keys": ["polymaker|pla|teal", "polymaker|pla|polylitematteteal"]
+  },
+  {
+    "brand": "Jessie's Filaments",
+    "material": "PLA",
+    "product": "",
+    "color": "Red/Blue (dual)",
+    "keys": ["jessiesfilaments|pla|redbluedual"]
+  },
+  {
+    "brand": "Prusa-Research",
+    "material": "PLA",
+    "product": "",
+    "color": "---",
+    "keys": ["prusaresearch|pla|"]
+  },
+  {
+    "brand": "Ｆｕｌｌ",
+    "material": "ＰＬＡ",
+    "product": "",
+    "color": "Ａ１２３",
+    "keys": ["ｆｕｌｌ|ｐｌａ|ａ１２３"]
+  },
+  {
+    "brand": "Straße",
+    "material": "PLA",
+    "product": "",
+    "color": "GROẞ ß",
+    "keys": ["straße|pla|großß"]
+  },
+  {
+    "brand": "Turk",
+    "material": "PLA",
+    "product": "",
+    "color": "İstanbul",
+    "keys": ["turk|pla|i̇stanbul"]
+  },
+  {
+    "brand": "Roman",
+    "material": "PLA",
+    "product": "",
+    "color": "Ⅷ Ω²",
+    "keys": ["roman|pla|ⅷω²"]
+  },
+  {
+    "brand": "",
+    "material": "",
+    "product": "",
+    "color": "",
+    "keys": ["||"]
+  },
+  {
+    "brand": "Overture",
+    "material": "PLA",
+    "product": "Matte PLA",
+    "color": "Space Grey",
+    "keys": ["overture|pla|spacegrey", "overture|pla|mattespacegrey"]
+  }
+]

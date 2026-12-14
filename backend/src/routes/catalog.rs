@@ -27,9 +27,9 @@ struct Search {
 #[derive(Serialize, utoipa::ToSchema)]
 #[schema(as = CatalogResults)]
 struct Found {
-    /// False when the catalog is turned off (`CATALOG_URLS` and
-    /// `SPOOLMANDB_URLS` are both `off`): there is nothing to search, and
-    /// the other fields are empty.
+    /// False when the catalog is turned off (`CATALOG_URLS`,
+    /// `SPOOLMANDB_URLS` and `ROLLCALLDB_URLS` are all `off`): there is
+    /// nothing to search, and the other fields are empty.
     enabled: bool,
     results: Vec<Entry>,
     /// The first source that loaded.

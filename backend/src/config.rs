@@ -49,6 +49,11 @@ pub struct CatalogConfig {
     pub spoolmandb_urls: Vec<String>,
     /// Where the last SpoolmanDB download is kept.
     pub spoolmandb_cache: PathBuf,
+    /// Addresses (or local files) of the Rollcall filament database's
+    /// `filaments.json`, tried in order. Empty leaves it out.
+    pub rollcalldb_urls: Vec<String>,
+    /// Where the last Rollcall filament database download is kept.
+    pub rollcalldb_cache: PathBuf,
 }
 
 /// The Open Filament Database's daily build, and the same file attached to
@@ -61,6 +66,9 @@ pub const CATALOG_URLS: &[&str] = &[
 /// SpoolmanDB's build on GitHub Pages.
 pub const SPOOLMANDB_URLS: &[&str] = &["https://donkie.github.io/SpoolmanDB/filaments.json"];
 
+/// The Rollcall filament database's build on GitHub Pages.
+pub const ROLLCALLDB_URLS: &[&str] = &["https://tronyx.github.io/rollcalldb/filaments.json"];
+
 impl Default for CatalogConfig {
     fn default() -> Self {
         Self {
@@ -68,6 +76,8 @@ impl Default for CatalogConfig {
             cache: PathBuf::from("catalog.json.gz"),
             spoolmandb_urls: SPOOLMANDB_URLS.iter().map(|u| u.to_string()).collect(),
             spoolmandb_cache: PathBuf::from("spoolmandb.json"),
+            rollcalldb_urls: ROLLCALLDB_URLS.iter().map(|u| u.to_string()).collect(),
+            rollcalldb_cache: PathBuf::from("rollcalldb.json"),
         }
     }
 }
@@ -186,6 +196,10 @@ impl Config {
                     spoolmandb_cache: var("SPOOLMANDB_CACHE")?
                         .map(PathBuf::from)
                         .unwrap_or_else(|| cache.with_file_name("spoolmandb.json")),
+                    rollcalldb_urls: url_list(var("ROLLCALLDB_URLS")?.as_deref(), ROLLCALLDB_URLS),
+                    rollcalldb_cache: var("ROLLCALLDB_CACHE")?
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| cache.with_file_name("rollcalldb.json")),
                     cache,
                 }
             },
@@ -290,6 +304,8 @@ mod tests {
         assert!(catalog_urls(Some("OFF")).is_empty());
         assert_eq!(url_list(None, SPOOLMANDB_URLS), SPOOLMANDB_URLS);
         assert!(url_list(Some("off"), SPOOLMANDB_URLS).is_empty());
+        assert_eq!(url_list(None, ROLLCALLDB_URLS), ROLLCALLDB_URLS);
+        assert!(url_list(Some("off"), ROLLCALLDB_URLS).is_empty());
         assert_eq!(
             catalog_urls(Some("https://a.example/x.gz, /data/all.json")),
             ["https://a.example/x.gz", "/data/all.json"]

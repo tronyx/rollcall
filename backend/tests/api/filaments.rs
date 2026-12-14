@@ -697,6 +697,8 @@ async fn filament_catalog() {
             cache: test_upload_dir().join("catalog.json.gz"),
             spoolmandb_urls: Vec::new(),
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
         })
         .unwrap(),
     );
@@ -723,6 +725,8 @@ async fn filament_catalog_keeps_a_copy() {
             cache: cache.clone(),
             spoolmandb_urls: Vec::new(),
             spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
         })
         .unwrap(),
     );
@@ -735,6 +739,8 @@ async fn filament_catalog_keeps_a_copy() {
             cache: cache.clone(),
             spoolmandb_urls: Vec::new(),
             spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
         })
         .unwrap(),
     );
@@ -746,6 +752,8 @@ async fn filament_catalog_keeps_a_copy() {
             cache: test_upload_dir().join("none.json.gz"),
             spoolmandb_urls: Vec::new(),
             spoolmandb_cache: test_upload_dir().join("none.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
         })
         .unwrap(),
     );
@@ -764,6 +772,8 @@ async fn filament_catalog_keeps_a_copy() {
                 .into(),
             ],
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
         })
         .unwrap(),
     );

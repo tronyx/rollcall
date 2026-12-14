@@ -33,6 +33,8 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
 | `SPOOLMANDB_URLS` | SpoolmanDB's site | Where SpoolmanDB, the catalog's second source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `SPOOLMANDB_CACHE` | `spoolmandb.json`, next to `CATALOG_CACHE` | Where the last copy of SpoolmanDB is kept |
+| `ROLLCALLDB_URLS` | the Rollcall filament database's site | Where the Rollcall filament database, the catalog's third source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
+| `ROLLCALLDB_CACHE` | `rollcalldb.json`, next to `CATALOG_CACHE` | Where the last copy of the Rollcall filament database is kept |
 | `ANTHROPIC_API_KEY` | unset | Turns on Claude for the AI step, until an admin picks something else in **Settings › AI**. See [the AI step](#-the-ai-step) |
 | `LLM_MODEL` | `claude-opus-5-5` | Claude's model for that step |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Where Claude's API is, for a proxy or gateway in between |
@@ -149,12 +151,13 @@ The same goes for any other `NAME_FILE` setting, such as `SECRET_KEY_FILE`. A fi
 
 ## 📚 The filament catalog
 
-**Search the community catalog** in **+ Add spool** searches two community databases, both under the MIT license:
+**Search the community catalog** in **+ Add spool** searches three community databases, all under the MIT license:
 
-- the [Open Filament Database](https://openfilamentdatabase.org/), and
-- [SpoolmanDB](https://github.com/Donkie/SpoolmanDB). Rollcall reads only its data file; it doesn't use Spoolman or its API.
+- the [Open Filament Database](https://openfilamentdatabase.org/),
+- [SpoolmanDB](https://github.com/Donkie/SpoolmanDB). Rollcall reads only its data file; it doesn't use Spoolman or its API, and
+- the [Rollcall filament database](https://github.com/tronyx/rollcalldb), Rollcall's own. It holds filaments the other two don't have, and fixes to their records where they're wrong.
 
-Rollcall downloads each one the first time someone searches, keeps a copy (`CATALOG_CACHE`, `SPOOLMANDB_CACHE`), and downloads it again when the copy is a day old, in the background. A color that's in both shows once: the Open Filament Database's entry, with anything it lacks (such as a spool size, the empty spool's weight, or the HueForge TD) filled in from SpoolmanDB. Searching happens on your server; nothing about your spools is sent anywhere.
+Rollcall downloads each one the first time someone searches, keeps a copy (`CATALOG_CACHE`, `SPOOLMANDB_CACHE`, `ROLLCALLDB_CACHE`), and downloads it again when the copy is a day old, in the background. A color that's in more than one shows once: the Open Filament Database's entry, else SpoolmanDB's, with anything it lacks (such as a spool size, the empty spool's weight, or the HueForge TD) filled in from the others. Searching happens on your server; nothing about your spools is sent anywhere.
 
 ### The Open Filament Database
 
@@ -169,7 +172,18 @@ If none answers, Rollcall keeps using the copy it has. An entry can also be a fi
 
 `SPOOLMANDB_URLS` works the same way. The default is `https://donkie.github.io/SpoolmanDB/filaments.json`, the database's compiled file (about 6 MB). Set `SPOOLMANDB_URLS=off` to leave SpoolmanDB out.
 
-The search works as long as one source loads. With both set to `off`, the search box doesn't appear.
+### The Rollcall filament database
+
+`ROLLCALLDB_URLS` works the same way. The default is `https://tronyx.github.io/rollcalldb/filaments.json`. Set `ROLLCALLDB_URLS=off` to leave it out; the other two sources then show exactly what they have.
+
+It holds two kinds of entry:
+
+- **Additions**: filaments the other two sources don't have. They show in the search marked **Rollcall**. When one of the other sources adds the same color later, the search shows that source's entry, with anything it lacks filled in from the addition.
+- **Corrections**: fixes to an Open Filament Database or SpoolmanDB record, such as its temperatures or an empty spool's weight. They win over both sources. A correction to a brand, material, product line or color name applies before the sources are matched, so the renamed color lines up with the same color elsewhere.
+
+Fields Rollcall's catalog doesn't use yet, such as barcodes and spool dimensions, are left out.
+
+The search works as long as one source loads. With all three set to `off`, the search box doesn't appear.
 
 ## 🤖 The AI step
 
