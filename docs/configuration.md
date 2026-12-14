@@ -179,7 +179,7 @@ If none answers, Rollcall keeps using the copy it has. An entry can also be a fi
 
 It holds two kinds of entry:
 
-- **Additions**: filaments the other two sources don't have. They show in the search marked **Rollcall**. When one of the other sources adds the same color later, the search shows that source's entry, with anything it lacks filled in from the addition.
+- **Additions**: filaments the other two sources don't have, including another product line in a color they have, such as a matte black next to their silk one. They show in the search marked **Rollcall**. When one of the other sources adds the same color in the same product line later, the search shows that source's entry, with anything it lacks filled in from the addition.
 - **Corrections**: fixes to an Open Filament Database or SpoolmanDB record, such as its temperatures or an empty spool's weight. They win over both sources. A correction to a brand, material, product line or color name applies before the sources are matched, so the renamed color lines up with the same color elsewhere.
 
 Fields Rollcall's catalog doesn't use yet, such as barcodes and spool dimensions, are left out.

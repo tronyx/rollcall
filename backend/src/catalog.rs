@@ -16,9 +16,10 @@
 //! used, and a search works as long as one source has loaded. A color in
 //! two sources shows once: the first one's entry (the Open Filament
 //! Database, then SpoolmanDB, then an addition), with gaps filled in from
-//! the others. Corrections that rename a record (brand, material, product
-//! line or color) apply before colors are matched; the others apply to the
-//! entry shown, over every source.
+//! the others. Another named product line in the same color ("PLA Matte"
+//! and "PLA Silk" in Black) is a color of its own. Corrections that rename
+//! a record (brand, material, product line or color) apply before colors
+//! are matched; the others apply to the entry shown, over every source.
 
 use crate::{
     config::CatalogConfig,
@@ -112,6 +113,10 @@ pub struct Entry {
     /// code, for SpoolmanDB).
     #[serde(skip)]
     key_material: String,
+    /// See [`product_line`]. SpoolmanDB names no line: its product is the
+    /// material.
+    #[serde(skip)]
+    line: String,
 }
 
 impl Entry {
@@ -129,10 +134,12 @@ impl Entry {
                 self.haystack =
                     format!("{brand} {product} {} {color}", self.material_code).to_lowercase();
                 self.keys = vec![match_key(brand, material, color)];
+                self.line = String::new();
             }
             Source::Ofd | Source::Rollcall => {
                 self.haystack = format!("{brand} {material} {product} {color}").to_lowercase();
                 self.keys = ofd_keys(brand, material, product, color);
+                self.line = product_line(product, brand, &self.material_code);
             }
         }
     }
@@ -146,6 +153,10 @@ pub struct Size {
     /// The empty spool's weight, when known.
     pub tare_g: Option<f64>,
     pub discontinued: bool,
+    /// The id of the record in another source this size comes from, when
+    /// the entry's own record doesn't list it. A correction naming the
+    /// entry's `id` can't change it.
+    pub from_id: Option<String>,
 }
 
 /// What `GET /api/catalog` answers.
@@ -193,12 +204,12 @@ struct View {
     entries: Vec<Arc<Vec<Entry>>>,
     /// The other corrections, by the id of the record they fix.
     specs: HashMap<String, Fields>,
-    /// The records in `specs`, with their source, by each key of theirs:
-    /// how a hit finds the correction to its color's record in another
-    /// source, one its words didn't match. A key two records of one source
-    /// share (the same color name in two product lines) isn't listed: it
-    /// doesn't say which color it is.
-    spec_keys: HashMap<String, Vec<(Source, String)>>,
+    /// The records in `specs`, with their source and product line, by each
+    /// key of theirs: how a hit finds the correction to its color's record
+    /// in another source, one its words didn't match. A key two records of
+    /// one source share (the same color name in two product lines) isn't
+    /// listed: it doesn't say which color it is.
+    spec_keys: HashMap<String, Vec<(Source, String, String)>>,
 }
 
 impl View {
@@ -234,15 +245,16 @@ impl View {
                 Arc::new(list)
             })
             .collect();
-        let mut spec_keys: HashMap<String, Vec<(Source, String)>> = HashMap::new();
+        let mut spec_keys: HashMap<String, Vec<(Source, String, String)>> = HashMap::new();
         if !specs.is_empty() {
             let all = || entries.iter().flat_map(|l| l.iter());
             for e in all().filter(|e| specs.contains_key(&e.id)) {
                 for k in &e.keys {
-                    spec_keys
-                        .entry(k.clone())
-                        .or_default()
-                        .push((e.source, e.id.clone()));
+                    spec_keys.entry(k.clone()).or_default().push((
+                        e.source,
+                        e.id.clone(),
+                        e.line.clone(),
+                    ));
                 }
             }
             // How many records of each source carry each of those keys.
@@ -371,9 +383,12 @@ impl Catalog {
         let view = self.view(catalogs).await?;
 
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        // Each hit with its score and every source's record in it.
-        let mut hits: Vec<(i32, Entry, Vec<&Entry>)> = Vec::new();
-        let mut seen: HashMap<String, usize> = HashMap::new();
+        // Each hit with its score, every source's record in it, and its
+        // product line (the first of its records that has one).
+        let mut hits: Vec<(i32, Entry, Vec<&Entry>, &str)> = Vec::new();
+        // The hits by each key of the record that started them. A record
+        // joins the first that shares a key and isn't another product line.
+        let mut seen: HashMap<&str, Vec<usize>> = HashMap::new();
         if !words.is_empty() {
             for entries in &view.entries {
                 for e in entries
@@ -381,18 +396,28 @@ impl Catalog {
                     .filter(|e| words.iter().all(|w| e.haystack.contains(w.as_str())))
                 {
                     let score = score(e, &words);
-                    match e.keys.iter().find_map(|k| seen.get(k)) {
-                        Some(&i) => {
+                    let joins = e
+                        .keys
+                        .iter()
+                        .filter_map(|k| seen.get(k.as_str()))
+                        .flatten()
+                        .copied()
+                        .find(|&i| same_line(hits[i].3, &e.line));
+                    match joins {
+                        Some(i) => {
                             let hit = &mut hits[i];
                             hit.0 = hit.0.max(score);
                             fill_in(&mut hit.1, e);
                             hit.2.push(e);
+                            if hit.3.is_empty() {
+                                hit.3 = &e.line;
+                            }
                         }
                         None => {
                             for k in &e.keys {
-                                seen.insert(k.clone(), hits.len());
+                                seen.entry(k.as_str()).or_default().push(hits.len());
                             }
-                            hits.push((score, e.clone(), vec![e]));
+                            hits.push((score, e.clone(), vec![e], &e.line));
                         }
                     }
                 }
@@ -402,17 +427,18 @@ impl Catalog {
         // The same color's record in another source, one the words didn't
         // match, is found by its keys.
         if !view.specs.is_empty() {
-            for (score, e, records) in &mut hits {
+            for (score, e, records, line) in &mut hits {
                 let mut ids: Vec<&str> = Vec::new();
                 for r in records.iter() {
-                    // Only the same color's record in another source.
+                    // Only the same color's record in another source, and
+                    // not another product line's.
                     let by_key = r
                         .keys
                         .iter()
                         .filter_map(|k| view.spec_keys.get(k))
                         .flatten()
-                        .filter(|(source, _)| *source != r.source)
-                        .map(|(_, id)| id);
+                        .filter(|(source, _, l)| *source != r.source && same_line(line, l))
+                        .map(|(_, id, _)| id);
                     for id in std::iter::once(&r.id).chain(by_key) {
                         if !ids.contains(&id.as_str()) {
                             ids.push(id);
@@ -440,7 +466,7 @@ impl Catalog {
         });
         let sources: Vec<Status> = view.from.iter().map(|c| c.status.clone()).collect();
         Ok(SearchResult {
-            results: hits.into_iter().take(limit).map(|(_, e, _)| e).collect(),
+            results: hits.into_iter().take(limit).map(|(_, e, ..)| e).collect(),
             status: sources[0].clone(),
             sources,
         })
@@ -608,7 +634,7 @@ async fn download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
 }
 
 /// Fills what `e` lacks from the same color in a later source: missing
-/// values, and sizes it doesn't list.
+/// values, and sizes it doesn't list (marked as `other`'s).
 fn fill_in(e: &mut Entry, other: &Entry) {
     macro_rules! gap {
         ($($f:ident),*) => {$(
@@ -649,25 +675,51 @@ fn fill_in(e: &mut Entry, other: &Entry) {
         {
             Some(t) if t.tare_g.is_none() => t.tare_g = s.tare_g,
             Some(_) => {}
-            None => e.sizes.push(s.clone()),
+            None => e.sizes.push(Size {
+                from_id: s.from_id.clone().or_else(|| Some(other.id.clone())),
+                ..s.clone()
+            }),
         }
     }
     sort_sizes(&mut e.sizes);
 }
 
+/// Only the letters and digits, lowercase.
+fn squash(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// Brand, material and color with only letters and digits, lowercase: the
 /// same color in two sources has the same key.
 fn match_key(brand: &str, material: &str, color: &str) -> String {
-    [brand, material, color]
-        .iter()
-        .map(|p| {
-            p.chars()
-                .filter(|c| c.is_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("|")
+    [brand, material, color].map(squash).join("|")
+}
+
+/// A product line as names compare: without the brand's words and the
+/// material word, squashed like a key ("Sunlu PLA Matte" and "PLA Matte"
+/// are both "matte"). Only the material, or no product name, is no line.
+/// The same rule as the frontend's `findMatch` and the Rollcall Filament
+/// Database's duplicate check.
+fn product_line(product: &str, brand: &str, material: &str) -> String {
+    let drop: Vec<String> = brand
+        .split_whitespace()
+        .chain([material])
+        .map(squash)
+        .collect();
+    product
+        .split_whitespace()
+        .map(squash)
+        .filter(|w| !w.is_empty() && !drop.contains(w))
+        .collect()
+}
+
+/// Two product lines are of one filament when they're the same or either
+/// is none: "PLA Matte" and "PLA Silk" in Black are two filaments.
+fn same_line(a: &str, b: &str) -> bool {
+    a.is_empty() || b.is_empty() || a == b
 }
 
 /// An Open Filament Database color's keys: by its name, and by its product
@@ -928,6 +980,7 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
             diameter_mm,
             tare_g: s.empty_spool_weight.filter(|w| *w > 0.0),
             discontinued: s.discontinued,
+            from_id: None,
         });
     }
 
@@ -961,6 +1014,7 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
             source: Source::Ofd,
             keys: ofd_keys(brand, material, &product, &v.name),
             key_material: material.to_string(),
+            line: product_line(&product, brand, &material_code),
             brand_name: brand.to_string(),
             finish: trait_finish.or_else(|| Finish::guess(&material_code, &names)),
             material_code,
@@ -1066,6 +1120,7 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
                 diameter_mm: d,
                 tare_g: r.spool_weight.filter(|w| *w > 0.0),
                 discontinued: false,
+                from_id: None,
             }),
             _ => None,
         };
@@ -1104,6 +1159,7 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
             haystack: format!("{brand} {} {} {name}", r.material, material).to_lowercase(),
             keys: vec![key],
             key_material: material.clone(),
+            line: String::new(),
             brand_name: brand.to_string(),
             product_name: r.material.trim().to_string(),
             finish: spoolman_finish(r).or_else(|| Finish::guess(&material, &names)),
@@ -1455,6 +1511,7 @@ fn addition_entry(a: Addition) -> Option<Entry> {
             diameter_mm: s.diameter_mm,
             tare_g: s.empty_spool_g.filter(|w| *w >= 0.0),
             discontinued: s.discontinued,
+            from_id: None,
         })
         .collect();
     sort_sizes(&mut sizes);
@@ -1484,6 +1541,7 @@ fn addition_entry(a: Addition) -> Option<Entry> {
         haystack: String::new(),
         keys: Vec::new(),
         key_material: material.to_string(),
+        line: String::new(),
     };
     e.index();
     Some(e)
@@ -1999,6 +2057,143 @@ mod tests {
         );
         assert_eq!(e.td_value, None);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A size the shown record doesn't list, filled in from another
+    /// source's record, says which record it came from.
+    #[tokio::test]
+    async fn a_merged_size_carries_its_origin() {
+        let (catalog, dir) = with_rollcalldb("origin");
+        let r = catalog.search("esun black", 10).await.unwrap();
+        let e = r.results.iter().find(|e| e.color_name == "Black").unwrap();
+        assert_eq!(e.id, "v-esun-black");
+        let sizes: Vec<_> = e
+            .sizes
+            .iter()
+            .map(|s| (s.weight_g, s.from_id.as_deref()))
+            .collect();
+        assert_eq!(
+            sizes,
+            [
+                // Its own, with the spool weight filled in.
+                (1000.0, None),
+                (
+                    3000.0,
+                    Some("rollcall:data/additions/esun/pla-plus-black.json")
+                )
+            ]
+        );
+        // A record alone has only its own sizes.
+        let r = catalog.search("zenith", 10).await.unwrap();
+        assert!(r.results[0].sizes.iter().all(|s| s.from_id.is_none()));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The same brand, material and color in another named product line
+    /// is a filament of its own: an addition of it is its own hit, and
+    /// neither's corrections reach the other. The same line, or a record
+    /// without one, still merges.
+    #[tokio::test]
+    async fn another_product_line_is_its_own_hit() {
+        let dir = std::env::temp_dir().join(format!("rc-catalog-own-line-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let ofd = dir.join("ofd-in.json");
+        std::fs::write(
+            &ofd,
+            r#"{
+  "brands": [{ "id": "b-sunlu", "name": "Sunlu" }],
+  "materials": [{ "id": "m-pla", "material": "PLA" }],
+  "filaments": [
+    { "id": "f-silk", "brand_id": "b-sunlu", "material_id": "m-pla", "name": "Sunlu PLA Silk" }
+  ],
+  "variants": [
+    { "id": "v-silk-black", "filament_id": "f-silk", "name": "Black" },
+    { "id": "v-silk-white", "filament_id": "f-silk", "name": "White" }
+  ]
+}"#,
+        )
+        .unwrap();
+        let spoolmandb = dir.join("spoolmandb-in.json");
+        std::fs::write(
+            &spoolmandb,
+            r#"[{"id": "sunlu_pla_black_1000_175_n", "manufacturer": "Sunlu", "name": "Black", "material": "PLA", "weight": 1000, "diameter": 1.75, "transmission_distance": 0.2}]"#,
+        )
+        .unwrap();
+        let rollcalldb = dir.join("rollcalldb-in.json");
+        std::fs::write(
+            &rollcalldb,
+            r#"{"additions": [
+  {"id": "rollcall:data/additions/sunlu/pla-matte-black.json", "brand": "Sunlu", "material": "PLA", "product": "PLA Matte", "color": "Black", "nozzle_temp_c": [200, 220], "sizes": [{"weight_g": 1000, "diameter_mm": 1.75}]},
+  {"id": "rollcall:data/additions/sunlu/pla-silk-white.json", "brand": "Sunlu", "material": "PLA", "product": "Sunlu PLA Silk", "color": "White", "density_g_cm3": 1.31, "sizes": [{"weight_g": 1000, "diameter_mm": 1.75}]}
+], "corrections": [
+  {"upstream_id": "rollcall:data/additions/sunlu/pla-matte-black.json", "fields": {"drying": {"temp_c": 50}}, "identity": false},
+  {"upstream_id": "v-silk-black", "fields": {"drying": {"time_min": 480}}, "identity": false}
+]}"#,
+        )
+        .unwrap();
+        let catalog = Catalog::new(CatalogConfig {
+            urls: vec![ofd.display().to_string()],
+            cache: dir.join("catalog.json"),
+            spoolmandb_urls: vec![spoolmandb.display().to_string()],
+            spoolmandb_cache: dir.join("spoolmandb.json"),
+            rollcalldb_urls: vec![rollcalldb.display().to_string()],
+            rollcalldb_cache: dir.join("rollcalldb.json"),
+            share_url: None,
+        })
+        .unwrap();
+
+        let r = catalog.search("sunlu black", 10).await.unwrap();
+        assert_eq!(r.results.len(), 2, "{:?}", r.results);
+        let silk = r.results.iter().find(|e| e.id == "v-silk-black").unwrap();
+        let matte = r
+            .results
+            .iter()
+            .find(|e| e.id == "rollcall:data/additions/sunlu/pla-matte-black.json")
+            .unwrap();
+        assert_eq!(matte.source, Source::Rollcall);
+        assert_eq!(matte.product_name, "PLA Matte");
+        // SpoolmanDB's plain Black has no line: it merges as before.
+        assert_eq!(silk.td_value, Some(0.2));
+        // Nothing of the other line's.
+        assert_eq!(
+            (silk.nozzle_temp_min_c, silk.nozzle_temp_max_c),
+            (None, None)
+        );
+        assert_eq!(
+            (matte.nozzle_temp_min_c, matte.nozzle_temp_max_c),
+            (Some(200), Some(220))
+        );
+        assert_eq!(
+            (silk.drying_temp_c, silk.drying_time_min),
+            (None, Some(480))
+        );
+        assert_eq!(
+            (matte.drying_temp_c, matte.drying_time_min),
+            (Some(50), None)
+        );
+
+        // The same line fills the gaps of the Open Filament Database's hit.
+        let r = catalog.search("sunlu white", 10).await.unwrap();
+        assert_eq!(r.results.len(), 1, "{:?}", r.results);
+        let e = &r.results[0];
+        assert_eq!((e.id.as_str(), e.source), ("v-silk-white", Source::Ofd));
+        assert_eq!(e.density_g_cm3, Some(1.31));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn product_lines_compare_like_the_frontend() {
+        // The cases of findMatch's tests (frontend/src/lib/util/shareFilament.test.ts).
+        assert_eq!(product_line("PLA Matte", "Sunlu", "PLA"), "matte");
+        assert_eq!(product_line("Sunlu PLA Matte", "Sunlu", "PLA"), "matte");
+        assert_eq!(product_line("PLA Silk", "SUNLU", "pla"), "silk");
+        assert_eq!(product_line("PLA Basic", "Sunlu", "PLA"), "basic");
+        assert_eq!(product_line("Bambu PLA Silk+", "Bambu Lab", "PLA"), "silk");
+        assert_eq!(product_line("PLA", "Sunlu", "PLA"), "");
+        assert_eq!(product_line("", "Sunlu", "PLA"), "");
+        assert!(same_line("", "matte") && same_line("matte", "") && same_line("silk", "silk"));
+        assert!(!same_line("silk", "matte"));
     }
 
     #[test]

@@ -74,8 +74,8 @@ describe('labelSize', () => {
 	it('picks the size on the label, else the first', () => {
 		const e = entry({
 			sizes: [
-				{ weight_g: 250, diameter_mm: 1.75, tare_g: null, discontinued: false },
-				{ weight_g: 1000, diameter_mm: 1.75, tare_g: 220, discontinued: false }
+				{ weight_g: 250, diameter_mm: 1.75, tare_g: null, discontinued: false, from_id: null },
+				{ weight_g: 1000, diameter_mm: 1.75, tare_g: 220, discontinued: false, from_id: null }
 			]
 		});
 		expect(labelSize(e, read)?.weight_g).toBe(1000);

@@ -52,7 +52,7 @@ function entryKeys(e: CatalogEntry): string[] {
 /**
  * A product line as names compare: without the brand's words and the
  * material word, squashed like a key ("Sunlu PLA Matte" and "PLA Matte" are
- * both "matte"). SpoolmanDB's product name is its material: no line.
+ * both "matte").
  */
 function productLine(product: string | null | undefined, brand: string, material: string): string {
 	const drop = new Set([...brand.split(/\s+/), material].map(squash));
@@ -75,7 +75,10 @@ export function findMatch(f: Filament, results: CatalogEntry[]): CatalogEntry | 
 	const mine = new Set(ofdKeys(f.brand_name, f.material_code, f.product_name ?? '', f.color_name));
 	const found = results.filter((e) => entryKeys(e).some((k) => mine.has(k)));
 	const line = productLine(f.product_name, f.brand_name, f.material_code);
-	const lineOf = (e: CatalogEntry) => productLine(e.product_name, e.brand_name, e.material_code);
+	// SpoolmanDB names no product line (its product is the material, such as
+	// "Flexible (TPU)"), as the server and the Rollcall Filament Database read it.
+	const lineOf = (e: CatalogEntry) =>
+		e.source === 'spoolmandb' ? '' : productLine(e.product_name, e.brand_name, e.material_code);
 	const same = found.find((e) => lineOf(e) === line);
 	if (same) return same;
 	return found.find((e) => lineOf(e) === '') ?? (line ? null : (found[0] ?? null));
@@ -210,8 +213,13 @@ export function correctionChanges(f: Filament, e: CatalogEntry): string[] {
 	}
 	if (mine.length > 1) one('multi_color', f.multi_color, e.multi_color);
 
+	// Only a size of the record upstream_id names: one another source filled
+	// in can't be corrected against this id.
 	const size = e.sizes.find(
-		(s) => s.weight_g === f.nominal_weight_g && s.diameter_mm === f.diameter_mm
+		(s) =>
+			(s.from_id == null || s.from_id === e.id) &&
+			s.weight_g === f.nominal_weight_g &&
+			s.diameter_mm === f.diameter_mm
 	);
 	if (size)
 		one(`sizes[${size.weight_g},${size.diameter_mm}].empty_spool_g`, f.typical_tare_g, size.tare_g);

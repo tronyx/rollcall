@@ -3542,6 +3542,12 @@ export interface components {
             diameter_mm: number;
             discontinued: boolean;
             /**
+             * @description The id of the record in another source this size comes from, when
+             *     the entry's own record doesn't list it. A correction naming the
+             *     entry's `id` can't change it.
+             */
+            from_id: string | null;
+            /**
              * Format: double
              * @description The empty spool's weight, when known.
              */

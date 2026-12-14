@@ -303,6 +303,17 @@ describe('finding the filament in the catalog', () => {
 		expect(findMatch(filament(), [plain, silk])).toBe(plain);
 	});
 
+	it('takes a SpoolmanDB entry as having no product line, whatever its material is called', () => {
+		const tpu = entry({
+			id: 'spoolmandb:sunlu_tpu_black',
+			source: 'spoolmandb',
+			material_code: 'TPU',
+			product_name: 'Flexible (TPU)'
+		});
+		const f = filament({ material_code: 'TPU', product_name: 'TPU Matte' });
+		expect(findMatch(f, [tpu])).toBe(tpu);
+	});
+
 	it('reads a product line without the brand or material', () => {
 		const silk = entry({ id: 'silk', product_name: 'PLA Silk' });
 		const matte = entry({ id: 'matte', product_name: 'PLA Matte' });
@@ -359,6 +370,27 @@ describe('the Correct a filament link', () => {
 				entry()
 			)
 		).toEqual([]);
+	});
+
+	it("changes only the record's own sizes, not one another source filled in", () => {
+		const f = filament({ nominal_weight_g: 250, typical_tare_g: 60 });
+		const own = {
+			weight_g: 250,
+			diameter_mm: 1.75,
+			tare_g: 80,
+			discontinued: false,
+			from_id: null
+		};
+		// The same size from SpoolmanDB: the record named by upstream_id doesn't have it.
+		const twin = { ...own, from_id: 'spoolmandb:sunlu_pla_matte_black' };
+		expect(correctionChanges(f, entry({ sizes: [twin] }))).toEqual([]);
+		expect(correctionChanges(f, entry({ sizes: [own] }))).toEqual([
+			'sizes[250,1.75].empty_spool_g = 60'
+		]);
+		// Marked with the entry's own id is its own, too.
+		expect(correctionChanges(f, entry({ sizes: [{ ...own, from_id: entry().id }] }))).toEqual([
+			'sizes[250,1.75].empty_spool_g = 60'
+		]);
 	});
 
 	it('corrects colors, finish and multi-color type', () => {
