@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, BASE_PATH } from '#lib/api/client.ts';
 	import { canWrite } from '#lib/state/session.svelte.ts';
-	import type { Filament, ScanResult, Spool } from '#lib/api/types.ts';
+	import type { CatalogMatch, CatalogSize, Filament, ScanResult, Spool } from '#lib/api/types.ts';
 	import Modal from '#lib/components/Modal.svelte';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
@@ -24,6 +24,8 @@
 		product_name: string | null;
 		color_name: string;
 	}) => `${f.brand_name} ${f.product_name ?? f.material_code} ${f.color_name}`;
+	const sizeLabel = (s: CatalogSize) =>
+		`${s.weight_g >= 1000 ? `${s.weight_g / 1000} kg` : `${s.weight_g} g`} · ${s.diameter_mm} mm`;
 
 	// A new scan: open what it names, or show what Rollcall knows of it.
 	$effect(() => {
@@ -120,9 +122,10 @@
 
 	// "Add a new spool": the Spools page opens "Add spool", and the code is
 	// linked to the new spool's filament once it is saved.
-	function addNew() {
+	function addNew(match: CatalogMatch | null = null) {
 		if (!result) return;
 		addingFor.code = result.code;
+		addingFor.match = match;
 		close();
 		if (page.route.id !== '/') goto(resolve('/'));
 	}
@@ -189,12 +192,14 @@
 					Rollcall doesn't know this code yet. Someone who can make changes can link it to a
 					filament.
 				</p>
+				{@render inCatalog(result.catalog)}
 			{:else}
 				<p class="text-sm text-slate-600 dark:text-slate-300">
 					Rollcall doesn't know this code yet. Is it a filament you don't have yet? Add a spool of
 					it, and the code is linked to that filament when you save.
 				</p>
-				<button type="button" data-write class="btn-primary" onclick={addNew}>
+				{@render inCatalog(result.catalog)}
+				<button type="button" data-write class="btn-primary" onclick={() => addNew()}>
 					Add a new spool
 				</button>
 				<p class="text-sm text-slate-600 dark:text-slate-300">
@@ -214,5 +219,37 @@
 		</div>
 	{/if}
 </Modal>
+
+<!-- The catalog's filaments whose box carries the code. -->
+{#snippet inCatalog(matches: CatalogMatch[])}
+	{#if matches.length}
+		<div class="space-y-1">
+			<p class="field-label">In the catalog</p>
+			<ul class="divide-y divide-slate-200 dark:divide-slate-700">
+				{#each matches as m, i (i)}
+					<li class="flex items-center gap-2 py-2">
+						<ColorSwatch of={m.entry} size="sm" label="{m.entry.color_name} swatch" />
+						<span class="min-w-0 flex-1">
+							<span class="block truncate text-sm font-medium">{name(m.entry)}</span>
+							<span class="block text-xs text-slate-500 dark:text-slate-400">
+								{sizeLabel(m.size)}
+							</span>
+						</span>
+						{#if canWrite()}
+							<button
+								type="button"
+								data-write
+								class="btn-primary shrink-0 px-3 py-1 text-sm"
+								onclick={() => addNew(m)}
+							>
+								Add spool
+							</button>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+{/snippet}
 
 <RefillDialog bind:open={restockOpen} spool={restock} onCreated={added} onMerged={added} />

@@ -28,7 +28,7 @@ On a phone, the cards stack in one column:
 
 Coming from Spoolman or OctoPrint's SpoolManager? Add all your spools at once from their export file: see [from another app](#-from-another-app).
 
-Select **+ Add spool**. The quickest way is **Search the community catalog**: type the brand, material and color, such as `Polymaker PETG blue`, and pick the color (or one of its sizes, when it comes in several). Rollcall fills in the brand, material, color, temperatures, drying, weight, diameter, and the empty spool's weight when it's known, and you check the form before saving.
+Select **+ Add spool**. The quickest way is **Search the community catalog**: type the brand, material and color, such as `Polymaker PETG blue`, and pick the color (or one of its sizes, when it comes in several). Rollcall fills in the brand, material, color, temperatures, drying, weight, diameter, and the empty spool's weight when it's known, and you check the form before saving. Its box barcode, when the catalog has one, is linked too, so scanning that box later finds the filament.
 
 ![The Add spool form, filled in from the community catalog](images/add-spool.png)
 

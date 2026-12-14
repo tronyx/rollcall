@@ -5,7 +5,14 @@
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { InventoryStats, Reorder, Spool, SpoolFilter, SpoolQuery } from '#lib/api/types.ts';
+	import type {
+		CatalogMatch,
+		InventoryStats,
+		Reorder,
+		Spool,
+		SpoolFilter,
+		SpoolQuery
+	} from '#lib/api/types.ts';
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
@@ -214,30 +221,41 @@
 		refreshStats();
 	}
 
-	function onCreated(created: Spool) {
+	function added(created: Spool) {
 		// With a search or filter on, the server decides whether the new
 		// spool belongs in the list; otherwise it goes straight to the top.
 		if (filtering(filter)) list.reload();
 		else list.add(created);
 		refreshStats();
 		loadReorders();
+	}
+	function onCreated(created: Spool) {
+		added(created);
 		linkScanned(created);
 	}
 
-	// A scanned barcode Rollcall didn't know: "Add spool" opens for it, and
-	// the code is linked to the filament of the spool that gets saved.
+	// A scanned barcode Rollcall didn't know: "Add spool" opens for it
+	// (filled in from the catalog filament it's on, if there's one), and the
+	// code is linked to the filament of the spool that gets saved.
 	let barcodeFor = $state<string | null>(null);
+	let matchFor = $state<CatalogMatch | null>(null);
 	$effect(() => {
 		const code = addingFor.code;
+		const match = addingFor.match;
 		if (code == null) return;
 		addingFor.code = null;
+		addingFor.match = null;
 		if (!canWrite()) return;
 		barcodeFor = code;
+		matchFor = match;
 		addOpen = true;
 	});
 	// Closed without saving: the code stays unknown.
 	$effect(() => {
-		if (!addOpen && !refillOpen && !orderOpen) barcodeFor = null;
+		if (!addOpen && !refillOpen && !orderOpen) {
+			barcodeFor = null;
+			matchFor = null;
+		}
 	});
 	function linkScanned(s: Spool) {
 		const code = barcodeFor;
@@ -421,7 +439,13 @@
 	bind:open={addOpen}
 	{materials}
 	{locations}
-	{onCreated}
+	barcode={barcodeFor}
+	prefill={matchFor}
+	onCreated={(s) => {
+		// The save linked the scanned code already.
+		barcodeFor = null;
+		added(s);
+	}}
 	onMerged={(s) => {
 		onChanged(s);
 		linkScanned(s);

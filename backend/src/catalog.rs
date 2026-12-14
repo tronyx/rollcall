@@ -305,26 +305,89 @@ impl View {
     }
 
     /// The entries carrying a box barcode, each with the size that does,
-    /// corrected as a search shows them.
+    /// as a search shows them: filled in from the same color's records in
+    /// the other sources, and corrected.
     fn by_barcode(&self, code: &str) -> Vec<(Entry, Size)> {
         let Some(at) = self.barcodes.get(code) else {
             return Vec::new();
         };
-        at.iter()
-            .filter_map(|&(i, j, k)| {
-                let mut e = self.entries.get(i)?.get(j)?.clone();
-                let (w, d) = (e.sizes.get(k)?.weight_g, e.sizes.get(k)?.diameter_mm);
-                if let Some(f) = self.specs.get(&e.id) {
-                    apply(&mut e, f);
+        let mut found: Vec<(Entry, Size)> = Vec::new();
+        for &(i, j, k) in at {
+            let Some(own) = self.entries.get(i).and_then(|l| l.get(j)) else {
+                continue;
+            };
+            let Some(s) = own.sizes.get(k) else {
+                continue;
+            };
+            let (w, d) = (s.weight_g, s.diameter_mm);
+            // Its records in every source, in the order a search joins them.
+            let records: Vec<&Entry> = self
+                .entries
+                .iter()
+                .flat_map(|l| l.iter())
+                .filter(|r| {
+                    std::ptr::eq(*r, own)
+                        || (r.keys.iter().any(|k| own.keys.contains(k))
+                            && same_line(&own.line, &r.line))
+                })
+                .collect();
+            let mut e = records[0].clone();
+            for r in &records[1..] {
+                fill_in(&mut e, r);
+            }
+            let line = records
+                .iter()
+                .map(|r| r.line.as_str())
+                .find(|l| !l.is_empty())
+                .unwrap_or("");
+            self.correct(&mut e, &records, line);
+            let Some(size) = e
+                .sizes
+                .iter()
+                .find(|s| s.weight_g == w && s.diameter_mm == d)
+                .cloned()
+            else {
+                continue;
+            };
+            // Two sources' records of one color with the code are one match.
+            if !found.iter().any(|(f, s)| {
+                f.id == e.id && (s.weight_g, s.diameter_mm) == (size.weight_g, size.diameter_mm)
+            }) {
+                found.push((e, size));
+            }
+        }
+        found
+    }
+
+    /// Applies the corrections to a hit's records: the same color's record
+    /// in another source, one the hit didn't join, is found by its keys.
+    /// Corrections win over every source; the shown record's own last.
+    fn correct(&self, e: &mut Entry, records: &[&Entry], line: &str) {
+        if self.specs.is_empty() {
+            return;
+        }
+        let mut ids: Vec<&str> = Vec::new();
+        for r in records {
+            // Only the same color's record in another source, and not
+            // another product line's.
+            let by_key = r
+                .keys
+                .iter()
+                .filter_map(|k| self.spec_keys.get(k))
+                .flatten()
+                .filter(|(source, _, l)| *source != r.source && same_line(line, l))
+                .map(|(_, id, _)| id);
+            for id in std::iter::once(&r.id).chain(by_key) {
+                if !ids.contains(&id.as_str()) {
+                    ids.push(id);
                 }
-                let size = e
-                    .sizes
-                    .iter()
-                    .find(|s| s.weight_g == w && s.diameter_mm == d)?
-                    .clone();
-                Some((e, size))
-            })
-            .collect()
+            }
+        }
+        for id in ids.iter().rev() {
+            if let Some(f) = self.specs.get(*id) {
+                apply(e, f);
+            }
+        }
     }
 
     fn is_of(&self, loaded: &[Arc<Loaded>]) -> bool {
@@ -500,37 +563,13 @@ impl Catalog {
                 }
             }
         }
-        // Corrections win over every source; the shown record's own last.
         // The same color's record in another source, one the words didn't
         // match, is found by its keys.
-        if !view.specs.is_empty() {
-            for (score, e, records, line) in &mut hits {
-                let mut ids: Vec<&str> = Vec::new();
-                for r in records.iter() {
-                    // Only the same color's record in another source, and
-                    // not another product line's.
-                    let by_key = r
-                        .keys
-                        .iter()
-                        .filter_map(|k| view.spec_keys.get(k))
-                        .flatten()
-                        .filter(|(source, _, l)| *source != r.source && same_line(line, l))
-                        .map(|(_, id, _)| id);
-                    for id in std::iter::once(&r.id).chain(by_key) {
-                        if !ids.contains(&id.as_str()) {
-                            ids.push(id);
-                        }
-                    }
-                }
-                let was = e.discontinued;
-                for id in ids.iter().rev() {
-                    if let Some(f) = view.specs.get(*id) {
-                        apply(e, f);
-                    }
-                }
-                if e.discontinued != was {
-                    *score += if e.discontinued { -100 } else { 100 };
-                }
+        for (score, e, records, line) in &mut hits {
+            let was = e.discontinued;
+            view.correct(e, records, line);
+            if e.discontinued != was {
+                *score += if e.discontinued { -100 } else { 100 };
             }
         }
         hits.sort_by(|a, b| {
@@ -2513,6 +2552,22 @@ mod tests {
         assert_eq!(size.tare_g, Some(193.0));
         assert_eq!(size.barcodes, ["8594173675339"]);
         assert!(catalog.by_barcode("0000000000017").await.is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_scan_fills_in_from_the_other_sources_as_a_search_does() {
+        let (catalog, dir) = test_catalog("by-barcode-merged", None);
+        let searched = catalog.search("prusament galaxy black", 5).await.unwrap();
+        let hit = &searched.results[0];
+        let found = catalog.by_barcode("8594173675339").await;
+        let (e, _) = &found[0];
+        assert_eq!(e.td_value, Some(0.3), "filled in from SpoolmanDB");
+        assert_eq!(e.sizes.len(), hit.sizes.len(), "with SpoolmanDB's sizes");
+        assert_eq!(
+            serde_json::to_value(e).unwrap(),
+            serde_json::to_value(hit).unwrap()
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 
