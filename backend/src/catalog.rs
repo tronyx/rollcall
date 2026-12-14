@@ -133,7 +133,7 @@ impl Entry {
             Source::SpoolmanDb => {
                 self.haystack =
                     format!("{brand} {product} {} {color}", self.material_code).to_lowercase();
-                self.keys = vec![match_key(brand, material, color)];
+                self.keys = vec![match_key(brand, &key_material(material, product), color)];
                 self.line = String::new();
             }
             Source::Ofd | Source::Rollcall => {
@@ -684,12 +684,51 @@ fn fill_in(e: &mut Entry, other: &Entry) {
     sort_sizes(&mut e.sizes);
 }
 
-/// Only the letters and digits, lowercase.
+/// The words of a name with "Plus" as "+" and a "+" joined to the word
+/// before it: "PLA Plus" and "PLA +" are both "PLA+".
+fn plus_words(s: &str) -> Vec<String> {
+    s.split_whitespace()
+        .map(|w| {
+            if w.eq_ignore_ascii_case("plus") {
+                "+"
+            } else {
+                w
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(" +", "+")
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+/// Only the letters, digits and "+", lowercase: PLA and PLA+ are two
+/// materials.
 fn squash(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_alphanumeric())
+    plus_words(s)
+        .join(" ")
+        .chars()
+        .filter(|c| *c == '+' || c.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+/// The material as keys see it: a product named "Standard PLA+" or "PLA
+/// Plus" is a PLA+ even when its material is PLA, as the Open Filament
+/// Database often has it. For SpoolmanDB the product is the material as
+/// written, so its "ABS+" (code ABS) stays an ABS+.
+fn key_material(material: &str, product: &str) -> String {
+    let m = squash(material);
+    if m.is_empty() || m.ends_with('+') {
+        return material.to_string();
+    }
+    let plus = format!("{m}+");
+    if plus_words(product).iter().any(|w| squash(w) == plus) {
+        format!("{material}+")
+    } else {
+        material.to_string()
+    }
 }
 
 /// Brand, material and color with only letters and digits, lowercase: the
@@ -704,14 +743,15 @@ fn match_key(brand: &str, material: &str, color: &str) -> String {
 /// The same rule as the frontend's `findMatch` and the Rollcall Filament
 /// Database's duplicate check.
 fn product_line(product: &str, brand: &str, material: &str) -> String {
+    let key = key_material(material, product);
     let drop: Vec<String> = brand
         .split_whitespace()
-        .chain([material])
+        .chain([material, key.as_str()])
         .map(squash)
         .collect();
-    product
-        .split_whitespace()
-        .map(squash)
+    plus_words(product)
+        .iter()
+        .map(|w| squash(w))
         .filter(|w| !w.is_empty() && !drop.contains(w))
         .collect()
 }
@@ -726,15 +766,16 @@ fn same_line(a: &str, b: &str) -> bool {
 /// line and name without the material ("PolyLite PETG", "Blue" is also
 /// "PolyLite Blue").
 fn ofd_keys(brand: &str, material: &str, product: &str, color: &str) -> Vec<String> {
-    let mut keys = vec![match_key(brand, material, color)];
-    let line: Vec<&str> = product
-        .split_whitespace()
-        .filter(|w| !w.eq_ignore_ascii_case(material))
+    let key = key_material(material, product);
+    let mut keys = vec![match_key(brand, &key, color)];
+    let line: Vec<String> = plus_words(product)
+        .into_iter()
+        .filter(|w| !w.eq_ignore_ascii_case(material) && !w.eq_ignore_ascii_case(&key))
         .collect();
     if !line.is_empty() {
         keys.push(match_key(
             brand,
-            material,
+            &key,
             &format!("{} {color}", line.join(" ")),
         ));
     }
@@ -1126,7 +1167,7 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
         };
         // The row id ends with the weight, diameter and spool type.
         let color_id = r.id.rsplitn(4, '_').last().unwrap_or(&r.id);
-        let key = match_key(brand, &material, name);
+        let key = match_key(brand, &key_material(&material, r.material.trim()), name);
         if let Some(&i) = index.get(&key) {
             if let Some(size) = size {
                 entries[i].sizes.push(size);
@@ -1415,6 +1456,11 @@ fn apply(e: &mut Entry, changes: &[Change]) {
                     Source::SpoolmanDb => code.clone(),
                     Source::Ofd | Source::Rollcall => v.clone(),
                 };
+                // SpoolmanDB's product is its material as written, which
+                // its key reads a "+" from.
+                if e.source == Source::SpoolmanDb {
+                    e.product_name = v.clone();
+                }
                 e.material_code = code;
             }
             Change::Product(v) => e.product_name = v.clone(),
@@ -1718,6 +1764,39 @@ mod tests {
         assert_eq!(ofd_keys("eSUN", "PLA", "PLA", "Black").len(), 1);
     }
 
+    #[test]
+    fn pla_and_pla_plus_are_two_materials() {
+        assert_ne!(
+            match_key("eSUN", "PLA", "Blue"),
+            match_key("eSUN", "PLA+", "Blue")
+        );
+        assert_eq!(
+            match_key("eSUN", "PLA Plus", "Blue"),
+            match_key("eSUN", "PLA+", "Blue")
+        );
+        assert_eq!(match_key("Surplus", "PLA", "Plum"), "surplus|pla|plum");
+        assert_eq!(key_material("PLA", "Standard PLA+"), "PLA+");
+        assert_eq!(key_material("PLA", "RAPID PLA Plus"), "PLA+");
+        assert_eq!(key_material("ABS", "ABS +"), "ABS+");
+        assert_eq!(key_material("PLA", "PLA-Silk"), "PLA");
+        assert_eq!(key_material("PLA", "PLA Silk+"), "PLA");
+        assert_eq!(key_material("PLA+", "PLA"), "PLA+");
+        assert_eq!(key_material("", "PLA+"), "");
+    }
+
+    #[test]
+    fn a_spoolmandb_material_read_as_its_code_keeps_its_plus() {
+        let rows = serde_json::json!([
+            {"id": "geeetech_abs+_red_1000_175_n", "manufacturer": "GEEETECH", "material": "ABS+",
+             "name": "Red", "weight": 1000, "diameter": 1.75},
+            {"id": "geeetech_abs_red_1000_175_n", "manufacturer": "GEEETECH", "material": "ABS",
+             "name": "Red", "weight": 1000, "diameter": 1.75}
+        ]);
+        let (entries, _) = parse_spoolmandb(rows.to_string().as_bytes()).unwrap();
+        let keys: Vec<&[String]> = entries.iter().map(|e| e.keys.as_slice()).collect();
+        assert_eq!(keys, [["geeetech|abs+|red"], ["geeetech|abs|red"]]);
+    }
+
     /// The name pairs the Rollcall Filament Database's checks share: its
     /// duplicate check and this catalog must line names up the same way.
     #[test]
@@ -1736,7 +1815,11 @@ mod tests {
             let (brand, material, product, color) =
                 (s("brand"), s("material"), s("product"), s("color"));
             assert_eq!(ofd_keys(brand, material, product, color), want, "{c}");
-            assert_eq!(match_key(brand, material, color), want[0], "{c}");
+            assert_eq!(
+                match_key(brand, &key_material(material, product), color),
+                want[0],
+                "{c}"
+            );
         }
     }
 
@@ -1944,7 +2027,7 @@ mod tests {
         std::fs::write(
             &spoolmandb,
             r#"[
-  {"id": "esun_pla_black_1000_175_n", "manufacturer": "eSUN", "name": "Black", "material": "PLA", "weight": 1000, "diameter": 1.75},
+  {"id": "esun_pla+_black_1000_175_n", "manufacturer": "eSUN", "name": "Black", "material": "PLA+", "weight": 1000, "diameter": 1.75},
   {"id": "prusament_petg_prusaorange_1000_175_n", "manufacturer": "Prusament", "name": "Prusa Orange", "material": "Polyethylene terephthalate glycol (PETG)", "weight": 1000, "diameter": 1.75}
 ]"#,
         )
@@ -1953,7 +2036,7 @@ mod tests {
         std::fs::write(
             &rollcalldb,
             r#"{"additions": [], "corrections": [
-  {"upstream_id": "spoolmandb:esun_pla_black", "fields": {"td_value": 0.7}, "identity": false},
+  {"upstream_id": "spoolmandb:esun_pla+_black", "fields": {"td_value": 0.7}, "identity": false},
   {"upstream_id": "v-orange", "fields": {"nozzle_temp_c": [235, 255]}, "identity": false}
 ]}"#,
         )
@@ -2189,7 +2272,11 @@ mod tests {
         assert_eq!(product_line("Sunlu PLA Matte", "Sunlu", "PLA"), "matte");
         assert_eq!(product_line("PLA Silk", "SUNLU", "pla"), "silk");
         assert_eq!(product_line("PLA Basic", "Sunlu", "PLA"), "basic");
-        assert_eq!(product_line("Bambu PLA Silk+", "Bambu Lab", "PLA"), "silk");
+        assert_eq!(product_line("Bambu PLA Silk+", "Bambu Lab", "PLA"), "silk+");
+        assert_eq!(product_line("PLA Plus", "ELEGOO", "PLA"), "");
+        assert_eq!(product_line("PLA +", "ELEGOO", "PLA"), "");
+        assert_eq!(product_line("Silk PLA+", "SUNLU", "PLA"), "silk");
+        assert_eq!(product_line("PLA+ Pro", "eSUN", "PLA+"), "pro");
         assert_eq!(product_line("PLA", "Sunlu", "PLA"), "");
         assert_eq!(product_line("", "Sunlu", "PLA"), "");
         assert!(same_line("", "matte") && same_line("matte", "") && same_line("silk", "silk"));
