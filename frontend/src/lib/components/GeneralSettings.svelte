@@ -154,7 +154,7 @@
 		<span>
 			Offer to share filaments
 			<span class="block text-xs text-slate-500 dark:text-slate-400">
-				A filament's page offers to send it, or a fix to it, to the Rollcall filament database on
+				A filament's page offers to send it, or a fix to it, to the Rollcall Filament Database on
 				GitHub.
 			</span>
 		</span>

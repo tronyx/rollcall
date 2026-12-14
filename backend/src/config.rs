@@ -49,10 +49,10 @@ pub struct CatalogConfig {
     pub spoolmandb_urls: Vec<String>,
     /// Where the last SpoolmanDB download is kept.
     pub spoolmandb_cache: PathBuf,
-    /// Addresses (or local files) of the Rollcall filament database's
+    /// Addresses (or local files) of the Rollcall Filament Database's
     /// `filaments.json`, tried in order. Empty leaves it out.
     pub rollcalldb_urls: Vec<String>,
-    /// Where the last Rollcall filament database download is kept.
+    /// Where the last Rollcall Filament Database download is kept.
     pub rollcalldb_cache: PathBuf,
     /// The GitHub repository "Share this filament" and "Suggest a
     /// correction" open their forms in, like
@@ -71,10 +71,10 @@ pub const CATALOG_URLS: &[&str] = &[
 /// SpoolmanDB's build on GitHub Pages.
 pub const SPOOLMANDB_URLS: &[&str] = &["https://donkie.github.io/SpoolmanDB/filaments.json"];
 
-/// The Rollcall filament database's build on GitHub Pages.
+/// The Rollcall Filament Database's build on GitHub Pages.
 pub const ROLLCALLDB_URLS: &[&str] = &["https://tronyx.github.io/rollcalldb/filaments.json"];
 
-/// The Rollcall filament database's repository, whose issue forms take new
+/// The Rollcall Filament Database's repository, whose issue forms take new
 /// filaments and corrections.
 pub const ROLLCALLDB_SHARE_REPO: &str = "tronyx/rollcalldb";
 
@@ -92,7 +92,7 @@ impl Default for CatalogConfig {
     }
 }
 
-/// `ROLLCALLDB_SHARE_REPO`: unset for the Rollcall filament database, `off`
+/// `ROLLCALLDB_SHARE_REPO`: unset for the Rollcall Filament Database, `off`
 /// for none, or another GitHub repository as `owner/name` with the same
 /// issue forms. Gives the repository's address.
 pub fn share_url(raw: Option<&str>) -> Result<Option<String>> {

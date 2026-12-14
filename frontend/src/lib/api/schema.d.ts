@@ -3563,7 +3563,7 @@ export interface components {
              */
             fetched_at: string | null;
             generated_at: string | null;
-            /** @description "Open Filament Database", "SpoolmanDB" or "Rollcall filament database". */
+            /** @description "Open Filament Database", "SpoolmanDB" or "Rollcall Filament Database". */
             name: string;
             source: components["schemas"]["CatalogSource"];
             /** @description The catalog's own version, like `2026.11.28`. */

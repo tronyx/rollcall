@@ -32,7 +32,7 @@ Select **+ Add spool**. The quickest way is **Search the community catalog**: ty
 
 ![The Add spool form, filled in from the community catalog](images/add-spool.png)
 
-The catalog combines three community lists: the [Open Filament Database](https://openfilamentdatabase.org/), about 16,000 colors from almost 200 brands; [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), about 6,600 colors from almost 90 brands; and the [Rollcall filament database](https://github.com/tronyx/rollcalldb), Rollcall's own, which adds filaments the other two don't have and fixes their records where they're wrong. Results from SpoolmanDB or the Rollcall filament database say so. A color in more than one shows once, with the details of each. Rollcall downloads them the first time someone searches, keeps a copy, and refreshes them once a day. See [configuration](configuration.md#-the-filament-catalog) to point them somewhere else or turn any of them off.
+The catalog combines three community lists: the [Open Filament Database](https://openfilamentdatabase.org/), about 16,000 colors from almost 200 brands; [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), about 6,600 colors from almost 90 brands; and the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb), Rollcall's own, which adds filaments the other two don't have and fixes their records where they're wrong. Results from SpoolmanDB or the Rollcall Filament Database say so. A color in more than one shows once, with the details of each. Rollcall downloads them the first time someone searches, keeps a copy, and refreshes them once a day. See [configuration](configuration.md#-the-filament-catalog) to point them somewhere else or turn any of them off.
 
 You can also paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
 
@@ -66,7 +66,7 @@ For a regular spool, Rollcall suggests the empty weights other people measured f
 
 When an admin has set up [the AI step](configuration.md#-the-ai-step), **Read a label** in **Add spool** takes or picks up to three photos of the spool's label, its box or its bag. The AI model reads the brand, material, product line, color, temperatures, drying, net weight, diameter and lot number from them, and every field it filled is marked **check** in the form. A field the label doesn't show stays empty; nothing is guessed from the material. On a phone, the button offers the camera.
 
-Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool) (the Open Filament Database, SpoolmanDB and the Rollcall filament database), by the brand, material and color the label shows:
+Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool) (the Open Filament Database, SpoolmanDB and the Rollcall Filament Database), by the brand, material and color the label shows:
 
 - **Found**: **Is it one of these?** lists up to five records of that brand and material whose color fits, best first. Pick one, and the form is filled in from the catalog's record, in the size the label shows, with the lot number from the label and any temperature the catalog leaves out. **None of these: add a new filament from the label** fills it in from the label instead.
 - **Not found**: the form is filled in from the label as a new filament, and says so.
@@ -252,7 +252,7 @@ When the [community catalog](#-adding-a-spool) doesn't have a filament, its page
 
 ![Suggest a correction under a filament's details](images/share-filament.png)
 
-Either one opens a form on GitHub for the [Rollcall filament database](https://github.com/tronyx/rollcalldb) in a new tab, filled in from the filament: the brand, material, product line, color, finish, temperatures, speeds, drying, density, TD value, spool size and source link. A correction lists only the values that differ. What you paid, your notes, lot numbers and the vendor are never filled in. The source link is, without anything after the page's address; if it points to the shop you bought from, remove it on the form. When Rollcall's AI read the filament's values, the form says so, so they get checked against the label.
+Either one opens a form on GitHub for the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb) in a new tab, filled in from the filament: the brand, material, product line, color, finish, temperatures, speeds, drying, density, TD value, spool size and source link. A correction lists only the values that differ. What you paid, your notes, lot numbers and the vendor are never filled in. The source link is, without anything after the page's address; if it points to the shop you bought from, remove it on the form. When Rollcall's AI read the filament's values, the form says so, so they get checked against the label.
 
 Nothing is sent until you submit the form, which needs a GitHub account. The database checks it, and once it's accepted, it reaches every Rollcall's catalog with the database's next release. The database's [contributing guide](https://github.com/tronyx/rollcalldb/blob/main/.github/CONTRIBUTING.md) explains each field.
 
