@@ -3514,9 +3514,9 @@ export interface components {
         /** @description What `GET /api/catalog` answers. */
         CatalogResults: {
             /**
-             * @description False when the catalog is turned off (`CATALOG_URLS` and
-             *     `SPOOLMANDB_URLS` are both `off`): there is nothing to search, and
-             *     the other fields are empty.
+             * @description False when the catalog is turned off (`CATALOG_URLS`,
+             *     `SPOOLMANDB_URLS` and `ROLLCALLDB_URLS` are all `off`): there is
+             *     nothing to search, and the other fields are empty.
              */
             enabled: boolean;
             results: components["schemas"]["CatalogEntry"][];
@@ -3540,7 +3540,7 @@ export interface components {
          * @description Where an entry comes from.
          * @enum {string}
          */
-        CatalogSource: "ofd" | "spoolmandb";
+        CatalogSource: "ofd" | "spoolmandb" | "rollcall";
         CatalogStatus: {
             /** @description The number of colors. */
             entries: number;
@@ -3550,7 +3550,7 @@ export interface components {
              */
             fetched_at: string | null;
             generated_at: string | null;
-            /** @description "Open Filament Database" or "SpoolmanDB". */
+            /** @description "Open Filament Database", "SpoolmanDB" or "Rollcall filament database". */
             name: string;
             source: components["schemas"]["CatalogSource"];
             /** @description The catalog's own version, like `2026.11.28`. */

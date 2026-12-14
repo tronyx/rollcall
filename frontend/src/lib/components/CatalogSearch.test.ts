@@ -34,4 +34,19 @@ describe('the catalog search', () => {
 		expect(await screen.findByText('Galaxy Blue', {}, { timeout: 2000 })).toBeTruthy();
 		expect(screen.getByText('Electric Blue')).toBeTruthy();
 	});
+
+	it('marks an entry from the Rollcall filament database', async () => {
+		fakeServer(() => ({
+			enabled: true,
+			results: [
+				{ ...entry('Deep Blue'), id: 'rollcall:data/additions/x.json', source: 'rollcall' }
+			],
+			sources: [{ source: 'ofd' }, { source: 'spoolmandb' }, { source: 'rollcall' }]
+		}));
+		render(CatalogSearch, { onpick: () => {} });
+		await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'deep blue' } });
+		expect(await screen.findByText('Deep Blue', {}, { timeout: 2000 })).toBeTruthy();
+		expect(screen.getByText(/· Rollcall$/)).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Rollcall filament database' })).toBeTruthy();
+	});
 });

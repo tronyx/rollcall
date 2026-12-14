@@ -1,0 +1,69 @@
+{
+  "version": "2026.12.14.1",
+  "generated_at": "2026-12-14T09:30:00.000Z",
+  "additions": [
+    {
+      "id": "rollcall:data/additions/esun/pla-plus-black.json",
+      "brand": "eSUN",
+      "material": "PLA",
+      "product": "PLA+",
+      "color": "Black",
+      "color_hex": "#101010",
+      "td_value": 0.4,
+      "drying": { "temp_c": 55, "time_min": 360 },
+      "sizes": [
+        { "weight_g": 1000, "diameter_mm": 1.75, "empty_spool_g": 170 },
+        { "weight_g": 3000, "diameter_mm": 1.75, "empty_spool_g": 500 }
+      ]
+    },
+    {
+      "id": "rollcall:data/additions/zenith/petg-hs-deep-blue.json",
+      "brand": "Zenith",
+      "material": "PETG",
+      "product": "PETG HS",
+      "color": "Deep Blue",
+      "color_hex": "#1E3A8A",
+      "finish": "glossy",
+      "nozzle_temp_c": [230, 250],
+      "bed_temp_c": [70, 85],
+      "print_speed_mm_s": [40, 300],
+      "drying": { "temp_c": 65, "time_min": 240 },
+      "density_g_cm3": 1.27,
+      "abrasive": false,
+      "sizes": [
+        {
+          "weight_g": 1000,
+          "diameter_mm": 1.75,
+          "empty_spool_g": 150,
+          "spool_material": "cardboard",
+          "spool_dimensions_mm": { "outer": 200, "width": 65, "hub": 53 },
+          "barcodes": ["6938936716518"]
+        },
+        { "weight_g": 250, "diameter_mm": 1.75, "discontinued": true }
+      ],
+      "source_url": "https://example.com/products/petg-blue"
+    }
+  ],
+  "corrections": [
+    {
+      "upstream_id": "spoolmandb:prusament_pla_galaxyblack",
+      "fields": { "td_value": 0.5 },
+      "identity": false
+    },
+    {
+      "upstream_id": "v-clear",
+      "fields": { "color": "Crystal" },
+      "identity": true
+    },
+    {
+      "upstream_id": "v-orange",
+      "fields": {
+        "nozzle_temp_c": [235, 255],
+        "sizes[1000,1.75].empty_spool_g": 200,
+        "sizes[1000,1.75].barcodes": ["8594173675193"],
+        "abrasive": false
+      },
+      "identity": false
+    }
+  ]
+}

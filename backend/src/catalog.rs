@@ -1,18 +1,24 @@
 //! The community filament catalog, searched in memory to fill in a new
-//! spool. It has two sources, both MIT licensed:
+//! spool. It has three sources, all MIT licensed:
 //!
 //! - the Open Filament Database (<https://openfilamentdatabase.org>), read
-//!   from its daily `all.json.gz` build, and
+//!   from its daily `all.json.gz` build,
 //! - SpoolmanDB (<https://github.com/Donkie/SpoolmanDB>), read from its
 //!   compiled `filaments.json`. Only the data file is used; Rollcall doesn't
-//!   talk to Spoolman.
+//!   talk to Spoolman, and
+//! - the Rollcall filament database (<https://github.com/tronyx/rollcalldb>):
+//!   filaments the other two lack (additions), and fixes to their records
+//!   (corrections).
 //!
 //! Each file is downloaded when someone first searches, kept on disk
-//! (`CATALOG_CACHE`, `SPOOLMANDB_CACHE`), and refreshed in the background
-//! once a day. If no address answers, the last copy is used, and a search
-//! works as long as one source has loaded. A color in both sources shows
-//! once: the Open Filament Database's entry, with gaps filled in from
-//! SpoolmanDB.
+//! (`CATALOG_CACHE`, `SPOOLMANDB_CACHE`, `ROLLCALLDB_CACHE`), and refreshed
+//! in the background once a day. If no address answers, the last copy is
+//! used, and a search works as long as one source has loaded. A color in
+//! two sources shows once: the first one's entry (the Open Filament
+//! Database, then SpoolmanDB, then an addition), with gaps filled in from
+//! the others. Corrections that rename a record (brand, material, product
+//! line or color) apply before colors are matched; the others apply to the
+//! entry shown, over every source.
 
 use crate::{
     config::CatalogConfig,
@@ -40,13 +46,16 @@ const MAX_DOWNLOAD: usize = 64 * 1024 * 1024;
 const MAX_JSON: u64 = 256 * 1024 * 1024;
 
 /// Where an entry comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, utoipa::ToSchema)]
 #[schema(as = CatalogSource)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     /// The Open Filament Database.
     Ofd,
     SpoolmanDb,
+    /// The Rollcall filament database: what the other two lack, and fixes
+    /// to their records.
+    Rollcall,
 }
 
 impl Source {
@@ -54,6 +63,7 @@ impl Source {
         match self {
             Source::Ofd => "Open Filament Database",
             Source::SpoolmanDb => "SpoolmanDB",
+            Source::Rollcall => "Rollcall filament database",
         }
     }
 }
@@ -98,6 +108,34 @@ pub struct Entry {
     /// ("PolyLite Blue").
     #[serde(skip)]
     keys: Vec<String>,
+    /// The material as the keys use it: the source's own name for it (its
+    /// code, for SpoolmanDB).
+    #[serde(skip)]
+    key_material: String,
+}
+
+impl Entry {
+    /// Sets what it's searched and matched by from its names.
+    fn index(&mut self) {
+        let (brand, material, product, color) = (
+            &self.brand_name,
+            &self.key_material,
+            &self.product_name,
+            &self.color_name,
+        );
+        match self.source {
+            // SpoolmanDB has no product line: its material name stands in.
+            Source::SpoolmanDb => {
+                self.haystack =
+                    format!("{brand} {product} {} {color}", self.material_code).to_lowercase();
+                self.keys = vec![match_key(brand, material, color)];
+            }
+            Source::Ofd | Source::Rollcall => {
+                self.haystack = format!("{brand} {material} {product} {color}").to_lowercase();
+                self.keys = ofd_keys(brand, material, product, color);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -124,7 +162,7 @@ pub struct SearchResult {
 #[schema(as = CatalogStatus)]
 pub struct Status {
     pub source: Source,
-    /// "Open Filament Database" or "SpoolmanDB".
+    /// "Open Filament Database", "SpoolmanDB" or "Rollcall filament database".
     pub name: &'static str,
     /// The catalog's own version, like `2026.11.28`.
     pub version: Option<String>,
@@ -136,9 +174,105 @@ pub struct Status {
 }
 
 struct Loaded {
-    entries: Vec<Entry>,
+    entries: Arc<Vec<Entry>>,
+    /// The Rollcall filament database's fixes to the other sources' records.
+    corrections: Corrections,
     status: Status,
     fetched: SystemTime,
+}
+
+/// What one source's file holds.
+type Parsed = (Vec<Entry>, Status, Corrections);
+
+/// The loaded sources with renames applied, kept until one of them is
+/// loaded again.
+struct View {
+    /// What it was made from.
+    from: Vec<Arc<Loaded>>,
+    /// Each source's entries, renamed where a correction says.
+    entries: Vec<Arc<Vec<Entry>>>,
+    /// The other corrections, by the id of the record they fix.
+    specs: HashMap<String, Fields>,
+    /// The records in `specs`, with their source, by each key of theirs:
+    /// how a hit finds the correction to its color's record in another
+    /// source, one its words didn't match. A key two records of one source
+    /// share (the same color name in two product lines) isn't listed: it
+    /// doesn't say which color it is.
+    spec_keys: HashMap<String, Vec<(Source, String)>>,
+}
+
+impl View {
+    fn new(from: Vec<Arc<Loaded>>) -> Self {
+        let mut identity: HashMap<String, Fields> = HashMap::new();
+        let mut specs: HashMap<String, Fields> = HashMap::new();
+        for c in &from {
+            for (id, f) in &c.corrections.identity {
+                identity
+                    .entry(id.clone())
+                    .or_default()
+                    .extend(f.iter().cloned());
+            }
+            for (id, f) in &c.corrections.specs {
+                specs
+                    .entry(id.clone())
+                    .or_default()
+                    .extend(f.iter().cloned());
+            }
+        }
+        let entries: Vec<Arc<Vec<Entry>>> = from
+            .iter()
+            .map(|c| {
+                if !c.entries.iter().any(|e| identity.contains_key(&e.id)) {
+                    return c.entries.clone();
+                }
+                let mut list = (*c.entries).clone();
+                for e in &mut list {
+                    if let Some(f) = identity.get(&e.id) {
+                        apply(e, f);
+                    }
+                }
+                Arc::new(list)
+            })
+            .collect();
+        let mut spec_keys: HashMap<String, Vec<(Source, String)>> = HashMap::new();
+        if !specs.is_empty() {
+            let all = || entries.iter().flat_map(|l| l.iter());
+            for e in all().filter(|e| specs.contains_key(&e.id)) {
+                for k in &e.keys {
+                    spec_keys
+                        .entry(k.clone())
+                        .or_default()
+                        .push((e.source, e.id.clone()));
+                }
+            }
+            // How many records of each source carry each of those keys.
+            let mut carried: HashMap<(&str, Source), usize> = HashMap::new();
+            for e in all() {
+                for k in e.keys.iter().filter(|k| spec_keys.contains_key(*k)) {
+                    *carried.entry((k.as_str(), e.source)).or_default() += 1;
+                }
+            }
+            let ambiguous: Vec<String> = carried
+                .into_iter()
+                .filter(|(_, n)| *n > 1)
+                .map(|((k, _), _)| k.to_string())
+                .collect();
+            for k in ambiguous {
+                spec_keys.remove(&k);
+            }
+        }
+        Self {
+            from,
+            entries,
+            specs,
+            spec_keys,
+        }
+    }
+
+    fn is_of(&self, loaded: &[Arc<Loaded>]) -> bool {
+        self.from.len() == loaded.len()
+            && self.from.iter().zip(loaded).all(|(a, b)| Arc::ptr_eq(a, b))
+    }
 }
 
 /// One source's addresses, its copy on disk, and what's loaded from it.
@@ -155,6 +289,7 @@ pub struct Catalog {
     client: reqwest::Client,
     /// In order of preference: the first wins when a color is in two.
     feeds: Vec<Arc<Feed>>,
+    view: RwLock<Option<Arc<View>>>,
 }
 
 impl Catalog {
@@ -171,6 +306,11 @@ impl Catalog {
                 config.spoolmandb_urls,
                 config.spoolmandb_cache,
             ),
+            (
+                Source::Rollcall,
+                config.rollcalldb_urls,
+                config.rollcalldb_cache,
+            ),
         ]
         .into_iter()
         .filter(|(_, urls, _)| !urls.is_empty())
@@ -184,7 +324,11 @@ impl Catalog {
             })
         })
         .collect();
-        Ok(Self { client, feeds })
+        Ok(Self {
+            client,
+            feeds,
+            view: RwLock::new(None),
+        })
     }
 
     pub fn enabled(&self) -> bool {
@@ -215,13 +359,15 @@ impl Catalog {
             bail!("{}", errors.join("; "));
         }
 
+        let view = self.view(catalogs).await?;
+
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        let mut hits: Vec<(i32, Entry)> = Vec::new();
+        // Each hit with its score and every source's record in it.
+        let mut hits: Vec<(i32, Entry, Vec<&Entry>)> = Vec::new();
         let mut seen: HashMap<String, usize> = HashMap::new();
         if !words.is_empty() {
-            for c in &catalogs {
-                for e in c
-                    .entries
+            for entries in &view.entries {
+                for e in entries
                     .iter()
                     .filter(|e| words.iter().all(|w| e.haystack.contains(w.as_str())))
                 {
@@ -231,14 +377,47 @@ impl Catalog {
                             let hit = &mut hits[i];
                             hit.0 = hit.0.max(score);
                             fill_in(&mut hit.1, e);
+                            hit.2.push(e);
                         }
                         None => {
                             for k in &e.keys {
                                 seen.insert(k.clone(), hits.len());
                             }
-                            hits.push((score, e.clone()));
+                            hits.push((score, e.clone(), vec![e]));
                         }
                     }
+                }
+            }
+        }
+        // Corrections win over every source; the shown record's own last.
+        // The same color's record in another source, one the words didn't
+        // match, is found by its keys.
+        if !view.specs.is_empty() {
+            for (score, e, records) in &mut hits {
+                let mut ids: Vec<&str> = Vec::new();
+                for r in records.iter() {
+                    // Only the same color's record in another source.
+                    let by_key = r
+                        .keys
+                        .iter()
+                        .filter_map(|k| view.spec_keys.get(k))
+                        .flatten()
+                        .filter(|(source, _)| *source != r.source)
+                        .map(|(_, id)| id);
+                    for id in std::iter::once(&r.id).chain(by_key) {
+                        if !ids.contains(&id.as_str()) {
+                            ids.push(id);
+                        }
+                    }
+                }
+                let was = e.discontinued;
+                for id in ids.iter().rev() {
+                    if let Some(f) = view.specs.get(*id) {
+                        apply(e, f);
+                    }
+                }
+                if e.discontinued != was {
+                    *score += if e.discontinued { -100 } else { 100 };
                 }
             }
         }
@@ -250,12 +429,32 @@ impl Catalog {
                 .then_with(|| a.1.product_name.cmp(&b.1.product_name))
                 .then_with(|| a.1.color_name.cmp(&b.1.color_name))
         });
-        let sources: Vec<Status> = catalogs.iter().map(|c| c.status.clone()).collect();
+        let sources: Vec<Status> = view.from.iter().map(|c| c.status.clone()).collect();
         Ok(SearchResult {
-            results: hits.into_iter().take(limit).map(|(_, e)| e).collect(),
+            results: hits.into_iter().take(limit).map(|(_, e, _)| e).collect(),
             status: sources[0].clone(),
             sources,
         })
+    }
+
+    /// The loaded sources with renames applied: the last ones made, if
+    /// they're of these, else made again (on a thread of its own, as a
+    /// source may have to be copied).
+    async fn view(&self, catalogs: Vec<Arc<Loaded>>) -> Result<Arc<View>> {
+        if let Some(v) = self
+            .view
+            .read()
+            .expect("catalog lock")
+            .as_ref()
+            .filter(|v| v.is_of(&catalogs))
+        {
+            return Ok(v.clone());
+        }
+        let view = tokio::task::spawn_blocking(move || Arc::new(View::new(catalogs)))
+            .await
+            .context("correcting the catalog")?;
+        *self.view.write().expect("catalog lock") = Some(view.clone());
+        Ok(view)
     }
 }
 
@@ -287,12 +486,14 @@ impl Feed {
 
     /// Unpacks and reads a catalog: megabytes of JSON, so on a thread of
     /// its own rather than one that serves requests. Gives the bytes back.
-    async fn parse(&self, bytes: Vec<u8>) -> Result<((Vec<Entry>, Status), Vec<u8>)> {
+    async fn parse(&self, bytes: Vec<u8>) -> Result<(Parsed, Vec<u8>)> {
         let source = self.source;
         tokio::task::spawn_blocking(move || {
+            let none = |(e, s)| (e, s, Corrections::default());
             let read = match source {
-                Source::Ofd => parse(&bytes),
-                Source::SpoolmanDb => parse_spoolmandb(&bytes),
+                Source::Ofd => parse(&bytes).map(none),
+                Source::SpoolmanDb => parse_spoolmandb(&bytes).map(none),
+                Source::Rollcall => parse_rollcalldb(&bytes),
             };
             read.map(|c| (c, bytes))
         })
@@ -368,11 +569,12 @@ impl Feed {
         bail!("{}", errors.join("; "))
     }
 
-    fn set(&self, (entries, mut status): (Vec<Entry>, Status), fetched: SystemTime) -> Result<()> {
+    fn set(&self, (entries, mut status, corrections): Parsed, fetched: SystemTime) -> Result<()> {
         status.entries = entries.len();
         status.fetched_at = Some(DateTime::<Utc>::from(fetched));
         *self.loaded.write().expect("catalog lock") = Some(Arc::new(Loaded {
-            entries,
+            entries: Arc::new(entries),
+            corrections,
             status,
             fetched,
         }));
@@ -749,6 +951,7 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
             id: v.id.clone(),
             source: Source::Ofd,
             keys: ofd_keys(brand, material, &product, &v.name),
+            key_material: material.to_string(),
             brand_name: brand.to_string(),
             finish: trait_finish.or_else(|| Finish::guess(&material_code, &names)),
             material_code,
@@ -891,6 +1094,7 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
             source: Source::SpoolmanDb,
             haystack: format!("{brand} {} {} {name}", r.material, material).to_lowercase(),
             keys: vec![key],
+            key_material: material.clone(),
             brand_name: brand.to_string(),
             product_name: r.material.trim().to_string(),
             finish: spoolman_finish(r).or_else(|| Finish::guess(&material, &names)),
@@ -928,6 +1132,420 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
         entries: 0,
     };
     Ok((entries, status))
+}
+
+// The Rollcall filament database's filaments.json: additions in Rollcall's
+// catalog fields, and corrections to the other sources' records.
+
+#[derive(Deserialize)]
+struct RollcallDb {
+    version: Option<String>,
+    generated_at: Option<String>,
+    #[serde(default)]
+    additions: Vec<serde_json::Value>,
+    #[serde(default)]
+    corrections: Vec<serde_json::Value>,
+}
+
+/// A range as `[min, max]`.
+type Range = [Option<f64>; 2];
+
+#[derive(Deserialize)]
+struct Addition {
+    id: String,
+    brand: String,
+    material: String,
+    #[serde(default)]
+    product: String,
+    color: String,
+    color_hex: Option<String>,
+    #[serde(default)]
+    color_hexes: Vec<String>,
+    multi_color: Option<MultiColor>,
+    finish: Option<Finish>,
+    translucent: Option<bool>,
+    glow: Option<bool>,
+    density_g_cm3: Option<f64>,
+    td_value: Option<f64>,
+    nozzle_temp_c: Option<Range>,
+    bed_temp_c: Option<Range>,
+    print_speed_mm_s: Option<Range>,
+    drying: Option<Drying>,
+    #[serde(default)]
+    discontinued: bool,
+    #[serde(default)]
+    sizes: Vec<AdditionSize>,
+}
+
+#[derive(Deserialize)]
+struct Drying {
+    temp_c: Option<f64>,
+    time_min: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct AdditionSize {
+    weight_g: f64,
+    diameter_mm: f64,
+    empty_spool_g: Option<f64>,
+    #[serde(default)]
+    discontinued: bool,
+}
+
+#[derive(Deserialize)]
+struct CorrectionRow {
+    upstream_id: String,
+    fields: serde_json::Map<String, serde_json::Value>,
+}
+
+/// One change a correction makes, in Rollcall's catalog fields.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    Brand(String),
+    Material(String),
+    Product(String),
+    Color(String),
+    ColorHex(String),
+    ColorHexes(Vec<String>),
+    MultiColor(MultiColor),
+    Finish(Finish),
+    NozzleTemp(Option<i32>, Option<i32>),
+    BedTemp(Option<i32>, Option<i32>),
+    PrintSpeed(Option<i32>, Option<i32>),
+    DryingTemp(i32),
+    DryingTime(i32),
+    Density(f64),
+    Td(f64),
+    Discontinued(bool),
+    /// To the size of this weight and diameter, if the record has it.
+    Size {
+        weight_g: f64,
+        diameter_mm: f64,
+        change: SizeChange,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SizeChange {
+    Weight(f64),
+    Tare(f64),
+    Discontinued(bool),
+}
+
+impl Change {
+    /// A new brand, material, product line or color name: changes how
+    /// records line up across the sources.
+    fn is_identity(&self) -> bool {
+        matches!(
+            self,
+            Change::Brand(_) | Change::Material(_) | Change::Product(_) | Change::Color(_)
+        )
+    }
+}
+
+/// The changes a correction makes to one record.
+pub type Fields = Vec<Change>;
+
+/// The Rollcall filament database's corrections, by the id of the record
+/// they fix (as [`Entry::id`] has it).
+#[derive(Debug, Default)]
+pub struct Corrections {
+    /// Renames, applied before records are matched.
+    pub identity: HashMap<String, Fields>,
+    /// Everything else, applied to a search's results.
+    pub specs: HashMap<String, Fields>,
+}
+
+/// A number of degrees, mm/s or minutes, rounded.
+fn whole(v: f64) -> Option<i32> {
+    (v.is_finite() && v.abs() < 1e6).then(|| v.round() as i32)
+}
+
+fn range(r: Option<Range>) -> (Option<i32>, Option<i32>) {
+    let [lo, hi] = r.unwrap_or_default();
+    (lo.and_then(whole), hi.and_then(whole))
+}
+
+/// What a correction's `fields` key and value change, or None for a field
+/// Rollcall's catalog doesn't hold (or a value it can't read).
+fn changes(key: &str, value: &serde_json::Value) -> Option<Vec<Change>> {
+    let text = || value.as_str().map(|s| s.trim().to_string());
+    let number = || value.as_f64();
+    let pair = || {
+        serde_json::from_value::<Range>(value.clone())
+            .ok()
+            .map(Some)
+            .map(range)
+    };
+    let one = |c: Option<Change>| c.map(|c| vec![c]);
+    match key {
+        "brand" => one(text().filter(|s| !s.is_empty()).map(Change::Brand)),
+        "material" => one(text().filter(|s| !s.is_empty()).map(Change::Material)),
+        "product" => one(text().map(Change::Product)),
+        "color" => one(text().filter(|s| !s.is_empty()).map(Change::Color)),
+        "color_hex" => one(value.as_str().and_then(ofd_hex).map(Change::ColorHex)),
+        "color_hexes" => {
+            let hexes: Vec<String> = value
+                .as_array()?
+                .iter()
+                .filter_map(|h| h.as_str().and_then(ofd_hex))
+                .collect();
+            one((!hexes.is_empty()).then_some(Change::ColorHexes(hexes)))
+        }
+        "multi_color" => one(serde_json::from_value(value.clone())
+            .ok()
+            .map(Change::MultiColor)),
+        "finish" => one(serde_json::from_value(value.clone())
+            .ok()
+            .map(Change::Finish)),
+        "nozzle_temp_c" => one(pair().map(|(a, b)| Change::NozzleTemp(a, b))),
+        "bed_temp_c" => one(pair().map(|(a, b)| Change::BedTemp(a, b))),
+        "print_speed_mm_s" => one(pair().map(|(a, b)| Change::PrintSpeed(a, b))),
+        "drying.temp_c" => one(number().and_then(whole).map(Change::DryingTemp)),
+        "drying.time_min" => one(number().and_then(whole).map(Change::DryingTime)),
+        "drying" => {
+            let d: Drying = serde_json::from_value(value.clone()).ok()?;
+            let list: Vec<Change> = [
+                d.temp_c.and_then(whole).map(Change::DryingTemp),
+                d.time_min.and_then(whole).map(Change::DryingTime),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            (!list.is_empty()).then_some(list)
+        }
+        "density_g_cm3" => one(number().map(Change::Density)),
+        "td_value" => one(number().map(Change::Td)),
+        "discontinued" => one(value.as_bool().map(Change::Discontinued)),
+        _ => {
+            // sizes[1000,1.75].empty_spool_g
+            let (size, field) = key.strip_prefix("sizes[")?.split_once("].")?;
+            let (w, d) = size.split_once(',')?;
+            let (weight_g, diameter_mm) = (w.trim().parse().ok()?, d.trim().parse().ok()?);
+            let change = match field {
+                "weight_g" => SizeChange::Weight(number().filter(|w| *w > 0.0)?),
+                "empty_spool_g" => SizeChange::Tare(number().filter(|w| *w >= 0.0)?),
+                "discontinued" => SizeChange::Discontinued(value.as_bool()?),
+                _ => return None,
+            };
+            one(Some(Change::Size {
+                weight_g,
+                diameter_mm,
+                change,
+            }))
+        }
+    }
+}
+
+/// Applies a correction's changes to an entry.
+fn apply(e: &mut Entry, changes: &[Change]) {
+    let (mut renamed, mut resized) = (false, false);
+    for c in changes {
+        match c {
+            Change::Brand(v) => e.brand_name = v.clone(),
+            Change::Material(v) => {
+                let code = materials::from_text(v).unwrap_or_else(|| v.to_uppercase());
+                // SpoolmanDB's keys use the code, the others the name.
+                e.key_material = match e.source {
+                    Source::SpoolmanDb => code.clone(),
+                    Source::Ofd | Source::Rollcall => v.clone(),
+                };
+                e.material_code = code;
+            }
+            Change::Product(v) => e.product_name = v.clone(),
+            Change::Color(v) => e.color_name = v.clone(),
+            Change::ColorHex(h) => {
+                if e.color_hexes.len() > 1 {
+                    e.color_hexes[0] = h.clone();
+                } else {
+                    e.color_hexes = vec![h.clone()];
+                }
+                e.color_hex = Some(h.clone());
+            }
+            Change::ColorHexes(hexes) => {
+                let names = [Some(e.product_name.as_str()), Some(e.color_name.as_str())];
+                let (hex, hexes, multi) = colors_of(hexes.clone(), e.multi_color, &names);
+                (e.color_hex, e.color_hexes, e.multi_color) = (hex, hexes, multi);
+            }
+            Change::MultiColor(m) => e.multi_color = Some(*m),
+            Change::Finish(f) => e.finish = Some(*f),
+            Change::NozzleTemp(a, b) => (e.nozzle_temp_min_c, e.nozzle_temp_max_c) = (*a, *b),
+            Change::BedTemp(a, b) => (e.bed_temp_min_c, e.bed_temp_max_c) = (*a, *b),
+            Change::PrintSpeed(a, b) => (e.print_speed_min_mm_s, e.print_speed_max_mm_s) = (*a, *b),
+            Change::DryingTemp(t) => e.drying_temp_c = Some(*t),
+            Change::DryingTime(t) => e.drying_time_min = Some(*t),
+            Change::Density(d) => e.density_g_cm3 = Some(*d),
+            Change::Td(t) => e.td_value = Some(*t),
+            Change::Discontinued(d) => e.discontinued = *d,
+            Change::Size {
+                weight_g,
+                diameter_mm,
+                change,
+            } => {
+                let Some(s) = e
+                    .sizes
+                    .iter_mut()
+                    .find(|s| s.weight_g == *weight_g && s.diameter_mm == *diameter_mm)
+                else {
+                    continue;
+                };
+                match change {
+                    SizeChange::Weight(w) => s.weight_g = *w,
+                    SizeChange::Tare(t) => s.tare_g = Some(*t),
+                    SizeChange::Discontinued(d) => s.discontinued = *d,
+                }
+                resized = true;
+            }
+        }
+        renamed |= c.is_identity();
+    }
+    if e.color_hexes.len() < 2 {
+        e.multi_color = None;
+    }
+    if resized {
+        sort_sizes(&mut e.sizes);
+    }
+    if renamed {
+        e.index();
+    }
+}
+
+/// An addition as a catalog entry, or None when it has no name.
+fn addition_entry(a: Addition) -> Option<Entry> {
+    let (brand, material, color) = (a.brand.trim(), a.material.trim(), a.color.trim());
+    if brand.is_empty() || material.is_empty() || color.is_empty() {
+        return None;
+    }
+    let product = a.product.trim();
+    let material_code = materials::from_text(material).unwrap_or_else(|| material.to_uppercase());
+    let names = [Some(product), Some(color)];
+    let hexes: Vec<String> = if a.color_hexes.is_empty() {
+        a.color_hex
+            .as_deref()
+            .and_then(ofd_hex)
+            .into_iter()
+            .collect()
+    } else {
+        a.color_hexes.iter().filter_map(|h| ofd_hex(h)).collect()
+    };
+    let (color_hex, color_hexes, multi_color) = colors_of(hexes, a.multi_color, &names);
+    let finish = a
+        .finish
+        .or((a.glow == Some(true)).then_some(Finish::Glow))
+        .or((a.translucent == Some(true)).then_some(Finish::Translucent))
+        .or_else(|| Finish::guess(&material_code, &names));
+    let (nozzle_temp_min_c, nozzle_temp_max_c) = range(a.nozzle_temp_c);
+    let (bed_temp_min_c, bed_temp_max_c) = range(a.bed_temp_c);
+    let (print_speed_min_mm_s, print_speed_max_mm_s) = range(a.print_speed_mm_s);
+    let mut sizes: Vec<Size> = a
+        .sizes
+        .iter()
+        .filter(|s| s.weight_g > 0.0 && s.diameter_mm > 0.0)
+        .map(|s| Size {
+            weight_g: s.weight_g,
+            diameter_mm: s.diameter_mm,
+            tare_g: s.empty_spool_g.filter(|w| *w >= 0.0),
+            discontinued: s.discontinued,
+        })
+        .collect();
+    sort_sizes(&mut sizes);
+    let mut e = Entry {
+        id: a.id,
+        source: Source::Rollcall,
+        brand_name: brand.to_string(),
+        material_code,
+        product_name: product.to_string(),
+        color_name: color.to_string(),
+        color_hex,
+        color_hexes,
+        multi_color,
+        finish,
+        nozzle_temp_min_c,
+        nozzle_temp_max_c,
+        bed_temp_min_c,
+        bed_temp_max_c,
+        print_speed_min_mm_s,
+        print_speed_max_mm_s,
+        drying_temp_c: a.drying.as_ref().and_then(|d| d.temp_c).and_then(whole),
+        drying_time_min: a.drying.as_ref().and_then(|d| d.time_min).and_then(whole),
+        density_g_cm3: a.density_g_cm3.filter(|d| *d > 0.0 && *d < 10.0),
+        td_value: a.td_value.filter(|t| *t > 0.0 && *t < 100.0),
+        discontinued: a.discontinued,
+        sizes,
+        haystack: String::new(),
+        keys: Vec::new(),
+        key_material: material.to_string(),
+    };
+    e.index();
+    Some(e)
+}
+
+/// Reads the Rollcall filament database's `filaments.json`: its additions
+/// as entries, and its corrections. An addition or a field Rollcall can't
+/// read is left out, not the whole file.
+fn parse_rollcalldb(bytes: &[u8]) -> Result<Parsed> {
+    let json: RollcallDb = read_json(bytes)?;
+    let mut entries = Vec::with_capacity(json.additions.len());
+    for a in json.additions {
+        match serde_json::from_value::<Addition>(a) {
+            Ok(a) => entries.extend(addition_entry(a)),
+            Err(e) => tracing::warn!("Rollcall filament database: skipping an addition: {e}"),
+        }
+    }
+    let mut corrections = Corrections::default();
+    let mut unused: Vec<String> = Vec::new();
+    for c in json.corrections {
+        let c: CorrectionRow = match serde_json::from_value(c) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!("Rollcall filament database: skipping a correction: {e}");
+                continue;
+            }
+        };
+        for (key, value) in &c.fields {
+            match changes(key, value) {
+                Some(list) => {
+                    for change in list {
+                        let to = if change.is_identity() {
+                            &mut corrections.identity
+                        } else {
+                            &mut corrections.specs
+                        };
+                        to.entry(c.upstream_id.clone()).or_default().push(change);
+                    }
+                }
+                None => unused.push(key.clone()),
+            }
+        }
+    }
+    // A size's new weight last, so its other changes still find it.
+    for f in corrections.specs.values_mut() {
+        f.sort_by_key(|c| {
+            matches!(
+                c,
+                Change::Size {
+                    change: SizeChange::Weight(_),
+                    ..
+                }
+            )
+        });
+    }
+    if !unused.is_empty() {
+        tracing::debug!(
+            "Rollcall filament database: {} correction fields the catalog doesn't hold: {}",
+            unused.len(),
+            unused.join(", ")
+        );
+    }
+    let status = Status {
+        source: Source::Rollcall,
+        name: Source::Rollcall.label(),
+        version: json.version,
+        generated_at: json.generated_at,
+        fetched_at: None,
+        entries: 0,
+    };
+    Ok((entries, status, corrections))
 }
 
 /// SpoolmanDB's material names as Rollcall's codes: "Flexible (TPU)" is TPU,
@@ -1031,5 +1649,363 @@ mod tests {
             "how SpoolmanDB names it"
         );
         assert_eq!(ofd_keys("eSUN", "PLA", "PLA", "Black").len(), 1);
+    }
+
+    /// The name pairs the Rollcall filament database's checks share: its
+    /// duplicate check and this catalog must line names up the same way.
+    #[test]
+    fn match_keys_agree_with_the_shared_fixture() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/match-keys.json")).unwrap();
+        assert!(cases.len() > 10);
+        for c in &cases {
+            let s = |k: &str| c[k].as_str().unwrap();
+            let want: Vec<&str> = c["keys"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| k.as_str().unwrap())
+                .collect();
+            let (brand, material, product, color) =
+                (s("brand"), s("material"), s("product"), s("color"));
+            assert_eq!(ofd_keys(brand, material, product, color), want, "{c}");
+            assert_eq!(match_key(brand, material, color), want[0], "{c}");
+        }
+    }
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// A catalog of the test files, keeping its copies in a folder of its
+    /// own; `rollcall` is the Rollcall filament database's file, if any.
+    fn test_catalog(name: &str, rollcall: Option<String>) -> (Catalog, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("rc-catalog-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let catalog = Catalog::new(CatalogConfig {
+            urls: vec![fixture("ofd-all.json")],
+            cache: dir.join("catalog.json"),
+            spoolmandb_urls: vec![fixture("spoolmandb-filaments.json")],
+            spoolmandb_cache: dir.join("spoolmandb.json"),
+            rollcalldb_urls: rollcall.into_iter().collect(),
+            rollcalldb_cache: dir.join("rollcalldb.json"),
+        })
+        .unwrap();
+        (catalog, dir)
+    }
+
+    fn with_rollcalldb(name: &str) -> (Catalog, PathBuf) {
+        test_catalog(name, Some(fixture("rollcalldb.json")))
+    }
+
+    #[tokio::test]
+    async fn rollcalldb_additions_are_found() {
+        let (catalog, dir) = with_rollcalldb("additions");
+        let r = catalog.search("zenith", 10).await.unwrap();
+        assert_eq!(r.results.len(), 1);
+        let e = &r.results[0];
+        assert_eq!(
+            e.id,
+            "rollcall:data/additions/zenith/petg-hs-deep-blue.json"
+        );
+        assert_eq!(e.source, Source::Rollcall);
+        assert_eq!(
+            (e.brand_name.as_str(), e.material_code.as_str()),
+            ("Zenith", "PETG")
+        );
+        assert_eq!(
+            (e.product_name.as_str(), e.color_name.as_str()),
+            ("PETG HS", "Deep Blue")
+        );
+        assert_eq!(e.color_hex.as_deref(), Some("#1E3A8A"));
+        assert_eq!(e.color_hexes, ["#1E3A8A"]);
+        assert_eq!(e.finish, Some(Finish::Glossy));
+        assert_eq!(
+            (e.nozzle_temp_min_c, e.nozzle_temp_max_c),
+            (Some(230), Some(250))
+        );
+        assert_eq!((e.bed_temp_min_c, e.bed_temp_max_c), (Some(70), Some(85)));
+        assert_eq!(
+            (e.print_speed_min_mm_s, e.print_speed_max_mm_s),
+            (Some(40), Some(300))
+        );
+        assert_eq!((e.drying_temp_c, e.drying_time_min), (Some(65), Some(240)));
+        assert_eq!(e.density_g_cm3, Some(1.27));
+        let sizes: Vec<_> = e
+            .sizes
+            .iter()
+            .map(|s| (s.weight_g, s.diameter_mm, s.tare_g, s.discontinued))
+            .collect();
+        assert_eq!(
+            sizes,
+            [
+                (1000.0, 1.75, Some(150.0), false),
+                (250.0, 1.75, None, true)
+            ]
+        );
+        // Also found by its material and color, like any other entry.
+        let r = catalog.search("petg deep blue", 10).await.unwrap();
+        assert_eq!(r.results.len(), 1);
+
+        let last = r.sources.last().unwrap();
+        assert_eq!(r.sources.len(), 3);
+        assert_eq!(last.source, Source::Rollcall);
+        assert_eq!(last.name, "Rollcall filament database");
+        assert_eq!(last.version.as_deref(), Some("2026.12.14.1"));
+        assert_eq!(last.entries, 2);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn an_addition_upstream_has_fills_its_gaps() {
+        let (catalog, dir) = with_rollcalldb("gaps");
+        let r = catalog.search("esun black", 10).await.unwrap();
+        let black: Vec<&Entry> = r
+            .results
+            .iter()
+            .filter(|e| e.color_name == "Black")
+            .collect();
+        assert_eq!(black.len(), 1, "{:?}", r.results);
+        let e = black[0];
+        assert_eq!((e.id.as_str(), e.source), ("v-esun-black", Source::Ofd));
+        // What the Open Filament Database has stays; what it lacks is filled in.
+        assert_eq!(
+            (e.nozzle_temp_min_c, e.nozzle_temp_max_c),
+            (Some(205), Some(225))
+        );
+        assert_eq!((e.drying_temp_c, e.drying_time_min), (Some(55), Some(360)));
+        assert_eq!(e.td_value, Some(0.4));
+        assert_eq!(e.color_hex.as_deref(), Some("#101010"));
+        let sizes: Vec<_> = e
+            .sizes
+            .iter()
+            .map(|s| (s.weight_g, s.diameter_mm, s.tare_g))
+            .collect();
+        assert_eq!(
+            sizes,
+            [(1000.0, 1.75, Some(165.0)), (3000.0, 1.75, Some(500.0))]
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_spec_correction_changes_its_record() {
+        let (catalog, dir) = with_rollcalldb("specs");
+        let r = catalog.search("prusa orange", 10).await.unwrap();
+        let e = r.results.iter().find(|e| e.id == "v-orange").unwrap();
+        assert_eq!(
+            (e.nozzle_temp_min_c, e.nozzle_temp_max_c),
+            (Some(235), Some(255))
+        );
+        // Untouched fields stay as the Open Filament Database has them.
+        assert_eq!((e.bed_temp_min_c, e.bed_temp_max_c), (Some(70), Some(90)));
+        assert_eq!(e.sizes.len(), 1);
+        assert_eq!(e.sizes[0].tare_g, Some(200.0));
+
+        // A correction to the SpoolmanDB record of a color shown as the Open
+        // Filament Database's still applies.
+        let r = catalog.search("prusament galaxy black", 10).await.unwrap();
+        let e = r.results.iter().find(|e| e.id == "v-galaxy-black").unwrap();
+        assert_eq!(e.td_value, Some(0.5));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn an_identity_correction_renames_its_record() {
+        let (catalog, dir) = with_rollcalldb("identity");
+        let r = catalog.search("prusament crystal", 10).await.unwrap();
+        assert_eq!(r.results.len(), 1, "{:?}", r.results);
+        assert_eq!(r.results[0].id, "v-clear");
+        assert_eq!(r.results[0].color_name, "Crystal");
+        let r = catalog.search("clear", 10).await.unwrap();
+        assert!(
+            r.results.iter().all(|e| e.id != "v-clear"),
+            "{:?}",
+            r.results
+        );
+        // Searched again, from what's kept: the same.
+        let r = catalog.search("crystal", 10).await.unwrap();
+        assert_eq!(r.results.len(), 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn without_rollcalldb_results_are_unchanged() {
+        let (off, dir) = test_catalog("off", None);
+        std::fs::create_dir_all(&dir).unwrap();
+        let empty = dir.join("empty-rollcalldb.json");
+        std::fs::write(&empty, r#"{"additions":[],"corrections":[]}"#).unwrap();
+        let (nothing, dir2) = test_catalog("empty", Some(empty.display().to_string()));
+        let (full, dir3) = with_rollcalldb("unchanged");
+        for q in ["prusament", "black", "esun", "jade", "polymaker", "pla"] {
+            let a = off.search(q, 50).await.unwrap();
+            let b = nothing.search(q, 50).await.unwrap();
+            assert_eq!(
+                serde_json::to_value(&a.results).unwrap(),
+                serde_json::to_value(&b.results).unwrap(),
+                "{q}"
+            );
+            assert_eq!(a.sources.len(), 2);
+            assert!(a.sources.iter().all(|s| s.source != Source::Rollcall));
+        }
+        // Colors the Rollcall filament database doesn't touch look the same.
+        for q in ["jade", "polymaker", "rainbow"] {
+            let a = off.search(q, 50).await.unwrap();
+            let c = full.search(q, 50).await.unwrap();
+            assert_eq!(
+                serde_json::to_value(&a.results).unwrap(),
+                serde_json::to_value(&c.results).unwrap(),
+                "{q}"
+            );
+        }
+        for d in [dir, dir2, dir3] {
+            std::fs::remove_dir_all(d).ok();
+        }
+    }
+
+    /// A correction reaches its color when the search's words match only
+    /// the color's record in another source.
+    #[tokio::test]
+    async fn a_correction_reaches_a_twin_the_words_dont_match() {
+        let dir = std::env::temp_dir().join(format!("rc-catalog-twins-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        // SpoolmanDB's names for two Open Filament Database colors: eSUN's
+        // without "PLA+", Prusament's with a material name of its own.
+        let spoolmandb = dir.join("spoolmandb-in.json");
+        std::fs::write(
+            &spoolmandb,
+            r#"[
+  {"id": "esun_pla_black_1000_175_n", "manufacturer": "eSUN", "name": "Black", "material": "PLA", "weight": 1000, "diameter": 1.75},
+  {"id": "prusament_petg_prusaorange_1000_175_n", "manufacturer": "Prusament", "name": "Prusa Orange", "material": "Polyethylene terephthalate glycol (PETG)", "weight": 1000, "diameter": 1.75}
+]"#,
+        )
+        .unwrap();
+        let rollcalldb = dir.join("rollcalldb-in.json");
+        std::fs::write(
+            &rollcalldb,
+            r#"{"additions": [], "corrections": [
+  {"upstream_id": "spoolmandb:esun_pla_black", "fields": {"td_value": 0.7}, "identity": false},
+  {"upstream_id": "v-orange", "fields": {"nozzle_temp_c": [235, 255]}, "identity": false}
+]}"#,
+        )
+        .unwrap();
+        let catalog = Catalog::new(CatalogConfig {
+            urls: vec![fixture("ofd-all.json")],
+            cache: dir.join("catalog.json"),
+            spoolmandb_urls: vec![spoolmandb.display().to_string()],
+            spoolmandb_cache: dir.join("spoolmandb.json"),
+            rollcalldb_urls: vec![rollcalldb.display().to_string()],
+            rollcalldb_cache: dir.join("rollcalldb.json"),
+        })
+        .unwrap();
+
+        // "pla+" is only in the Open Filament Database's record; the
+        // correction names SpoolmanDB's.
+        let r = catalog.search("pla+ black", 10).await.unwrap();
+        let e = r.results.iter().find(|e| e.color_name == "Black").unwrap();
+        assert_eq!(e.id, "v-esun-black");
+        assert_eq!(e.td_value, Some(0.7));
+
+        // "polyethylene" is only in SpoolmanDB's record; the correction
+        // names the Open Filament Database's.
+        let r = catalog.search("polyethylene orange", 10).await.unwrap();
+        assert_eq!(r.results.len(), 1, "{:?}", r.results);
+        let e = &r.results[0];
+        assert_eq!(e.source, Source::SpoolmanDb);
+        assert_eq!(
+            (e.nozzle_temp_min_c, e.nozzle_temp_max_c),
+            (Some(235), Some(255))
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Two product lines with the same color name share a key without the
+    /// line: a correction to one never reaches the other.
+    #[tokio::test]
+    async fn a_correction_stays_on_its_own_product_line() {
+        let dir = std::env::temp_dir().join(format!("rc-catalog-lines-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let ofd = dir.join("ofd-in.json");
+        std::fs::write(
+            &ofd,
+            r#"{
+  "brands": [{ "id": "b-pm", "name": "Polymaker" }],
+  "materials": [{ "id": "m-petg", "material": "PETG" }],
+  "filaments": [
+    { "id": "f-lite", "brand_id": "b-pm", "material_id": "m-petg", "name": "PolyLite PETG" },
+    { "id": "f-max", "brand_id": "b-pm", "material_id": "m-petg", "name": "PolyMax PETG" }
+  ],
+  "variants": [
+    { "id": "v-lite-blue", "filament_id": "f-lite", "name": "Blue" },
+    { "id": "v-max-blue", "filament_id": "f-max", "name": "Blue" }
+  ]
+}"#,
+        )
+        .unwrap();
+        // SpoolmanDB's plain "Blue" could be either line.
+        let spoolmandb = dir.join("spoolmandb-in.json");
+        std::fs::write(
+            &spoolmandb,
+            r#"[{"id": "polymaker_petg_blue_1000_175_n", "manufacturer": "Polymaker", "name": "Blue", "material": "PETG", "weight": 1000, "diameter": 1.75}]"#,
+        )
+        .unwrap();
+        let rollcalldb = dir.join("rollcalldb-in.json");
+        std::fs::write(
+            &rollcalldb,
+            r#"{"additions": [], "corrections": [
+  {"upstream_id": "v-max-blue", "fields": {"nozzle_temp_c": [235, 255]}, "identity": false},
+  {"upstream_id": "spoolmandb:polymaker_petg_blue", "fields": {"td_value": 4.2}, "identity": false}
+]}"#,
+        )
+        .unwrap();
+        let catalog = Catalog::new(CatalogConfig {
+            urls: vec![ofd.display().to_string()],
+            cache: dir.join("catalog.json"),
+            spoolmandb_urls: vec![spoolmandb.display().to_string()],
+            spoolmandb_cache: dir.join("spoolmandb.json"),
+            rollcalldb_urls: vec![rollcalldb.display().to_string()],
+            rollcalldb_cache: dir.join("rollcalldb.json"),
+        })
+        .unwrap();
+
+        let r = catalog.search("polylite blue", 10).await.unwrap();
+        assert_eq!(r.results.len(), 1, "{:?}", r.results);
+        let e = &r.results[0];
+        assert_eq!(e.id, "v-lite-blue");
+        assert_eq!((e.nozzle_temp_min_c, e.nozzle_temp_max_c), (None, None));
+        assert_eq!(e.td_value, None);
+
+        let r = catalog.search("polymax blue", 10).await.unwrap();
+        assert_eq!(r.results.len(), 1, "{:?}", r.results);
+        let e = &r.results[0];
+        assert_eq!(e.id, "v-max-blue");
+        assert_eq!(
+            (e.nozzle_temp_min_c, e.nozzle_temp_max_c),
+            (Some(235), Some(255))
+        );
+        assert_eq!(e.td_value, None);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn rollcalldb_corrections_are_read() {
+        let bytes = std::fs::read(fixture("rollcalldb.json")).unwrap();
+        let (entries, status, corrections) = parse_rollcalldb(&bytes).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(status.version.as_deref(), Some("2026.12.14.1"));
+        assert_eq!(
+            status.generated_at.as_deref(),
+            Some("2026-12-14T09:30:00.000Z")
+        );
+        assert_eq!(corrections.identity.keys().collect::<Vec<_>>(), ["v-clear"]);
+        // The barcode and abrasive fields have nowhere to go yet.
+        assert_eq!(corrections.specs["v-orange"].len(), 2);
+        assert_eq!(
+            corrections.specs["spoolmandb:prusament_pla_galaxyblack"].len(),
+            1
+        );
+        assert!(parse_rollcalldb(b"{").is_err());
     }
 }

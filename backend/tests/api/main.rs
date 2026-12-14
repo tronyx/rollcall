@@ -97,6 +97,8 @@ pub(crate) fn test_catalog() -> Arc<rollcall::catalog::Catalog> {
                 .into(),
             ],
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
         })
         .unwrap(),
     )

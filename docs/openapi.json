@@ -1264,7 +1264,7 @@
         "description": "What `GET /api/catalog` answers.",
         "properties": {
           "enabled": {
-            "description": "False when the catalog is turned off (`CATALOG_URLS` and\n`SPOOLMANDB_URLS` are both `off`): there is nothing to search, and\nthe other fields are empty.",
+            "description": "False when the catalog is turned off (`CATALOG_URLS`,\n`SPOOLMANDB_URLS` and `ROLLCALLDB_URLS` are all `off`): there is\nnothing to search, and the other fields are empty.",
             "type": "boolean"
           },
           "results": {
@@ -1334,7 +1334,8 @@
         "description": "Where an entry comes from.",
         "enum": [
           "ofd",
-          "spoolmandb"
+          "spoolmandb",
+          "rollcall"
         ],
         "type": "string"
       },
@@ -1360,7 +1361,7 @@
             ]
           },
           "name": {
-            "description": "\"Open Filament Database\" or \"SpoolmanDB\".",
+            "description": "\"Open Filament Database\", \"SpoolmanDB\" or \"Rollcall filament database\".",
             "type": "string"
           },
           "source": {

@@ -37,6 +37,7 @@ async fn serves_frontend_with_spa_fallback() {
             catalog: rollcall::config::CatalogConfig {
                 urls: Vec::new(),
                 spoolmandb_urls: Vec::new(),
+                rollcalldb_urls: Vec::new(),
                 ..Default::default()
             },
         };
