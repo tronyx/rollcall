@@ -5,6 +5,7 @@ import type { About, UpdateStatus } from '#lib/api/types.ts';
 import { makeUser } from '#lib/testing/fixtures.ts';
 import { fakeServer } from '#lib/testing/server.ts';
 import { session } from '#lib/state/session.svelte.ts';
+import { whatsNew } from '#lib/state/whatsNew.svelte.ts';
 import AboutSettings from './AboutSettings.svelte';
 
 const about = (over: Partial<About> = {}): About => ({
@@ -70,6 +71,16 @@ describe('Settings › About', () => {
 		expect(screen.getByRole('link', { name: 'Ko-fi' }).getAttribute('href')).toBe(
 			'https://ko-fi.com/tronyx'
 		);
+	});
+
+	it('Changelog opens the changelog window', async () => {
+		session.user = makeUser('member');
+		fakeServer(() => about());
+		render(AboutSettings);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Changelog' }));
+		expect(whatsNew.open).toBe(true);
+		expect(whatsNew.mode).toBe('all');
+		whatsNew.open = false;
 	});
 
 	it('lets an admin check for updates and shows what was found', async () => {

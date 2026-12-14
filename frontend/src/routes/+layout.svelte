@@ -12,6 +12,7 @@
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
 	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
+	import WhatsNew from '#lib/components/WhatsNew.svelte';
 	import AppUpdate from '#lib/components/AppUpdate.svelte';
 	import ScanListener from '#lib/components/ScanListener.svelte';
 	import ScanDialog from '#lib/components/ScanDialog.svelte';
@@ -119,6 +120,7 @@
 		{#if !onLogin && !wall}<AppNav />{/if}
 		{#if !onLogin && !wall}<AppUpdate />{/if}
 		{#if !onLogin && !wall && session.user?.is_admin}<UpdateNotice />{/if}
+		{#if !onLogin && !wall}<WhatsNew />{/if}
 		{#if !onLogin}<ShortcutHelp />{/if}
 		{#if !onLogin && !wall}<ScanListener /><ScanDialog />{/if}
 		<main id="main" tabindex="-1" class="outline-none">
