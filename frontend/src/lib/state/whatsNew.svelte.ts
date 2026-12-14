@@ -6,10 +6,17 @@ export const SEEN_KEY = 'rollcall.changelog-seen';
  * `all` for the whole changelog. `loaded` turns true once the window has
  * read the changelog and decided whether to open.
  */
-export const whatsNew = $state<{ open: boolean; mode: 'new' | 'all'; loaded: boolean }>({
+export const whatsNew = $state<{
+	open: boolean;
+	mode: 'new' | 'all';
+	loaded: boolean;
+	/** What this tab has seen, for when the browser won't keep it. */
+	seenHere: string[];
+}>({
 	open: false,
 	mode: 'new',
-	loaded: false
+	loaded: false,
+	seenHere: []
 });
 
 /** The whole changelog, for **Changelog** under Settings › About Rollcall. */
