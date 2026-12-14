@@ -36,7 +36,7 @@
 		{ id: 'notifications', label: 'Notifications', icon: 'bell' },
 		{ id: 'assistants', label: 'AI assistants', icon: 'bot' },
 		{ id: 'custom-fields', label: 'Custom fields', icon: 'fields' },
-		{ id: 'spreadsheet', label: 'Spreadsheet', icon: 'sheet' }
+		{ id: 'export', label: 'Export spools', icon: 'sheet' }
 	];
 	const server: Section[] = [
 		{ id: 'accounts', label: 'Accounts', icon: 'users' },
@@ -67,6 +67,8 @@
 		let id = decodeURIComponent(location.hash.slice(1));
 		// The old name of the Email section.
 		if (id === 'integrations') id = 'email';
+		// The old name of Export spools.
+		if (id === 'spreadsheet') id = 'export';
 		active = all.some((s) => s.id === id) ? id : (all[0]?.id ?? 'general');
 	}
 	onMount(() => {
@@ -99,7 +101,7 @@
 		notifications: 'Where alerts are sent, what they tell you about, and sensors over MQTT.',
 		assistants: 'Let an AI assistant such as Claude read your spools and prints over MCP.',
 		'custom-fields': 'Your own fields on every spool, to fill in and filter by.',
-		spreadsheet: 'Download your spools as a CSV file, or add spools from one.',
+		export: 'Download your spools as a CSV file, or for HueForge.',
 		accounts: 'The accounts on this server, their roles and their passwords.',
 		materials: 'What each material starts with, such as its density and how long it stays dry.',
 		'reusable-spools': 'The spools you put refills on, and what each weighs empty.',
@@ -271,9 +273,9 @@
 					{#await import('#lib/components/CustomFieldsSettings.svelte') then { default: CustomFieldsSettings }}<CustomFieldsSettings
 						/>{/await}
 				</section>
-			{:else if active === 'spreadsheet'}
+			{:else if active === 'export'}
 				<section class="card">
-					{#await import('#lib/components/SpoolCsvSettings.svelte') then { default: SpoolCsvSettings }}<SpoolCsvSettings
+					{#await import('#lib/components/SpoolExportSettings.svelte') then { default: SpoolExportSettings }}<SpoolExportSettings
 						/>{/await}
 				</section>
 			{:else if active === 'accounts'}

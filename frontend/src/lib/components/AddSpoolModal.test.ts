@@ -193,3 +193,20 @@ describe('reading a label', () => {
 		expect(screen.queryByText(/Nothing in the catalog matches/)).toBeNull();
 	});
 });
+
+describe('importing a file', () => {
+	it('closes and opens the import when asked', async () => {
+		fakeServer(() => []);
+		const onImportFile = vi.fn();
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {},
+			onImportFile
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Import a file' }));
+		expect(onImportFile).toHaveBeenCalledOnce();
+	});
+});

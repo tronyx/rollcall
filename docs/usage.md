@@ -15,5 +15,5 @@ How to use Rollcall, one part at a time. The [tour of the app](tour.md) shows ea
 | [🛍️ Orders](orders.md) | Orders and customers if you sell what you print: status, prints counted toward an order, what you made, and quotes and invoices. |
 | [🔔 Notifications and Home Assistant](notifications.md) | Where Rollcall tells you things, Home Assistant sensors, and AI assistants. |
 | [🔐 Accounts and sharing](accounts.md) | Signing in, roles, API tokens, and sharing locations. |
-| [⚙️ Settings and more](settings.md) | The settings pages, themes and workshop mode, installing as an app, custom fields, spreadsheets and live updates. |
+| [⚙️ Settings and more](settings.md) | The settings pages, themes and workshop mode, installing as an app, custom fields, exporting spools and live updates. |
 | [🔌 The API](api.md) | The REST API, its OpenAPI document, paging and background jobs. |

@@ -12,6 +12,7 @@
 	import { addingFor } from '#lib/state/scan.svelte.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
+	import SpoolImportModal from '#lib/components/SpoolImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import CameraScanButton from '#lib/components/CameraScanButton.svelte';
@@ -87,6 +88,8 @@
 	let addOpen = $state(wanted.has('add') && canWrite());
 	const scanAtOnce = wanted.has('scan');
 	let orderOpen = $state(false);
+	// `/?import` opens the import of a file, as Settings › Export spools links it.
+	let importOpen = $state(wanted.has('import') && canWrite());
 	let pendingPrints = $state(0);
 	let reorders = $state<Reorder[]>([]);
 
@@ -262,7 +265,8 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (typing(e) || addOpen || orderOpen || refillOpen || severalOpen || swapOpen) return;
+		if (typing(e) || addOpen || orderOpen || importOpen || refillOpen || severalOpen || swapOpen)
+			return;
 		if (e.key === 'n') {
 			if (!canWrite()) return;
 			e.preventDefault();
@@ -364,7 +368,11 @@
 	{:else if list.error && !list.spools.length}
 		<!-- Nothing to show, and no telling yet whether there are spools. -->
 	{:else if list.spools.length === 0}
-		<EmptyInventory {narrowed} onadd={() => (addOpen = true)} />
+		<EmptyInventory
+			{narrowed}
+			onadd={() => (addOpen = true)}
+			onimport={() => (importOpen = true)}
+		/>
 	{:else}
 		<SpoolGroups
 			{list}
@@ -419,9 +427,11 @@
 		linkScanned(s);
 	}}
 	onImportOrder={() => (orderOpen = true)}
+	onImportFile={() => (importOpen = true)}
 	onBuyAgain={buyAgain}
 />
 <OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
+<SpoolImportModal bind:open={importOpen} onImported={reloadAll} />
 <RefillDialog
 	bind:open={refillOpen}
 	spool={refillFor}
