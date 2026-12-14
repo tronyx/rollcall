@@ -119,6 +119,25 @@ describe('WhatsNew', () => {
 		expect(document.querySelector('dialog b')).toBeNull();
 	});
 
+	it('a version named twice still shows', async () => {
+		localStorage.setItem(SEEN_KEY, JSON.stringify([]));
+		await open(
+			async () =>
+				'## Unreleased\n\n### Added\n\n- First.\n\n## Unreleased\n\n### Added\n\n- Second.\n'
+		);
+		expect(screen.getByText('First.')).toBeTruthy();
+		expect(screen.getByText('Second.')).toBeTruthy();
+	});
+
+	it('a list without a heading shows without one', async () => {
+		localStorage.setItem(SEEN_KEY, JSON.stringify([]));
+		await open(async () => '## Unreleased\n\n- Loose.\n\n### Added\n\n- Named.\n');
+		expect(screen.getByText('Loose.')).toBeTruthy();
+		expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent?.trim())).toEqual([
+			'Added'
+		]);
+	});
+
 	it('storage refused: stays closed', async () => {
 		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
 			throw new Error('refused');

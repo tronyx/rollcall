@@ -83,6 +83,25 @@ describe('parseChangelog', () => {
 		expect(hrefs('[a](https://semver.org)')).toEqual(['https://semver.org']);
 	});
 
+	it('keeps bullets before the first group, under their lead-in', () => {
+		const v = parseChangelog(
+			'## 0.2.0 (beta), 2026-12-06\n\nA large release.\n\n**Before you upgrade:**\n\n- Set TRUSTED_PROXIES.\n- Make a backup.\n\n**Not yet tried:** some things.\n\n### Added\n\n- A thing.\n'
+		)[0];
+		expect(v.groups.map((g) => g.title)).toEqual(['Before you upgrade', 'Added']);
+		expect(v.groups[0].entries).toHaveLength(2);
+		expect(v.intro).toHaveLength(2);
+		const bare = parseChangelog('## Unreleased\n\n- Loose bullet.\n\n### Added\n\n- A thing.\n')[0];
+		expect(bare.groups.map((g) => g.title)).toEqual(['', 'Added']);
+	});
+
+	it('merges a group named twice', () => {
+		const v = parseChangelog(
+			'## Unreleased\n\n### Fixed\n\n- One.\n\n### Added\n\n- Two.\n\n### Fixed\n\n- Three.\n'
+		)[0];
+		expect(v.groups.map((g) => g.title)).toEqual(['Fixed', 'Added']);
+		expect(v.groups[0].entries).toHaveLength(2);
+	});
+
 	it('onlyUnseen drops what was seen', () => {
 		const versions = parseChangelog(SAMPLE);
 		const [first, , fixed] = entryIds(versions);
@@ -100,6 +119,8 @@ describe('parseChangelog', () => {
 		expect(versions.length).toBeGreaterThan(5);
 		for (const v of versions) for (const g of v.groups) expect(g.entries.length).toBeGreaterThan(0);
 		const ids = entryIds(versions);
+		const bullets = readFileSync('../CHANGELOG.md', 'utf8').match(/^- /gm)!.length;
+		expect(ids).toHaveLength(bullets);
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 });

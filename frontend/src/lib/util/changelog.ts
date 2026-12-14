@@ -43,7 +43,22 @@ export function parseChangelog(markdown: string): Version[] {
 	const versions: Version[] = [];
 	let version: Version | undefined;
 	let group: Group | undefined;
+	// A list before the version's first heading, such as "Before you upgrade".
+	let lead = false;
+	let lastIntro: string | undefined;
 	let entry: { raw: string[] } | undefined;
+
+	// A group of the version, or the one already named so: two "### Fixed"
+	// headings, from changes merged side by side, make one group.
+	const groupNamed = (title: string): Group | undefined => {
+		if (!version) return undefined;
+		let found = version.groups.find((g) => g.title === title);
+		if (!found) {
+			found = { title, entries: [] };
+			version.groups.push(found);
+		}
+		return found;
+	};
 
 	const finish = () => {
 		if (entry && group) {
@@ -58,18 +73,32 @@ export function parseChangelog(markdown: string): Version[] {
 			version = { title: line.slice(3).trim(), intro: [], groups: [] };
 			versions.push(version);
 			group = undefined;
+			lead = false;
+			lastIntro = undefined;
 		} else if (line.startsWith('### ')) {
 			finish();
-			group = version && { title: line.slice(4).trim(), entries: [] };
-			if (group) version?.groups.push(group);
+			group = groupNamed(line.slice(4).trim());
+			lead = false;
 		} else if (line.startsWith('- ')) {
 			finish();
+			if (!group && version) {
+				// A bold line ending in a colon just above names the list.
+				const named = lastIntro && /^\*\*([^*]+?):?\*\*:?$/.exec(lastIntro);
+				if (named) version.intro.pop();
+				group = groupNamed(named ? named[1].trim() : '');
+				lead = true;
+			}
+			lastIntro = undefined;
 			if (group) entry = { raw: [line.slice(2).trim()] };
 		} else if (/^\s{2,}\S/.test(line) && entry) {
 			entry.raw.push(line.trim().replace(/^- /, ''));
 		} else if (line.trim()) {
 			finish();
-			if (version && !group) version.intro.push(inline(line.trim()));
+			if (version && (!group || lead)) {
+				version.intro.push(inline(line.trim()));
+				lastIntro = line.trim();
+				group = undefined;
+			}
 		} else {
 			finish();
 		}

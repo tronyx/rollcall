@@ -99,7 +99,7 @@
 >
 	{#if showing}
 		<div class="space-y-6">
-			{#each showing as version (version.title)}
+			{#each showing as version, v (v)}
 				<section>
 					<h3 class="text-base font-semibold">{version.title}</h3>
 					{#if whatsNew.mode === 'all'}
@@ -109,10 +109,12 @@
 							</p>
 						{/each}
 					{/if}
-					{#each version.groups as group (group.title)}
-						<h4 class="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-400">
-							{group.title}
-						</h4>
+					{#each version.groups as group, g (g)}
+						{#if group.title}
+							<h4 class="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-400">
+								{group.title}
+							</h4>
+						{/if}
 						<ul class="mt-1 list-disc space-y-2 pl-5 text-sm">
 							{#each group.entries as entry, i (i)}
 								<li>
