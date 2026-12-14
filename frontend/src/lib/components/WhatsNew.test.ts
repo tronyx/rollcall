@@ -48,11 +48,17 @@ async function open(load: () => Promise<string> = async () => SAMPLE) {
 
 beforeEach(() => {
 	localStorage.clear();
+	sessionStorage.clear();
+	whatsNew.seenHere = [];
+	document.querySelectorAll('dialog.other').forEach((d) => d.remove());
 	whatsNew.open = false;
 	whatsNew.mode = 'new';
 	whatsNew.loaded = false;
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
 
 describe('WhatsNew', () => {
 	it('first run marks everything seen and stays closed', async () => {
@@ -75,7 +81,7 @@ describe('WhatsNew', () => {
 		const view = await open();
 		await fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
 		expect(whatsNew.open).toBe(false);
-		expect(seen()).toEqual([A, B, C]);
+		expect(seen()?.sort()).toEqual([A, B, C].sort());
 		view.unmount();
 		whatsNew.loaded = false;
 		await open();
@@ -108,7 +114,7 @@ describe('WhatsNew', () => {
 		expect(screen.getByRole('heading', { name: 'Unreleased' })).toBeTruthy();
 		expect(screen.getByRole('heading', { name: '0.4.0 (beta), 2026-12-11' })).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'on GitHub' }).getAttribute('href')).toBe(
-			'https://github.com/tronyx/rollcall/blob/main/CHANGELOG.md'
+			'https://github.com/tronyx/rollcall/blob/develop/CHANGELOG.md'
 		);
 	});
 
@@ -127,6 +133,13 @@ describe('WhatsNew', () => {
 		);
 		expect(screen.getByText('First.')).toBeTruthy();
 		expect(screen.getByText('Second.')).toBeTruthy();
+	});
+
+	it('a paragraph in a group shows without a bullet', async () => {
+		localStorage.setItem(SEEN_KEY, JSON.stringify([]));
+		await open(async () => '## Unreleased\n\n### Added\n\n- One.\n\nA note.\n');
+		expect(screen.getByText('A note.').closest('li')!.className).toContain('list-none');
+		expect(screen.getByText('One.').closest('li')!.className).not.toContain('list-none');
 	});
 
 	it('a list without a heading shows without one', async () => {
@@ -151,5 +164,74 @@ describe('WhatsNew', () => {
 		await new Promise((r) => setTimeout(r, 10));
 		expect(whatsNew.open).toBe(false);
 		expect(seen()).toBeNull();
+	});
+
+	it('on GitHub links to main when nothing is unreleased', async () => {
+		localStorage.setItem(SEEN_KEY, JSON.stringify([]));
+		await open(async () => '## Unreleased\n\n## 0.4.0\n\n### Fixed\n\n- A fix.\n');
+		expect(screen.getByRole('link', { name: 'on GitHub' }).getAttribute('href')).toBe(
+			'https://github.com/tronyx/rollcall/blob/main/CHANGELOG.md'
+		);
+	});
+
+	it('keeps the ids it saw before', async () => {
+		localStorage.setItem(SEEN_KEY, JSON.stringify(['0ld0ld00', A]));
+		await open();
+		await fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+		expect(seen()).toEqual(['0ld0ld00', A, B, C]);
+	});
+
+	it('Changelog says when it could not load, and tries again', async () => {
+		let fail = true;
+		render(WhatsNew, {
+			load: async () => {
+				if (fail) throw new Error('offline');
+				return SAMPLE;
+			}
+		});
+		await vi.waitFor(() => expect(whatsNew.loaded).toBe(true));
+		showChangelog();
+		await vi.waitFor(() => expect(screen.getByText("Couldn't load the changelog.")).toBeTruthy());
+		fail = false;
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		await vi.waitFor(() => expect(screen.getByText('Entry C here.')).toBeTruthy());
+	});
+
+	it('saving refused: kept for this tab and the session', async () => {
+		const local = {
+			getItem: () => JSON.stringify([A]),
+			setItem: () => {
+				throw new Error('full');
+			}
+		};
+		vi.stubGlobal('localStorage', local);
+		const view = await open();
+		await fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+		expect(JSON.parse(sessionStorage.getItem(SEEN_KEY)!)).toEqual([A, B, C]);
+		view.unmount();
+		whatsNew.loaded = false;
+		await open();
+		expect(whatsNew.open).toBe(false);
+		// With the session refused too, this tab still remembers.
+		sessionStorage.clear();
+		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+			throw new Error('full');
+		});
+		whatsNew.loaded = false;
+		await open();
+		expect(whatsNew.open).toBe(false);
+	});
+
+	it('waits for an open dialog to close', async () => {
+		localStorage.setItem(SEEN_KEY, JSON.stringify([A, C]));
+		const other = document.createElement('dialog');
+		other.className = 'other';
+		other.setAttribute('open', '');
+		document.body.append(other);
+		await open();
+		expect(whatsNew.open).toBe(false);
+		other.removeAttribute('open');
+		await vi.waitFor(() => expect(whatsNew.open).toBe(true));
+		expect(screen.getByText('Entry B here.')).toBeTruthy();
 	});
 });

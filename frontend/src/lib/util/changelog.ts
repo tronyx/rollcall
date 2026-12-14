@@ -13,7 +13,9 @@ export type Inline =
 
 export interface Entry {
 	id: string;
-	/** The bullet's line, then its nested and carried-on lines. */
+	/** False for a paragraph in a group rather than a bullet. */
+	bullet: boolean;
+	/** The bullet's line, then its nested bullets and paragraphs. */
 	lines: Inline[][];
 }
 
@@ -46,7 +48,17 @@ export function parseChangelog(markdown: string): Version[] {
 	// A list before the version's first heading, such as "Before you upgrade".
 	let lead = false;
 	let lastIntro: string | undefined;
-	let entry: { raw: string[] } | undefined;
+	// `raw` is what the id is made from, one item per line of the file, so
+	// joining wrapped lines for show never changes an id; `shown` is the lines
+	// as they show: a wrapped line joined to the one before it.
+	let entry: { raw: string[]; shown: string[]; bullet: boolean; gap: boolean } | undefined;
+	const start = (text: string, bullet: boolean) => {
+		entry = { raw: [text], shown: [text], bullet, gap: false };
+	};
+	const carryOn = (text: string) => {
+		if (!entry) return;
+		entry.shown[entry.shown.length - 1] += ` ${text}`;
+	};
 
 	// A group of the version, or the one already named so: two "### Fixed"
 	// headings, from changes merged side by side, make one group.
@@ -62,7 +74,11 @@ export function parseChangelog(markdown: string): Version[] {
 
 	const finish = () => {
 		if (entry && group) {
-			group.entries.push({ id: hash(entry.raw.join('\n')), lines: entry.raw.map(inline) });
+			group.entries.push({
+				id: hash(entry.raw.join('\n')),
+				bullet: entry.bullet,
+				lines: entry.shown.map(inline)
+			});
 		}
 		entry = undefined;
 	};
@@ -89,18 +105,34 @@ export function parseChangelog(markdown: string): Version[] {
 				lead = true;
 			}
 			lastIntro = undefined;
-			if (group) entry = { raw: [line.slice(2).trim()] };
-		} else if (/^\s{2,}\S/.test(line) && entry) {
-			entry.raw.push(line.trim().replace(/^- /, ''));
+			if (group) start(line.slice(2).trim(), true);
+		} else if (/^(?: {2,}|\t)\s*\S/.test(line) && entry) {
+			// Indented: a nested bullet, a paragraph after a blank line, or the
+			// bullet's text wrapped onto the next line.
+			const text = line.trim();
+			const nested = text.startsWith('- ');
+			entry.raw.push(text.replace(/^- /, ''));
+			if (nested || entry.gap) entry.shown.push(text.replace(/^- /, ''));
+			else carryOn(text);
+			entry.gap = false;
 		} else if (line.trim()) {
+			const text = line.trim();
+			if (entry && !entry.gap) {
+				// Wrapped without an indent: still the same line.
+				entry.raw.push(text);
+				carryOn(text);
+				continue;
+			}
 			finish();
 			if (version && (!group || lead)) {
-				version.intro.push(inline(line.trim()));
-				lastIntro = line.trim();
+				version.intro.push(inline(text));
+				lastIntro = text;
 				group = undefined;
+			} else if (group) {
+				start(text, false);
 			}
-		} else {
-			finish();
+		} else if (entry) {
+			entry.gap = true;
 		}
 	}
 	finish();
@@ -167,6 +199,14 @@ function inline(text: string): Inline[] {
 				flush();
 				parts.push({ kind: 'code', text: text.slice(i + 1, end) });
 				i = end + 1;
+				continue;
+			}
+		} else if (text[i] === '<') {
+			const auto = /^<(https?:\/\/[^>\s]+)>/.exec(text.slice(i));
+			if (auto) {
+				flush();
+				parts.push({ kind: 'link', href: auto[1], parts: [{ kind: 'text', text: auto[1] }] });
+				i += auto[0].length;
 				continue;
 			}
 		} else if (text[i] === '[') {

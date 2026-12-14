@@ -38,9 +38,57 @@ describe('parseChangelog', () => {
 		);
 		const entries = versions[0].groups[0].entries;
 		expect(entries).toHaveLength(2);
-		expect(entries[0].lines).toHaveLength(3);
-		expect(entries[0].lines[1]).toEqual([{ kind: 'text', text: 'nested' }]);
-		expect(entries[0].lines[2]).toEqual([{ kind: 'text', text: 'carried on' }]);
+		expect(entries[0].lines).toEqual([
+			[{ kind: 'text', text: 'The bullet' }],
+			[{ kind: 'text', text: 'nested carried on' }]
+		]);
+		// The id is the one this entry had before wrapped lines were joined.
+		expect(entries[0].id).toBe('e0fb215e');
+	});
+
+	it('joins a wrapped line without an indent', () => {
+		const entry = parseChangelog('## Unreleased\n\n### Added\n\n- First line\ncarried on\n')[0]
+			.groups[0].entries[0];
+		expect(entry.lines).toEqual([[{ kind: 'text', text: 'First line carried on' }]]);
+	});
+
+	it('keeps a paragraph inside an item', () => {
+		const entries = parseChangelog(
+			'## Unreleased\n\n### Added\n\n- Item\n\n  More about it.\n- Next\n'
+		)[0].groups[0].entries;
+		expect(entries).toHaveLength(2);
+		expect(entries[0].lines).toEqual([
+			[{ kind: 'text', text: 'Item' }],
+			[{ kind: 'text', text: 'More about it.' }]
+		]);
+	});
+
+	it('a paragraph in a group is an entry of its own', () => {
+		const entries = parseChangelog('## Unreleased\n\n### Added\n\n- One.\n\nA note.\n')[0].groups[0]
+			.entries;
+		expect(entries.map((e) => [e.bullet, e.lines[0]])).toEqual([
+			[true, [{ kind: 'text', text: 'One.' }]],
+			[false, [{ kind: 'text', text: 'A note.' }]]
+		]);
+	});
+
+	it('a tab-indented nested bullet', () => {
+		const entry = parseChangelog('## Unreleased\n\n### Added\n\n- One\n\t- nested\n')[0].groups[0]
+			.entries[0];
+		expect(entry.lines).toEqual([
+			[{ kind: 'text', text: 'One' }],
+			[{ kind: 'text', text: 'nested' }]
+		]);
+	});
+
+	it('autolinks', () => {
+		const line = parseChangelog('## Unreleased\n\n### Added\n\n- See <https://x.y/z>.\n')[0]
+			.groups[0].entries[0].lines[0];
+		expect(line).toEqual([
+			{ kind: 'text', text: 'See ' },
+			{ kind: 'link', href: 'https://x.y/z', parts: [{ kind: 'text', text: 'https://x.y/z' }] },
+			{ kind: 'text', text: '.' }
+		]);
 	});
 
 	it('ids depend on text only', () => {
@@ -120,6 +168,7 @@ describe('parseChangelog', () => {
 		for (const v of versions) for (const g of v.groups) expect(g.entries.length).toBeGreaterThan(0);
 		const ids = entryIds(versions);
 		const bullets = readFileSync('../CHANGELOG.md', 'utf8').match(/^- /gm)!.length;
+		// Every bullet, and no paragraph (the real file has none inside a group).
 		expect(ids).toHaveLength(bullets);
 		expect(new Set(ids).size).toBe(ids.length);
 	});
