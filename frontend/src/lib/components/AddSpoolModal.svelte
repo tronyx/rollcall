@@ -49,6 +49,7 @@
 		onCreated,
 		onMerged,
 		onImportOrder,
+		onImportFile,
 		onBuyAgain
 	}: {
 		open: boolean;
@@ -59,6 +60,8 @@
 		onMerged: (s: Spool) => void;
 		/** Opens the order import instead. */
 		onImportOrder?: () => void;
+		/** Opens the import of a file, such as an export from Spoolman. */
+		onImportFile?: () => void;
 		/** Opens "Add spool(s)" for a filament that's already here, instead of this form. */
 		onBuyAgain?: (s: Spool) => void;
 	} = $props();
@@ -630,6 +633,21 @@
 						}}
 					>
 						Paste the order email
+					</button>
+				</p>
+			{/if}
+			{#if onImportFile}
+				<p class="text-center text-sm text-slate-600 dark:text-slate-300">
+					Coming from Spoolman or another app?
+					<button
+						type="button"
+						class="font-semibold text-orange-700 hover:underline dark:text-orange-400"
+						onclick={() => {
+							close();
+							onImportFile?.();
+						}}
+					>
+						Import a file
 					</button>
 				</p>
 			{/if}

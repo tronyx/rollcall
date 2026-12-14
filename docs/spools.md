@@ -26,7 +26,7 @@ On a phone, the cards stack in one column:
 
 ## ➕ Adding a spool
 
-Coming from Spoolman or OctoPrint's SpoolManager? Add all your spools at once from their export file: see [spreadsheets](settings.md#-spreadsheets).
+Coming from Spoolman or OctoPrint's SpoolManager? Add all your spools at once from their export file: see [from another app](#-from-another-app).
 
 Select **+ Add spool**. The quickest way is **Search the community catalog**: type the brand, material and color, such as `Polymaker PETG blue`, and pick the color (or one of its sizes, when it comes in several). Rollcall fills in the brand, material, color, temperatures, drying, weight, diameter, and the empty spool's weight when it's known, and you check the form before saving.
 
@@ -137,6 +137,36 @@ To track one spool of an entry by itself, such as the one you put on a reusable 
 **Paste the order email** under **+ Add spool** adds everything you bought at once. Paste the email's text (Amazon, a maker's store and most shops work), and Rollcall reads each line that names a filament material, with the brand, color, weight, how many and the price it finds near it. A 2-pack counts as two spools at half the price each, and a store's own email (such as the Bambu Lab store's) gives its brand to items that don't name one.
 
 Check each one, untick what isn't filament, pick a location and the day you bought them, and **Add** puts each in as one entry of sealed spools. Nothing in the email is sent anywhere else, and no AI is used.
+
+### 📥 From another app
+
+**Import a file** under **+ Add spool** adds spools from a CSV or JSON file: an export from Spoolman or OctoPrint's SpoolManager, a spools CSV downloaded from Rollcall, or a file of your own. With no spools yet, the Spools page shows an **Import a file** button too.
+
+To add many spools at once, fill in a CSV file with the columns below, the same ones as the [download](settings.md#-export-spools), and choose it in **Import a file**:
+
+| Column | Notes |
+| --- | --- |
+| `brand`, `material`, `color`, `initial_weight_g` | Required. `material` is a material's code, such as `PLA` or `PETG-CF`. One that isn't in the materials list yet, such as `PLA-WOOD`, is added to it |
+| `product`, `color_hex`, `diameter_mm` | `color_hex` like `#1A2B3C`; `diameter_mm` 1.75 (the default), 2.85 or 3 |
+| `finish`, `color_hexes`, `multi_color` | `finish` is `matte`, `glossy`, `silk`, `translucent`, `sparkle`, `glow`, `marble`, `wood` or `carbon`; left empty, Rollcall goes by the names, and `none` leaves it unset. `color_hexes` lists every color of a multi-color filament, separated by spaces (`#FF0000 #00FF00 #0000FF`), and then wins over `color_hex`. `multi_color` is `coextruded` (side by side) or `gradient` (changing along the spool). The download has these three as its last columns |
+| `status`, `location` | `sealed` (the default), `active`, `drying`, `empty` or `archived`. A location you don't have yet is created |
+| `spool_count`, `remaining_weight_g`, `tare_weight_g` | `spool_count` is how many spools (1 by default); `initial_weight_g` and `remaining_weight_g` are totals across them. `remaining_weight_g` defaults to `initial_weight_g` |
+| `refill` | `true` for a refill (filament without a spool of its own), `false` (the default) for a spool |
+| `purchase_price`, `currency`, `purchase_date`, `vendor` | `purchase_date` like `2026-11-28`; `currency` like `USD` |
+| `acquisition`, `discounted`, `discount_note` | `bought` (the default), `gift` or `other`; `discounted` is `true` or `false` |
+| `label_code`, `lot_number`, `notes` | |
+
+Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added (no spools and none of the locations the file names), and the message lists the lines to fix. A label code can be on only one row, and not on a spool you already have.
+
+**Import a file** also takes files from other inventory apps. Rollcall tells them apart by their columns, shows the first five spools as it reads them, and adds them when you choose **Add N spools**:
+
+- **Spoolman**: the spools export, as CSV or JSON. Vendor, material, name, color (with multi-color ones), diameter, weights, empty spool weight, price, location, lot number and comment come across. What's left is the weight new less the weight used, and archived spools stay archived. Spoolman keeps no color names, so each spool gets the name of its color family, such as Black or Red.
+- **OctoPrint's SpoolManager**: its CSV export. Its spool name becomes the product, its serial number goes in the notes, and dates and currency signs (€, $, £, ¥) are turned into Rollcall's.
+- **Any other CSV or JSON file**: pick which of its columns holds the brand, material, color name, weight new and the rest. Rollcall guesses from the column names first. Without a status column, a spool with some used is active and one with none left is empty.
+
+A spool needs a brand, material, color name and weight new; a file from Spoolman or SpoolManager without a vendor or color name gets `Generic` or `Unknown`. While any spool lacks one of these, **Add** stays off and Rollcall says how many do; match the columns, or fill them in in the file. The rows are then checked like a Rollcall file, so if any row has a problem, nothing is added.
+
+![Import spools from a file with a Spoolman export picked: the first five of its six spools with brand, material, color, weight and status, and Add 6 spools](images/import-spools.png)
 
 ## 📉 Updating the weight
 

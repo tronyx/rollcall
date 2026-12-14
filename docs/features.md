@@ -22,7 +22,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Read a label**: take a photo of a spool's label or box, and the AI step (Claude, or a vision model on your own server or a hosted one) reads the brand, material, color, temperatures and lot number. Rollcall offers the matching catalog records first, and adds a new filament from the label when none fits. See [Reading a label](spools.md#-reading-a-label).
 - **Order emails**: paste an order confirmation and add everything in it at once, with quantities and prices.
 - **Barcodes**: a USB or Bluetooth scanner, or a phone's camera. Scan a new box to add its spool, and the barcode is linked to that filament, so the next box of it is a scan and a save.
-- **Spreadsheets**: export your spools as CSV, add spools from a CSV or JSON file (Spoolman and OctoPrint SpoolManager exports among them), and export a HueForge filament library.
+- **From another app**: add spools from a CSV or JSON file in **+ Add spool** (Spoolman and OctoPrint SpoolManager exports among them). **Settings › Export spools** saves your spools as CSV, and your filaments as a HueForge filament library.
 
 ## Labels and tags
 

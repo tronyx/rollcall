@@ -147,7 +147,7 @@ More: [QR labels](labels-and-tags.md#-qr-labels), [designing labels](labels-and-
 
 ## 🔧 Settings
 
-Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, custom fields and spreadsheets. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant.
+Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant.
 
 ![The settings page](images/settings.png)
 

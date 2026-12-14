@@ -8,7 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
-- **Spools**: add spools from another app's export. **Settings › Spreadsheet** now reads Spoolman exports (CSV or JSON), OctoPrint SpoolManager's CSV, and any other CSV or JSON file with its columns matched by hand, with a preview before anything is added. See [spreadsheets](docs/settings.md#-spreadsheets).
+- **Spools**: add spools from another app's export. **Import a file** under **+ Add spool** reads Spoolman exports (CSV or JSON), OctoPrint SpoolManager's CSV, and any other CSV or JSON file with its columns matched by hand, with a preview before anything is added. With no spools yet, the Spools page offers it next to **+ Add spool**. See [from another app](docs/spools.md#-from-another-app).
 - **What a 3MF is set up for**: a 3MF from Bambu Studio, OrcaSlicer or PrusaSlicer shows the printer, nozzle, layer height and build plate it was set up for, and the Models page filters by printer and nozzle. 3MFs you already have are read once when Rollcall starts.
 - **Print queue**: **Queue** on the Prints page lists models to print next, in your order, with copies, plate, printer and a note. Prints of a model tick its copies off, and each entry says whether your spools cover the filament its sliced 3MF takes. Open order items can be queued from there, and models from their own page.
 - **Printers**: the Snapmaker U1, over its Klipper connection. Rollcall shows what's in each of its four toolheads, links Snapmaker spool tags to spools as it does for Bambu Lab, and logs each filament's grams on the toolhead the printer mapped it to. Klipper prints sliced for the U1 (`filament_weight`, `filament_colour`) now have their grams per filament on any Klipper printer.
@@ -24,6 +24,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Changed
 
+- **Settings › Spreadsheet** is now **Settings › Export spools**, with the spools and HueForge downloads. Adding spools from a file moved to **+ Add spool › Import a file**, and links to the old section still open the new one.
 - **Docs**: the documentation site moves to <https://docs.rollcallapp.dev/>. Links in the app, the README, the packages and the release notes point there; the old `tronyx.github.io/rollcall/` address forwards to it.
 - **Orders**: an order still owed money stays on the **Open** tab, marked **Unpaid** (or **Part paid**), even once it's shipped or completed, until it's paid. Quotes and cancelled orders keep their own tabs.
 - The FreeBSD build, which takes far longer than the rest of the tests, runs only for releases: pull requests into `main`, pushes to `main`, the weekly run and runs started by hand. The `develop-build` downloads no longer include FreeBSD.

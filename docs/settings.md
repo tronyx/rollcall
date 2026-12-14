@@ -16,7 +16,7 @@ Select **Settings** in the bar at the top (on a phone or tablet, under **More**)
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](notifications.md#-sensors-over-mqtt). See [notifications](notifications.md#-notifications).
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](notifications.md#-ai-assistants).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
-- **Spreadsheet**: download your spools as a CSV file, or add spools from a CSV or JSON file, exports from Spoolman and OctoPrint's SpoolManager among them. See [spreadsheets](#-spreadsheets).
+- **Export spools**: download your spools as a CSV file, or your filaments for HueForge. See [exporting spools](#-export-spools). Adding spools from a file is under **+ Add spool**: see [from another app](spools.md#-from-another-app).
 - **Accounts** (admins only): turn registration on or off, set the [storage for each account](accounts.md#-accounts-and-signing-in), and manage accounts and their [roles](accounts.md#-accounts-and-signing-in).
 - **Materials** (admins only): the materials every account picks from, and what new filaments of each start with. Add one, rename it, or remove one that no filament uses. See [the spool page](spools.md#-the-spool-page).
 - **Reusable spools** (admins only): the reusable spools that refills go on, with what each weighs empty. See [adding a spool](spools.md#-adding-a-spool).
@@ -69,39 +69,15 @@ Add your own fields to every spool in **Settings › Custom fields**: text, a nu
 
 The order number sets the order the fields appear in. A field's type can't change after you add it, and deleting a field deletes its values on every spool. People you share a location with see your fields on your spools there, and can fill them in if they can edit.
 
-## 📑 Spreadsheets
+## 📤 Export spools
 
-**Settings › Spreadsheet › Download spools (CSV)** saves your own spools, of every status, as a CSV file that Excel, Numbers and Google Sheets open. Spools in locations shared with you aren't included.
+**Settings › Export spools › Download spools (CSV)** saves your own spools, of every status, as a CSV file that Excel, Numbers and Google Sheets open. Spools in locations shared with you aren't included.
 
 Text that a spreadsheet would run as a formula, such as a note starting with `=`, `+`, `-` or `@`, is written with a `'` in front, so it shows as text. Adding spools from the file takes the `'` off again.
 
 **Download for HueForge (CSV)** below it saves your filaments that have a color and a TD value in HueForge's filament library layout, to load into HueForge's library. Filaments with more than one color are left out, as HueForge models one color, and the ones you have in stock are marked as owned.
 
-To add many spools at once, fill in a CSV file with the same columns and choose it under **Add spools from a file**:
-
-| Column | Notes |
-| --- | --- |
-| `brand`, `material`, `color`, `initial_weight_g` | Required. `material` is a material's code, such as `PLA` or `PETG-CF`. One that isn't in the materials list yet, such as `PLA-WOOD`, is added to it |
-| `product`, `color_hex`, `diameter_mm` | `color_hex` like `#1A2B3C`; `diameter_mm` 1.75 (the default), 2.85 or 3 |
-| `finish`, `color_hexes`, `multi_color` | `finish` is `matte`, `glossy`, `silk`, `translucent`, `sparkle`, `glow`, `marble`, `wood` or `carbon`; left empty, Rollcall goes by the names, and `none` leaves it unset. `color_hexes` lists every color of a multi-color filament, separated by spaces (`#FF0000 #00FF00 #0000FF`), and then wins over `color_hex`. `multi_color` is `coextruded` (side by side) or `gradient` (changing along the spool). The download has these three as its last columns |
-| `status`, `location` | `sealed` (the default), `active`, `drying`, `empty` or `archived`. A location you don't have yet is created |
-| `spool_count`, `remaining_weight_g`, `tare_weight_g` | `spool_count` is how many spools (1 by default); `initial_weight_g` and `remaining_weight_g` are totals across them. `remaining_weight_g` defaults to `initial_weight_g` |
-| `refill` | `true` for a refill (filament without a spool of its own), `false` (the default) for a spool |
-| `purchase_price`, `currency`, `purchase_date`, `vendor` | `purchase_date` like `2026-11-28`; `currency` like `USD` |
-| `acquisition`, `discounted`, `discount_note` | `bought` (the default), `gift` or `other`; `discounted` is `true` or `false` |
-| `label_code`, `lot_number`, `notes` | |
-
-Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added (no spools and none of the locations the file names), and the message lists the lines to fix. A label code can be on only one row, and not on a spool you already have.
-
-The same box takes files from other inventory apps. Rollcall tells them apart by their columns, shows the first five spools as it reads them, and adds them when you choose **Add N spools**:
-
-- **Spoolman**: the spools export, as CSV or JSON. Vendor, material, name, color (with multi-color ones), diameter, weights, empty spool weight, price, location, lot number and comment come across. What's left is the weight new less the weight used, and archived spools stay archived. Spoolman keeps no color names, so each spool gets the name of its color family, such as Black or Red.
-- **OctoPrint's SpoolManager**: its CSV export. Its spool name becomes the product, its serial number goes in the notes, and dates and currency signs (€, $, £, ¥) are turned into Rollcall's.
-- **Any other CSV or JSON file**: pick which of its columns holds the brand, material, color name, weight new and the rest. Rollcall guesses from the column names first. Without a status column, a spool with some used is active and one with none left is empty.
-
-A spool needs a brand, material, color name and weight new; a file from Spoolman or SpoolManager without a vendor or color name gets `Generic` or `Unknown`. While any spool lacks one of these, **Add** stays off and Rollcall says how many do; match the columns, or fill them in in the file. The rows are then checked like a Rollcall file, so if any row has a problem, nothing is added.
-
-![Settings › Spreadsheet with a Spoolman export picked: the first five of its six spools with brand, material, color, weight and status, and Add 6 spools](images/settings-spreadsheet.png)
+To add spools from a file, such as this one or an export from Spoolman, see [from another app](spools.md#-from-another-app).
 
 ## ✋ Unsaved changes
 
