@@ -7,6 +7,7 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import FilamentEditForm from '#lib/components/FilamentEditForm.svelte';
 	import StockForecastLine from '#lib/components/StockForecastLine.svelte';
+	import ShareFilament from '#lib/components/spool/ShareFilament.svelte';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import { finishLabel } from '#lib/util/finish.ts';
 	import { range } from '#lib/util/format.ts';
@@ -174,6 +175,9 @@
 			<p class="mt-3 text-xs text-slate-500 dark:text-slate-400">
 				{view.sharedCount} spools share this filament's details.
 			</p>
+		{/if}
+		{#if view.isOwner}
+			<ShareFilament {filament} />
 		{/if}
 	{/if}
 </section>

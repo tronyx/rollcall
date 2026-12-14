@@ -568,6 +568,10 @@ async fn filament_catalog() {
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["status"]["version"], "2026.11.28");
     assert_eq!(
+        r["share_url"], "https://github.com/tronyx/rollcalldb",
+        "where Share this filament opens its form"
+    );
+    assert_eq!(
         r["status"]["entries"], 6,
         "the color with no filament is left out"
     );
@@ -699,6 +703,7 @@ async fn filament_catalog() {
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );
@@ -708,7 +713,10 @@ async fn filament_catalog() {
         assert_eq!(status, StatusCode::OK, "{r}");
         assert_eq!(
             r,
-            json!({ "enabled": false, "results": [], "status": null, "sources": [] })
+            json!({
+                "enabled": false, "results": [], "status": null, "sources": [],
+                "share_url": null
+            })
         );
     }
 }
@@ -727,6 +735,7 @@ async fn filament_catalog_keeps_a_copy() {
             spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );
@@ -741,6 +750,7 @@ async fn filament_catalog_keeps_a_copy() {
             spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );
@@ -754,6 +764,7 @@ async fn filament_catalog_keeps_a_copy() {
             spoolmandb_cache: test_upload_dir().join("none.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );
@@ -774,6 +785,7 @@ async fn filament_catalog_keeps_a_copy() {
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
             rollcalldb_urls: Vec::new(),
             rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );

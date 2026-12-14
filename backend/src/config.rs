@@ -54,6 +54,11 @@ pub struct CatalogConfig {
     pub rollcalldb_urls: Vec<String>,
     /// Where the last Rollcall filament database download is kept.
     pub rollcalldb_cache: PathBuf,
+    /// The GitHub repository "Share this filament" and "Suggest a
+    /// correction" open their forms in, like
+    /// `https://github.com/tronyx/rollcalldb` (`ROLLCALLDB_SHARE_REPO`).
+    /// None hides the two.
+    pub share_url: Option<String>,
 }
 
 /// The Open Filament Database's daily build, and the same file attached to
@@ -69,6 +74,10 @@ pub const SPOOLMANDB_URLS: &[&str] = &["https://donkie.github.io/SpoolmanDB/fila
 /// The Rollcall filament database's build on GitHub Pages.
 pub const ROLLCALLDB_URLS: &[&str] = &["https://tronyx.github.io/rollcalldb/filaments.json"];
 
+/// The Rollcall filament database's repository, whose issue forms take new
+/// filaments and corrections.
+pub const ROLLCALLDB_SHARE_REPO: &str = "tronyx/rollcalldb";
+
 impl Default for CatalogConfig {
     fn default() -> Self {
         Self {
@@ -78,8 +87,34 @@ impl Default for CatalogConfig {
             spoolmandb_cache: PathBuf::from("spoolmandb.json"),
             rollcalldb_urls: ROLLCALLDB_URLS.iter().map(|u| u.to_string()).collect(),
             rollcalldb_cache: PathBuf::from("rollcalldb.json"),
+            share_url: Some(format!("https://github.com/{ROLLCALLDB_SHARE_REPO}")),
         }
     }
+}
+
+/// `ROLLCALLDB_SHARE_REPO`: unset for the Rollcall filament database, `off`
+/// for none, or another GitHub repository as `owner/name` with the same
+/// issue forms. Gives the repository's address.
+pub fn share_url(raw: Option<&str>) -> Result<Option<String>> {
+    let repo = match raw.map(str::trim) {
+        None | Some("") => ROLLCALLDB_SHARE_REPO,
+        Some(v) if v.eq_ignore_ascii_case("off") => return Ok(None),
+        Some(v) => v
+            .trim_start_matches("https://github.com/")
+            .trim_matches('/'),
+    };
+    let part = |p: &str| {
+        !p.is_empty()
+            && p != "."
+            && p != ".."
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    anyhow::ensure!(
+        matches!(repo.split('/').collect::<Vec<_>>()[..], [owner, name] if part(owner) && part(name)),
+        "ROLLCALLDB_SHARE_REPO should be a GitHub repository as owner/name, like tronyx/rollcalldb, or off"
+    );
+    Ok(Some(format!("https://github.com/{repo}")))
 }
 
 /// `CATALOG_URLS`: unset for the defaults, `off` for none, or a list
@@ -200,6 +235,7 @@ impl Config {
                     rollcalldb_cache: var("ROLLCALLDB_CACHE")?
                         .map(PathBuf::from)
                         .unwrap_or_else(|| cache.with_file_name("rollcalldb.json")),
+                    share_url: share_url(var("ROLLCALLDB_SHARE_REPO")?.as_deref())?,
                     cache,
                 }
             },
@@ -310,6 +346,34 @@ mod tests {
             catalog_urls(Some("https://a.example/x.gz, /data/all.json")),
             ["https://a.example/x.gz", "/data/all.json"]
         );
+    }
+
+    #[test]
+    fn share_repo_is_read() {
+        let rollcalldb = Some("https://github.com/tronyx/rollcalldb".to_string());
+        assert_eq!(share_url(None).unwrap(), rollcalldb);
+        assert_eq!(share_url(Some(" ")).unwrap(), rollcalldb);
+        assert_eq!(CatalogConfig::default().share_url, rollcalldb);
+        assert_eq!(share_url(Some("Off")).unwrap(), None);
+        assert_eq!(
+            share_url(Some("me/my-filaments")).unwrap().as_deref(),
+            Some("https://github.com/me/my-filaments")
+        );
+        assert_eq!(
+            share_url(Some("https://github.com/me/db.v2/"))
+                .unwrap()
+                .as_deref(),
+            Some("https://github.com/me/db.v2")
+        );
+        for bad in [
+            "rollcalldb",
+            "a/b/c",
+            "me/..",
+            "me/x?y=1",
+            "https://gitlab.com/me/db",
+        ] {
+            assert!(share_url(Some(bad)).is_err(), "{bad}");
+        }
     }
 
     #[test]

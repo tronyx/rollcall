@@ -17,7 +17,8 @@ pub async fn get_settings(pool: &Db, me: Uuid) -> AppResult<AppSettings> {
         .one(
             q(
                 "SELECT low_stock_threshold_g, default_currency, electricity_rate, \
-                        humidity_alert_pct, quick_deduct_1_g, quick_deduct_2_g \
+                        humidity_alert_pct, quick_deduct_1_g, quick_deduct_2_g, \
+                        share_filaments \
                FROM user_settings WHERE user_id = $1",
             )
             .bind(me),
@@ -60,7 +61,8 @@ pub async fn update_settings(
         UPDATE user_settings SET low_stock_threshold_g = $2, default_currency = $3, updated_at = $4,
                                  electricity_rate = $5, humidity_alert_pct = $6,
                                  quick_deduct_1_g = coalesce($7, quick_deduct_1_g),
-                                 quick_deduct_2_g = coalesce($8, quick_deduct_2_g)
+                                 quick_deduct_2_g = coalesce($8, quick_deduct_2_g),
+                                 share_filaments = coalesce($9, share_filaments)
         WHERE user_id = $1
         "#)
         .bind(me)
@@ -70,7 +72,8 @@ pub async fn update_settings(
         .bind(input.electricity_rate)
         .bind(input.humidity_alert_pct)
         .bind(input.quick_deduct_1_g)
-        .bind(input.quick_deduct_2_g),
+        .bind(input.quick_deduct_2_g)
+        .bind(input.share_filaments),
     )
     .await?;
     if input.electricity_rate.is_some() {

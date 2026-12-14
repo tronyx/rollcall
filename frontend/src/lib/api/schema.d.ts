@@ -3291,6 +3291,12 @@ export interface components {
             quick_deduct_1_g?: number | null;
             /** Format: double */
             quick_deduct_2_g?: number | null;
+            /**
+             * @description Whether a filament's page offers to share it with the Rollcall
+             *     filament database (on to start with). Always set in an answer; left
+             *     out of an update, it stays.
+             */
+            share_filaments?: boolean | null;
         };
         /** @description `PUT /api/prints/{id}/slots/{slot}`: take it from a spool, or skip it. */
         AssignSlot: {
@@ -3520,6 +3526,13 @@ export interface components {
              */
             enabled: boolean;
             results: components["schemas"]["CatalogEntry"][];
+            /**
+             * @description The GitHub repository whose issue forms "Share this filament" and
+             *     "Suggest a correction" open, like `https://github.com/tronyx/rollcalldb`
+             *     (`ROLLCALLDB_SHARE_REPO`). Null when sharing or the catalog is
+             *     turned off.
+             */
+            share_url: string | null;
             /** @description Every source that loaded, in order. */
             sources: components["schemas"]["CatalogStatus"][];
             status: components["schemas"]["CatalogStatus"] | null;

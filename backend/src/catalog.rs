@@ -290,6 +290,8 @@ pub struct Catalog {
     /// In order of preference: the first wins when a color is in two.
     feeds: Vec<Arc<Feed>>,
     view: RwLock<Option<Arc<View>>>,
+    /// See [`CatalogConfig::share_url`].
+    share_url: Option<String>,
 }
 
 impl Catalog {
@@ -328,11 +330,18 @@ impl Catalog {
             client,
             feeds,
             view: RwLock::new(None),
+            share_url: config.share_url,
         })
     }
 
     pub fn enabled(&self) -> bool {
         !self.feeds.is_empty()
+    }
+
+    /// The repository whose issue forms take new filaments and
+    /// corrections, unless sharing is turned off.
+    pub fn share_url(&self) -> Option<&str> {
+        self.share_url.as_deref()
     }
 
     /// Up to `limit` colors matching every word of `query`, best first.
@@ -1689,6 +1698,7 @@ mod tests {
             spoolmandb_cache: dir.join("spoolmandb.json"),
             rollcalldb_urls: rollcall.into_iter().collect(),
             rollcalldb_cache: dir.join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap();
         (catalog, dir)
@@ -1897,6 +1907,7 @@ mod tests {
             spoolmandb_cache: dir.join("spoolmandb.json"),
             rollcalldb_urls: vec![rollcalldb.display().to_string()],
             rollcalldb_cache: dir.join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap();
 
@@ -1967,6 +1978,7 @@ mod tests {
             spoolmandb_cache: dir.join("spoolmandb.json"),
             rollcalldb_urls: vec![rollcalldb.display().to_string()],
             rollcalldb_cache: dir.join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap();
 
