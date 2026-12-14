@@ -133,6 +133,62 @@ async fn a_linked_code_doesnt_consult_the_catalog() {
 }
 
 #[tokio::test]
+async fn saving_a_spool_links_its_box_barcodes() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let filament_of = |scan: &Value| scan["filament"]["id"].clone();
+
+    // The codes sent are linked to the new spool's filament.
+    let mut body = new_spool("Red", "#ff0000", 900.0);
+    body["barcodes"] = json!(["6938936716518", "012345678905"]);
+    let (status, red) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{red}");
+    let (_, scan) = call(&app, Method::GET, "/barcodes/0012345678905", None).await;
+    assert_eq!(filament_of(&scan), red["filament_id"]);
+
+    // One you've linked keeps its link; a bad one is skipped.
+    let mut body = new_spool("Blue", "#0000ff", 900.0);
+    body["barcodes"] = json!(["", "a/b", "6938936716518", "4062497001234"]);
+    let (status, blue) = call(&app, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{blue}");
+    let (_, scan) = call(&app, Method::GET, "/barcodes/6938936716518", None).await;
+    assert_eq!(filament_of(&scan), red["filament_id"]);
+    let (_, scan) = call(&app, Method::GET, "/barcodes/4062497001234", None).await;
+    assert_eq!(filament_of(&scan), blue["filament_id"]);
+}
+
+#[tokio::test]
+async fn a_spool_for_another_owner_links_nothing() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, shelf) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+    )
+    .await;
+    let shelf_id = shelf["id"].as_str().unwrap().to_string();
+    call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{shelf_id}/shares"),
+        Some(json!({ "username": "bob", "access": "edit" })),
+    )
+    .await;
+    let mut body = new_spool("White", "fff", 500.0);
+    body["location_id"] = json!(shelf_id);
+    body["barcodes"] = json!(["4062497001234"]);
+    let (status, added) = call(&bob, Method::POST, "/spools", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    for who in [&alice, &bob] {
+        let (_, scan) = call(who, Method::GET, "/barcodes/4062497001234", None).await;
+        assert_eq!(scan["filament"], Value::Null, "{scan}");
+    }
+}
+
+#[tokio::test]
 async fn scans_barcodes() {
     let pool = test_db().await;
     let (app, _) = as_user(&pool, "alice").await;

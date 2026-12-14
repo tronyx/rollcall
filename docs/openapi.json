@@ -1511,6 +1511,13 @@
             "$ref": "#/components/schemas/AcquisitionKind",
             "description": "Bought (the default), a gift, or another way."
           },
+          "barcodes": {
+            "description": "Box barcodes to link to the spool's filament once it's saved (the\ncode you scanned, or a catalog size's codes), unless you've linked\na code to another filament already. A code that isn't one is\nskipped. Nothing is linked for a spool saved for another owner.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "currency": {
             "type": [
               "string",

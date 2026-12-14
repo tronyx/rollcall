@@ -3617,6 +3617,13 @@ export interface components {
         CreateSpool: {
             /** @description Bought (the default), a gift, or another way. */
             acquisition?: components["schemas"]["AcquisitionKind"];
+            /**
+             * @description Box barcodes to link to the spool's filament once it's saved (the
+             *     code you scanned, or a catalog size's codes), unless you've linked
+             *     a code to another filament already. A code that isn't one is
+             *     skipped. Nothing is linked for a spool saved for another owner.
+             */
+            barcodes?: string[];
             currency?: string | null;
             /** @description What the discount was. Ignored unless `discounted`. */
             discount_note?: string | null;

@@ -3,7 +3,7 @@
 
 use super::{filaments, spools};
 use crate::{
-    db::{Db, now, q, upsert},
+    db::{Db, Tx, insert_ignore, now, q, upsert},
     error::{AppError, AppResult},
     models::{SpoolFilter, SpoolView},
 };
@@ -139,6 +139,33 @@ pub async fn lookup(pool: &Db, me: Uuid, raw: &str) -> AppResult<ScanResult> {
         restock_from,
         catalog: Vec::new(),
     })
+}
+
+/// Links codes to one of your filaments in the caller's transaction,
+/// leaving a code you've linked already as it is and skipping one that
+/// isn't a code.
+pub(crate) async fn link_new_in(
+    tx: &mut Tx,
+    me: Uuid,
+    filament_id: Uuid,
+    codes: &[String],
+) -> AppResult<()> {
+    let sql = insert_ignore(
+        tx.backend(),
+        "INSERT INTO filament_barcodes (owner_id, code, filament_id, created_at) \
+         VALUES ($1, $2, $3, $4)",
+    );
+    for code in codes.iter().filter_map(|c| normalize(c).ok()) {
+        tx.run(
+            q(sql.clone())
+                .bind(me)
+                .bind(code)
+                .bind(filament_id)
+                .bind(now()),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// Links a code to one of your filaments (replacing what it was linked to).
