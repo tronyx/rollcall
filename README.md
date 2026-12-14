@@ -27,7 +27,7 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 
 ## ✨ Highlights
 
-- **Add spools fast**: paste a store link, search the [Open Filament Database](https://openfilamentdatabase.org/), [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) and Rollcall's own [filament database](https://github.com/tronyx/rollcalldb) (and share a filament they're missing), photograph the label for the AI to read, scan a barcode, or paste an order email. Coming from Spoolman or OctoPrint's SpoolManager? Bring your spools over with their export file.
+- **Add spools fast**: paste a store link, search the [Open Filament Database](https://openfilamentdatabase.org/), [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) and the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb) (and share a filament they're missing), photograph the label for the AI to read, scan a barcode, or paste an order email. Coming from Spoolman or OctoPrint's SpoolManager? Bring your spools over with their export file.
 - **Prints logged by your printers**: Bambu Lab, Klipper, Prusa and OctoPrint printers on your network log each print with the spool in the slot it used. OrcaSlicer and Bambu Studio send the grams through a small script, which Bambu Lab printers need.
 - **What it all costs**: filament and power for each print, and stats by month, material, brand, printer and project.
 - **Never run out**: low-stock alerts, and a reorder list that knows what runs out soon at the pace you print.
@@ -91,4 +91,4 @@ Releases up to 0.4.0 came out under the MIT license, and copies of those stay un
 
 The Rollcall name and logo aren't covered by the license. Forks are welcome, but please give yours a name and logo of its own.
 
-The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, and the [Rollcall filament database](https://github.com/tronyx/rollcalldb), © tronyx, all under the MIT license. Rollcall downloads them when it runs and doesn't include a copy.
+The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, and the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb), © tronyx, all under the MIT license. Rollcall downloads them when it runs and doesn't include a copy.

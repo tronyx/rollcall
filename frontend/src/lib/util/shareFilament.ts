@@ -1,5 +1,5 @@
 // "Share this filament" and "Suggest a correction": links that open the
-// Rollcall filament database's issue forms on GitHub, filled in from a
+// Rollcall Filament Database's issue forms on GitHub, filled in from a
 // filament. Only catalog values go in the link: never what was paid, notes,
 // lot numbers, the shop, or any of Rollcall's own ids.
 //

@@ -12,7 +12,7 @@ export const prefs = $state<{
 	orders: boolean;
 	/** Whether `orders` came from the server, not the default. */
 	ordersKnown: boolean;
-	/** Whether a filament's page offers to share it with the Rollcall filament database. */
+	/** Whether a filament's page offers to share it with the Rollcall Filament Database. */
 	shareFilaments: boolean;
 }>({
 	quick: [...DEFAULT_QUICK],

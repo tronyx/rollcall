@@ -1376,7 +1376,7 @@
             ]
           },
           "name": {
-            "description": "\"Open Filament Database\", \"SpoolmanDB\" or \"Rollcall filament database\".",
+            "description": "\"Open Filament Database\", \"SpoolmanDB\" or \"Rollcall Filament Database\".",
             "type": "string"
           },
           "source": {

@@ -6,7 +6,7 @@ describe('catalog sources', () => {
 	it('names a source in a sentence', () => {
 		expect(catalogName('ofd')).toBe('the Open Filament Database');
 		expect(catalogName('spoolmandb')).toBe('SpoolmanDB');
-		expect(catalogName('rollcall')).toBe('the Rollcall filament database');
+		expect(catalogName('rollcall')).toBe('the Rollcall Filament Database');
 	});
 
 	it('joins the credits', () => {

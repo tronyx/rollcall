@@ -6,7 +6,7 @@
 //! - SpoolmanDB (<https://github.com/Donkie/SpoolmanDB>), read from its
 //!   compiled `filaments.json`. Only the data file is used; Rollcall doesn't
 //!   talk to Spoolman, and
-//! - the Rollcall filament database (<https://github.com/tronyx/rollcalldb>):
+//! - the Rollcall Filament Database (<https://github.com/tronyx/rollcalldb>):
 //!   filaments the other two lack (additions), and fixes to their records
 //!   (corrections).
 //!
@@ -53,7 +53,7 @@ pub enum Source {
     /// The Open Filament Database.
     Ofd,
     SpoolmanDb,
-    /// The Rollcall filament database: what the other two lack, and fixes
+    /// The Rollcall Filament Database: what the other two lack, and fixes
     /// to their records.
     Rollcall,
 }
@@ -63,7 +63,7 @@ impl Source {
         match self {
             Source::Ofd => "Open Filament Database",
             Source::SpoolmanDb => "SpoolmanDB",
-            Source::Rollcall => "Rollcall filament database",
+            Source::Rollcall => "Rollcall Filament Database",
         }
     }
 }
@@ -162,7 +162,7 @@ pub struct SearchResult {
 #[schema(as = CatalogStatus)]
 pub struct Status {
     pub source: Source,
-    /// "Open Filament Database", "SpoolmanDB" or "Rollcall filament database".
+    /// "Open Filament Database", "SpoolmanDB" or "Rollcall Filament Database".
     pub name: &'static str,
     /// The catalog's own version, like `2026.11.28`.
     pub version: Option<String>,
@@ -175,7 +175,7 @@ pub struct Status {
 
 struct Loaded {
     entries: Arc<Vec<Entry>>,
-    /// The Rollcall filament database's fixes to the other sources' records.
+    /// The Rollcall Filament Database's fixes to the other sources' records.
     corrections: Corrections,
     status: Status,
     fetched: SystemTime,
@@ -1143,7 +1143,7 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
     Ok((entries, status))
 }
 
-// The Rollcall filament database's filaments.json: additions in Rollcall's
+// The Rollcall Filament Database's filaments.json: additions in Rollcall's
 // catalog fields, and corrections to the other sources' records.
 
 #[derive(Deserialize)]
@@ -1255,7 +1255,7 @@ impl Change {
 /// The changes a correction makes to one record.
 pub type Fields = Vec<Change>;
 
-/// The Rollcall filament database's corrections, by the id of the record
+/// The Rollcall Filament Database's corrections, by the id of the record
 /// they fix (as [`Entry::id`] has it).
 #[derive(Debug, Default)]
 pub struct Corrections {
@@ -1489,7 +1489,7 @@ fn addition_entry(a: Addition) -> Option<Entry> {
     Some(e)
 }
 
-/// Reads the Rollcall filament database's `filaments.json`: its additions
+/// Reads the Rollcall Filament Database's `filaments.json`: its additions
 /// as entries, and its corrections. An addition or a field Rollcall can't
 /// read is left out, not the whole file.
 fn parse_rollcalldb(bytes: &[u8]) -> Result<Parsed> {
@@ -1498,7 +1498,7 @@ fn parse_rollcalldb(bytes: &[u8]) -> Result<Parsed> {
     for a in json.additions {
         match serde_json::from_value::<Addition>(a) {
             Ok(a) => entries.extend(addition_entry(a)),
-            Err(e) => tracing::warn!("Rollcall filament database: skipping an addition: {e}"),
+            Err(e) => tracing::warn!("Rollcall Filament Database: skipping an addition: {e}"),
         }
     }
     let mut corrections = Corrections::default();
@@ -1507,7 +1507,7 @@ fn parse_rollcalldb(bytes: &[u8]) -> Result<Parsed> {
         let c: CorrectionRow = match serde_json::from_value(c) {
             Ok(c) => c,
             Err(e) => {
-                tracing::warn!("Rollcall filament database: skipping a correction: {e}");
+                tracing::warn!("Rollcall Filament Database: skipping a correction: {e}");
                 continue;
             }
         };
@@ -1541,7 +1541,7 @@ fn parse_rollcalldb(bytes: &[u8]) -> Result<Parsed> {
     }
     if !unused.is_empty() {
         tracing::debug!(
-            "Rollcall filament database: {} correction fields the catalog doesn't hold: {}",
+            "Rollcall Filament Database: {} correction fields the catalog doesn't hold: {}",
             unused.len(),
             unused.join(", ")
         );
@@ -1660,7 +1660,7 @@ mod tests {
         assert_eq!(ofd_keys("eSUN", "PLA", "PLA", "Black").len(), 1);
     }
 
-    /// The name pairs the Rollcall filament database's checks share: its
+    /// The name pairs the Rollcall Filament Database's checks share: its
     /// duplicate check and this catalog must line names up the same way.
     #[test]
     fn match_keys_agree_with_the_shared_fixture() {
@@ -1687,7 +1687,7 @@ mod tests {
     }
 
     /// A catalog of the test files, keeping its copies in a folder of its
-    /// own; `rollcall` is the Rollcall filament database's file, if any.
+    /// own; `rollcall` is the Rollcall Filament Database's file, if any.
     fn test_catalog(name: &str, rollcall: Option<String>) -> (Catalog, PathBuf) {
         let dir = std::env::temp_dir().join(format!("rc-catalog-{name}-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
@@ -1760,7 +1760,7 @@ mod tests {
         let last = r.sources.last().unwrap();
         assert_eq!(r.sources.len(), 3);
         assert_eq!(last.source, Source::Rollcall);
-        assert_eq!(last.name, "Rollcall filament database");
+        assert_eq!(last.name, "Rollcall Filament Database");
         assert_eq!(last.version.as_deref(), Some("2026.12.14.1"));
         assert_eq!(last.entries, 2);
         std::fs::remove_dir_all(dir).ok();
@@ -1858,7 +1858,7 @@ mod tests {
             assert_eq!(a.sources.len(), 2);
             assert!(a.sources.iter().all(|s| s.source != Source::Rollcall));
         }
-        // Colors the Rollcall filament database doesn't touch look the same.
+        // Colors the Rollcall Filament Database doesn't touch look the same.
         for q in ["jade", "polymaker", "rainbow"] {
             let a = off.search(q, 50).await.unwrap();
             let c = full.search(q, 50).await.unwrap();

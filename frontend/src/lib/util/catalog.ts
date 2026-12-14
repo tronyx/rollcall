@@ -11,7 +11,7 @@ export const CATALOG_LINKS: Record<CatalogSource, string> = {
 export const CATALOG_LABELS: Record<CatalogSource, string> = {
 	ofd: 'Open Filament Database',
 	spoolmandb: 'SpoolmanDB',
-	rollcall: 'Rollcall filament database'
+	rollcall: 'Rollcall Filament Database'
 };
 
 /** Whether a source's name takes "the": SpoolmanDB doesn't. */
