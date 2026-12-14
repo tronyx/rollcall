@@ -562,6 +562,13 @@
               "number",
               "null"
             ]
+          },
+          "share_filaments": {
+            "description": "Whether a filament's page offers to share it with the Rollcall\nfilament database (on to start with). Always set in an answer; left\nout of an update, it stays.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1273,6 +1280,13 @@
             },
             "type": "array"
           },
+          "share_url": {
+            "description": "The GitHub repository whose issue forms \"Share this filament\" and\n\"Suggest a correction\" open, like `https://github.com/tronyx/rollcalldb`\n(`ROLLCALLDB_SHARE_REPO`). Null when sharing or the catalog is\nturned off.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sources": {
             "description": "Every source that loaded, in order.",
             "items": {
@@ -1295,6 +1309,7 @@
         "required": [
           "enabled",
           "results",
+          "share_url",
           "sources",
           "status"
         ],

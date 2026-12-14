@@ -287,4 +287,9 @@ pub struct AppSettings {
     #[sqlx(try_from = "crate::db::OptDec")]
     #[serde(default)]
     pub quick_deduct_2_g: Option<Decimal>,
+    /// Whether a filament's page offers to share it with the Rollcall
+    /// filament database (on to start with). Always set in an answer; left
+    /// out of an update, it stays.
+    #[serde(default)]
+    pub share_filaments: Option<bool>,
 }

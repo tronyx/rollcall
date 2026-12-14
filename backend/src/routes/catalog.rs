@@ -36,6 +36,11 @@ struct Found {
     status: Option<Status>,
     /// Every source that loaded, in order.
     sources: Vec<Status>,
+    /// The GitHub repository whose issue forms "Share this filament" and
+    /// "Suggest a correction" open, like `https://github.com/tronyx/rollcalldb`
+    /// (`ROLLCALLDB_SHARE_REPO`). Null when sharing or the catalog is
+    /// turned off.
+    share_url: Option<String>,
 }
 
 /// `GET /api/catalog?q=prusament galaxy black`: colors from the community
@@ -60,6 +65,7 @@ async fn search(
             results: Vec::new(),
             status: None,
             sources: Vec::new(),
+            share_url: None,
         }));
     }
     if p.q.chars().count() > 200 {
@@ -74,6 +80,7 @@ async fn search(
             results: r.results,
             status: Some(r.status),
             sources: r.sources,
+            share_url: s.catalog.share_url().map(String::from),
         })),
         Err(e) => {
             tracing::warn!("filament catalog: {e:#}");

@@ -193,6 +193,7 @@ pub const TABLES: &[Table] = &[
             ("invoice_reply_to", Kind::Text),
             ("invoice_email_subject", Kind::Text),
             ("invoice_email_message", Kind::Text),
+            ("share_filaments", Kind::Bool),
         ],
     },
     Table {
