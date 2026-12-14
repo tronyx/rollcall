@@ -17,9 +17,12 @@ The slicer adds the G-code file's path at the end. The script sends Rollcall
 only the slicer's comment lines (the grams of each filament and the preset
 names, a few kilobytes) and never changes the G-code. It needs only Python 3.
 
-Each slice waits on Rollcall's Prints page, taking no filament, until a
-connected printer reports that print or you tap Printed it there. Slicing the
-same model again replaces the waiting slice. Add --printed to take the
+The slicer runs it when it exports the G-code, not when it only slices.
+Snapmaker Orca doesn't run it when you press Print, either: export the file.
+
+Each export waits on Rollcall's Prints page, taking no filament, until a
+connected printer reports that print or you tap Printed it there. Exporting
+the same model again replaces the waiting one. Add --printed to take the
 filament straight away instead, if you only export what you print.
 
 If Rollcall can't be reached, the script says so and exits without an error,
