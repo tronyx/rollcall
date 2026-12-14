@@ -43,13 +43,13 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 
 - **Model library**: STL, 3MF, OBJ and STEP files with a 3D view, pictures, designer, license, tags and parts, from uploads or a folder Rollcall scans, with search, filters by tag, designer, license, file type, printer and nozzle, duplicate finding and ZIP downloads. A model's page says how big it is and which of your printers it fits on.
 - **Ready to print**: a model's page lists the filament it needs from its sliced 3MF, whether you have each one in stock, and what it costs, shows the slicer's picture of each plate and what each 3MF was set up for, puts the model on the print queue, and opens the file in your slicer: Bambu Studio, OrcaSlicer, Cura, ElegooSlicer, Snapmaker Orca, Creality Print or QIDI Studio. Prints link to their model by name.
-- **Shop**: if you sell prints, turn on the Shop for orders and customers (with named addresses such as Home and Work), with items, prices, discounts, shipping and tax, a status from quote to completed with its history, items ticked off as printed or prints counted toward them with what they cost and what you made, quotes and invoices to print or save as PDF, and a Sales page with what you sold, made and sold most.
+- **Shop**: if you sell prints, turn on the Shop for orders and customers (with named addresses such as Home and Work), with items, prices, discounts, shipping and tax, a status from quote to completed with its history, items ticked off as printed or prints counted toward them with what they cost and what you made, quotes and invoices to print or save as PDF, and a Sales page with what you sold, made and sold most. Etsy orders come in by themselves, with the buyer, address, items and fees.
 - **Price calculator**: what a print costs to make and what to charge, from a model's filament, grams and print time, with electricity, printer wear, your time, failed prints, extras, marketplace fees, profit and tax.
 
 ## Keeping track
 
 - **Stats**: prints, filament used, cost and failed-print waste by month, material, brand, printer and project, and a share image of your stock.
-- **Activity**: who added, changed, moved, weighed or printed with what.
+- **Activity**: a live console of who added, changed, moved, weighed or printed with what, and the grams each print took.
 - **Notifications**: low stock, prints that finished, failed or wait for a spool, printers that go offline or report an error, damp filament, drying, failed backups and more, picked per channel, through ntfy, Home Assistant, email, Slack, Discord, Telegram, Pushover, Gotify or a signed webhook.
 - **Home Assistant and AI assistants**: sensors over MQTT with discovery (TLS too), humidity sensors and scales read from MQTT topics, a scale endpoint, Prometheus metrics, and an MCP server so an assistant such as Claude can answer questions about your inventory.
 - **Live updates**: open pages update themselves when something changes in another tab, on your phone, or in a shared location.
@@ -60,5 +60,5 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 - **Backups**: scheduled and on-demand, of everything including photos and uploaded models, restorable on any supported database. Each one is checked by restoring it on the side, and can be encrypted with a password and copied to S3-compatible storage.
 - **One container, or none**: one image for `amd64` and `arm64`, or a service on Linux or FreeBSD [without Docker](native-install.md). Serve it under a sub-path, run it as your own user with `PUID` and `PGID`, and read passwords from Docker secrets.
 - **Your choice of database**: PostgreSQL, MySQL or MariaDB, or SQLite with no database server at all. See [the database](configuration.md#-the-database).
-- **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, a standard, wide or full page width, and keyboard shortcuts (`?` lists them).
+- **Themes and shortcuts**: Rollcall's orange or a printer maker's colors, light or dark, a standard, wide or full page width, and keyboard shortcuts (`?` lists them). Leaving a form with changes you haven't saved asks first.
 - **Updates**: admins are told when a newer release or preview is out, and **Settings › About Rollcall** shows the version, build, Docker tags and the software it is built with.
