@@ -35,6 +35,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `SPOOLMANDB_CACHE` | `spoolmandb.json`, next to `CATALOG_CACHE` | Where the last copy of SpoolmanDB is kept |
 | `ROLLCALLDB_URLS` | the Rollcall filament database's site | Where the Rollcall filament database, the catalog's third source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `ROLLCALLDB_CACHE` | `rollcalldb.json`, next to `CATALOG_CACHE` | Where the last copy of the Rollcall filament database is kept |
+| `ROLLCALLDB_SHARE_REPO` | `tronyx/rollcalldb` | The GitHub repository, as `owner/name`, whose forms **Share this filament** and **Suggest a correction** open, or `off` to hide them. See [the filament catalog](#-the-filament-catalog) |
 | `ANTHROPIC_API_KEY` | unset | Turns on Claude for the AI step, until an admin picks something else in **Settings › AI**. See [the AI step](#-the-ai-step) |
 | `LLM_MODEL` | `claude-opus-5-5` | Claude's model for that step |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Where Claude's API is, for a proxy or gateway in between |
@@ -182,6 +183,8 @@ It holds two kinds of entry:
 - **Corrections**: fixes to an Open Filament Database or SpoolmanDB record, such as its temperatures or an empty spool's weight. They win over both sources. A correction to a brand, material, product line or color name applies before the sources are matched, so the renamed color lines up with the same color elsewhere.
 
 Fields Rollcall's catalog doesn't use yet, such as barcodes and spool dimensions, are left out.
+
+A filament's page can send a new filament, or a fix to one, to the database through its GitHub forms (see [Sharing a filament](spools.md#-sharing-a-filament)). `ROLLCALLDB_SHARE_REPO` names the repository those forms are in, such as a fork; `off` hides the links for everyone.
 
 The search works as long as one source loads. With all three set to `off`, the search box doesn't appear.
 

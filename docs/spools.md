@@ -32,7 +32,7 @@ Select **+ Add spool**. The quickest way is **Search the community catalog**: ty
 
 ![The Add spool form, filled in from the community catalog](images/add-spool.png)
 
-The catalog combines two community lists: the [Open Filament Database](https://openfilamentdatabase.org/), about 16,000 colors from almost 200 brands, and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), about 6,600 colors from almost 90 brands. Results from SpoolmanDB say so. A color in both shows once, with the details of both. Rollcall downloads them the first time someone searches, keeps a copy, and refreshes them once a day. See [configuration](configuration.md#-the-filament-catalog) to point them somewhere else or turn either off.
+The catalog combines three community lists: the [Open Filament Database](https://openfilamentdatabase.org/), about 16,000 colors from almost 200 brands; [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), about 6,600 colors from almost 90 brands; and the [Rollcall filament database](https://github.com/tronyx/rollcalldb), Rollcall's own, which adds filaments the other two don't have and fixes their records where they're wrong. Results from SpoolmanDB or the Rollcall filament database say so. A color in more than one shows once, with the details of each. Rollcall downloads them the first time someone searches, keeps a copy, and refreshes them once a day. See [configuration](configuration.md#-the-filament-catalog) to point them somewhere else or turn any of them off.
 
 You can also paste a product link from Amazon or a manufacturer's store and select **Fetch details**. Rollcall fills in the brand, material, color, weight, diameter, and recommended temperatures. Check the form before you save it:
 
@@ -66,7 +66,7 @@ For a regular spool, Rollcall suggests the empty weights other people measured f
 
 When an admin has set up [the AI step](configuration.md#-the-ai-step), **Read a label** in **Add spool** takes or picks up to three photos of the spool's label, its box or its bag. The AI model reads the brand, material, product line, color, temperatures, drying, net weight, diameter and lot number from them, and every field it filled is marked **check** in the form. A field the label doesn't show stays empty; nothing is guessed from the material. On a phone, the button offers the camera.
 
-Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool) (the Open Filament Database and SpoolmanDB), by the brand, material and color the label shows:
+Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool) (the Open Filament Database, SpoolmanDB and the Rollcall filament database), by the brand, material and color the label shows:
 
 - **Found**: **Is it one of these?** lists up to five records of that brand and material whose color fits, best first. Pick one, and the form is filled in from the catalog's record, in the size the label shows, with the lot number from the label and any temperature the catalog leaves out. **None of these: add a new filament from the label** fills it in from the label instead.
 - **Not found**: the form is filled in from the label as a new filament, and says so.
@@ -224,6 +224,7 @@ Select a spool's color name to open its page. It has:
 - The weight history, latest first, with **Undo** on the latest change and **Show all** for older ones.
 - **This spool**: edit the status, location, the number of spools, whether it came as a spool or a refill, weights, how you got the spool, label code, lot number (which you can also enter when adding the spool), last drying date, and notes. The remaining weight only changes through the weight buttons, so the history stays complete.
 - **Filament**: edit the brand, material (or add a new one), color name, colors, how several colors sit together, finish, diameter, temperatures, speeds, drying settings, TD value, and product page. Spools of the same product share these details, so the page tells you when a change affects more than one spool.
+- **Share this filament** or **Suggest a correction**, under the filament's details. See [Sharing a filament](#-sharing-a-filament).
 - **Humidity**: hygrometer readings for this spool. See below.
 - **Dry by**: for an open spool, when its material says it's due for drying, counted from when it was opened or last dried. Past that, the spool gets a **needs drying** tag; **Dried it today** starts the count again, and so does taking a spool out of the dryer: changing its status from **Drying** to anything else sets its last drying date to that moment, unless you set the date yourself. Admins set the days per material under **Settings › Materials**, along with the default temperatures, drying settings and density that new filaments start from.
 - **Settings › Materials** is also where admins look after the list of materials, which every account shares. Anyone adds a material by using it on a spool; only admins add one there directly, rename it (its name, its code, and the **group** the dashboard's material filter files it under), or **Remove** it. A material can be removed only while no filament of any account uses it, and the list says how many do.
@@ -244,6 +245,18 @@ Near a holiday (two weeks before it, or all of Pride Month), a spool whose color
 ### 📸 Share images
 
 **Share image** on a spool's page makes a picture of it, with its color, what's left and its tags; **Share your stock** on the Stats page makes one of everything you have in stock, with its colors, weight, worth and materials. A phone opens its share sheet; a computer saves the PNG.
+
+### 🌍 Sharing a filament
+
+When the [community catalog](#-adding-a-spool) doesn't have a filament, its page offers **Share this filament**. When the catalog has it with other values, such as other temperatures or another color, the page offers **Suggest a correction** instead. When the catalog has it the same, there's nothing to share, and neither shows.
+
+![Suggest a correction under a filament's details](images/share-filament.png)
+
+Either one opens a form on GitHub for the [Rollcall filament database](https://github.com/tronyx/rollcalldb) in a new tab, filled in from the filament: the brand, material, product line, color, finish, temperatures, speeds, drying, density, TD value, spool size and source link. A correction lists only the values that differ. What you paid, your notes, lot numbers and the vendor are never filled in. The source link is, without anything after the page's address; if it points to the shop you bought from, remove it on the form. When Rollcall's AI read the filament's values, the form says so, so they get checked against the label.
+
+Nothing is sent until you submit the form, which needs a GitHub account. The database checks it, and once it's accepted, it reaches every Rollcall's catalog with the database's next release. The database's [contributing guide](https://github.com/tronyx/rollcalldb/blob/main/.github/CONTRIBUTING.md) explains each field.
+
+Only the spool's owner sees the links. Turn them off for your account under **Settings › General** (**Offer to share filaments**). An admin can point them at another copy of the database, or hide them for everyone, with `ROLLCALLDB_SHARE_REPO` (see [configuration](configuration.md#the-rollcall-filament-database)).
 
 ## 💾 The shelf and the printers
 

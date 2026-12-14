@@ -18,7 +18,7 @@ Everything Rollcall does, in one list. The [README](../README.md) has the highli
 ## Adding spools
 
 - **Paste a link**: Rollcall reads the product page (Shopify stores, schema.org data, Amazon pages, spec tables) and fills in the form. An optional AI step, an OpenAI-compatible model (your own or hosted, such as RunPod) or Claude, fills the gaps. See [Link parser](link-parser.md).
-- **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), over 20,000 colors together.
+- **Community catalog**: search the [Open Filament Database](https://openfilamentdatabase.org/), [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) and the [Rollcall filament database](https://github.com/tronyx/rollcalldb), over 20,000 colors together. A filament the catalog lacks, or has wrong, can be sent to the Rollcall filament database from its page. See [Sharing a filament](spools.md#-sharing-a-filament).
 - **Read a label**: take a photo of a spool's label or box, and the AI step (Claude, or a vision model on your own server or a hosted one) reads the brand, material, color, temperatures and lot number. Rollcall offers the matching catalog records first, and adds a new filament from the label when none fits. See [Reading a label](spools.md#-reading-a-label).
 - **Order emails**: paste an order confirmation and add everything in it at once, with quantities and prices.
 - **Barcodes**: a USB or Bluetooth scanner, or a phone's camera. Scan a new box to add its spool, and the barcode is linked to that filament, so the next box of it is a scan and a save.
