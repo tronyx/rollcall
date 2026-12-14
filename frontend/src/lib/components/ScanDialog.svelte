@@ -50,7 +50,14 @@
 				filaments = (await api.filaments()).sort((a, b) => name(a).localeCompare(name(b)));
 			}
 		} catch (e) {
-			result = { code: s.code, spool_id: null, filament: null, spools: [], restock_from: null };
+			result = {
+				code: s.code,
+				spool_id: null,
+				filament: null,
+				spools: [],
+				restock_from: null,
+				catalog: []
+			};
 			error = e instanceof ApiError ? e.message : "Couldn't look that code up.";
 		}
 	}

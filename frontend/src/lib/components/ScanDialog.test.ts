@@ -26,6 +26,7 @@ const result = (over: Partial<ScanResult> = {}): ScanResult => ({
 	filament: null,
 	spools: [],
 	restock_from: null,
+	catalog: [],
 	...over
 });
 const filament = {

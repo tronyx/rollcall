@@ -1267,6 +1267,22 @@
         ],
         "type": "object"
       },
+      "CatalogMatch": {
+        "description": "A filament of the catalog, and the size, whose box carries a code.",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/CatalogEntry"
+          },
+          "size": {
+            "$ref": "#/components/schemas/CatalogSize"
+          }
+        },
+        "required": [
+          "entry",
+          "size"
+        ],
+        "type": "object"
+      },
       "CatalogResults": {
         "description": "What `GET /api/catalog` answers.",
         "properties": {
@@ -8178,6 +8194,13 @@
       "ScanResult": {
         "description": "`GET /api/barcodes/{code}`: what a scanned code is.",
         "properties": {
+          "catalog": {
+            "description": "The catalog's filaments whose box carries the code, each with the\nsize: only for a code that's neither a spool's label nor linked to\none of your filaments. Two or more when the catalog has it on more\nthan one filament.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogMatch"
+            },
+            "type": "array"
+          },
           "code": {
             "type": "string"
           },
@@ -8217,6 +8240,7 @@
           }
         },
         "required": [
+          "catalog",
           "code",
           "filament",
           "restock_from",

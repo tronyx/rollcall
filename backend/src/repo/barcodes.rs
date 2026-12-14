@@ -56,6 +56,18 @@ pub struct ScanResult {
     /// A spool of yours of that filament, used up ones included, that
     /// **Add another** ("Add spool(s)") starts from: your newest one.
     pub restock_from: Option<Uuid>,
+    /// The catalog's filaments whose box carries the code, each with the
+    /// size: only for a code that's neither a spool's label nor linked to
+    /// one of your filaments. Two or more when the catalog has it on more
+    /// than one filament.
+    pub catalog: Vec<CatalogMatch>,
+}
+
+/// A filament of the catalog, and the size, whose box carries a code.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CatalogMatch {
+    pub entry: crate::catalog::Entry,
+    pub size: crate::catalog::Size,
 }
 
 async fn linked(pool: &Db, me: Uuid, code: &str) -> AppResult<Option<LinkedFilament>> {
@@ -125,6 +137,7 @@ pub async fn lookup(pool: &Db, me: Uuid, raw: &str) -> AppResult<ScanResult> {
         filament,
         spools: of_it,
         restock_from,
+        catalog: Vec::new(),
     })
 }
 

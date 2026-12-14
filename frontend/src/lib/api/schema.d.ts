@@ -3517,6 +3517,11 @@ export interface components {
              */
             td_value: number | null;
         };
+        /** @description A filament of the catalog, and the size, whose box carries a code. */
+        CatalogMatch: {
+            entry: components["schemas"]["CatalogEntry"];
+            size: components["schemas"]["CatalogSize"];
+        };
         /** @description What `GET /api/catalog` answers. */
         CatalogResults: {
             /**
@@ -6011,6 +6016,13 @@ export interface components {
         };
         /** @description `GET /api/barcodes/{code}`: what a scanned code is. */
         ScanResult: {
+            /**
+             * @description The catalog's filaments whose box carries the code, each with the
+             *     size: only for a code that's neither a spool's label nor linked to
+             *     one of your filaments. Two or more when the catalog has it on more
+             *     than one filament.
+             */
+            catalog: components["schemas"]["CatalogMatch"][];
             code: string;
             filament: components["schemas"]["LinkedFilament"] | null;
             /**

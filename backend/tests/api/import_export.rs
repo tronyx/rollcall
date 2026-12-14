@@ -82,6 +82,57 @@ async fn reads_an_order_email() {
 }
 
 #[tokio::test]
+async fn a_scan_finds_the_box_in_the_catalog() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    // Not loaded yet: no match, at once.
+    let (status, scan) = call(&app, Method::GET, "/barcodes/8594173675339", None).await;
+    assert_eq!(status, StatusCode::OK, "{scan}");
+    assert_eq!(scan["catalog"], json!([]));
+
+    let (status, _) = call(&app, Method::GET, "/catalog?q=black", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, scan) = call(&app, Method::GET, "/barcodes/8594173675339", None).await;
+    let found = scan["catalog"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{scan}");
+    assert_eq!(found[0]["entry"]["brand_name"], "Prusament");
+    assert_eq!(found[0]["entry"]["color_name"], "Galaxy Black");
+    assert_eq!(found[0]["size"]["weight_g"], 1000.0);
+    assert_eq!(found[0]["size"]["tare_g"], 193.0);
+    assert_eq!(found[0]["size"]["barcodes"], json!(["8594173675339"]));
+
+    // A code two catalog filaments carry lists both.
+    let (_, scan) = call(&app, Method::GET, "/barcodes/5901234123457", None).await;
+    assert_eq!(scan["catalog"].as_array().unwrap().len(), 2, "{scan}");
+}
+
+#[tokio::test]
+async fn a_linked_code_doesnt_consult_the_catalog() {
+    let pool = test_db().await;
+    let (app, _) = as_user(&pool, "alice").await;
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let fid = red["filament_id"].as_str().unwrap().to_string();
+    call(&app, Method::GET, "/catalog?q=black", None).await;
+    let (_, scan) = call(
+        &app,
+        Method::PUT,
+        "/barcodes/8594173675339",
+        Some(json!({ "filament_id": fid })),
+    )
+    .await;
+    assert_eq!(scan["filament"]["id"], fid.as_str());
+    let (_, scan) = call(&app, Method::GET, "/barcodes/8594173675339", None).await;
+    assert_eq!(scan["filament"]["id"], fid.as_str());
+    assert_eq!(scan["catalog"], json!([]));
+}
+
+#[tokio::test]
 async fn scans_barcodes() {
     let pool = test_db().await;
     let (app, _) = as_user(&pool, "alice").await;
