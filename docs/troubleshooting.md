@@ -64,6 +64,16 @@ An admin turned off **Let everyone connect to addresses on the local network** i
 
 A printer connection or notification channel of an account that isn't an admin can't point at Rollcall's own machine (`localhost`, `127.0.0.1`, `::1`) or at a link-local address (`169.254.x.x`, `fe80::...`), whatever the local network setting says. Use the device's address on your network, such as `192.168.1.50`, or ask an admin to set it up. A connection saved before this rule stays offline with the same message.
 
+## 🧾 The slicer script doesn't run
+
+The slicer runs post-processing scripts when it exports the G-code, not when it slices. Snapmaker Orca also skips them when you press **Print**. Export the file instead, or [connect the printer to Rollcall](prints.md#-straight-from-a-klipper-printer), which logs a print however it was sent.
+
+To see what the script says, export a G-code file and run the script's line on it yourself. In PowerShell, put `&` in front of the line, since it starts with a quoted path:
+
+```powershell
+& "C:\Path\To\python.exe" "C:\Path\To\rollcall-print.py" --url http://rollcall.local:8080 --token rc_... "C:\Path\To\print.gcode"
+```
+
 ## 🧾 The slicer script says HTTP 401
 
 The script needs an API token. Create one under **Settings › Your account** and add `--token` with it to the script's line in the slicer, or set `ROLLCALL_TOKEN`.
