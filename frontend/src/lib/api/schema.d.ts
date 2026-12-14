@@ -3538,6 +3538,12 @@ export interface components {
             status: components["schemas"]["CatalogStatus"] | null;
         };
         CatalogSize: {
+            /**
+             * @description The box's barcodes (EAN-13, a UPC-A as its EAN), as Rollcall keeps a
+             *     scanned code. A code another entry of the source also carries isn't
+             *     listed: it doesn't say which filament it is.
+             */
+            barcodes: string[];
             /** Format: double */
             diameter_mm: number;
             discontinued: boolean;

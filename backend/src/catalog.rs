@@ -157,6 +157,13 @@ pub struct Size {
     /// the entry's own record doesn't list it. A correction naming the
     /// entry's `id` can't change it.
     pub from_id: Option<String>,
+    /// The box's barcodes (EAN-13, a UPC-A as its EAN), as Rollcall keeps a
+    /// scanned code. A code another entry of the source also carries isn't
+    /// listed: it doesn't say which filament it is.
+    pub barcodes: Vec<String>,
+    /// Those codes another entry also carries: a scan still finds each.
+    #[serde(skip)]
+    shared_barcodes: Vec<String>,
 }
 
 /// What `GET /api/catalog` answers.
@@ -210,6 +217,8 @@ struct View {
     /// one source share (the same color name in two product lines) isn't
     /// listed: it doesn't say which color it is.
     spec_keys: HashMap<String, Vec<(Source, String, String)>>,
+    /// Where each box barcode is: the source, the entry and the size.
+    barcodes: HashMap<String, Vec<(usize, usize, usize)>>,
 }
 
 impl View {
@@ -273,12 +282,49 @@ impl View {
                 spec_keys.remove(&k);
             }
         }
+        let mut barcodes: HashMap<String, Vec<(usize, usize, usize)>> = HashMap::new();
+        for (i, list) in entries.iter().enumerate() {
+            for (j, e) in list.iter().enumerate() {
+                for (k, size) in e.sizes.iter().enumerate() {
+                    for code in size.barcodes.iter().chain(&size.shared_barcodes) {
+                        let at = barcodes.entry(code.clone()).or_default();
+                        if !at.iter().any(|&(a, b, _)| (a, b) == (i, j)) {
+                            at.push((i, j, k));
+                        }
+                    }
+                }
+            }
+        }
         Self {
             from,
             entries,
             specs,
             spec_keys,
+            barcodes,
         }
+    }
+
+    /// The entries carrying a box barcode, each with the size that does,
+    /// corrected as a search shows them.
+    fn by_barcode(&self, code: &str) -> Vec<(Entry, Size)> {
+        let Some(at) = self.barcodes.get(code) else {
+            return Vec::new();
+        };
+        at.iter()
+            .filter_map(|&(i, j, k)| {
+                let mut e = self.entries.get(i)?.get(j)?.clone();
+                let (w, d) = (e.sizes.get(k)?.weight_g, e.sizes.get(k)?.diameter_mm);
+                if let Some(f) = self.specs.get(&e.id) {
+                    apply(&mut e, f);
+                }
+                let size = e
+                    .sizes
+                    .iter()
+                    .find(|s| s.weight_g == w && s.diameter_mm == d)?
+                    .clone();
+                Some((e, size))
+            })
+            .collect()
     }
 
     fn is_of(&self, loaded: &[Arc<Loaded>]) -> bool {
@@ -354,6 +400,37 @@ impl Catalog {
     /// corrections, unless sharing is turned off.
     pub fn share_url(&self) -> Option<&str> {
         self.share_url.as_deref()
+    }
+
+    /// The catalog's filaments whose box carries this barcode (as Rollcall
+    /// keeps a scanned code), each with the size. Only what's already
+    /// loaded is looked in, so a scan never waits for a download: a source
+    /// not loaded yet starts loading in the background.
+    pub async fn by_barcode(&self, code: &str) -> Vec<(Entry, Size)> {
+        let mut loaded = Vec::new();
+        for feed in &self.feeds {
+            match feed.current() {
+                Some(c) => loaded.push(c),
+                None => {
+                    let (feed, client) = (feed.clone(), self.client.clone());
+                    tokio::spawn(async move {
+                        if let Err(e) = feed.clone().get(client).await {
+                            tracing::warn!("filament catalog ({}): {e:#}", feed.source.label());
+                        }
+                    });
+                }
+            }
+        }
+        if loaded.is_empty() {
+            return Vec::new();
+        }
+        match self.view(loaded).await {
+            Ok(view) => view.by_barcode(code),
+            Err(e) => {
+                tracing::warn!("filament catalog: {e:#}");
+                Vec::new()
+            }
+        }
     }
 
     /// Up to `limit` colors matching every word of `query`, best first.
@@ -673,8 +750,16 @@ fn fill_in(e: &mut Entry, other: &Entry) {
             .iter_mut()
             .find(|t| t.weight_g == s.weight_g && t.diameter_mm == s.diameter_mm)
         {
-            Some(t) if t.tare_g.is_none() => t.tare_g = s.tare_g,
-            Some(_) => {}
+            Some(t) => {
+                if t.tare_g.is_none() {
+                    t.tare_g = s.tare_g;
+                }
+                for code in &s.barcodes {
+                    if !t.barcodes.contains(code) {
+                        t.barcodes.push(code.clone());
+                    }
+                }
+            }
             None => e.sizes.push(Size {
                 from_id: s.from_id.clone().or_else(|| Some(other.id.clone())),
                 ..s.clone()
@@ -978,6 +1063,67 @@ struct SizeRow {
     empty_spool_weight: Option<f64>,
     #[serde(default)]
     discontinued: bool,
+    // The box's barcode, under any of the names the database has used.
+    gtin: Option<serde_json::Value>,
+    ean: Option<serde_json::Value>,
+    upc: Option<serde_json::Value>,
+    barcode: Option<serde_json::Value>,
+}
+
+/// The barcodes in some fields of a record: a code as text or a number, or
+/// a list of them, each as Rollcall keeps a scanned code. One that isn't a
+/// code is left out, and each is listed once.
+fn codes_in(fields: &[Option<serde_json::Value>]) -> Vec<String> {
+    fn add(v: &serde_json::Value, out: &mut Vec<String>) {
+        let text = match v {
+            serde_json::Value::String(t) => t.clone(),
+            serde_json::Value::Number(n) => match n.as_u64() {
+                Some(n) => n.to_string(),
+                None => return,
+            },
+            serde_json::Value::Array(list) => {
+                for v in list {
+                    add(v, out);
+                }
+                return;
+            }
+            _ => return,
+        };
+        if let Ok(code) = crate::repo::barcodes::normalize(&text)
+            && !out.contains(&code)
+        {
+            out.push(code);
+        }
+    }
+    let mut out = Vec::new();
+    for v in fields.iter().flatten() {
+        add(v, &mut out);
+    }
+    out
+}
+
+/// Takes a code more than one record carries out of their sizes' own
+/// codes, into `shared_barcodes`.
+fn share_codes<'a>(sizes: impl Iterator<Item = (&'a str, &'a mut Vec<Size>)>) {
+    let mut sizes: Vec<(&str, &mut Vec<Size>)> = sizes.collect();
+    let mut owners: HashMap<String, Vec<&str>> = HashMap::new();
+    for (id, list) in &sizes {
+        for code in list.iter().flat_map(|s| &s.barcodes) {
+            let o = owners.entry(code.clone()).or_default();
+            if !o.contains(id) {
+                o.push(id);
+            }
+        }
+    }
+    for (_, list) in &mut sizes {
+        for size in list.iter_mut() {
+            let (shared, own) = std::mem::take(&mut size.barcodes)
+                .into_iter()
+                .partition(|c| owners.get(c).is_some_and(|o| o.len() > 1));
+            size.barcodes = own;
+            size.shared_barcodes = shared;
+        }
+    }
 }
 
 /// Unpacks `bytes` if they're gzipped, and reads the JSON.
@@ -1022,8 +1168,16 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
             tare_g: s.empty_spool_weight.filter(|w| *w > 0.0),
             discontinued: s.discontinued,
             from_id: None,
+            barcodes: codes_in(&[
+                s.gtin.clone(),
+                s.ean.clone(),
+                s.upc.clone(),
+                s.barcode.clone(),
+            ]),
+            shared_barcodes: Vec::new(),
         });
     }
+    share_codes(sizes.iter_mut().map(|(id, list)| (*id, list)));
 
     let deg = |v: Option<f64>| {
         v.filter(|v| *v > 0.0 && *v < 1000.0)
@@ -1162,6 +1316,8 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
                 tare_g: r.spool_weight.filter(|w| *w > 0.0),
                 discontinued: false,
                 from_id: None,
+                barcodes: Vec::new(),
+                shared_barcodes: Vec::new(),
             }),
             _ => None,
         };
@@ -1296,6 +1452,8 @@ struct AdditionSize {
     empty_spool_g: Option<f64>,
     #[serde(default)]
     discontinued: bool,
+    #[serde(default)]
+    barcodes: Vec<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -1558,6 +1716,8 @@ fn addition_entry(a: Addition) -> Option<Entry> {
             tare_g: s.empty_spool_g.filter(|w| *w >= 0.0),
             discontinued: s.discontinued,
             from_id: None,
+            barcodes: codes_in(&[Some(serde_json::Value::Array(s.barcodes.clone()))]),
+            shared_barcodes: Vec::new(),
         })
         .collect();
     sort_sizes(&mut sizes);
@@ -2301,5 +2461,75 @@ mod tests {
             1
         );
         assert!(parse_rollcalldb(b"{").is_err());
+    }
+
+    #[test]
+    fn reads_codes_in_every_shape_ofd_uses() {
+        use serde_json::json;
+        let codes = codes_in(&[
+            Some(json!("6938936716518")),
+            Some(json!(["4062497001234", "", "6938936716518"])),
+            Some(json!(712345678904u64)),
+            Some(json!("not a/code")),
+            None,
+        ]);
+        assert_eq!(codes, ["6938936716518", "4062497001234", "0712345678904"]);
+    }
+
+    #[tokio::test]
+    async fn reads_rollcalldb_barcodes() {
+        let (catalog, dir) = with_rollcalldb("barcodes");
+        let r = catalog.search("zenith", 10).await.unwrap();
+        assert_eq!(r.results[0].sizes[0].barcodes, ["6938936716518"]);
+        assert_eq!(
+            catalog.by_barcode("6938936716518").await[0].0.brand_name,
+            "Zenith"
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_code_on_two_entries_isnt_a_sizes_own() {
+        let (catalog, dir) = test_catalog("shared-code", None);
+        let r = catalog.search("black", 50).await.unwrap();
+        let esun = r.results.iter().find(|e| e.brand_name == "eSUN").unwrap();
+        assert!(esun.sizes.iter().all(|s| s.barcodes.is_empty()));
+        let found = catalog.by_barcode("5901234123457").await;
+        let mut ids: Vec<&str> = found.iter().map(|(e, _)| e.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn by_barcode_finds_the_entry_and_size() {
+        let (catalog, dir) = test_catalog("by-barcode", None);
+        catalog.search("black", 50).await.unwrap();
+        let found = catalog.by_barcode("8594173675339").await;
+        assert_eq!(found.len(), 1);
+        let (e, size) = &found[0];
+        assert_eq!(e.color_name, "Galaxy Black");
+        assert_eq!((size.weight_g, size.diameter_mm), (1000.0, 1.75));
+        assert_eq!(size.tare_g, Some(193.0));
+        assert_eq!(size.barcodes, ["8594173675339"]);
+        assert!(catalog.by_barcode("0000000000017").await.is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_scan_doesnt_wait_for_the_catalog() {
+        let (catalog, dir) = test_catalog("not-loaded", None);
+        // Nothing loaded: no match, and the load starts in the background.
+        assert!(catalog.by_barcode("8594173675339").await.is_empty());
+        let mut found = Vec::new();
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            found = catalog.by_barcode("8594173675339").await;
+            if !found.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(found.len(), 1);
+        std::fs::remove_dir_all(dir).ok();
     }
 }

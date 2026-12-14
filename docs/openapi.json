@@ -1317,6 +1317,13 @@
       },
       "CatalogSize": {
         "properties": {
+          "barcodes": {
+            "description": "The box's barcodes (EAN-13, a UPC-A as its EAN), as Rollcall keeps a\nscanned code. A code another entry of the source also carries isn't\nlisted: it doesn't say which filament it is.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "diameter_mm": {
             "format": "double",
             "type": "number"
@@ -1345,6 +1352,7 @@
           }
         },
         "required": [
+          "barcodes",
           "diameter_mm",
           "discontinued",
           "from_id",

@@ -136,8 +136,22 @@ describe('reading a label', () => {
 		drying_time_min: null,
 		discontinued: false,
 		sizes: [
-			{ weight_g: 250, diameter_mm: 1.75, tare_g: null, discontinued: false, from_id: null },
-			{ weight_g: 1000, diameter_mm: 1.75, tare_g: 220, discontinued: false, from_id: null }
+			{
+				weight_g: 250,
+				diameter_mm: 1.75,
+				tare_g: null,
+				discontinued: false,
+				from_id: null,
+				barcodes: []
+			},
+			{
+				weight_g: 1000,
+				diameter_mm: 1.75,
+				tare_g: 220,
+				discontinued: false,
+				from_id: null,
+				barcodes: []
+			}
 		],
 		...over
 	});
