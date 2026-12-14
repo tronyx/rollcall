@@ -4,14 +4,14 @@
     "material": "PLA",
     "product": "PLA+",
     "color": "Black",
-    "keys": ["esun|pla|black", "esun|pla|plablack"]
+    "keys": ["esun|pla+|black"]
   },
   {
     "brand": "Esun",
     "material": "PLA",
     "product": "PLA+",
     "color": "Black",
-    "keys": ["esun|pla|black", "esun|pla|plablack"]
+    "keys": ["esun|pla+|black"]
   },
   {
     "brand": "Bambu Lab",
@@ -116,7 +116,7 @@
     "material": "PLA+",
     "product": "PLA+ Pro",
     "color": "Red",
-    "keys": ["esun|pla|red", "esun|pla|prored"]
+    "keys": ["esun|pla+|red", "esun|pla+|prored"]
   },
   {
     "brand": "Polymaker",
@@ -187,5 +187,68 @@
     "product": "Matte PLA",
     "color": "Space Grey",
     "keys": ["overture|pla|spacegrey", "overture|pla|mattespacegrey"]
+  },
+  {
+    "brand": "eSUN",
+    "material": "PLA",
+    "product": "PLA-Silk",
+    "color": "Blue",
+    "keys": ["esun|pla|blue", "esun|pla|plasilkblue"]
+  },
+  {
+    "brand": "eSUN",
+    "material": "PLA+",
+    "product": "",
+    "color": "Blue",
+    "keys": ["esun|pla+|blue"]
+  },
+  {
+    "brand": "ELEGOO",
+    "material": "PLA",
+    "product": "PLA Plus",
+    "color": "Black",
+    "keys": ["elegoo|pla+|black"]
+  },
+  {
+    "brand": "ELEGOO",
+    "material": "PLA",
+    "product": "RAPID PLA Plus",
+    "color": "Black",
+    "keys": ["elegoo|pla+|black", "elegoo|pla+|rapidblack"]
+  },
+  {
+    "brand": "3D Fuel",
+    "material": "PLA",
+    "product": "Standard PLA+",
+    "color": "Almond",
+    "keys": ["3dfuel|pla+|almond", "3dfuel|pla+|standardalmond"]
+  },
+  {
+    "brand": "Geeetech",
+    "material": "ABS",
+    "product": "ABS +",
+    "color": "Red",
+    "keys": ["geeetech|abs+|red"]
+  },
+  {
+    "brand": "Bambu Lab",
+    "material": "PLA",
+    "product": "PLA Silk+",
+    "color": "Blue",
+    "keys": ["bambulab|pla|blue", "bambulab|pla|silk+blue"]
+  },
+  {
+    "brand": "Bambu Lab",
+    "material": "PLA",
+    "product": "PLA Silk",
+    "color": "Blue",
+    "keys": ["bambulab|pla|blue", "bambulab|pla|silkblue"]
+  },
+  {
+    "brand": "Surplus",
+    "material": "PLA",
+    "product": "PLA",
+    "color": "Plum",
+    "keys": ["surplus|pla|plum"]
   }
 ]

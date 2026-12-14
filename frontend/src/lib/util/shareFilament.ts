@@ -14,12 +14,39 @@ export const AI_NOTE =
 
 const ALNUM = /[\p{Alphabetic}\p{N}]/u;
 
-/** One name with only letters and digits, lowercase, a character at a time as the server does. */
+/**
+ * The words of a name with "Plus" as "+" and a "+" joined to the word before
+ * it: "PLA Plus" and "PLA +" are both "PLA+". The server's `plus_words`.
+ */
+const plusWords = (s: string) =>
+	s
+		.split(/\s+/)
+		.filter((w) => w)
+		.map((w) => (/^plus$/i.test(w) ? '+' : w))
+		.join(' ')
+		.replace(/ \+/g, '+')
+		.split(' ')
+		.filter((w) => w);
+
+/**
+ * One name with only letters, digits and "+", lowercase, a character at a
+ * time as the server does: PLA and PLA+ are two materials.
+ */
 const squash = (s: string) =>
-	[...s]
-		.filter((c) => ALNUM.test(c))
+	[...plusWords(s).join(' ')]
+		.filter((c) => c === '+' || ALNUM.test(c))
 		.map((c) => c.toLowerCase())
 		.join('');
+
+/**
+ * The material as keys see it: a product named "Standard PLA+" or "PLA Plus"
+ * is a PLA+ even when its material is PLA. The server's `key_material`.
+ */
+export function keyMaterial(material: string, product: string | null | undefined): string {
+	const m = squash(material);
+	if (m === '' || m.endsWith('+')) return material;
+	return plusWords(product ?? '').some((w) => squash(w) === `${m}+`) ? `${material}+` : material;
+}
 
 /**
  * Brand, material and color with only letters and digits, lowercase: the
@@ -35,17 +62,19 @@ export function matchKey(brand: string, material: string, color: string): string
  * server's `ofd_keys`.
  */
 export function ofdKeys(brand: string, material: string, product: string, color: string): string[] {
-	const keys = [matchKey(brand, material, color)];
-	const m = material.toLowerCase();
-	const line = product.split(/\s+/).filter((w) => w && w.toLowerCase() !== m);
-	if (line.length > 0) keys.push(matchKey(brand, material, `${line.join(' ')} ${color}`));
+	const key = keyMaterial(material, product);
+	const keys = [matchKey(brand, key, color)];
+	const drop = new Set([material, key].map((w) => w.toLowerCase()));
+	const line = plusWords(product).filter((w) => !drop.has(w.toLowerCase()));
+	if (line.length > 0) keys.push(matchKey(brand, key, `${line.join(' ')} ${color}`));
 	return keys;
 }
 
 /** A catalog entry's keys, as the server makes them for its source. */
 function entryKeys(e: CatalogEntry): string[] {
 	return e.source === 'spoolmandb'
-		? [matchKey(e.brand_name, e.material_code, e.color_name)]
+		? // Its product is its material as written: "ABS+" (code ABS) stays an ABS+.
+			[matchKey(e.brand_name, keyMaterial(e.material_code, e.product_name), e.color_name)]
 		: ofdKeys(e.brand_name, e.material_code, e.product_name, e.color_name);
 }
 
@@ -55,9 +84,10 @@ function entryKeys(e: CatalogEntry): string[] {
  * both "matte").
  */
 function productLine(product: string | null | undefined, brand: string, material: string): string {
-	const drop = new Set([...brand.split(/\s+/), material].map(squash));
-	return (product ?? '')
-		.split(/\s+/)
+	const drop = new Set(
+		[...brand.split(/\s+/), material, keyMaterial(material, product)].map(squash)
+	);
+	return plusWords(product ?? '')
 		.map(squash)
 		.filter((w) => w && !drop.has(w))
 		.join('');

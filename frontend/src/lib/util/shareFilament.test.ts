@@ -6,6 +6,7 @@ import {
 	correctionChanges,
 	correctionUrl,
 	findMatch,
+	keyMaterial,
 	matchKey,
 	ofdKeys
 } from './shareFilament.ts';
@@ -248,8 +249,42 @@ describe('finding the filament in the catalog', () => {
 		expect(cases.length).toBeGreaterThan(10);
 		for (const c of cases) {
 			expect(ofdKeys(c.brand, c.material, c.product, c.color)).toEqual(c.keys);
-			expect(matchKey(c.brand, c.material, c.color)).toBe(c.keys[0]);
+			expect(matchKey(c.brand, keyMaterial(c.material, c.product), c.color)).toBe(c.keys[0]);
 		}
+	});
+
+	it('tells a PLA from a PLA+ in the same color', () => {
+		const plus = entry({
+			id: 'spoolmandb:esun_pla+_blue',
+			source: 'spoolmandb',
+			brand_name: 'eSUN',
+			material_code: 'PLA+',
+			product_name: 'PLA+',
+			color_name: 'Blue'
+		});
+		const silk = filament({ brand_name: 'eSUN', product_name: 'PLA-Silk', color_name: 'Blue' });
+		expect(findMatch(silk, [plus])).toBeNull();
+		const named = filament({ brand_name: 'eSUN', product_name: 'PLA Plus', color_name: 'Blue' });
+		expect(findMatch(named, [plus])).toBe(plus);
+	});
+
+	it("reads a + from SpoolmanDB's material as written", () => {
+		const abs = entry({
+			id: 'spoolmandb:geeetech_abs+_red',
+			source: 'spoolmandb',
+			brand_name: 'GEEETECH',
+			material_code: 'ABS',
+			product_name: 'ABS+',
+			color_name: 'Red'
+		});
+		const mine = filament({
+			brand_name: 'Geeetech',
+			material_code: 'ABS',
+			product_name: 'ABS+',
+			color_name: 'Red'
+		});
+		expect(findMatch(mine, [abs])).toBe(abs);
+		expect(findMatch(filament({ ...mine, product_name: 'ABS' }), [abs])).toBeNull();
 	});
 
 	it('matches by brand, material and color, whatever the spelling', () => {

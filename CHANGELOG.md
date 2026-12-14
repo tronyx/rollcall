@@ -56,6 +56,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - A build made on Windows no longer has one of its page's scripts blocked by its own security policy. The policy's script hashes now treat Windows line endings the way the browser does.
 - The print queue's **For your orders** now shows when the page is opened from its address or reloaded, and keeps up as orders change.
 - Photos of a print now count toward the account's storage and its storage limit, as other photos do.
+- **Search the community catalog** no longer treats a PLA and a PLA+ of the same color as one filament (or an ABS and an ABS+, and so on), so a silk PLA isn't offered a PLA+'s values and can be shared. "PLA Plus" counts as PLA+, as does a filament whose product name says PLA+ when its material is PLA.
 
 ## 0.4.0 (beta), 2026-12-11
 
