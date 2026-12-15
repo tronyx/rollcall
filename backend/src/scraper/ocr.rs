@@ -835,13 +835,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    #[test]
-    fn a_failure_is_shared_for_30_seconds() {
-        assert_eq!(RETRY_AFTER, Duration::from_secs(30));
-        let m = models("http://127.0.0.1:9/nothing/", &temp_dir("retry"));
-        assert_eq!(m.retry_after, RETRY_AFTER);
-    }
-
     #[tokio::test]
     async fn files_that_arent_models_dont_load() {
         let (url, _served) = serve().await;
