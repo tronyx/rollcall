@@ -3198,9 +3198,8 @@ export interface components {
             /** @description `none`, `claude` or `local`: the AI step in use. */
             provider: string;
             /**
-             * @description Photos of a label can be read. True whenever there is an AI step; a
-             *     local model also has to be one that takes pictures, which only trying
-             *     tells.
+             * @description Photos of a label can be read. Always true: the text on them is read
+             *     without an AI step, which, when there is one, fills in the rest.
              */
             reads_labels: boolean;
         };
@@ -3915,7 +3914,7 @@ export interface components {
          * @description Where a field value came from, highest confidence first.
          * @enum {string}
          */
-        FieldSource: "shopify_json" | "json_ld" | "site_adapter" | "spec_table" | "meta_tags" | "title" | "page_text" | "llm" | "url" | "derived";
+        FieldSource: "shopify_json" | "json_ld" | "site_adapter" | "spec_table" | "meta_tags" | "title" | "page_text" | "ocr" | "llm" | "url" | "derived";
         /** @description A filament product joined with its brand and material names. */
         Filament: {
             /** Format: int32 */

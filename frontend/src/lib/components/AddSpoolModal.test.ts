@@ -246,11 +246,55 @@ describe('reading a label', () => {
 		expect(screen.getByRole('button', { name: 'Read a label' })).toBeTruthy();
 	});
 
-	it('is not offered without an AI step', async () => {
+	it('is offered without an AI step, the text on the label being read anyway', async () => {
+		open((a) => (a.path === '/ai' ? { provider: 'none', reads_labels: true } : []));
+		expect(await screen.findByRole('button', { name: 'Read a label' })).toBeTruthy();
+		expect(screen.getByText(/If an AI step is set up/)).toBeTruthy();
+	});
+
+	it('is not offered when the server says it cannot read labels', async () => {
 		open((a) => (a.path === '/ai' ? { provider: 'none', reads_labels: false } : []));
 		expect(await screen.findByRole('button', { name: 'Fetch details' })).toBeTruthy();
 		await new Promise((r) => setTimeout(r, 20));
 		expect(screen.queryByRole('button', { name: 'Read a label' })).toBeNull();
+	});
+
+	async function readAndSave(sources: ParseResult['sources']) {
+		const asked = open((a) =>
+			a.path === '/ai'
+				? { provider: 'none', reads_labels: true }
+				: a.path === '/filaments/read-label'
+					? { ...read, sources }
+					: a.method === 'POST' && a.path === '/spools'
+						? { status: 201, body: makeSpool({ id: 'new' }) }
+						: []
+		);
+		const input = await screen.findByTestId('label-photos');
+		await fireEvent.change(input, { target: { files: [photo('a.jpg')] } });
+		await screen.findByLabelText(/^Brand/);
+		return asked;
+	}
+
+	async function savedSource(asked: Asked[]) {
+		await fireEvent.click(await screen.findByRole('button', { name: 'Save spool' }));
+		await waitFor(() =>
+			expect(asked.some((a) => a.method === 'POST' && a.path === '/spools')).toBe(true)
+		);
+		const body = asked.find((a) => a.method === 'POST' && a.path === '/spools')!.body as {
+			filament: { spec_source: string };
+		};
+		return body.filament.spec_source;
+	}
+
+	it('marks fields read off the label by OCR to check, and saves them as scraped', async () => {
+		const asked = await readAndSave({ brand_name: 'ocr', color_name: 'ocr', lot_number: 'ocr' });
+		expect(screen.getAllByText('check').length).toBeGreaterThanOrEqual(2);
+		expect(await savedSource(asked)).toBe('scraped');
+	});
+
+	it('saves a label with a field the AI filled in as llm', async () => {
+		const asked = await readAndSave({ brand_name: 'ocr', color_name: 'llm', lot_number: 'ocr' });
+		expect(await savedSource(asked)).toBe('llm');
 	});
 
 	const entry = (color: string, over: Partial<CatalogEntry> = {}): CatalogEntry => ({
