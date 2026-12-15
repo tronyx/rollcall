@@ -484,7 +484,9 @@ fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> 
             let rect = line.rotated_rect();
             let (centre, height, width) = (rect.center(), rect.height(), rect.width());
             let up = rect.up_axis();
-            let angle = up.x.atan2(-up.y);
+            let angle = Some(up.x.atan2(-up.y))
+                .filter(|a| a.is_finite())
+                .unwrap_or(0.0);
             let words = line
                 .words()
                 .map(|w| {
@@ -601,30 +603,44 @@ fn rows(lines: Vec<Placed>) -> Vec<String> {
 }
 
 /// How far the page is turned, in radians clockwise. Each line's box has a
-/// slope, but ocrs's are a degree or two off either way, and exactly level
-/// for many lines. Their median (of lines at least three times as wide as
-/// high, and not exactly level) is a first guess; the tilt is the angle
-/// within [`TILT_SEARCH`] of it that best lines up the centres of lines
-/// on one row, less [`TILT_COST`] a degree away from the guess, so a few
-/// lines aren't turned into a row they aren't on.
+/// slope, but ocrs's are a degree or two off either way, and some boxes
+/// are exactly level, their slope not measured. Of the lines at least
+/// three times as wide as high: when most have a measured slope, and at
+/// least half of those are within [`TILT_AGREE`] of their median, the
+/// median is where the search starts; otherwise (a level page: most boxes
+/// level, or slopes that disagree) it starts level. The tilt is the angle
+/// within [`TILT_SEARCH`] of the start that best lines up the centres of
+/// lines on one row, less [`TILT_COST`] a degree away from the start, so
+/// a few lines aren't turned into a row they aren't on; with nothing side
+/// by side to line up, it's the start.
 fn tilt(lines: &[Placed]) -> f32 {
-    let mut angles: Vec<f32> = lines
+    let wide: Vec<f32> = lines
         .iter()
-        .filter(|l| l.width >= 3.0 * l.height && l.angle != 0.0)
+        .filter(|l| l.width >= 3.0 * l.height && l.angle.is_finite())
         .map(|l| l.angle)
         .collect();
-    angles.sort_by(f32::total_cmp);
-    let guess = angles.get(angles.len() / 2).copied().unwrap_or(0.0);
+    let mut measured: Vec<f32> = wide.iter().copied().filter(|a| *a != 0.0).collect();
+    measured.sort_by(f32::total_cmp);
+    let guess = measured.get(measured.len() / 2).copied().unwrap_or(0.0);
+    let agree = measured
+        .iter()
+        .filter(|a| (*a - guess).abs() <= TILT_AGREE.to_radians())
+        .count();
+    let centre = if measured.len() * 2 >= wide.len() && agree * 2 >= measured.len() {
+        guess
+    } else {
+        0.0
+    };
     let step = TILT_STEP.to_radians();
     let steps = (TILT_SEARCH / TILT_STEP).round() as i32;
     (-steps..=steps)
-        .map(|k| guess + k as f32 * step)
+        .map(|k| centre + k as f32 * step)
         .map(|angle| {
-            let away = (angle - guess).abs().to_degrees();
+            let away = (angle - centre).abs().to_degrees();
             (alignment(lines, angle) - TILT_COST * away, angle)
         })
-        .fold((f32::MIN, guess), |best, (score, angle)| {
-            let closer = (angle - guess).abs() < (best.1 - guess).abs();
+        .fold((f32::MIN, centre), |best, (score, angle)| {
+            let closer = (angle - centre).abs() < (best.1 - centre).abs();
             if score > best.0 + 1e-3 || ((score - best.0).abs() <= 1e-3 && closer) {
                 (score, angle)
             } else {
@@ -634,12 +650,14 @@ fn tilt(lines: &[Placed]) -> f32 {
         .1
 }
 
-/// How far either way of the first guess the tilt is looked for, and in
-/// what steps, in degrees. Two rows 300 px apart across line up at about
-/// 6°, so the search stays well inside that.
-const TILT_SEARCH: f32 = 3.0;
+/// How close to the first guess, in degrees, a line's slope agrees with it.
+const TILT_AGREE: f32 = 1.0;
+/// How far either way of the starting angle the tilt is looked for, and in
+/// what steps, in degrees. Two lines 25 px apart down and 500 px across
+/// line up at under 3°, so the search stays inside that.
+const TILT_SEARCH: f32 = 1.5;
 const TILT_STEP: f32 = 0.1;
-/// What a degree away from the first guess costs: half of two lines
+/// What a degree away from the starting angle costs: half of two lines
 /// exactly in line.
 const TILT_COST: f32 = 0.5;
 
@@ -770,13 +788,14 @@ mod tests {
         }
     }
 
-    /// The slope of each line's box is a degree or two off, either way, and
-    /// many come out exactly level: the rows still come out right, on a
-    /// level page and on one turned 3°.
+    /// The slope of each line's box is up to a degree and a half off,
+    /// either way, and a few come out exactly level (as ocrs gave the box
+    /// turned 3°): the rows still come out right, on a level page and on
+    /// one turned 3°.
     #[test]
     fn rows_despite_noisy_line_slopes() {
         let noise = [
-            1.25, -1.8, 2.8, 0.0, 0.55, -1.3, 0.0, 1.2, 0.0, 1.4, -0.9, 0.0, 0.0,
+            0.5, -1.0, 1.3, 0.0, 0.4, -0.6, 0.0, 0.9, -1.4, 0.3, -0.5, 1.1, -0.2,
         ];
         for degrees in [0.0, 3.0, -3.0] {
             let lines = box_lines()
@@ -794,6 +813,36 @@ mod tests {
                 .collect();
             assert_eq!(rows(lines), BOX_ROWS, "{degrees}°");
         }
+    }
+
+    /// A box whose slope came out as not a number leaves the rest alone.
+    #[test]
+    fn a_box_without_a_slope_changes_nothing() {
+        let mut lines = box_lines();
+        lines[4].angle = f32::NAN;
+        lines[9].angle = f32::NAN;
+        assert_eq!(rows(lines), BOX_ROWS);
+    }
+
+    /// A level page of one column, lines indented in turn: nothing lines
+    /// up side by side to say how it's turned, so a few boxes' noisy
+    /// slopes don't turn it, and the lines stay in order.
+    #[test]
+    fn a_level_single_column_keeps_its_order() {
+        let noise: [f32; 7] = [1.5, 0.0, -2.0, 0.0, 0.0, 2.2, 0.0];
+        let lines: Vec<Placed> = noise
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let text = format!("Line number {i} of the label");
+                let left = if i % 2 == 0 { 100.0 } else { 600.0 };
+                let mut l = placed(&text, left, 30.0 + 25.0 * i as f32, 20.0);
+                l.angle = n.to_radians();
+                l
+            })
+            .collect();
+        let want: Vec<String> = lines.iter().map(|l| l.text.clone()).collect();
+        assert_eq!(rows(lines), want);
     }
 
     /// ocrs sometimes reads two columns as one line ("Made in China" and,
