@@ -600,18 +600,17 @@ fn rows(lines: Vec<Placed>) -> Vec<String> {
         .collect()
 }
 
-/// How far the page is turned, in radians clockwise: the median slope
-/// of its lines at least twice as wide as high (a short line's box says
-/// little about its slope), or of all of them if none is.
+/// How far the page is turned, in radians clockwise: the median slope of
+/// its lines at least three times as wide as high (a short line's box says
+/// little about its slope). A box ocrs gives exactly level is left out:
+/// it does for lines it didn't measure the slope of, whatever the page's.
+/// Level when there's none.
 fn tilt(lines: &[Placed]) -> f32 {
     let mut angles: Vec<f32> = lines
         .iter()
-        .filter(|l| l.width >= 2.0 * l.height)
+        .filter(|l| l.width >= 3.0 * l.height && l.angle != 0.0)
         .map(|l| l.angle)
         .collect();
-    if angles.is_empty() {
-        angles = lines.iter().map(|l| l.angle).collect();
-    }
     if angles.is_empty() {
         return 0.0;
     }
