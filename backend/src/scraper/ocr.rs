@@ -6,8 +6,9 @@
 //! site, or a local folder) into `OCR_MODELS_DIR`, checks each against the
 //! SHA-256 hash pinned here, and keeps them, so later starts need no
 //! network. Once loaded, the engine stays in memory for the life of the
-//! process. A failed download or load isn't remembered: the next read tries
-//! again.
+//! process. A failed download or load is the answer for every read in the
+//! next 30 seconds, those waiting on it included; the first read after
+//! that tries again.
 //!
 //! [`OcrModels::read_text`] turns the photos into plain text, line by line,
 //! for the label parser.
@@ -20,7 +21,7 @@ use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -62,6 +63,12 @@ const NOT_A_PICTURE: &str = "the photo couldn't be opened as a picture";
 /// can't hold every read up behind it.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How long a failure to download or load the files is the answer for
+/// every read, before one tries again. Reads that arrive while the files
+/// are being had wait for that attempt, and if it fails they all get its
+/// error, rather than each trying again in turn.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+
 /// How many reads decode photos or run the engine at once. Decoding a
 /// photo can take up to [`MAX_PHOTO_ALLOC`], so many reads at once wait
 /// their turn rather than each holding that much.
@@ -71,7 +78,7 @@ const READS_AT_ONCE: usize = 2;
 /// so the server's paths and addresses go to the log, for the admin.
 const SEE_THE_LOG: &str = "An admin can find the details in the server log.";
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum OcrError {
     /// The files couldn't be downloaded or saved. A short message for the
     /// user; from where, and the folder to copy them into by hand, are in
@@ -124,6 +131,11 @@ pub struct OcrModels {
     /// [`READS_AT_ONCE`] permits, one held by each read while it decodes
     /// photos or runs the engine.
     reads: Arc<Semaphore>,
+    /// The last failure to make the engine, and when: the answer until
+    /// `retry_after` has passed.
+    failed: std::sync::Mutex<Option<(Instant, OcrError)>>,
+    /// [`RETRY_AFTER`] outside tests.
+    retry_after: Duration,
 }
 
 impl OcrModels {
@@ -150,22 +162,48 @@ impl OcrModels {
             engine: OnceCell::new(),
             download_timeout,
             reads: Arc::new(Semaphore::new(READS_AT_ONCE)),
+            failed: std::sync::Mutex::new(None),
+            retry_after: RETRY_AFTER,
         }
     }
 
     /// The engine, loading the model files (and downloading them first if
-    /// they aren't in `models_dir` yet) on the first call.
+    /// they aren't in `models_dir` yet) on the first call. A failure is
+    /// the answer for [`RETRY_AFTER`], to the reads waiting on it too.
     pub async fn engine(&self) -> Result<Arc<OcrEngine>, OcrError> {
         self.engine
             .get_or_try_init(|| async {
-                let [detection, recognition] = self.ensure_files().await?;
-                tokio::task::spawn_blocking(move || load(&detection, &recognition))
-                    .await
-                    .map_err(|e| load_failed(e.to_string()))?
-                    .map(Arc::new)
+                // Reads that waited on a failed attempt take their turn
+                // here one by one: they get its error instead of trying again.
+                if let Some(e) = self.recent_failure() {
+                    return Err(e);
+                }
+                let made = async {
+                    let [detection, recognition] = self.ensure_files().await?;
+                    tokio::task::spawn_blocking(move || load(&detection, &recognition))
+                        .await
+                        .map_err(|e| load_failed(e.to_string()))?
+                        .map(Arc::new)
+                }
+                .await;
+                if let Err(e) = &made {
+                    *self.failed.lock().expect("failure lock") = Some((Instant::now(), e.clone()));
+                }
+                made
             })
             .await
             .cloned()
+    }
+
+    /// The last failure to make the engine, if it was less than
+    /// `retry_after` ago.
+    fn recent_failure(&self) -> Option<OcrError> {
+        self.failed
+            .lock()
+            .expect("failure lock")
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < self.retry_after)
+            .map(|(_, e)| e.clone())
     }
 
     /// The two files' paths in `models_dir`, each with the right hash:
@@ -765,6 +803,46 @@ mod tests {
         assert!(matches!(e, OcrError::Download(_)), "{e:?}");
         assert_short_user_message(&e.to_string(), &url, &dir);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Reads waiting on a download that fails all get that failure, rather
+    /// than each trying the download again in turn; a read after
+    /// `retry_after` tries again.
+    #[tokio::test]
+    async fn reads_waiting_on_a_failed_download_share_the_failure() {
+        let (url, served) = serve().await;
+        served.files.lock().unwrap().remove("text-recognition.onnx");
+        let dir = temp_dir("shared-failure");
+        let mut m = models(&url, &dir);
+        m.retry_after = Duration::from_secs(1);
+
+        let results = futures_util::future::join_all((0..4).map(|_| m.engine())).await;
+        let first = results[0].as_ref().err().unwrap().to_string();
+        for r in &results {
+            let e = r.as_ref().err().unwrap();
+            assert!(matches!(e, OcrError::Download(_)), "{e:?}");
+            assert_eq!(e.to_string(), first);
+        }
+        assert_short_user_message(&first, &url, &dir);
+        assert_eq!(served.hits("text-recognition.onnx"), 1, "downloaded once");
+        // Straight after, the failure is still the answer.
+        assert!(m.engine().await.is_err());
+        assert_eq!(served.hits("text-recognition.onnx"), 1);
+
+        // Later, it tries again.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        served.set("text-recognition.onnx", RECOGNITION);
+        let e = m.engine().await.err().unwrap();
+        assert!(matches!(e, OcrError::Load(_)), "{e:?}");
+        assert_eq!(served.hits("text-recognition.onnx"), 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_failure_is_shared_for_30_seconds() {
+        assert_eq!(RETRY_AFTER, Duration::from_secs(30));
+        let m = models("http://127.0.0.1:9/nothing/", &temp_dir("retry"));
+        assert_eq!(m.retry_after, RETRY_AFTER);
     }
 
     #[tokio::test]
