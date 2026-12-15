@@ -10,7 +10,8 @@ import {
 	keyMaterial,
 	matchKey,
 	ofdKeys,
-	PICK_NOTE
+	PICK_NOTE,
+	spoolmandbKeys
 } from './shareFilament.ts';
 
 const REPO = 'https://github.com/tronyx/rollcalldb';
@@ -269,6 +270,37 @@ describe('finding the filament in the catalog', () => {
 			expect(ofdKeys(c.brand, c.material, c.product, c.color)).toEqual(c.keys);
 			expect(matchKey(c.brand, keyMaterial(c.material, c.product), c.color)).toBe(c.keys[0]);
 		}
+	});
+
+	it("makes SpoolmanDB's keys as the server does", () => {
+		const cases = JSON.parse(
+			readFileSync(
+				new URL('../../../../backend/tests/fixtures/spoolmandb-keys.json', import.meta.url),
+				'utf8'
+			)
+		) as { brand: string; material: string; written: string; name: string; keys: string[] }[];
+		expect(cases.length).toBeGreaterThan(5);
+		for (const c of cases) {
+			expect(spoolmandbKeys(c.brand, c.material, c.written, c.name)).toEqual(c.keys);
+		}
+	});
+
+	it('takes a Plus in front of a SpoolmanDB color as the material', () => {
+		const black = entry({
+			id: 'spoolmandb:azurefilm_abs_plusblack',
+			source: 'spoolmandb',
+			brand_name: 'AzureFilm',
+			material_code: 'ABS',
+			product_name: 'ABS',
+			color_name: 'Plus BLACK'
+		});
+		const mine = filament({
+			brand_name: 'AzureFilm',
+			material_code: 'ABS',
+			product_name: 'ABS Plus',
+			color_name: 'Black'
+		});
+		expect(findMatch(mine, [black])).toBe(black);
 	});
 
 	it('tells a PLA from a PLA+ in the same color', () => {
