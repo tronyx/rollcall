@@ -10,12 +10,23 @@ use super::{brands::BrandIndex, colors, draft::Draft, heuristics, ocr::COLUMN_GA
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// "Lot", "LOT No.", "Batch #", "Batch number:" and the code after it,
-/// in the next column too ("LOT | B2405-17").
+/// "Lot", "LOT No.", "Batch #", "Batch number:" and the code after it on
+/// its line, in the next column too ("LOT | B2405-17").
 static LOT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:lot|batch)(?:\s*(?:no\.?|number|#))?\s*[:.|]?\s*([A-Z0-9][A-Z0-9-]{2,})")
+    Regex::new(
+        r"(?i)\b(?:lot|batch)(?:[ \t]*(?:no\.?|number|#))?[ \t]*[:.|]?[ \t]*([A-Z0-9][A-Z0-9-]{2,})",
+    )
+    .expect("valid regex")
+});
+/// A line that is only a lot label ("LOT:", "Batch No."): its code is at
+/// the start of the next line.
+static LOT_ALONE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^[ \t]*(?:lot|batch)(?:[ \t]*(?:no\.?|number|#))?[ \t]*[:.]?[ \t]*$")
         .expect("valid regex")
 });
+/// A code at the start of a line.
+static LOT_CODE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^[ \t]*([A-Z0-9][A-Z0-9-]{2,})").expect("valid regex"));
 /// A weight, length or size ("1KG", "500G", "330M"): never a lot number.
 static SIZE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^\d+(?:\.\d+)?(?:KG|G|MM|M|LBS?)$").expect("valid regex"));
@@ -63,7 +74,7 @@ const NOZZLE_C: std::ops::RangeInclusive<i16> = 150..=350;
 /// What a labelled nozzle temperature may be (PEEK prints near 400 °C).
 const ANY_NOZZLE_C: std::ops::RangeInclusive<i16> = 150..=500;
 /// What a bed is heated to.
-const BED_C: std::ops::RangeInclusive<i16> = 0..=130;
+const BED_C: std::ops::RangeInclusive<i16> = 0..=160;
 /// A temperature and hours with a comma between ("55°C, 8 H"): drying, if
 /// within [`DRYING_C`] and [`DRYING_H`], labelled or not.
 static LONE_DRYING: LazyLock<Regex> = LazyLock::new(|| {
@@ -144,11 +155,20 @@ pub fn parse(text: &str, brands: &BrandIndex) -> (Draft, Option<String>) {
 }
 
 /// The first lot or batch code that has a digit in it and isn't a size, so
-/// "a lot more" and "BATCH 1KG" aren't read as one.
+/// "a lot more" and "BATCH 1KG" aren't read as one: on its label's line,
+/// or at the start of the next when the label is alone on its line.
 fn lot_number(text: &str) -> Option<String> {
-    LOT.captures_iter(text)
-        .map(|c| c[1].to_string())
-        .find(|v| v.chars().any(|c| c.is_ascii_digit()) && !SIZE.is_match(v))
+    let lines: Vec<&str> = text.lines().collect();
+    lines.iter().enumerate().find_map(|(i, line)| {
+        let next = lines
+            .get(i + 1)
+            .filter(|_| LOT_ALONE.is_match(line))
+            .and_then(|n| LOT_CODE.captures(n));
+        LOT.captures_iter(line)
+            .chain(next)
+            .map(|c| c[1].to_string())
+            .find(|v| v.chars().any(|c| c.is_ascii_digit()) && !SIZE.is_match(v))
+    })
 }
 
 /// A line short enough to be a color name and not a sentence: no sentence
@@ -535,6 +555,24 @@ mod tests {
             (Some(200), Some(220))
         );
         assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (Some(55), Some(65)));
+    }
+
+    /// Beds for PEEK, PEKK and ULTEM run to 160 °C.
+    #[test]
+    fn hot_beds_are_kept() {
+        let (d, _) = parse("PEEK\nNozzle Temp 380-420°C\nBed Temp 140-160°C");
+        assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (Some(140), Some(160)));
+    }
+
+    /// A lot number is on its label's line, or on the next when the label
+    /// is alone on its own; "a lot" at a line's end takes nothing.
+    #[test]
+    fn lot_numbers_stay_with_their_label() {
+        assert_eq!(parse("Made with a lot\n12345 units").1, None);
+        assert_eq!(parse("Sold by the lot\nB2405-17").1, None);
+        assert_eq!(parse("LOT:\nB2405-17").1.as_deref(), Some("B2405-17"));
+        assert_eq!(parse("Batch No.\n240517A").1.as_deref(), Some("240517A"));
+        assert_eq!(parse("LOT: B2405-17").1.as_deref(), Some("B2405-17"));
     }
 
     #[test]
