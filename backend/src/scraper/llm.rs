@@ -76,6 +76,17 @@ impl LlmExtractor {
         .await
     }
 
+    /// Fills in a filament's details from the text that OCR read off photos
+    /// of its label. No photos are sent.
+    pub async fn read_label_text(&self, text: &str, materials: &[String]) -> Result<Draft> {
+        self.ask(
+            json!(label::text_message(text)),
+            label::text_system_prompt(materials),
+            label::schema(),
+        )
+        .await
+    }
+
     async fn ask(&self, content: Value, system: String, schema: Value) -> Result<Draft> {
         let supports_fallbacks = ["claude-opus-5", "claude-fable-5", "claude-sonnet-5-5"]
             .iter()
@@ -171,5 +182,50 @@ mod tests {
         let prompt = system_prompt(&[]);
         assert!(prompt.contains("usual short code"), "{prompt}");
         assert!(!prompt.contains("one of these"), "{prompt}");
+    }
+
+    #[tokio::test]
+    async fn label_text_goes_as_one_text_message_with_the_label_schema() {
+        use axum::{Json, Router, routing::post};
+        use std::sync::{Arc, Mutex};
+        let seen: Arc<Mutex<Option<Value>>> = Arc::default();
+        let store = seen.clone();
+        let app = Router::new().route(
+            "/v1/messages",
+            post(move |Json(body): Json<Value>| async move {
+                *store.lock().unwrap() = Some(body);
+                Json(json!({
+                    "stop_reason": "end_turn",
+                    "content": [{ "type": "text", "text": "{\"lot_number\": \"B123\"}" }]
+                }))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let ex = LlmExtractor::new(LlmConfig {
+            api_key: "k".into(),
+            model: "test-model".into(),
+            base_url: format!("http://{addr}"),
+        })
+        .unwrap();
+        let d = ex
+            .read_label_text("eSUN PLA+\nLOT B123", &["PLA".into()])
+            .await
+            .unwrap();
+        assert_eq!(d.lot_number.as_deref(), Some("B123"));
+        let body = seen.lock().unwrap().clone().unwrap();
+        let content = &body["messages"][0]["content"];
+        let text = content.as_str().expect("a plain string message");
+        assert!(text.contains("eSUN PLA+\nLOT B123"), "{text}");
+        assert!(!body.to_string().contains("\"image\""), "{body}");
+        assert_eq!(
+            body["output_config"]["format"]["schema"]["properties"]["lot_number"]["type"],
+            json!(["string", "null"])
+        );
+        assert_eq!(
+            body["system"].as_str().unwrap(),
+            label::text_system_prompt(&["PLA".into()])
+        );
     }
 }

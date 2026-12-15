@@ -104,6 +104,16 @@ impl Ai {
             Ai::Local(l) => l.read_label(photos, materials).await,
         }
     }
+
+    /// Fills in a filament's details from the text OCR read off its label
+    /// photos.
+    #[allow(dead_code)] // used by read_label in Task 8
+    pub async fn read_label_text(&self, text: &str, materials: &[String]) -> anyhow::Result<Draft> {
+        match self {
+            Ai::Claude(c) => c.read_label_text(text, materials).await,
+            Ai::Local(l) => l.read_label_text(text, materials).await,
+        }
+    }
 }
 
 /// Which AI step to use, as the admin set it in Settings.
