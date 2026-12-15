@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 use tokio::sync::OnceCell;
 
@@ -34,6 +35,10 @@ pub const MODELS: [(&str, &str); 2] = [
 /// More than either model file needs (2.5 and 9.7 MB): a bigger download
 /// is cut off rather than read into memory.
 const MAX_MODEL_BYTES: usize = 64 * 1024 * 1024;
+
+/// The most one file's download may take, so a server that stops sending
+/// can't hold every read up behind it.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, thiserror::Error)]
 pub enum OcrError {
@@ -65,6 +70,8 @@ pub struct OcrModels {
     /// calls share one download; an error leaves it empty.
     files: OnceCell<[PathBuf; 2]>,
     engine: OnceCell<Arc<OcrEngine>>,
+    /// [`DOWNLOAD_TIMEOUT`] outside tests.
+    download_timeout: Duration,
 }
 
 impl OcrModels {
@@ -73,16 +80,23 @@ impl OcrModels {
             cfg,
             client,
             MODELS.map(|(n, h)| (n.to_string(), h.to_string())),
+            DOWNLOAD_TIMEOUT,
         )
     }
 
-    fn with_models(cfg: OcrConfig, client: reqwest::Client, models: [(String, String); 2]) -> Self {
+    fn with_models(
+        cfg: OcrConfig,
+        client: reqwest::Client,
+        models: [(String, String); 2],
+        download_timeout: Duration,
+    ) -> Self {
         Self {
             cfg,
             client,
             models,
             files: OnceCell::new(),
             engine: OnceCell::new(),
+            download_timeout,
         }
     }
 
@@ -130,7 +144,15 @@ impl OcrModels {
         }
 
         let source = self.source(name);
-        let bytes = self.fetch(&source).await.map_err(|e| {
+        let fetched = tokio::time::timeout(self.download_timeout, self.fetch(&source))
+            .await
+            .unwrap_or_else(|_| {
+                Err(anyhow::anyhow!(
+                    "no answer within {} seconds",
+                    self.download_timeout.as_secs_f32()
+                ))
+            });
+        let bytes = fetched.map_err(|e| {
             OcrError::Download(format!(
                 "The text-reading model file {name} couldn't be downloaded from {source} ({e}). \
                  Without a connection, copy {} from {} into {} (OCR_MODELS_DIR) by hand.",
@@ -159,14 +181,14 @@ impl OcrModels {
         Ok(path)
     }
 
-    /// Where `name` is read from: in the folder `models_url` names.
+    /// Where `name` is read from: in the folder `models_url` names, an
+    /// address or a local folder's path.
     fn source(&self, name: &str) -> String {
         let base = self.cfg.models_url.trim();
         if is_http(base) {
             format!("{}/{name}", base.trim_end_matches('/'))
         } else {
-            let dir = base.strip_prefix("file://").unwrap_or(base);
-            Path::new(dir).join(name).display().to_string()
+            Path::new(base).join(name).display().to_string()
         }
     }
 
@@ -188,17 +210,34 @@ impl OcrModels {
         Ok(body)
     }
 
+    /// Writes `bytes` to a temporary file of this process's own
+    /// (`<name>.<pid>.<n>.part`, so two Rollcalls sharing the folder don't
+    /// write into one), flushes it to the disk, and renames it to `path`.
     async fn save(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use tokio::io::AsyncWriteExt;
+        static N: AtomicU64 = AtomicU64::new(0);
+
         tokio::fs::create_dir_all(&self.cfg.models_dir).await?;
         let mut part = path.as_os_str().to_owned();
-        part.push(".part");
+        part.push(format!(
+            ".{}.{}.part",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let part = PathBuf::from(part);
-        tokio::fs::write(&part, bytes).await?;
-        if let Err(e) = tokio::fs::rename(&part, path).await {
-            tokio::fs::remove_file(&part).await.ok();
-            return Err(e);
+        let written = async {
+            let mut file = tokio::fs::File::create(&part).await?;
+            file.write_all(bytes).await?;
+            file.sync_all().await?;
+            drop(file);
+            tokio::fs::rename(&part, path).await
         }
-        Ok(())
+        .await;
+        if written.is_err() {
+            tokio::fs::remove_file(&part).await.ok();
+        }
+        written
     }
 
     /// The files' names, for messages.
@@ -233,7 +272,7 @@ fn load(detection: &Path, recognition: &Path) -> Result<OcrEngine, OcrError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Router, extract::State, http::StatusCode, http::Uri};
+    use axum::{Router, body::Body, extract::State, http::StatusCode, http::Uri};
     use std::{collections::HashMap, sync::Mutex};
 
     const DETECTION: &[u8] = b"pretend text detection model";
@@ -300,6 +339,10 @@ mod tests {
     }
 
     fn models(url: &str, dir: &Path) -> OcrModels {
+        models_timing_out(url, dir, DOWNLOAD_TIMEOUT)
+    }
+
+    fn models_timing_out(url: &str, dir: &Path, timeout: Duration) -> OcrModels {
         OcrModels::with_models(
             OcrConfig {
                 models_url: url.into(),
@@ -307,7 +350,58 @@ mod tests {
             },
             reqwest::Client::new(),
             fixture_models(),
+            timeout,
         )
+    }
+
+    /// The names in `dir` ending in `.part` (none if `dir` doesn't exist).
+    fn part_files(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.ends_with(".part"))
+            .collect()
+    }
+
+    /// A server that sends the headers and a few bytes, then nothing more.
+    #[tokio::test]
+    async fn a_download_that_stalls_times_out_and_isnt_remembered() {
+        async fn stall() -> Body {
+            let start = futures_util::stream::once(async {
+                Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"pre"))
+            });
+            Body::from_stream(futures_util::StreamExt::chain(
+                start,
+                futures_util::stream::pending(),
+            ))
+        }
+        let app = Router::new().fallback(stall);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let url = format!("http://{addr}/ocr/");
+        let dir = temp_dir("stall");
+        let m = models_timing_out(&url, &dir, Duration::from_millis(200));
+
+        for _ in 0..2 {
+            let e = tokio::time::timeout(Duration::from_secs(5), m.ensure_files())
+                .await
+                .expect("the download should give up by itself")
+                .unwrap_err();
+            assert!(matches!(e, OcrError::Download(_)), "{e:?}");
+            let text = e.to_string();
+            assert!(text.contains("OCR_MODELS_DIR"), "{text}");
+            assert!(text.contains(&url), "{text}");
+        }
+        let e = tokio::time::timeout(Duration::from_secs(5), m.engine())
+            .await
+            .expect("the download should give up by itself")
+            .err()
+            .unwrap();
+        assert!(matches!(e, OcrError::Download(_)), "{e:?}");
+        assert!(part_files(&dir).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
@@ -360,7 +454,7 @@ mod tests {
             "{e:?}"
         );
         assert!(!dir.join("text-detection.onnx").exists());
-        assert!(!dir.join("text-detection.onnx.part").exists());
+        assert_eq!(part_files(&dir), Vec::<String>::new());
         assert!(e.to_string().contains("text-detection.onnx"), "{e}");
 
         // Fixed upstream: the next call tries again.
