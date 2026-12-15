@@ -224,7 +224,44 @@ impl BrandIndex {
                 }
             }
         }
-        best.map(|(_, name)| name)
+        best.map(|(_, name)| name).or_else(|| self.near_logo(text))
+    }
+
+    /// A brand misread by one letter, as a stylised logo often is
+    /// ("OMiKA3D" for MIKA3D): a word of at least [`FUZZY_MIN_CHARS`] alone
+    /// on a part of a line of at most [`LOGO_WORDS`] words, one edit away
+    /// from exactly one brand that long. Words a label prints for
+    /// something else are never one.
+    fn near_logo(&self, text: &str) -> Option<&str> {
+        let mut found: Option<&str> = None;
+        for part in text.lines().flat_map(|l| l.split('|')) {
+            let words = words(part);
+            if words.len() > LOGO_WORDS {
+                continue;
+            }
+            for (start, end) in words {
+                let word = &part[start..end];
+                let k = key(word);
+                if k.chars().count() < FUZZY_MIN_CHARS
+                    || !k.chars().any(char::is_alphabetic)
+                    || is_common(word)
+                {
+                    continue;
+                }
+                let mut near = self.by_key.iter().filter(|(b, _)| {
+                    b.chars().count() >= FUZZY_MIN_CHARS && within_one_edit(&k, b)
+                });
+                match (near.next(), near.next()) {
+                    (Some((_, name)), None) => match found {
+                        Some(f) if f != name => return None,
+                        _ => found = Some(name),
+                    },
+                    (Some(_), Some(_)) => return None,
+                    _ => {}
+                }
+            }
+        }
+        found
     }
 
     /// How many names it has.
@@ -235,6 +272,41 @@ impl BrandIndex {
     /// Whether it has no names.
     pub fn is_empty(&self) -> bool {
         self.by_key.is_empty()
+    }
+}
+
+/// The shortest name, and word, a one-letter slip is forgiven in.
+const FUZZY_MIN_CHARS: usize = 5;
+
+/// The most words a part of a line has for a word on it to be a logo.
+const LOGO_WORDS: usize = 3;
+
+/// Whether `a` becomes `b` by changing, adding or removing one character
+/// (or none).
+fn within_one_edit(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let (short, long) = if a.len() <= b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    if long.len() - short.len() > 1 {
+        return false;
+    }
+    let same_start = short
+        .iter()
+        .zip(long.iter())
+        .take_while(|(x, y)| x == y)
+        .count();
+    if short.len() == long.len() {
+        short[same_start..]
+            .iter()
+            .skip(1)
+            .eq(long[same_start..].iter().skip(1))
+    } else {
+        short[same_start..]
+            .iter()
+            .eq(long[same_start..].iter().skip(1))
     }
 }
 
@@ -358,7 +430,7 @@ mod tests {
         assert_eq!(i.find_in_text("GiantArm Silk"), Some("GIANTARM"));
         assert_eq!(i.find_in_text("DAS FILAMENT PETG"), Some("Das Filament"));
         for text in [
-            "MarsWorks PLA",
+            "Our MarsWorks PLA spool is red",
             "SuperMarsWork",
             "Mars\nWork",
             "Mars | Work",
@@ -400,5 +472,34 @@ mod tests {
         let i = BrandIndex::new(["Esun"]);
         assert_eq!(i.find_in_text("ESUN PLA+"), Some("Esun"));
         assert_eq!(i.find_in_text("HATCHBOX PLA"), Some("HATCHBOX"));
+    }
+
+    /// A logo the OCR model misread by one letter ("OMiKA3D": a swirl
+    /// read as an O) is still the brand, when it stands alone on a short
+    /// line and only one brand is that close.
+    #[test]
+    fn a_logo_one_letter_off_is_the_brand() {
+        let i = BrandIndex::new(["MIKA3D", "Elegoo", "Polymaker", "Amolen", "Amolin"]);
+        assert_eq!(
+            i.find_in_text("OMiKA3D | T | D\nSilk Lime Green"),
+            Some("MIKA3D")
+        );
+        assert_eq!(i.find_in_text("C\nMIKA3O\nPLA"), Some("MIKA3D"));
+        assert_eq!(i.find_in_text("Polymaket"), Some("Polymaker"));
+        for text in [
+            // Two brands one letter away.
+            "Amolan PLA",
+            // Too short to tell.
+            "MIKA PLA",
+            // Two letters off.
+            "SOMiKA31",
+            // A word on a long line is prose or specs, not a logo.
+            "Store your Elegoa spool somewhere dry",
+            // Words a label prints for something else.
+            "Silk Lime Green\nPLA Filament",
+            "Diameter: 1.75mm\nNet Weight: 1KG/Spool",
+        ] {
+            assert_eq!(i.find_in_text(text), None, "{text}");
+        }
     }
 }
