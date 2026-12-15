@@ -1121,26 +1121,71 @@ async fn reading_a_label_when_both_readings_fail() {
     );
 }
 
-/// Without an AI step, a label with no text on it says so.
+/// Without an AI step, a label with no text on it, or none that means
+/// anything, says so.
 #[tokio::test]
 async fn reading_a_label_with_no_text() {
-    let (_, bob, _, _, _) = reading_with(Ok("")).await;
-    let (status, r) = call(
-        &bob,
-        Method::POST,
-        "/filaments/read-label",
-        Some(label_photos()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{r}");
-    assert_eq!(r["complete"], false);
-    assert!(
-        r["warnings"][0]
-            .as_str()
-            .unwrap()
-            .starts_with("Nothing could be read"),
-        "{r}"
-    );
+    // The last gives only a nozzle temperature that can't be right, which
+    // is dropped: nothing is left.
+    for text in ["", "|||\n1 2", "NOZZLE TEMP 100-120°C"] {
+        let (_, bob, _, _, _) = reading_with(Ok(text)).await;
+        let (status, r) = call(
+            &bob,
+            Method::POST,
+            "/filaments/read-label",
+            Some(label_photos()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text:?}: {r}");
+        assert_eq!(r["complete"], false);
+        assert_eq!(r["sources"], json!({}), "{text:?}: {r}");
+        let warnings = r["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1, "{text:?}: {r}");
+        assert!(
+            warnings[0]
+                .as_str()
+                .unwrap()
+                .starts_with("Nothing could be read"),
+            "{text:?}: {r}"
+        );
+    }
+}
+
+/// Without an AI step, a label that gives only some details (no brand,
+/// material or color) fills those in and says what's left to fill.
+#[tokio::test]
+async fn reading_part_of_a_label_without_ai() {
+    for (text, field, value) in [
+        (
+            "NOZZLE TEMP 205-225°C\nBED TEMP 45-60°C",
+            "nozzle_temp_min_c",
+            json!(205),
+        ),
+        ("LOT: B2405-17", "lot_number", json!("B2405-17")),
+    ] {
+        let (_, bob, _, seen, _) = reading_with(Ok(text)).await;
+        let (status, r) = call(
+            &bob,
+            Method::POST,
+            "/filaments/read-label",
+            Some(label_photos()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text:?}: {r}");
+        assert_eq!(r["draft"][field], value, "{text:?}: {r}");
+        assert_eq!(r["sources"][field], "ocr", "{text:?}: {r}");
+        assert!(r["draft"]["brand_name"].is_null(), "{r}");
+        assert_eq!(r["complete"], false);
+        assert_eq!(
+            r["warnings"],
+            json!([
+                "The brand, material and color couldn't be read from the label. \
+                 Fill them in, and check the other highlighted fields."
+            ]),
+            "{text:?}: {r}"
+        );
+        assert!(seen.lock().unwrap().is_empty());
+    }
 }
 
 /// With an AI step, the model fills only what the text left out, from the
@@ -1176,6 +1221,35 @@ async fn reading_a_label_the_ai_fills_gaps_from_the_text() {
         .as_str()
         .unwrap_or_else(|| panic!("text only: {content}"));
     assert!(text.contains("NOZZLE TEMP 205-225"), "{text}");
+    assert!(
+        text.contains("<label_text>\neSUN\n") && text.ends_with("LOT: A1234-5\n</label_text>"),
+        "the text is fenced: {text}"
+    );
+}
+
+/// A value on the label that can't be right (a nozzle at 100 °C) is
+/// dropped before deciding whether the model is needed, so the model fills
+/// it rather than the form showing it empty.
+#[tokio::test]
+async fn reading_a_label_asks_the_ai_for_what_cleaning_up_dropped() {
+    let cold_nozzle =
+        "eSUN\nPLA+\nCOLD WHITE\nNOZZLE TEMP 100-120°C\nBED TEMP 45-60°C\nLOT: A1234-5";
+    let (admin, bob, base, seen, _) = reading_with(Ok(cold_nozzle)).await;
+    choose_local_model(&admin, &base).await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(seen.lock().unwrap().len(), 1, "the model was asked: {r}");
+    assert_eq!(r["draft"]["nozzle_temp_min_c"], 205, "{r}");
+    assert_eq!(r["sources"]["nozzle_temp_min_c"], "llm");
+    assert_eq!(r["draft"]["bed_temp_min_c"], 45);
+    assert_eq!(r["sources"]["bed_temp_min_c"], "ocr");
+    assert_eq!(r["complete"], true);
 }
 
 /// With an AI step and no text to go on, the photos go to the model.

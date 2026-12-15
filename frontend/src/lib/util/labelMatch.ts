@@ -16,11 +16,14 @@ type Read = Pick<
 /** How many matches the page offers at most. */
 export const MAX_LABEL_MATCHES = 5;
 
+// A "+" between words joins the colors of a filament of several
+// ("Red+Yellow+Blue"); one at a word's end is part of it ("PLA+").
 const words = (s: string | null | undefined) =>
 	(s ?? '')
 		.toLowerCase()
 		.normalize('NFKD')
 		.replace(/[̀-ͯ]/g, '')
+		.replace(/(?<=[\p{L}\p{N}])\+(?=[\p{L}\p{N}])/gu, ' ')
 		.split(/[^\p{L}\p{N}+]+/u)
 		.filter(Boolean);
 

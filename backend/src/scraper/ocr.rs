@@ -6,21 +6,21 @@
 //! site, or a local folder) into `OCR_MODELS_DIR`, checks each against the
 //! SHA-256 hash pinned here, and keeps them, so later starts need no
 //! network. Once loaded, the engine stays in memory for the life of the
-//! process. A failed download or load isn't remembered: the next read tries
-//! again.
+//! process. A failed download or load is the answer for every read in the
+//! next 30 seconds, those waiting on it included; the first read after
+//! that tries again.
 //!
-//! [`OcrModels::read_text`] turns the photos into plain text, line by line,
-//! for the label parser.
+//! [`OcrModels::read_text`] turns the photos into plain text, a row of the
+//! label to a line, for the label parser.
 
 use crate::{config::OcrConfig, scraper::label};
-use base64::Engine as _;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, Limits, RgbImage};
-use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
+use ocrs::{ImageSource, OcrEngine, OcrEngineParams, TextItem};
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -62,6 +62,12 @@ const NOT_A_PICTURE: &str = "the photo couldn't be opened as a picture";
 /// can't hold every read up behind it.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How long a failure to download or load the files is the answer for
+/// every read, before one tries again. Reads that arrive while the files
+/// are being had wait for that attempt, and if it fails they all get its
+/// error, rather than each trying again in turn.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+
 /// How many reads decode photos or run the engine at once. Decoding a
 /// photo can take up to [`MAX_PHOTO_ALLOC`], so many reads at once wait
 /// their turn rather than each holding that much.
@@ -71,7 +77,7 @@ const READS_AT_ONCE: usize = 2;
 /// so the server's paths and addresses go to the log, for the admin.
 const SEE_THE_LOG: &str = "An admin can find the details in the server log.";
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum OcrError {
     /// The files couldn't be downloaded or saved. A short message for the
     /// user; from where, and the folder to copy them into by hand, are in
@@ -124,6 +130,11 @@ pub struct OcrModels {
     /// [`READS_AT_ONCE`] permits, one held by each read while it decodes
     /// photos or runs the engine.
     reads: Arc<Semaphore>,
+    /// The last failure to make the engine, and when: the answer until
+    /// `retry_after` has passed.
+    failed: std::sync::Mutex<Option<(Instant, OcrError)>>,
+    /// [`RETRY_AFTER`] outside tests.
+    retry_after: Duration,
 }
 
 impl OcrModels {
@@ -150,22 +161,48 @@ impl OcrModels {
             engine: OnceCell::new(),
             download_timeout,
             reads: Arc::new(Semaphore::new(READS_AT_ONCE)),
+            failed: std::sync::Mutex::new(None),
+            retry_after: RETRY_AFTER,
         }
     }
 
     /// The engine, loading the model files (and downloading them first if
-    /// they aren't in `models_dir` yet) on the first call.
+    /// they aren't in `models_dir` yet) on the first call. A failure is
+    /// the answer for [`RETRY_AFTER`], to the reads waiting on it too.
     pub async fn engine(&self) -> Result<Arc<OcrEngine>, OcrError> {
         self.engine
             .get_or_try_init(|| async {
-                let [detection, recognition] = self.ensure_files().await?;
-                tokio::task::spawn_blocking(move || load(&detection, &recognition))
-                    .await
-                    .map_err(|e| load_failed(e.to_string()))?
-                    .map(Arc::new)
+                // Reads that waited on a failed attempt take their turn
+                // here one by one: they get its error instead of trying again.
+                if let Some(e) = self.recent_failure() {
+                    return Err(e);
+                }
+                let made = async {
+                    let [detection, recognition] = self.ensure_files().await?;
+                    tokio::task::spawn_blocking(move || load(&detection, &recognition))
+                        .await
+                        .map_err(|e| load_failed(e.to_string()))?
+                        .map(Arc::new)
+                }
+                .await;
+                if let Err(e) = &made {
+                    *self.failed.lock().expect("failure lock") = Some((Instant::now(), e.clone()));
+                }
+                made
             })
             .await
             .cloned()
+    }
+
+    /// The last failure to make the engine, if it was less than
+    /// `retry_after` ago.
+    fn recent_failure(&self) -> Option<OcrError> {
+        self.failed
+            .lock()
+            .expect("failure lock")
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < self.retry_after)
+            .map(|(_, e)| e.clone())
     }
 
     /// The two files' paths in `models_dir`, each with the right hash:
@@ -321,6 +358,7 @@ impl OcrModels {
         if photos.is_empty() {
             return Ok(String::new());
         }
+        // Shares the photos' bytes with the blocking task: no copy.
         let photos = photos.to_vec();
         let turn = self.turn().await?;
         let images = tokio::task::spawn_blocking(move || {
@@ -384,10 +422,7 @@ fn decode(photo: &label::Checked) -> Result<RgbImage, OcrError> {
         tracing::warn!("A {} photo couldn't be decoded: {e}", photo.media_type);
         OcrError::Photo(NOT_A_PICTURE.into())
     };
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(photo.data.as_bytes())
-        .map_err(|e| not_a_picture(&e))?;
-    let image = decode_limited(&bytes).map_err(|e| match e {
+    let image = decode_limited(&photo.bytes).map_err(|e| match e {
         ImageError::Limits(_) => {
             tracing::warn!("A {} photo is too big to decode: {e}", photo.media_type);
             OcrError::Photo("the picture is too big to read".into())
@@ -424,8 +459,8 @@ fn decode_limited(bytes: &[u8]) -> Result<DynamicImage, ImageError> {
     Ok(image)
 }
 
-/// The lines of text on one photo, in reading order, trimmed, without
-/// empty ones.
+/// The lines of text on one photo, trimmed, without empty ones: each row
+/// of the label on a line, top to bottom (see [`rows`]).
 fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> {
     let failed = |e: &dyn std::fmt::Display| {
         tracing::warn!("ocrs couldn't read a photo: {e}");
@@ -439,13 +474,210 @@ fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> 
     let lines = engine
         .recognize_text(&input, &lines)
         .map_err(|e| failed(&e))?;
-    Ok(lines
+    // The photo is upright (turned the way its EXIF says), but may be a
+    // few degrees off level: each line's box gives its centre, height and
+    // slope, and a part of a line its own centre along that slope.
+    let placed = lines
         .iter()
         .flatten()
-        .map(|line| line.to_string().trim().to_string())
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n"))
+        .flat_map(|line| {
+            let rect = line.rotated_rect();
+            let (centre, height, width) = (rect.center(), rect.height(), rect.width());
+            let up = rect.up_axis();
+            let angle = Some(up.x.atan2(-up.y))
+                .filter(|a| a.is_finite())
+                .unwrap_or(0.0);
+            let words = line
+                .words()
+                .map(|w| {
+                    let b = w.bounding_rect();
+                    (w.to_string(), b.left() as f32, b.right() as f32)
+                })
+                .collect::<Vec<_>>();
+            let parts = if words.is_empty() {
+                Vec::new()
+            } else {
+                split_at_gaps(words, height)
+            };
+            parts.into_iter().map(move |(text, left, right)| {
+                let x = (left + right) / 2.0;
+                Placed {
+                    text,
+                    left,
+                    x,
+                    y: centre.y + (x - centre.x) * angle.tan(),
+                    height,
+                    width,
+                    angle,
+                }
+            })
+        })
+        .collect();
+    Ok(rows(placed).join("\n"))
+}
+
+/// Between two lines of text side by side on a label (a name and its
+/// value in a table, or two columns): the label parser reads it as the end
+/// of one part of the line and the start of the next.
+pub const COLUMN_GAP: &str = " | ";
+
+/// One line of text as ocrs read it, or a part of one (see
+/// [`split_at_gaps`]), and where, in pixels: its left edge, the centre,
+/// height and width of its box, and its slope in radians (clockwise).
+#[derive(Debug, Clone)]
+struct Placed {
+    text: String,
+    left: f32,
+    x: f32,
+    y: f32,
+    height: f32,
+    width: f32,
+    angle: f32,
+}
+
+/// A gap between two words of a line wider than this many times the
+/// line's height splits it: words are a fraction of a height apart, the
+/// columns of a label several.
+const WORD_GAP: f32 = 1.5;
+
+/// The words of one line (text, left and right edge) in parts split at
+/// gaps wider than [`WORD_GAP`] heights: each part's text and its left
+/// and right edges.
+fn split_at_gaps(words: Vec<(String, f32, f32)>, height: f32) -> Vec<(String, f32, f32)> {
+    let mut parts: Vec<(Vec<String>, f32, f32)> = Vec::new();
+    for (word, left, right) in words {
+        match parts.last_mut() {
+            Some((texts, _, end)) if left - *end <= WORD_GAP * height => {
+                texts.push(word);
+                *end = right;
+            }
+            _ => parts.push((vec![word], left, right)),
+        }
+    }
+    parts
+        .into_iter()
+        .map(|(texts, left, right)| (texts.join(" "), left, right))
+        .collect()
+}
+
+/// The lines as rows of the label, top to bottom: ocrs reads a table or
+/// two columns one column at a time, so a name and its value come out
+/// apart. With the page's [`tilt`] taken out, lines whose middles are
+/// each within the other's height are on one row, and are joined left to
+/// right with [`COLUMN_GAP`].
+fn rows(lines: Vec<Placed>) -> Vec<String> {
+    // Level the page first: turned back by its tilt, the centres of one
+    // row line up again.
+    let (sin, cos) = tilt(&lines).sin_cos();
+    let mut lines: Vec<Placed> = lines
+        .into_iter()
+        .map(|l| Placed {
+            left: l.left * cos + l.y * sin,
+            x: l.x * cos + l.y * sin,
+            y: l.y * cos - l.x * sin,
+            ..l
+        })
+        .collect();
+    let same_row = |a: &Placed, b: &Placed| (a.y - b.y).abs() < a.height.min(b.height) / 2.0;
+    lines.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let mut rows: Vec<Vec<Placed>> = Vec::new();
+    for line in lines {
+        match rows
+            .iter_mut()
+            .rev()
+            .find(|row| row.iter().any(|l| same_row(l, &line)))
+        {
+            Some(row) => row.push(line),
+            None => rows.push(vec![line]),
+        }
+    }
+    rows.into_iter()
+        .map(|mut row| {
+            row.sort_by(|a, b| a.left.total_cmp(&b.left));
+            row.into_iter()
+                .map(|l| l.text)
+                .collect::<Vec<_>>()
+                .join(COLUMN_GAP)
+        })
+        .collect()
+}
+
+/// How far the page is turned, in radians clockwise. Each line's box has a
+/// slope, but ocrs's are a degree or two off either way, and some boxes
+/// are exactly level, their slope not measured. Of the lines at least
+/// three times as wide as high: when most have a measured slope, and at
+/// least half of those are within [`TILT_AGREE`] of their median, the
+/// median is where the search starts; otherwise (a level page: most boxes
+/// level, or slopes that disagree) it starts level. The tilt is the angle
+/// within [`TILT_SEARCH`] of the start that best lines up the centres of
+/// lines on one row, less [`TILT_COST`] a degree away from the start, so
+/// a few lines aren't turned into a row they aren't on; with nothing side
+/// by side to line up, it's the start.
+fn tilt(lines: &[Placed]) -> f32 {
+    let wide: Vec<f32> = lines
+        .iter()
+        .filter(|l| l.width >= 3.0 * l.height && l.angle.is_finite())
+        .map(|l| l.angle)
+        .collect();
+    let mut measured: Vec<f32> = wide.iter().copied().filter(|a| *a != 0.0).collect();
+    measured.sort_by(f32::total_cmp);
+    let guess = measured.get(measured.len() / 2).copied().unwrap_or(0.0);
+    let agree = measured
+        .iter()
+        .filter(|a| (*a - guess).abs() <= TILT_AGREE.to_radians())
+        .count();
+    let centre = if measured.len() * 2 >= wide.len() && agree * 2 >= measured.len() {
+        guess
+    } else {
+        0.0
+    };
+    let step = TILT_STEP.to_radians();
+    let steps = (TILT_SEARCH / TILT_STEP).round() as i32;
+    (-steps..=steps)
+        .map(|k| centre + k as f32 * step)
+        .map(|angle| {
+            let away = (angle - centre).abs().to_degrees();
+            (alignment(lines, angle) - TILT_COST * away, angle)
+        })
+        .fold((f32::MIN, centre), |best, (score, angle)| {
+            let closer = (angle - centre).abs() < (best.1 - centre).abs();
+            if score > best.0 + 1e-3 || ((score - best.0).abs() <= 1e-3 && closer) {
+                (score, angle)
+            } else {
+                best
+            }
+        })
+        .1
+}
+
+/// How close to the first guess, in degrees, a line's slope agrees with it.
+const TILT_AGREE: f32 = 1.0;
+/// How far either way of the starting angle the tilt is looked for, and in
+/// what steps, in degrees. Two lines 25 px apart down and 500 px across
+/// line up at under 3°, so the search stays inside that.
+const TILT_SEARCH: f32 = 1.5;
+const TILT_STEP: f32 = 0.1;
+/// What a degree away from the starting angle costs: half of two lines
+/// exactly in line.
+const TILT_COST: f32 = 0.5;
+
+/// How well the lines' centres line up in rows with the page turned back
+/// by `angle`: for each two lines within half a height of each other, how
+/// close they are, 1 for level with each other.
+fn alignment(lines: &[Placed], angle: f32) -> f32 {
+    let (sin, cos) = angle.sin_cos();
+    let level: Vec<f32> = lines.iter().map(|l| l.y * cos - l.x * sin).collect();
+    let mut score = 0.0;
+    for i in 0..lines.len() {
+        for j in i + 1..lines.len() {
+            let half = lines[i].height.min(lines[j].height) / 2.0;
+            let off = (level[i] - level[j]).abs();
+            if off < half {
+                score += 1.0 - off / half;
+            }
+        }
+    }
+    score
 }
 
 /// The engine made from the two files. Slow (parsing ~12 MB of model):
@@ -477,6 +709,184 @@ mod tests {
     use super::*;
     use axum::{Router, body::Body, extract::State, http::StatusCode, http::Uri};
     use std::{collections::HashMap, sync::Mutex};
+
+    /// A level line: `left` edge, centre `y`, `height`, and a width from
+    /// its length.
+    fn placed(text: &str, left: f32, y: f32, height: f32) -> Placed {
+        let width = text.len() as f32 * height * 0.5;
+        Placed {
+            text: text.into(),
+            left,
+            x: left + width / 2.0,
+            y,
+            height,
+            width,
+            angle: 0.0,
+        }
+    }
+
+    /// `line` on a page turned `degrees` clockwise about its top left.
+    fn tilted(line: Placed, degrees: f32) -> Placed {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let turn = |x: f32, y: f32| (x * cos - y * sin, x * sin + y * cos);
+        let (x, y) = turn(line.x, line.y);
+        let (left, _) = turn(line.left, line.y);
+        Placed {
+            left,
+            x,
+            y,
+            angle: degrees.to_radians(),
+            ..line
+        }
+    }
+
+    /// The MarsWork box as ocrs reads it, a column at a time: the names,
+    /// the values, then the logo, "PLA", "Basic" and the color's name.
+    fn box_lines() -> Vec<Placed> {
+        vec![
+            placed("Diameter", 790.0, 73.0, 18.0),
+            placed("Printing Temp", 805.0, 105.0, 18.0),
+            placed("Net Weight", 795.0, 138.0, 18.0),
+            placed("Drying Conditions", 825.0, 202.0, 18.0),
+            placed("1.75 +0.03 mm", 1095.0, 72.0, 18.0),
+            placed("190-230?C", 1115.0, 104.0, 18.0),
+            placed("1 kg", 1145.0, 137.0, 18.0),
+            placed("55?C,8 H", 1112.0, 201.0, 18.0),
+            placed("Made in China", 1100.0, 232.0, 18.0),
+            placed("MARSWORK", 250.0, 158.0, 45.0),
+            placed("PLA", 550.0, 136.0, 38.0),
+            placed("Basic", 548.0, 181.0, 30.0),
+            placed("Red", 1383.0, 227.0, 16.0),
+        ]
+    }
+
+    const BOX_ROWS: [&str; 7] = [
+        "Diameter | 1.75 +0.03 mm",
+        "Printing Temp | 190-230?C",
+        "PLA | Net Weight | 1 kg",
+        "MARSWORK",
+        "Basic",
+        "Drying Conditions | 55?C,8 H",
+        "Made in China | Red",
+    ];
+
+    #[test]
+    fn lines_side_by_side_are_one_row() {
+        assert_eq!(rows(box_lines()), BOX_ROWS);
+    }
+
+    /// A photo a few degrees off level puts a value 300 px to the right
+    /// a row lower or higher; the page's tilt is taken out first.
+    #[test]
+    fn rows_of_a_tilted_photo() {
+        for degrees in [3.0, -3.0, 5.0] {
+            let lines = box_lines()
+                .into_iter()
+                .map(|l| tilted(l, degrees))
+                .collect();
+            assert_eq!(rows(lines), BOX_ROWS, "{degrees}°");
+        }
+    }
+
+    /// The slope of each line's box is up to a degree and a half off,
+    /// either way, and a few come out exactly level (as ocrs gave the box
+    /// turned 3°): the rows still come out right, on a level page and on
+    /// one turned 3°.
+    #[test]
+    fn rows_despite_noisy_line_slopes() {
+        let noise = [
+            0.5, -1.0, 1.3, 0.0, 0.4, -0.6, 0.0, 0.9, -1.4, 0.3, -0.5, 1.1, -0.2,
+        ];
+        for degrees in [0.0, 3.0, -3.0] {
+            let lines = box_lines()
+                .into_iter()
+                .zip(noise)
+                .map(|(l, n)| {
+                    let mut l = tilted(l, degrees);
+                    l.angle = if n == 0.0 {
+                        0.0
+                    } else {
+                        (degrees + n).to_radians()
+                    };
+                    l
+                })
+                .collect();
+            assert_eq!(rows(lines), BOX_ROWS, "{degrees}°");
+        }
+    }
+
+    /// A box whose slope came out as not a number leaves the rest alone.
+    #[test]
+    fn a_box_without_a_slope_changes_nothing() {
+        let mut lines = box_lines();
+        lines[4].angle = f32::NAN;
+        lines[9].angle = f32::NAN;
+        assert_eq!(rows(lines), BOX_ROWS);
+    }
+
+    /// A level page of one column, lines indented in turn: nothing lines
+    /// up side by side to say how it's turned, so a few boxes' noisy
+    /// slopes don't turn it, and the lines stay in order.
+    #[test]
+    fn a_level_single_column_keeps_its_order() {
+        let noise: [f32; 7] = [1.5, 0.0, -2.0, 0.0, 0.0, 2.2, 0.0];
+        let lines: Vec<Placed> = noise
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let text = format!("Line number {i} of the label");
+                let left = if i % 2 == 0 { 100.0 } else { 600.0 };
+                let mut l = placed(&text, left, 30.0 + 25.0 * i as f32, 20.0);
+                l.angle = n.to_radians();
+                l
+            })
+            .collect();
+        let want: Vec<String> = lines.iter().map(|l| l.text.clone()).collect();
+        assert_eq!(rows(lines), want);
+    }
+
+    /// ocrs sometimes reads two columns as one line ("Made in China" and,
+    /// far to its right, "Red"): a gap of more than [`WORD_GAP`] heights
+    /// between words splits it.
+    #[test]
+    fn a_wide_gap_splits_a_line() {
+        let words = |ws: &[(&str, f32, f32)]| -> Vec<(String, f32, f32)> {
+            ws.iter().map(|(w, l, r)| (w.to_string(), *l, *r)).collect()
+        };
+        assert_eq!(
+            split_at_gaps(
+                words(&[
+                    ("Made", 0.0, 40.0),
+                    ("in", 48.0, 60.0),
+                    ("China", 68.0, 120.0),
+                    ("Red", 400.0, 430.0)
+                ]),
+                20.0
+            ),
+            [
+                ("Made in China".to_string(), 0.0, 120.0),
+                ("Red".to_string(), 400.0, 430.0)
+            ]
+        );
+        assert_eq!(
+            split_at_gaps(words(&[("PLA", 0.0, 30.0), ("Basic", 40.0, 90.0)]), 20.0),
+            [("PLA Basic".to_string(), 0.0, 90.0)]
+        );
+    }
+
+    #[test]
+    fn lines_in_different_rows_stay_apart() {
+        // One under the other, read bottom first: top to bottom.
+        let lines = vec![
+            placed("1.75mm 1KG", 100.0, 60.0, 20.0),
+            placed("PLA+", 100.0, 30.0, 20.0),
+        ];
+        assert_eq!(rows(lines), ["PLA+", "1.75mm 1KG"]);
+        // Half a line apart: two rows.
+        let lines = vec![placed("A", 10.0, 0.0, 20.0), placed("B", 50.0, 11.0, 20.0)];
+        assert_eq!(rows(lines), ["A", "B"]);
+        assert!(rows(Vec::new()).is_empty());
+    }
 
     const DETECTION: &[u8] = b"pretend text detection model";
     const RECOGNITION: &[u8] = b"pretend text recognition model";
@@ -767,6 +1177,39 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// Reads waiting on a download that fails all get that failure, rather
+    /// than each trying the download again in turn; a read after
+    /// `retry_after` tries again.
+    #[tokio::test]
+    async fn reads_waiting_on_a_failed_download_share_the_failure() {
+        let (url, served) = serve().await;
+        served.files.lock().unwrap().remove("text-recognition.onnx");
+        let dir = temp_dir("shared-failure");
+        let mut m = models(&url, &dir);
+        m.retry_after = Duration::from_secs(1);
+
+        let results = futures_util::future::join_all((0..4).map(|_| m.engine())).await;
+        let first = results[0].as_ref().err().unwrap().to_string();
+        for r in &results {
+            let e = r.as_ref().err().unwrap();
+            assert!(matches!(e, OcrError::Download(_)), "{e:?}");
+            assert_eq!(e.to_string(), first);
+        }
+        assert_short_user_message(&first, &url, &dir);
+        assert_eq!(served.hits("text-recognition.onnx"), 1, "downloaded once");
+        // Straight after, the failure is still the answer.
+        assert!(m.engine().await.is_err());
+        assert_eq!(served.hits("text-recognition.onnx"), 1);
+
+        // Later, it tries again.
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        served.set("text-recognition.onnx", RECOGNITION);
+        let e = m.engine().await.err().unwrap();
+        assert!(matches!(e, OcrError::Load(_)), "{e:?}");
+        assert_eq!(served.hits("text-recognition.onnx"), 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[tokio::test]
     async fn files_that_arent_models_dont_load() {
         let (url, _served) = serve().await;
@@ -812,10 +1255,9 @@ mod tests {
     const LABEL_PNG: &[u8] = include_bytes!("../../tests/fixtures/ocr-label.png");
 
     fn photo(media_type: &'static str, bytes: &[u8]) -> label::Checked {
-        use base64::Engine as _;
         label::Checked {
             media_type,
-            data: base64::engine::general_purpose::STANDARD.encode(bytes),
+            bytes: Arc::new(bytes.to_vec()),
         }
     }
 
@@ -854,19 +1296,14 @@ mod tests {
         // A PNG's first bytes, then nothing a PNG decoder can use.
         let mut bytes = LABEL_PNG[..16].to_vec();
         bytes.extend_from_slice(b"not the rest of a picture");
-        for p in [
-            photo("image/png", &bytes),
-            label::Checked {
-                media_type: "image/png",
-                data: "not base64!".into(),
-            },
-        ] {
-            let e = m.read_text(&[p]).await.unwrap_err();
-            assert!(
-                matches!(&e, OcrError::Photo(m) if m == NOT_A_PICTURE),
-                "{e:?}"
-            );
-        }
+        let e = m
+            .read_text(&[photo("image/png", &bytes)])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&e, OcrError::Photo(m) if m == NOT_A_PICTURE),
+            "{e:?}"
+        );
         assert!(!dir.exists(), "nothing should have been downloaded");
     }
 

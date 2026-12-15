@@ -651,7 +651,7 @@ mod tests {
         let service = [".", "route_service("].concat();
         for (path, text) in &files {
             let found = text.matches(&plain).count() + text.matches(&service).count();
-            let allowed = if path.ends_with("routes/mod.rs") {
+            let allowed = if path.replace('\\', "/").ends_with("routes/mod.rs") {
                 3
             } else {
                 0

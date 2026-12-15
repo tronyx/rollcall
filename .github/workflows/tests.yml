@@ -129,8 +129,8 @@ jobs:
             backend/target
           key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
-      # The tests in backend/src/scraper/ocr.rs that read real label images
-      # need the two text-reading models. They skip when OCR_TEST_MODELS isn't
+      # The tests in backend/src/scraper/ocr.rs and label_text.rs that read
+      # real label images need the two text-reading models. They skip when OCR_TEST_MODELS isn't
       # set, so CI sets it, or they would pass without running. The files come
       # from the rollcalldb site, are kept in a cache named for their folder,
       # and are checked against the hashes below rather than the site's own
@@ -265,14 +265,16 @@ jobs:
       IMAGE: rollcall:ci
       # Pinned by digest, like actionlint; Dependabot can't update it.
       TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-      # main, develop, and preview/<name> branches, whose test image is
-      # tagged preview-<name> (see publish). github.ref rather than ref_name,
-      # so a tag named preview/... doesn't count.
+      # main, develop, and pushes to preview/<name> branches, whose test
+      # image is tagged preview-<name> (see publish). A manual run on a
+      # preview branch only tests. github.ref rather than ref_name, so a tag
+      # named preview/... doesn't count.
       PUBLISH: >-
         ${{ github.repository == 'tronyx/rollcall'
         && github.event_name != 'pull_request'
         && (github.ref_name == 'main' || github.ref_name == 'develop'
-            || startsWith(github.ref, 'refs/heads/preview/')) }}
+            || (github.event_name == 'push'
+                && startsWith(github.ref, 'refs/heads/preview/'))) }}
       # GHCR needs nothing but the workflow's own token. Docker Hub is added
       # once its secrets exist (see publish), so a missing secret never
       # holds up the GHCR image.
@@ -637,7 +639,8 @@ jobs:
       github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
       && (github.ref_name == 'main' || github.ref_name == 'develop'
-          || startsWith(github.ref, 'refs/heads/preview/'))
+          || (github.event_name == 'push'
+              && startsWith(github.ref, 'refs/heads/preview/')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -667,7 +670,9 @@ jobs:
   # A preview/<name> branch publishes a test image as "preview-<name>", for
   # trying a change in a real install before it's merged. Only the image:
   # its native downloads, releases and the Docker Hub description stay with
-  # main and develop. Delete the tag by hand once the branch is gone.
+  # main and develop. Only a push publishes one: a manual run on a preview
+  # branch just tests. Deleting the branch removes the tag
+  # (preview-cleanup.yml).
   #
   # GHCR (ghcr.io/tronyx/rollcall) needs no setup: the workflow's own token
   # pushes it. Docker Hub (tronyx/rollcall) is added once two repository
@@ -681,7 +686,8 @@ jobs:
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
       && (github.ref_name == 'main' || github.ref_name == 'develop'
-          || startsWith(github.ref, 'refs/heads/preview/'))
+          || (github.event_name == 'push'
+              && startsWith(github.ref, 'refs/heads/preview/')))
     runs-on: ubuntu-latest
     permissions:
       contents: read

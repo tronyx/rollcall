@@ -88,6 +88,9 @@ impl LocalExtractor {
             }
         });
         let mut req = self.client.post(chat_url(&self.cfg.url)).json(&body);
+        // The body is written out above; the JSON (with any photos in it)
+        // needn't wait for the answer too.
+        drop(body);
         if let Some(key) = self.cfg.api_key.as_deref().filter(|k| !k.is_empty()) {
             req = req.bearer_auth(key);
         }
@@ -204,7 +207,10 @@ mod tests {
         assert_eq!(path, "/v1/chat/completions");
         let user = &body["messages"][1];
         let text = user["content"].as_str().expect("a plain string message");
-        assert!(text.contains("eSUN PLA+\nLOT B123"), "{text}");
+        assert!(
+            text.contains("\n<label_text>\neSUN PLA+\nLOT B123\n</label_text>"),
+            "the text is fenced: {text}"
+        );
         assert!(!body.to_string().contains("image_url"), "{body}");
         assert_eq!(
             body["response_format"]["json_schema"]["schema"]["properties"]["lot_number"]["type"],
