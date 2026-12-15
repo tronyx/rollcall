@@ -22,7 +22,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, Semaphore};
 
 /// The two model files, by name, with the SHA-256 hash each must have:
 /// text detection first, then text recognition.
@@ -62,16 +62,27 @@ const NOT_A_PICTURE: &str = "the photo couldn't be opened as a picture";
 /// can't hold every read up behind it.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How many reads decode photos or run the engine at once. Decoding a
+/// photo can take up to [`MAX_PHOTO_ALLOC`], so many reads at once wait
+/// their turn rather than each holding that much.
+const READS_AT_ONCE: usize = 2;
+
+/// What a user sees when the files can't be had. Anyone may read a label,
+/// so the server's paths and addresses go to the log, for the admin.
+const SEE_THE_LOG: &str = "An admin can find the details in the server log.";
+
 #[derive(Debug, thiserror::Error)]
 pub enum OcrError {
-    /// The files couldn't be downloaded or saved. Says from where, and the
-    /// folder to copy them into by hand.
+    /// The files couldn't be downloaded or saved. A short message for the
+    /// user; from where, and the folder to copy them into by hand, are in
+    /// the log.
     #[error("{0}")]
     Download(String),
-    /// A downloaded file isn't the one expected. It isn't kept.
+    /// A downloaded file isn't the one expected. It isn't kept. Which file,
+    /// and where correct copies go, are in the log.
     #[error(
-        "The downloaded model file {file} isn't the one this version of Rollcall expects \
-         (its SHA-256 hash doesn't match), so it wasn't kept. Check OCR_MODELS_URL."
+        "A downloaded file for reading label text wasn't the one expected, so it wasn't kept. \
+         An admin can find the details in the server log."
     )]
     Hash { file: String },
     /// The files are there but the engine couldn't be made from them.
@@ -106,6 +117,9 @@ pub struct OcrModels {
     engine: OnceCell<Arc<OcrEngine>>,
     /// [`DOWNLOAD_TIMEOUT`] outside tests.
     download_timeout: Duration,
+    /// [`READS_AT_ONCE`] permits, one held by each read while it decodes
+    /// photos or runs the engine.
+    reads: Arc<Semaphore>,
 }
 
 impl OcrModels {
@@ -131,6 +145,7 @@ impl OcrModels {
             files: OnceCell::new(),
             engine: OnceCell::new(),
             download_timeout,
+            reads: Arc::new(Semaphore::new(READS_AT_ONCE)),
         }
     }
 
@@ -188,12 +203,15 @@ impl OcrModels {
                 ))
             });
         let bytes = fetched.map_err(|e| {
-            OcrError::Download(format!(
-                "The text-reading model file {name} couldn't be downloaded from {source} ({e}). \
+            tracing::warn!(
+                "The OCR model file {name} couldn't be downloaded from {source}: {e:#}. \
                  Without a connection, copy {} from {} into {} (OCR_MODELS_DIR) by hand.",
                 self.names(),
                 self.cfg.models_url,
                 self.cfg.models_dir.display(),
+            );
+            OcrError::Download(format!(
+                "The files for reading label text couldn't be downloaded. {SEE_THE_LOG}"
             ))
         })?;
         let (bytes, got) = tokio::task::spawn_blocking(move || {
@@ -201,15 +219,28 @@ impl OcrModels {
             (bytes, got)
         })
         .await
-        .map_err(|e| OcrError::Download(e.to_string()))?;
+        .map_err(|e| {
+            tracing::warn!("Checking the OCR model file {name} stopped: {e}");
+            OcrError::Download(format!(
+                "The files for reading label text couldn't be downloaded. {SEE_THE_LOG}"
+            ))
+        })?;
         if &got != hash {
-            tracing::warn!("{source}: SHA-256 {got}, expected {hash}; not kept");
+            tracing::warn!(
+                "The OCR model file {name} from {source} has SHA-256 {got}, but this version \
+                 of Rollcall expects {hash}, so it wasn't kept. Check OCR_MODELS_URL, or copy \
+                 the right {name} into {} (OCR_MODELS_DIR) by hand.",
+                self.cfg.models_dir.display(),
+            );
             return Err(OcrError::Hash { file: name.clone() });
         }
         self.save(&path, &bytes).await.map_err(|e| {
-            OcrError::Download(format!(
-                "The text-reading model file {name} couldn't be saved in {} (OCR_MODELS_DIR): {e}",
+            tracing::warn!(
+                "The OCR model file {name} couldn't be saved in {} (OCR_MODELS_DIR): {e}",
                 self.cfg.models_dir.display(),
+            );
+            OcrError::Download(format!(
+                "The files for reading label text couldn't be saved. {SEE_THE_LOG}"
             ))
         })?;
         tracing::info!("Downloaded the OCR model file {name} from {source}");
@@ -278,19 +309,26 @@ impl OcrModels {
     /// The text on `photos`: each photo's lines in reading order, one per
     /// line, and a blank line between photos. Empty when nothing was read.
     /// The photos are decoded before the engine is loaded, so a photo that
-    /// can't be read fails without downloading anything.
+    /// can't be read fails without downloading anything. Decoding and
+    /// reading each wait for one of [`READS_AT_ONCE`] turns; the turn goes
+    /// with the blocking task, so a read given up on keeps it until its
+    /// work is done.
     pub async fn read_text(&self, photos: &[label::Checked]) -> Result<String, OcrError> {
         if photos.is_empty() {
             return Ok(String::new());
         }
         let photos = photos.to_vec();
+        let turn = self.turn().await?;
         let images = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
             photos.iter().map(decode).collect::<Result<Vec<_>, _>>()
         })
         .await
         .map_err(stopped)??;
         let engine = self.engine().await?;
+        let turn = self.turn().await?;
         tokio::task::spawn_blocking(move || {
+            let _turn = turn;
             let mut texts = Vec::new();
             for image in &images {
                 let text = read_lines(&engine, image)?;
@@ -304,7 +342,16 @@ impl OcrModels {
         .map_err(stopped)?
     }
 
-    /// The files' names, for messages.
+    /// A turn to decode or read, waiting for one if [`READS_AT_ONCE`] are
+    /// taken.
+    async fn turn(&self) -> Result<tokio::sync::OwnedSemaphorePermit, OcrError> {
+        Arc::clone(&self.reads)
+            .acquire_owned()
+            .await
+            .map_err(|_| OcrError::Engine("reading it stopped unexpectedly".into()))
+    }
+
+    /// The files' names, for the log.
     fn names(&self) -> String {
         let [(a, _), (b, _)] = &self.models;
         format!("{a} and {b}")
@@ -532,9 +579,7 @@ mod tests {
                 .expect("the download should give up by itself")
                 .unwrap_err();
             assert!(matches!(e, OcrError::Download(_)), "{e:?}");
-            let text = e.to_string();
-            assert!(text.contains("OCR_MODELS_DIR"), "{text}");
-            assert!(text.contains(&url), "{text}");
+            assert_short_user_message(&e.to_string(), &url, &dir);
         }
         let e = tokio::time::timeout(Duration::from_secs(5), m.engine())
             .await
@@ -597,7 +642,7 @@ mod tests {
         );
         assert!(!dir.join("text-detection.onnx").exists());
         assert_eq!(part_files(&dir), Vec::<String>::new());
-        assert!(e.to_string().contains("text-detection.onnx"), "{e}");
+        assert_short_user_message(&e.to_string(), &url, &dir);
 
         // Fixed upstream: the next call tries again.
         served.set("text-detection.onnx", DETECTION);
@@ -672,8 +717,18 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// A message any user may see: plain, pointing to the log, and without
+    /// the server's address for the files or its folder.
+    fn assert_short_user_message(text: &str, url: &str, dir: &Path) {
+        assert!(text.ends_with(SEE_THE_LOG), "{text}");
+        assert!(!text.contains("OCR_MODELS"), "{text}");
+        assert!(!text.contains(url.trim_end_matches('/')), "{text}");
+        assert!(!text.contains(&dir.display().to_string()), "{text}");
+        assert!(!text.contains(".onnx"), "{text}");
+    }
+
     #[tokio::test]
-    async fn a_failed_download_says_where_to_put_the_files() {
+    async fn a_failed_download_tells_the_user_to_ask_an_admin() {
         // Nothing listens on this port once the listener is dropped.
         let port = {
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -683,10 +738,7 @@ mod tests {
         let dir = temp_dir("offline");
         let e = models(&url, &dir).ensure_files().await.unwrap_err();
         assert!(matches!(e, OcrError::Download(_)), "{e:?}");
-        let text = e.to_string();
-        assert!(text.contains("OCR_MODELS_DIR"), "{text}");
-        assert!(text.contains(&url), "{text}");
-        assert!(text.contains(&dir.display().to_string()), "{text}");
+        assert_short_user_message(&e.to_string(), &url, &dir);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -697,7 +749,7 @@ mod tests {
         let dir = temp_dir("missing");
         let e = models(&url, &dir).ensure_files().await.unwrap_err();
         assert!(matches!(e, OcrError::Download(_)), "{e:?}");
-        assert!(e.to_string().contains("text-recognition.onnx"), "{e}");
+        assert_short_user_message(&e.to_string(), &url, &dir);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -942,6 +994,62 @@ mod tests {
             assert!(text.contains(want), "{want} not in {text:?}");
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reads_take_turns_two_at_a_time() {
+        let m = models("http://127.0.0.1:9/nothing/", &temp_dir("turns"));
+        assert_eq!(m.reads.available_permits(), READS_AT_ONCE);
+        assert_eq!(READS_AT_ONCE, 2);
+    }
+
+    /// More reads at once than there are turns all finish, and give every
+    /// turn back. They fail on the photo, so the models aren't needed.
+    #[tokio::test]
+    async fn many_reads_at_once_all_finish() {
+        let dir = temp_dir("many");
+        let m = models("http://127.0.0.1:9/nothing/", &dir);
+        let bad = photo("image/png", b"not a picture");
+        let reads = (0..8).map(|_| m.read_text(std::slice::from_ref(&bad)));
+        let results = tokio::time::timeout(
+            Duration::from_secs(10),
+            futures_util::future::join_all(reads),
+        )
+        .await
+        .expect("every read should finish");
+        for e in results {
+            assert!(matches!(e, Err(OcrError::Photo(_))), "{e:?}");
+        }
+        assert_eq!(m.reads.available_permits(), READS_AT_ONCE);
+        assert!(!dir.exists(), "nothing should have been downloaded");
+    }
+
+    /// The model files and their hashes are written twice: in [`MODELS`]
+    /// and in the CI workflow that downloads them for the tests. They must
+    /// agree, as must the dated folder they come from.
+    #[test]
+    fn the_ci_workflow_checks_the_same_models() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/tests.yml");
+        let yml = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        for (name, hash) in MODELS {
+            assert!(
+                yml.contains(&format!("{hash}  {name}")),
+                "{name} with {hash} isn't checked in {}",
+                path.display()
+            );
+        }
+        let url = crate::config::OCR_MODELS_URL.trim_end_matches('/');
+        let folder = url.rsplit('/').next().unwrap();
+        assert!(
+            yml.contains(&format!("MODELS_URL: {url}\n")),
+            "MODELS_URL in tests.yml isn't {url}"
+        );
+        assert!(
+            yml.contains(&format!("key: ocr-models-{folder}\n")),
+            "the OCR models' cache key in tests.yml isn't named for {folder}"
+        );
     }
 
     #[tokio::test]

@@ -8337,6 +8337,24 @@ export interface operations {
                     "application/json": components["schemas"]["ParseResult"];
                 };
             };
+            /** @description A photo couldn't be opened as a picture, or is too big. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The files for reading text couldn't be had and there's no AI step, or the AI step couldn't read the photos. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

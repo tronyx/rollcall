@@ -156,7 +156,7 @@
 	let duplicates = $state<Spool[]>([]);
 	let url = $state('');
 	let parsing = $state(false);
-	// Read a label: offered when the server can read photos (always, now; the AI step is optional).
+	// Read a label: offered when the server says it reads labels, with or without an AI step.
 	let readsLabels = $state(false);
 	let readingLabel = $state(false);
 	let labelError = $state<Problem | null>(null);

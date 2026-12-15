@@ -424,6 +424,18 @@ describe('slow requests', () => {
 		expect(seen).toEqual({ reads: 0, writes: 0 });
 	});
 
+	it('says reading a label is still going without blaming the AI model', async () => {
+		vi.stubGlobal('fetch', hanging());
+		const label = failure(api.readLabel([]));
+		await vi.advanceTimersByTimeAsync(SLOW_AFTER_MS);
+		expect(seen.writes).toBe(1);
+		expect(seen.waitingFor).toMatch(/^Still reading the label/);
+		expect(seen.waitingFor).not.toMatch(/AI/);
+		stopWaiting();
+		await label;
+		expect(seen).toEqual({ reads: 0, writes: 0 });
+	});
+
 	it('never sends a change twice: Retry leaves it, Stop waiting fails it', async () => {
 		const fetch = hanging();
 		vi.stubGlobal('fetch', fetch);

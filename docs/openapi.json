@@ -13149,6 +13149,26 @@
             },
             "description": "OK."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A photo couldn't be opened as a picture, or is too big."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The files for reading text couldn't be had and there's no AI step, or the AI step couldn't read the photos."
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }

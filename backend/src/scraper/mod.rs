@@ -401,7 +401,7 @@ impl ScraperService {
                         }
                         Err(e) => {
                             tracing::warn!(error = %format!("{e:#}"), "filling in a label's text failed");
-                            warnings.push(format!("The AI model couldn't fill in the rest: {e}"));
+                            warnings.push(format!("The AI model couldn't fill in the rest: {e:#}"));
                         }
                     }
                 }
