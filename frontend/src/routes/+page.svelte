@@ -447,8 +447,9 @@
 		added(s);
 	}}
 	onMerged={(s) => {
+		// So did the save before the merge, which keeps the filament.
+		barcodeFor = null;
 		onChanged(s);
-		linkScanned(s);
 	}}
 	onImportOrder={() => (orderOpen = true)}
 	onImportFile={() => (importOpen = true)}
