@@ -389,6 +389,9 @@ impl ScraperService {
                     draft.lot_number = Some(lot);
                     sources.insert("lot_number".into(), FieldSource::Ocr);
                 }
+                // What can't be right is dropped first, so the model is
+                // asked for it too.
+                normalize(&mut draft, materials);
                 if let Some(ai) = ai.filter(|_| !draft.has_essentials()) {
                     match ai.read_label_text(&text, materials).await {
                         Ok(filled) => {
@@ -593,28 +596,12 @@ fn url_layer(url: &Url) -> Draft {
 /// Normalization and derived fields after all extractors ran. `materials`
 /// are the codes on the list.
 fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, materials: &[String]) {
-    d.sanitize();
-    if let Some(b) = d.brand_name.take() {
-        let b = brands::canonicalize(&b);
-        d.brand_name = (!b.is_empty()).then_some(b);
-    }
-    // A code on the list stays. Structured sources sometimes give
-    // "Polylactic Acid (PLA)", which is read for the material it means, and
-    // a short code the list doesn't have ("PEKK") is kept, to be added to
-    // the list when the spool is saved.
-    if let Some(code) = d.material_code.take() {
-        d.material_code = crate::materials::normalize_code(&code)
-            .filter(|c| materials.contains(c))
-            .or_else(|| crate::materials::from_text(&code));
-    }
+    normalize(d, materials);
     if d.color_hex.is_none()
         && let Some(hex) = d.color_name.as_deref().and_then(colors::hex_for)
     {
-        d.color_hex = Some(hex.to_string());
+        d.color_hex = crate::models::normalize_hex(hex);
         sources.insert("color_hex".into(), FieldSource::Derived);
-    }
-    if let Some(hex) = d.color_hex.take() {
-        d.color_hex = crate::models::normalize_hex(&hex);
     }
     // A short title makes a good product name once the brand is removed;
     // long marketplace titles are left for the user to shorten.
@@ -636,10 +623,6 @@ fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, material
             sources.insert("product_name".into(), FieldSource::Derived);
         }
     }
-    if let Some(c) = d.currency.take() {
-        let c = c.trim().to_ascii_uppercase();
-        d.currency = (c.len() == 3 && c.chars().all(|ch| ch.is_ascii_alphabetic())).then_some(c);
-    }
     // The finish the names give away ("Silk Gold"), for the person to check.
     d.finish = crate::models::Finish::guess(
         d.material_code.as_deref().unwrap_or_default(),
@@ -651,6 +634,34 @@ fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, material
     );
     if d.finish.is_some() {
         sources.insert("finish".into(), FieldSource::Derived);
+    }
+}
+
+/// The part of [`finalize`] that only cleans up the values there: it drops
+/// what can't be right (a nozzle at 100 °C, a blank brand, a material that
+/// isn't one) and fills nothing. Doing it twice changes nothing, so it can
+/// run before deciding what is still missing.
+fn normalize(d: &mut Draft, materials: &[String]) {
+    d.sanitize();
+    if let Some(b) = d.brand_name.take() {
+        let b = brands::canonicalize(&b);
+        d.brand_name = (!b.is_empty()).then_some(b);
+    }
+    // A code on the list stays. Structured sources sometimes give
+    // "Polylactic Acid (PLA)", which is read for the material it means, and
+    // a short code the list doesn't have ("PEKK") is kept, to be added to
+    // the list when the spool is saved.
+    if let Some(code) = d.material_code.take() {
+        d.material_code = crate::materials::normalize_code(&code)
+            .filter(|c| materials.contains(c))
+            .or_else(|| crate::materials::from_text(&code));
+    }
+    if let Some(hex) = d.color_hex.take() {
+        d.color_hex = crate::models::normalize_hex(&hex);
+    }
+    if let Some(c) = d.currency.take() {
+        let c = c.trim().to_ascii_uppercase();
+        d.currency = (c.len() == 3 && c.chars().all(|ch| ch.is_ascii_alphabetic())).then_some(c);
     }
 }
 

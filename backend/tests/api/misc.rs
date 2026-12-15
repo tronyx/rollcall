@@ -1182,6 +1182,31 @@ async fn reading_a_label_the_ai_fills_gaps_from_the_text() {
     );
 }
 
+/// A value on the label that can't be right (a nozzle at 100 °C) is
+/// dropped before deciding whether the model is needed, so the model fills
+/// it rather than the form showing it empty.
+#[tokio::test]
+async fn reading_a_label_asks_the_ai_for_what_cleaning_up_dropped() {
+    let cold_nozzle =
+        "eSUN\nPLA+\nCOLD WHITE\nNOZZLE TEMP 100-120°C\nBED TEMP 45-60°C\nLOT: A1234-5";
+    let (admin, bob, base, seen, _) = reading_with(Ok(cold_nozzle)).await;
+    choose_local_model(&admin, &base).await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(seen.lock().unwrap().len(), 1, "the model was asked: {r}");
+    assert_eq!(r["draft"]["nozzle_temp_min_c"], 205, "{r}");
+    assert_eq!(r["sources"]["nozzle_temp_min_c"], "llm");
+    assert_eq!(r["draft"]["bed_temp_min_c"], 45);
+    assert_eq!(r["sources"]["bed_temp_min_c"], "ocr");
+    assert_eq!(r["complete"], true);
+}
+
 /// With an AI step and no text to go on, the photos go to the model.
 #[tokio::test]
 async fn reading_a_label_falls_back_to_the_ai_reading_the_photos() {
