@@ -6,6 +6,8 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+## 0.5.0 (beta), 2026-12-14
+
 ### Added
 
 - **Box barcodes from the catalog**: scanning a box Rollcall doesn't know looks its barcode up in the community catalog (the Open Filament Database has about 6,600), and **Add spool** opens filled in from the filament and size it finds. A spool added from the catalog links its box's barcode, so scanning it later finds the filament. Rollcall now loads the catalog when it starts, rather than at the first search, so the first scan can find a box in it. `GET /api/barcodes/{code}` answers `catalog`, `POST /api/spools` takes `barcodes`, and a catalog size lists its `barcodes`.
