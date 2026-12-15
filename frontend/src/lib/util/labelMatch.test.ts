@@ -43,6 +43,7 @@ describe('labelMatches', () => {
 		const silk = {
 			brand_name: 'GIANTARM',
 			material_code: 'PLA-SILK',
+			product_name: null,
 			color_name: 'Red+Yellow+Blue',
 			diameter_mm: 1.75,
 			nominal_weight_g: 1000
