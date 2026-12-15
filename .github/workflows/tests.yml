@@ -235,10 +235,14 @@ jobs:
       IMAGE: rollcall:ci
       # Pinned by digest, like actionlint; Dependabot can't update it.
       TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      # main, develop, and preview/<name> branches, whose test image is
+      # tagged preview-<name> (see publish). github.ref rather than ref_name,
+      # so a tag named preview/... doesn't count.
       PUBLISH: >-
         ${{ github.repository == 'tronyx/rollcall'
         && github.event_name != 'pull_request'
-        && (github.ref_name == 'main' || github.ref_name == 'develop') }}
+        && (github.ref_name == 'main' || github.ref_name == 'develop'
+            || startsWith(github.ref, 'refs/heads/preview/')) }}
       # GHCR needs nothing but the workflow's own token. Docker Hub is added
       # once its secrets exist (see publish), so a missing secret never
       # holds up the GHCR image.
@@ -593,15 +597,17 @@ jobs:
 
   # Whether this run's commit is still the newest on its branch. Two quick
   # pushes run side by side, and the older one can finish last: publishing
-  # it then would put the older build back on "develop" (or "latest").
-  # When the branch has moved on, the newer run publishes instead.
+  # it then would put the older build back on "develop" (or "latest", or a
+  # preview tag). When the branch has moved on, the newer run publishes
+  # instead.
   newest:
     name: Still the newest commit
     needs: [lint, backend, frontend, docker]
     if: >-
       github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop')
+      && (github.ref_name == 'main' || github.ref_name == 'develop'
+          || startsWith(github.ref, 'refs/heads/preview/'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -628,6 +634,11 @@ jobs:
   # each covering amd64 and arm64. Nothing is built here; it only
   # tags the digests the docker jobs pushed. Pull requests never publish.
   #
+  # A preview/<name> branch publishes a test image as "preview-<name>", for
+  # trying a change in a real install before it's merged. Only the image:
+  # its native downloads, releases and the Docker Hub description stay with
+  # main and develop. Delete the tag by hand once the branch is gone.
+  #
   # GHCR (ghcr.io/tronyx/rollcall) needs no setup: the workflow's own token
   # pushes it. Docker Hub (tronyx/rollcall) is added once two repository
   # secrets exist: DOCKERHUB_USERNAME, and DOCKERHUB_TOKEN, a Docker Hub
@@ -639,7 +650,8 @@ jobs:
       needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
-      && (github.ref_name == 'main' || github.ref_name == 'develop')
+      && (github.ref_name == 'main' || github.ref_name == 'develop'
+          || startsWith(github.ref, 'refs/heads/preview/'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -678,13 +690,34 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       # The annotations are what Docker Hub and GitHub show for the image.
+      # The tag is worked out here from the branch name, which is checked
+      # before it goes into a tag: a preview name may only use letters,
+      # digits, ".", "_" and "-", and a tag is at most 128 characters.
       - name: Tag the tested images
         working-directory: ${{ runner.temp }}/digests
         env:
-          TAG: ${{ github.ref_name == 'main' && 'latest' || 'develop' }}
+          BRANCH: ${{ github.ref_name }}
           SOURCE: https://github.com/${{ github.repository }}
           REVISION: ${{ github.sha }}
         run: |
+          case "$BRANCH" in
+            main) TAG=latest ;;
+            develop) TAG=develop ;;
+            preview/*)
+              name=${BRANCH#preview/}
+              if [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+                echo "::error::Preview branch name '$name' may only use letters, digits, '.', '_' and '-'"
+                exit 1
+              fi
+              TAG="preview-$name"
+              if [ "${#TAG}" -gt 128 ]; then
+                echo "::error::Image tag '$TAG' is longer than Docker's 128 characters"
+                exit 1
+              fi
+              ;;
+            *) echo "::error::No image tag for branch '$BRANCH'"; exit 1 ;;
+          esac
+          echo "Tagging $TAG"
           digests=(*)
           test "${#digests[@]}" -eq 2 || { echo "::error::Expected 2 digests, got: ${digests[*]}"; exit 1; }
           repos=(ghcr.io/tronyx/rollcall)
