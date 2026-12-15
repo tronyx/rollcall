@@ -836,14 +836,43 @@ mod tests {
         );
     }
 
-    /// The photos in tests/fixtures read by the real models, then parsed:
-    /// only when `OCR_TEST_MODELS` names a folder with them (CI sets it).
-    async fn read_fixture(test: &str, file: &str) -> Option<String> {
+    /// `image` turned `degrees` clockwise on a white page big enough for
+    /// all of it, as a JPEG: a label photographed a little off level.
+    fn turned(image: &image::RgbImage, degrees: f32) -> Vec<u8> {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (w, h) = (image.width() as f32, image.height() as f32);
+        let (nw, nh) = (w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs());
+        let out = image::RgbImage::from_fn(nw.ceil() as u32, nh.ceil() as u32, |x, y| {
+            // Where this pixel was before turning, about the centres.
+            let (dx, dy) = (x as f32 - nw / 2.0, y as f32 - nh / 2.0);
+            let (sx, sy) = (
+                dx * cos + dy * sin + w / 2.0,
+                -dx * sin + dy * cos + h / 2.0,
+            );
+            if sx >= 0.0 && sy >= 0.0 && sx < w && sy < h {
+                *image.get_pixel(sx as u32, sy as u32)
+            } else {
+                image::Rgb([255, 255, 255])
+            }
+        });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95)
+            .encode_image(&out)
+            .unwrap();
+        jpeg
+    }
+
+    /// The photos in tests/fixtures read by the real models, then parsed,
+    /// with the models loaded once for all of them (loading takes most of
+    /// a debug build's time): only when `OCR_TEST_MODELS` names a folder
+    /// with them, as CI sets it. The box is also read turned 3° each way.
+    #[tokio::test]
+    async fn reads_the_photos_with_the_real_models() {
         let Ok(from) = std::env::var("OCR_TEST_MODELS") else {
-            eprintln!("{test}: skipped, OCR_TEST_MODELS isn't set");
-            return None;
+            eprintln!("reads_the_photos_with_the_real_models: skipped, OCR_TEST_MODELS isn't set");
+            return;
         };
-        let dir = std::env::temp_dir().join(format!("rc-label-{test}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rc-label-photos-{}", std::process::id()));
         let models = super::super::ocr::OcrModels::new(
             crate::config::OcrConfig {
                 models_url: from,
@@ -851,50 +880,66 @@ mod tests {
             },
             reqwest::Client::new(),
         );
-        let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
-        let photo = super::super::label::Checked {
-            media_type: "image/jpeg",
-            bytes: std::sync::Arc::new(std::fs::read(path).unwrap()),
+        let read = |bytes: Vec<u8>| {
+            let photo = super::super::label::Checked {
+                media_type: "image/jpeg",
+                bytes: std::sync::Arc::new(bytes),
+            };
+            let models = &models;
+            async move { models.read_text(&[photo]).await.unwrap() }
         };
-        let text = models.read_text(&[photo]).await.unwrap();
-        std::fs::remove_dir_all(&dir).ok();
-        eprintln!("{file}: {text:?}");
-        Some(text)
-    }
-
-    #[tokio::test]
-    async fn reads_the_giantarm_photo() {
-        if let Some(text) = read_fixture("giantarm", "label-giantarm-silk.jpg").await {
-            check("photo", &text, &GIANTARM_WANT);
+        let fixture = |file: &str| {
+            std::fs::read(format!(
+                "{}/tests/fixtures/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap()
+        };
+        // The box's "1 kg" reads as "ko".
+        let box_want = Want {
+            weight: None,
+            ..MARSWORK_BOX_WANT
+        };
+        for (file, want) in [
+            ("label-giantarm-silk.jpg", &GIANTARM_WANT),
+            ("label-marswork-sticker.jpg", &MARSWORK_STICKER_WANT),
+            ("label-marswork-box.jpg", &box_want),
+            ("label-mika3d-silk.jpg", &MIKA3D_WANT),
+        ] {
+            let text = read(fixture(file)).await;
+            eprintln!("{file}: {text:?}");
+            check(file, &text, want);
         }
-    }
-
-    #[tokio::test]
-    async fn reads_the_marswork_sticker_photo() {
-        if let Some(text) = read_fixture("sticker", "label-marswork-sticker.jpg").await {
-            check("photo", &text, &MARSWORK_STICKER_WANT);
-        }
-    }
-
-    #[tokio::test]
-    async fn reads_the_marswork_box_photo() {
-        if let Some(text) = read_fixture("box", "label-marswork-box.jpg").await {
-            // Its "1 kg" reads as "ko".
-            check(
-                "photo",
-                &text,
-                &Want {
-                    weight: None,
-                    ..MARSWORK_BOX_WANT
-                },
+        let upright = image::load_from_memory(&fixture("label-marswork-box.jpg"))
+            .unwrap()
+            .to_rgb8();
+        for degrees in [3.0, -3.0] {
+            let text = read(turned(&upright, degrees)).await;
+            eprintln!("box turned {degrees}°: {text:?}");
+            // Each value still on its name's row, and read as its own; the
+            // logo is less legible turned, so its brand isn't asserted.
+            for row in ["Diameter | 1.75", "| 190-230?C", "Drying Conditions | 55?C"] {
+                assert!(text.contains(row), "{degrees}°: {row} not in {text:?}");
+            }
+            let (d, _) = super::parse(&text, &label_brands());
+            assert_eq!(d.diameter_mm, box_want.diameter, "{degrees}°");
+            assert_eq!(
+                (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+                box_want.nozzle,
+                "{degrees}°"
             );
+            assert_eq!(
+                (d.bed_temp_min_c, d.bed_temp_max_c),
+                (None, None),
+                "{degrees}°"
+            );
+            assert_eq!(
+                (d.drying_temp_c, d.drying_time_min),
+                box_want.drying,
+                "{degrees}°"
+            );
+            assert_eq!(d.color_name.as_deref(), box_want.color, "{degrees}°");
         }
-    }
-
-    #[tokio::test]
-    async fn reads_the_mika3d_photo() {
-        if let Some(text) = read_fixture("mika3d", "label-mika3d-silk.jpg").await {
-            check("photo", &text, &MIKA3D_WANT);
-        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

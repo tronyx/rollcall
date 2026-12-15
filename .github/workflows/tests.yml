@@ -129,8 +129,8 @@ jobs:
             backend/target
           key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
-      # The tests in backend/src/scraper/ocr.rs that read real label images
-      # need the two text-reading models. They skip when OCR_TEST_MODELS isn't
+      # The tests in backend/src/scraper/ocr.rs and label_text.rs that read
+      # real label images need the two text-reading models. They skip when OCR_TEST_MODELS isn't
       # set, so CI sets it, or they would pass without running. The files come
       # from the rollcalldb site, are kept in a cache named for their folder,
       # and are checked against the hashes below rather than the site's own
