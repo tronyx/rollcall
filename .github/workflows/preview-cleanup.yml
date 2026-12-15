@@ -1,0 +1,87 @@
+name: Preview cleanup
+
+# Removes the "preview-<name>" image tag (see tests.yml) when its
+# preview/<name> branch is deleted, so old test images don't pile up.
+#
+# A delete event runs the copy of this file on the default branch
+# (develop), so a change here only takes effect once it is merged there.
+on:
+  delete:
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Delete the preview image tag
+    if: >-
+      github.repository == 'tronyx/rollcall'
+      && github.event.ref_type == 'branch'
+      && startsWith(github.event.ref, 'preview/')
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      BRANCH: ${{ github.event.ref }}
+      DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    # Naming the shell adds -o pipefail, which GitHub's default bash lacks.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The same check tests.yml makes before it builds the tag, so a name
+      # that could never have been published is never used in a request.
+      - name: Work out the tag
+        run: |
+          name=${BRANCH#preview/}
+          if [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Preview branch name '$name' may only use letters, digits, '.', '_' and '-'"
+            exit 1
+          fi
+          TAG="preview-$name"
+          if [ "${#TAG}" -gt 128 ]; then
+            echo "::error::Image tag '$TAG' is longer than Docker's 128 characters"
+            exit 1
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      # GHCR keeps a tag on a package version, so the version that carries
+      # the tag is deleted. Only one tagged with the preview tag alone:
+      # a version that also carries develop, latest or a release version is
+      # somebody else's image and stays.
+      - name: Delete the tag from GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api --paginate "/users/tronyx/packages/container/rollcall/versions?per_page=100" \
+            --jq ".[] | select(.metadata.container.tags == [\"$TAG\"]) | .id")
+          if [ -z "$ids" ]; then
+            echo "::notice::No GHCR version is tagged only $TAG; nothing to delete."
+            exit 0
+          fi
+          for id in $ids; do
+            echo "Deleting GHCR version $id ($TAG)"
+            gh api -X DELETE "/users/tronyx/packages/container/rollcall/versions/$id"
+          done
+      # Best effort: a Docker Hub token without delete rights only gets a
+      # warning, since the GHCR tag is already gone by now.
+      - name: Delete the tag from Docker Hub
+        if: env.DOCKERHUB == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          jwt=$(jq -n --arg u "$DOCKERHUB_USERNAME" --arg p "$DOCKERHUB_TOKEN" '{username: $u, password: $p}' \
+            | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' -d @- \
+              https://hub.docker.com/v2/users/login | jq -r .token) || jwt=
+          if [ -z "$jwt" ] || [ "$jwt" = null ]; then
+            echo "::warning::Could not log in to Docker Hub; $TAG was not deleted there."
+            exit 0
+          fi
+          echo "::add-mask::$jwt"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+            -H "Authorization: JWT $jwt" \
+            "https://hub.docker.com/v2/repositories/tronyx/rollcall/tags/$TAG") || code=000
+          case "$code" in
+            2*) echo "Deleted $TAG from Docker Hub" ;;
+            404) echo "::notice::Docker Hub has no tag $TAG." ;;
+            *) echo "::warning::Docker Hub answered $code; $TAG was not deleted there (the token may lack delete rights)." ;;
+          esac
