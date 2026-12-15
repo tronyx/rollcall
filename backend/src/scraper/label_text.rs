@@ -45,9 +45,12 @@ pub fn parse(text: &str) -> (Draft, Option<String>) {
     let clean = clean(text);
     let mut d = heuristics::extract(&clean);
     d.brand_name = brands::find_in_text(&clean).map(brands::canonicalize);
+    // A short line names the color best; a longer line of specs
+    // ("PLA+ 1.75mm 1KG COLD WHITE FILAMENT") is next.
     d.color_name = clean
         .lines()
         .filter(|l| is_color_line(l))
+        .chain(clean.lines().filter(|l| is_spec_line(l)))
         .find_map(colors::find_in_title)
         .map(|c| title_case(&c));
     (d, lot_number(text))
@@ -65,18 +68,52 @@ fn lot_number(text: &str) -> Option<String> {
 /// punctuation, and no all-lowercase word that isn't a color
 /// ("Clear the nozzle" is an instruction, "COLD WHITE" a color).
 fn is_color_line(line: &str) -> bool {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    words.len() <= COLOR_LINE_WORDS
-        && !line.ends_with(['.', '!', '?'])
-        && !line.contains(". ")
-        && !words.iter().any(|w| {
+    line.split_whitespace().count() <= COLOR_LINE_WORDS && !is_prose(line)
+}
+
+/// A line too long to be only a color, but a list of the spool's specs
+/// that may name it: not a sentence or an instruction, and with a
+/// material, diameter, weight or brand on it. Shouting ("KEEP AWAY FROM
+/// WHITE HOT SURFACES") has none of those.
+fn is_spec_line(line: &str) -> bool {
+    line.split_whitespace().count() > COLOR_LINE_WORDS
+        && !is_prose(line)
+        && !is_instruction(line)
+        && (heuristics::detect_material(line).is_some()
+            || heuristics::detect_diameter(line).is_some()
+            || heuristics::detect_weight_g(line).is_some()
+            || brands::find_in_text(line).is_some())
+}
+
+/// Sentence punctuation, or an all-lowercase word that isn't a color.
+fn is_prose(line: &str) -> bool {
+    line.ends_with(['.', '!', '?'])
+        || line.contains(". ")
+        || line.split_whitespace().any(|w| {
             w.len() > 1 && w.chars().all(|c| c.is_lowercase()) && colors::hex_for(w).is_none()
         })
 }
 
+/// Words that start an instruction on a label ("Keep dry", "Do not bake"),
+/// in lowercase.
+const INSTRUCTION_VERBS: &[&str] = &[
+    "keep", "store", "avoid", "do", "don't", "never", "please", "protect", "seal", "reseal",
+];
+
+/// A line that tells the reader what to do rather than labelling a value.
+fn is_instruction(line: &str) -> bool {
+    line.split_whitespace()
+        .next()
+        .is_some_and(|w| INSTRUCTION_VERBS.contains(&w.to_lowercase().as_str()))
+}
+
 /// A line that is one temperature, speed or drying label and nothing else
-/// ("NOZZLE TEMP", "Drying temperature (°C):").
+/// ("NOZZLE TEMP", "Drying temperature (°C):"); not an instruction that
+/// ends in one ("Keep dry").
 fn is_single_label(line: &str) -> bool {
+    if is_instruction(line) {
+        return false;
+    }
     let mut labels = LABEL.find_iter(line);
     match (labels.next(), labels.next()) {
         (Some(m), None) => {
@@ -238,6 +275,57 @@ mod tests {
         assert_eq!(d.color_name.as_deref(), Some("Cold White"));
         let (d, _) = parse("PLA\nClear the nozzle\nCOLD WHITE");
         assert_eq!(d.color_name.as_deref(), Some("Cold White"));
+    }
+
+    #[test]
+    fn colors_on_long_spec_lines() {
+        for (text, color) in [
+            ("eSUN\nPLA+ 1.75mm 1KG COLD WHITE FILAMENT", "Cold White"),
+            ("eSUN PLA+ Black 1.75mm 1kg Spool Refill", "Black"),
+            ("SUNLU PETG 1.75MM 1KG TRANSPARENT RED", "Transparent Red"),
+        ] {
+            assert_eq!(parse(text).0.color_name.as_deref(), Some(color), "{text}");
+        }
+        // A short color line still wins over a long one.
+        let (d, _) = parse("PLA+ 1.75mm 1KG RED FILAMENT SPOOL\nCOLD WHITE");
+        assert_eq!(d.color_name.as_deref(), Some("Cold White"));
+    }
+
+    #[test]
+    fn no_colors_from_long_lines_that_arent_specs() {
+        for text in [
+            // No material, size or brand: shouting, not a spec.
+            "KEEP AWAY FROM WHITE HOT SURFACES NOW",
+            // Prose.
+            "Store PLA in a cool place away from white light",
+            "Keep the 1kg PLA spool sealed when not in use. White residue is normal.",
+            // An instruction, even in capitals.
+            "AVOID BLACK PLA 1KG SPOOLS NEAR HEAT",
+        ] {
+            assert_eq!(parse(text).0.color_name, None, "{text}");
+        }
+    }
+
+    #[test]
+    fn instructions_are_not_joined_to_the_next_line() {
+        for first in [
+            "Keep dry",
+            "KEEP DRY",
+            "Store dry",
+            "Do not bake",
+            "Avoid drying",
+        ] {
+            assert!(!is_single_label(first), "{first}");
+            let (d, _) = parse(&format!("{first}\n65°C 8h"));
+            assert_eq!(
+                (d.drying_temp_c, d.drying_time_min),
+                (None, None),
+                "{first}"
+            );
+        }
+        // A real label still is.
+        let (d, _) = parse("DRYING\n65°C 8h");
+        assert_eq!((d.drying_temp_c, d.drying_time_min), (Some(65), Some(480)));
     }
 
     #[test]
