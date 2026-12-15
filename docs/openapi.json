@@ -168,6 +168,13 @@
             "description": "True when you did it.",
             "type": "boolean"
           },
+          "color_hex": {
+            "description": "The spool's color, for a swatch beside it, while the spool exists.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -212,6 +219,7 @@
           "action",
           "actor_username",
           "by_me",
+          "color_hex",
           "created_at",
           "detail",
           "id",
@@ -552,6 +560,13 @@
             "format": "double",
             "type": [
               "number",
+              "null"
+            ]
+          },
+          "share_filaments": {
+            "description": "Whether a filament's page offers to share it with the Rollcall\nfilament database (on to start with). Always set in an answer; left\nout of an update, it stays.",
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -1252,11 +1267,27 @@
         ],
         "type": "object"
       },
+      "CatalogMatch": {
+        "description": "A filament of the catalog, and the size, whose box carries a code.",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/CatalogEntry"
+          },
+          "size": {
+            "$ref": "#/components/schemas/CatalogSize"
+          }
+        },
+        "required": [
+          "entry",
+          "size"
+        ],
+        "type": "object"
+      },
       "CatalogResults": {
         "description": "What `GET /api/catalog` answers.",
         "properties": {
           "enabled": {
-            "description": "False when the catalog is turned off (`CATALOG_URLS` and\n`SPOOLMANDB_URLS` are both `off`): there is nothing to search, and\nthe other fields are empty.",
+            "description": "False when the catalog is turned off (`CATALOG_URLS`,\n`SPOOLMANDB_URLS` and `ROLLCALLDB_URLS` are all `off`): there is\nnothing to search, and the other fields are empty.",
             "type": "boolean"
           },
           "results": {
@@ -1264,6 +1295,13 @@
               "$ref": "#/components/schemas/CatalogEntry"
             },
             "type": "array"
+          },
+          "share_url": {
+            "description": "The GitHub repository whose issue forms \"Share this filament\" and\n\"Suggest a correction\" open, like `https://github.com/tronyx/rollcalldb`\n(`ROLLCALLDB_SHARE_REPO`). Null when sharing or the catalog is\nturned off.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "sources": {
             "description": "Every source that loaded, in order.",
@@ -1287,6 +1325,7 @@
         "required": [
           "enabled",
           "results",
+          "share_url",
           "sources",
           "status"
         ],
@@ -1294,12 +1333,26 @@
       },
       "CatalogSize": {
         "properties": {
+          "barcodes": {
+            "description": "The box's barcodes (EAN-13, a UPC-A as its EAN), as Rollcall keeps a\nscanned code. A code another entry of the source also carries isn't\nlisted: it doesn't say which filament it is.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "diameter_mm": {
             "format": "double",
             "type": "number"
           },
           "discontinued": {
             "type": "boolean"
+          },
+          "from_id": {
+            "description": "The id of the record in another source this size comes from, when\nthe entry's own record doesn't list it. A correction naming the\nentry's `id` can't change it.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tare_g": {
             "description": "The empty spool's weight, when known.",
@@ -1315,8 +1368,10 @@
           }
         },
         "required": [
+          "barcodes",
           "diameter_mm",
           "discontinued",
+          "from_id",
           "tare_g",
           "weight_g"
         ],
@@ -1326,7 +1381,8 @@
         "description": "Where an entry comes from.",
         "enum": [
           "ofd",
-          "spoolmandb"
+          "spoolmandb",
+          "rollcall"
         ],
         "type": "string"
       },
@@ -1352,7 +1408,7 @@
             ]
           },
           "name": {
-            "description": "\"Open Filament Database\" or \"SpoolmanDB\".",
+            "description": "\"Open Filament Database\", \"SpoolmanDB\" or \"Rollcall Filament Database\".",
             "type": "string"
           },
           "source": {
@@ -1454,6 +1510,13 @@
           "acquisition": {
             "$ref": "#/components/schemas/AcquisitionKind",
             "description": "Bought (the default), a gift, or another way."
+          },
+          "barcodes": {
+            "description": "Box barcodes to link to the spool's filament once it's saved (the\ncode you scanned, or a catalog size's codes), unless you've linked\na code to another filament already. A code that isn't one is\nskipped. Nothing is linked for a spool saved for another owner.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "currency": {
             "type": [
@@ -2086,6 +2149,135 @@
         ],
         "type": "string"
       },
+      "EtsyCallback": {
+        "description": "`POST /api/orders/etsy/callback`: what Etsy sent back.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "type": "object"
+      },
+      "EtsyConnect": {
+        "description": "`POST /api/orders/etsy/connect`.",
+        "properties": {
+          "redirect_uri": {
+            "description": "The address Etsy sends you back to: the callback URL registered for\nyour app, exactly as it is there.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_uri"
+        ],
+        "type": "object"
+      },
+      "EtsyConnectUrl": {
+        "description": "Where to send the browser to sign in to Etsy.",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "EtsyStatus": {
+        "description": "`GET /api/orders/etsy`: your Etsy app and shop, and how reading its\norders last went. The shared secret and the tokens are never sent.",
+        "properties": {
+          "auto_sync": {
+            "description": "New orders are read every 15 minutes.",
+            "type": "boolean"
+          },
+          "connected": {
+            "description": "Whether Rollcall is signed in to your shop.",
+            "type": "boolean"
+          },
+          "has_secret": {
+            "description": "Whether the app's shared secret is saved.",
+            "type": "boolean"
+          },
+          "keystring": {
+            "description": "The app's keystring (its API key), once saved.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error": {
+            "description": "Why the last read failed, if it did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shop_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shop_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "synced_at": {
+            "description": "When the orders were last read.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "auto_sync",
+          "connected",
+          "has_secret",
+          "keystring",
+          "last_error",
+          "shop_id",
+          "shop_name",
+          "synced_at"
+        ],
+        "type": "object"
+      },
+      "EtsySync": {
+        "description": "`POST /api/orders/etsy/sync`: what reading the orders changed.",
+        "properties": {
+          "added": {
+            "description": "New orders.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EtsyStatus"
+          },
+          "updated": {
+            "description": "Orders that moved on (shipped or cancelled on Etsy).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "status",
+          "updated"
+        ],
+        "type": "object"
+      },
       "FacetCount": {
         "properties": {
           "count": {
@@ -2099,6 +2291,35 @@
         "required": [
           "count",
           "name"
+        ],
+        "type": "object"
+      },
+      "FailureReasonCount": {
+        "description": "How many failed prints had one reason, and the filament they took.",
+        "properties": {
+          "grams": {
+            "format": "double",
+            "type": "number"
+          },
+          "prints": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintFailureReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "grams",
+          "prints",
+          "reason"
         ],
         "type": "object"
       },
@@ -3115,6 +3336,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "files_moved": {
+            "description": "Files found again under a new name or in a renamed folder, kept\nwith their model.",
+            "minimum": 0,
+            "type": "integer"
+          },
           "files_removed": {
             "minimum": 0,
             "type": "integer"
@@ -3135,6 +3361,7 @@
           "models_added",
           "files_added",
           "files_removed",
+          "files_moved",
           "problems"
         ],
         "type": "object"
@@ -3745,6 +3972,20 @@
             },
             "type": "array"
           },
+          "nozzles": {
+            "description": "The nozzles your 3MFs are set up for, in mm.",
+            "items": {
+              "$ref": "#/components/schemas/FacetCount"
+            },
+            "type": "array"
+          },
+          "printers": {
+            "description": "The printers your 3MFs are set up for, by how many models.",
+            "items": {
+              "$ref": "#/components/schemas/FacetCount"
+            },
+            "type": "array"
+          },
           "tags": {
             "items": {
               "$ref": "#/components/schemas/FacetCount"
@@ -3755,6 +3996,8 @@
         "required": [
           "designers",
           "licenses",
+          "nozzles",
+          "printers",
           "tags"
         ],
         "type": "object"
@@ -3787,12 +4030,62 @@
             },
             "type": "array"
           },
+          "print_bed_type": {
+            "description": "The build plate, like `Textured PEI Plate`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "print_layer_mm": {
+            "description": "The layer height in mm, like `0.2`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "print_nozzle_mm": {
+            "description": "The nozzle in mm, like `0.4`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "print_printer": {
+            "description": "What a 3MF was set up to print on, from the slicer's project\nsettings: the printer, like `Bambu Lab X1 Carbon`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sha256": {
             "type": "string"
           },
           "size_bytes": {
             "format": "int64",
             "type": "integer"
+          },
+          "size_x_mm": {
+            "description": "How big it is, in mm: the width and depth (the longer side first)\nand height of its largest part. None for STEP, or a file that\ncouldn't be measured.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "size_y_mm": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "size_z_mm": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "source": {
             "description": "`upload` or `library`.",
@@ -3810,8 +4103,15 @@
           "model_id",
           "original_name",
           "plates",
+          "print_bed_type",
+          "print_layer_mm",
+          "print_nozzle_mm",
+          "print_printer",
           "sha256",
           "size_bytes",
+          "size_x_mm",
+          "size_y_mm",
+          "size_z_mm",
           "source",
           "url"
         ],
@@ -4588,6 +4888,28 @@
       "NewPrinter": {
         "description": "`POST /api/printers` and `PUT /api/printers/{id}`.",
         "properties": {
+          "build_x_mm": {
+            "description": "Its build volume in mm: all three, or none.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build_y_mm": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build_z_mm": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "extra_nozzles": {
             "description": "The nozzles of tools 1 and up. Left out, they stay as they are; a\nlist, even an empty one, replaces them.",
             "items": {
@@ -4663,6 +4985,47 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NewQueueEntry": {
+        "description": "`POST /api/queue`: a model to print, added at the bottom.",
+        "properties": {
+          "copies": {
+            "description": "1 to 1000; 1 when not given.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "model_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plate": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "model_id"
         ],
         "type": "object"
       },
@@ -5727,7 +6090,7 @@
         "type": "object"
       },
       "Photo": {
-        "description": "A photo you uploaded. Exactly one of the three owner ids is set.",
+        "description": "A photo you uploaded. Exactly one of the four owner ids is set.",
         "properties": {
           "caption": {
             "type": [
@@ -5766,6 +6129,14 @@
               "null"
             ]
           },
+          "print_id": {
+            "description": "A photo of how a print came out.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "size_bytes": {
             "format": "int32",
             "type": "integer"
@@ -5790,6 +6161,7 @@
           "filament_id",
           "id",
           "original_name",
+          "print_id",
           "size_bytes",
           "spool_id",
           "url"
@@ -5908,6 +6280,24 @@
               "null"
             ]
           },
+          "failure_note": {
+            "description": "A short note on how it failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintFailureReason",
+                "description": "Why it failed, if that was said. Always None for a success."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "finished_at": {
             "description": "When it finished, or was marked printed. None while it waits to be\nprinted. Prints are listed, and counted into months, by this.",
             "format": "date-time",
@@ -5937,8 +6327,20 @@
           "name": {
             "type": "string"
           },
+          "orders": {
+            "description": "The order items it counts toward, whatever the order's status. Only\nyour own orders are listed.",
+            "items": {
+              "$ref": "#/components/schemas/PrintOrder"
+            },
+            "type": "array"
+          },
           "outcome": {
             "$ref": "#/components/schemas/PrintOutcome"
+          },
+          "photo_count": {
+            "description": "How many photos it has of how it came out.",
+            "format": "int64",
+            "type": "integer"
           },
           "power_cost": {
             "description": "What that time cost in electricity, in `power_currency`; None\nwithout a time, the printer's watts, or a rate in Settings.",
@@ -6021,12 +6423,16 @@
           "awaiting_print",
           "created_at",
           "duration_s",
+          "failure_note",
+          "failure_reason",
           "finished_at",
           "id",
           "model_id",
           "model_name",
           "name",
+          "orders",
           "outcome",
+          "photo_count",
           "power_cost",
           "power_currency",
           "power_wh",
@@ -6038,6 +6444,52 @@
           "slicer",
           "slots",
           "started_at"
+        ],
+        "type": "object"
+      },
+      "PrintFailureReason": {
+        "description": "Why a print failed, picked when marking it failed.",
+        "enum": [
+          "adhesion",
+          "spaghetti",
+          "clog",
+          "layer_shift",
+          "warping",
+          "filament",
+          "power",
+          "other"
+        ],
+        "type": "string"
+      },
+      "PrintOrder": {
+        "description": "An order item a print counts toward.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "description": "The order's number, as in #12.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "order_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          }
+        },
+        "required": [
+          "description",
+          "item_id",
+          "number",
+          "order_id",
+          "status"
         ],
         "type": "object"
       },
@@ -6263,6 +6715,28 @@
       },
       "Printer": {
         "properties": {
+          "build_x_mm": {
+            "description": "How big a print it takes, in mm: width, depth and height. None when\nnot set.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build_y_mm": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "build_z_mm": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "extra_nozzles": {
             "description": "The nozzles of the tools after the first, on a printer with more\nthan one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.",
             "items": {
@@ -6325,6 +6799,9 @@
           }
         },
         "required": [
+          "build_x_mm",
+          "build_y_mm",
+          "build_z_mm",
           "extra_nozzles",
           "filament_slots",
           "hardened_nozzle",
@@ -6587,6 +7064,175 @@
           "power_cost",
           "power_currency",
           "print_count"
+        ],
+        "type": "object"
+      },
+      "QueueEntry": {
+        "description": "A model waiting in the print queue, with how many copies are wanted and\nhow many are done.",
+        "properties": {
+          "copies": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "covered": {
+            "description": "Whether your spools have enough for the copies still to print, after\nthe entries above it take theirs. None when that isn't known: no\nsliced 3MF, or nothing left to print.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "done": {
+            "description": "Copies done: the ones counted by hand, then prints of the model\nfinished since it was queued. At most `copies`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "done_by_hand": {
+            "description": "Copies you counted by hand, for ones printed before or elsewhere.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model_name": {
+            "type": "string"
+          },
+          "needs": {
+            "description": "The filament the copies still to print take, from its sliced 3MF.\nEmpty when the 3MF wasn't sliced or there is none.",
+            "items": {
+              "$ref": "#/components/schemas/QueueNeed"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plate": {
+            "description": "The plate of its 3MF to print, or None for all of them.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "position": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seconds_each": {
+            "description": "The slicer's estimate for one copy, in seconds, if its 3MF says.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "thumbnail_url": {
+            "description": "`/api/models/{id}/thumbnail`, or None without one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "copies",
+          "covered",
+          "created_at",
+          "done",
+          "done_by_hand",
+          "id",
+          "model_id",
+          "model_name",
+          "needs",
+          "note",
+          "plate",
+          "position",
+          "printer_id",
+          "printer_name",
+          "seconds_each",
+          "thumbnail_url"
+        ],
+        "type": "object"
+      },
+      "QueueNeed": {
+        "description": "One filament an entry still needs.",
+        "properties": {
+          "color_hex": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "filament_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grams": {
+            "description": "For all the copies still to print.",
+            "format": "double",
+            "type": "number"
+          },
+          "in_stock_g": {
+            "description": "On spools of this material and color family, after the entries\nabove take theirs.",
+            "format": "double",
+            "type": "number"
+          },
+          "short_g": {
+            "description": "How much more it takes than that; zero when there's enough.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "color_hex",
+          "filament_type",
+          "grams",
+          "in_stock_g",
+          "short_g"
+        ],
+        "type": "object"
+      },
+      "QueueOrder": {
+        "description": "`PUT /api/queue/order`: every entry's id, top first.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
         ],
         "type": "object"
       },
@@ -7153,6 +7799,28 @@
         ],
         "type": "object"
       },
+      "SaveEtsy": {
+        "description": "`PUT /api/orders/etsy`: your Etsy app's keystring and shared secret,\nfrom etsy.com/developers/your-apps.",
+        "properties": {
+          "auto_sync": {
+            "type": "boolean"
+          },
+          "keystring": {
+            "type": "string"
+          },
+          "shared_secret": {
+            "description": "Leave out to keep the saved one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "keystring"
+        ],
+        "type": "object"
+      },
       "SaveIntegrations": {
         "description": "`PUT /api/admin/integrations`. A password left out keeps the saved one;\nempty removes it.",
         "properties": {
@@ -7533,6 +8201,13 @@
       "ScanResult": {
         "description": "`GET /api/barcodes/{code}`: what a scanned code is.",
         "properties": {
+          "catalog": {
+            "description": "The catalog's filaments whose box carries the code, each with the\nsize: only for a code that's neither a spool's label nor linked to\none of your filaments. Two or more when the catalog has it on more\nthan one filament.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogMatch"
+            },
+            "type": "array"
+          },
           "code": {
             "type": "string"
           },
@@ -7572,6 +8247,7 @@
           }
         },
         "required": [
+          "catalog",
           "code",
           "filament",
           "restock_from",
@@ -7713,7 +8389,7 @@
         "description": "Where a spool taken out of a printer goes.",
         "properties": {
           "location_id": {
-            "description": "A location of the spool's owner, such as a dry box. The shelf when\nleft out.",
+            "description": "A location of the spool's owner, such as a dry box. Left out, the\nspool goes back to the location it had, or the Shelf if that was a\nprinter's.",
             "format": "uuid",
             "type": [
               "string",
@@ -7762,6 +8438,10 @@
             "format": "double",
             "type": "number"
           },
+          "picture": {
+            "description": "Whether the 3MF has a picture of this plate, at\n`/api/model-files/{id}/plates/{plate}/picture`.",
+            "type": "boolean"
+          },
           "plate": {
             "format": "int32",
             "minimum": 0,
@@ -7783,6 +8463,7 @@
         "required": [
           "filaments",
           "grams",
+          "picture",
           "plate",
           "seconds",
           "sliced"
@@ -8766,6 +9447,24 @@
               "null"
             ]
           },
+          "failure_note": {
+            "description": "A note on how it failed, at most 500 characters. Left out, it\nstays; null or blank clears it. Cleared with a success too.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintFailureReason",
+                "description": "Why it failed. Left out, it stays; null clears it. Ignored, and\ncleared, when `outcome` is a success."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "outcome": {
             "$ref": "#/components/schemas/PrintOutcome"
           },
@@ -8779,6 +9478,43 @@
         },
         "required": [
           "outcome"
+        ],
+        "type": "object"
+      },
+      "UpdateQueueEntry": {
+        "description": "`PUT /api/queue/{id}`: everything but the model and its place.",
+        "properties": {
+          "copies": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "done_by_hand": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plate": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "printer_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "copies"
         ],
         "type": "object"
       },
@@ -9084,6 +9820,11 @@
             },
             "type": "object"
           },
+          "failed_prints": {
+            "description": "Of `prints`, the ones that failed: a printer's success rate is the\nrest of them.",
+            "format": "int64",
+            "type": "integer"
+          },
           "grams": {
             "description": "Grams its prints took.",
             "format": "double",
@@ -9121,6 +9862,7 @@
         },
         "required": [
           "costs",
+          "failed_prints",
           "grams",
           "id",
           "name",
@@ -9207,6 +9949,13 @@
             },
             "type": "array"
           },
+          "failure_reasons": {
+            "description": "Why the failed prints failed: most prints first. A reason of null\nis the failed prints nobody gave a reason for.",
+            "items": {
+              "$ref": "#/components/schemas/FailureReasonCount"
+            },
+            "type": "array"
+          },
           "months": {
             "description": "One per month from the first in range to now, oldest first.",
             "items": {
@@ -9228,6 +9977,7 @@
           "by_brand",
           "by_material",
           "by_printer",
+          "failure_reasons",
           "months",
           "top_projects",
           "totals"
@@ -9687,11 +10437,11 @@
   "info": {
     "description": "Rollcall's own API: everything the web app does goes through it.\n\n**Signing in.** Every address except the few marked as open needs an account: either the `rollcall_session` cookie that `POST /api/auth/login` sets, or an API token (made under Settings › API tokens) sent as `Authorization: Bearer <token>`. A browser request that changes something must come from Rollcall's own pages (same origin); a token has no such rule.\n\n**What a caller may do** is written on each operation as `read`, `write` or `admin`. An account's role decides it: a viewer reads, a member also writes, an admin does everything. An API token has a scope of its own (`read`, `write` or `full`) and never does more than its account: `read` only looks, `write` does what a member can, and only an admin's `full` token may use what is marked `admin`.\n\n**Errors** all have one shape: `{\"error\":{\"code\":\"...\",\"message\":\"...\"}}`, with the HTTP status saying what kind (400 or 422 for a value that isn't right, 401 not signed in, 403 not allowed, 404 not there, 409 a conflict, 413 too large, 503 something Rollcall needs isn't answering). A few 409s carry more beside `error`, for the app to ask a question with.\n\n**Lists in pages.** Lists that take `limit` and `cursor` answer with the plain array as always; `X-Next-Cursor` holds the `cursor` for the next page (absent on the last one) and `X-Total-Count`, where given, how many there are in all.\n\nWeights are grams, lengths millimetres unless a name says otherwise, money is a number in the account's currency, and times are RFC 3339 in UTC.",
     "license": {
-      "identifier": "MIT",
-      "name": "MIT"
+      "identifier": "AGPL-3.0-or-later",
+      "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -14290,6 +15040,65 @@
         ]
       }
     },
+    "/api/model-files/{id}/plates/{plate}/picture": {
+      "get": {
+        "operationId": "models_plate_picture",
+        "parameters": [
+          {
+            "description": "The model file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The plate number, from 1.",
+            "in": "path",
+            "name": "plate",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/File"
+                }
+              }
+            },
+            "description": "The picture."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The picture of one plate of a 3MF",
+        "tags": [
+          "Models"
+        ]
+      }
+    },
     "/api/models": {
       "get": {
         "operationId": "models_list",
@@ -14329,6 +15138,24 @@
           {
             "in": "query",
             "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only models with a 3MF set up for this printer.",
+            "in": "query",
+            "name": "printer",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only models with a 3MF set up for this nozzle, in mm.",
+            "in": "query",
+            "name": "nozzle",
             "required": false,
             "schema": {
               "type": "string"
@@ -15722,6 +16549,245 @@
         ]
       }
     },
+    "/api/orders/etsy": {
+      "delete": {
+        "description": "The orders that came from Etsy stay.",
+        "operationId": "orders_remove_etsy",
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Forget your Etsy app and the sign-in to your shop",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "get": {
+        "operationId": "orders_etsy_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsyStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your Etsy app and shop, and how reading its orders last went",
+        "tags": [
+          "Orders"
+        ]
+      },
+      "put": {
+        "description": "From etsy.com/developers/your-apps. A different keystring signs Rollcall out of the shop the old app was signed in to.",
+        "operationId": "orders_save_etsy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEtsy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsyStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Save your Etsy app's keystring and shared secret",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/etsy/callback": {
+      "post": {
+        "operationId": "orders_etsy_callback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtsyCallback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsyStatus"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Finish signing in to your Etsy shop with the code Etsy sent back",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/etsy/connect": {
+      "post": {
+        "description": "Answers the Etsy address to send the browser to. Etsy sends it back to `redirect_uri` with a code for `POST /orders/etsy/callback`.",
+        "operationId": "orders_etsy_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtsyConnect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsyConnectUrl"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Start signing in to your Etsy shop",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/etsy/sync": {
+      "post": {
+        "description": "New paid orders come in with their buyer and address; orders shipped or cancelled on Etsy move on. It also happens every 15 minutes.",
+        "operationId": "orders_etsy_sync",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtsySync"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Read your Etsy orders now",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/invoice": {
       "get": {
         "operationId": "orders_get_invoice_settings",
@@ -16701,6 +17767,15 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "print_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -16771,6 +17846,13 @@
                     "format": "binary",
                     "type": "string"
                   },
+                  "print_id": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "spool_id": {
                     "format": "uuid",
                     "type": [
@@ -16786,7 +17868,7 @@
               }
             }
           },
-          "description": "One of `spool_id`, `filament_id` or `equipment_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`.",
+          "description": "One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`.",
           "required": true
         },
         "responses": {
@@ -18458,6 +19540,233 @@
         "summary": "Replace a project's planned filaments",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/api/queue": {
+      "get": {
+        "operationId": "print_queue_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QueueEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The print queue, with copies done and whether your spools cover the rest",
+        "tags": [
+          "Print queue"
+        ]
+      },
+      "post": {
+        "operationId": "print_queue_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewQueueEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueEntry"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a model to the bottom of the print queue",
+        "tags": [
+          "Print queue"
+        ]
+      }
+    },
+    "/api/queue/order": {
+      "put": {
+        "operationId": "print_queue_reorder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QueueEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Reorder the print queue",
+        "tags": [
+          "Print queue"
+        ]
+      }
+    },
+    "/api/queue/{id}": {
+      "delete": {
+        "operationId": "print_queue_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take an entry off the print queue",
+        "tags": [
+          "Print queue"
+        ]
+      },
+      "put": {
+        "operationId": "print_queue_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateQueueEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueEntry"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a print queue entry",
+        "tags": [
+          "Print queue"
         ]
       }
     },
@@ -21368,6 +22677,9 @@
     },
     {
       "name": "Photos"
+    },
+    {
+      "name": "Print queue"
     },
     {
       "name": "Printer connections"

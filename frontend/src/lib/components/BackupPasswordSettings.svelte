@@ -1,5 +1,6 @@
 <script lang="ts">
 	// The password backups are encrypted with: set, changed or removed.
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
@@ -21,6 +22,8 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let notice = $state<string | null>(null);
+
+	unsaved(() => open && !!(password || again), 'the backup password');
 
 	const MIN = 8;
 	const mismatch = $derived(again.length > 0 && password !== again);
@@ -62,8 +65,7 @@
 	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const button =
 		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
+	const primary = 'btn-primary px-3 py-1.5';
 </script>
 
 <h3 class="text-sm font-semibold">Password protection</h3>

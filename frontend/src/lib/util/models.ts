@@ -103,17 +103,6 @@ export function pickRandom<T>(items: T[], random = Math.random): T | null {
 	return items[Math.min(items.length - 1, Math.floor(random() * items.length))];
 }
 
-/** Slicers that open a file from a link, and how. */
-export const SLICERS = [
-	{ name: 'Bambu Studio', scheme: 'bambustudio' },
-	{ name: 'OrcaSlicer', scheme: 'orcaslicer' }
-] as const;
-
-/** The link that opens a file (fetched from `fileUrl`) in a slicer. */
-export function slicerLink(scheme: string, fileUrl: string): string {
-	return `${scheme}://open?file=${encodeURIComponent(fileUrl)}`;
-}
-
 /** `Not sliced · 6 plates · PLA, PETG`, for a 3MF project saved without slicing. */
 export function unslicedLine(plates: SlicedPlate[]): string {
 	const parts = ['Not sliced'];
@@ -123,6 +112,25 @@ export function unslicedLine(plates: SlicedPlate[]): string {
 	];
 	if (types.length) parts.push(types.join(', '));
 	return parts.join(' · ');
+}
+
+/** `For Bambu Lab A1 · 0.4 mm nozzle · 0.16 mm layers · Textured PEI Plate`: what a
+ * 3MF was set up to print on, or null when it doesn't say. */
+export function printSetupLine(
+	f: Pick<ModelFile, 'print_printer' | 'print_nozzle_mm' | 'print_layer_mm' | 'print_bed_type'>
+): string | null {
+	const parts = [
+		f.print_printer && `For ${f.print_printer}`,
+		f.print_nozzle_mm && `${f.print_nozzle_mm} mm nozzle`,
+		f.print_layer_mm && `${f.print_layer_mm} mm layers`,
+		f.print_bed_type
+	].filter(Boolean);
+	return parts.length ? parts.join(' · ') : null;
+}
+
+/** Where the picture of a plate of a 3MF is, or null when it has none. */
+export function platePicture(fileId: string, p: SlicedPlate): string | null {
+	return p.picture ? `/api/model-files/${fileId}/plates/${p.plate}/picture` : null;
 }
 
 /** `Plate 2: 13.5 g · 1 h 20 min · PETG, PLA`. */

@@ -26,7 +26,8 @@ pub async fn file(pool: &Db, me: Uuid, id: Uuid) -> AppResult<(ModelFile, String
         .opt(
             q(
                 "SELECT f.id, f.model_id, f.source, f.original_name, f.format, f.size_bytes, \
-               f.sha256, f.created_at, f.file_name \
+               f.sha256, f.created_at, f.print_printer, f.print_nozzle_mm, f.print_layer_mm, \
+               f.print_bed_type, f.size_x_mm, f.size_y_mm, f.size_z_mm, f.file_name \
                FROM model_files f JOIN models m ON m.id = f.model_id \
                WHERE f.id = $1 AND m.owner_id = $2",
             )
@@ -304,7 +305,8 @@ pub async fn opened(pool: &Db, token: &str) -> AppResult<(ModelFile, String)> {
         .opt(
             q(
                 "SELECT f.id, f.model_id, f.source, f.original_name, f.format, f.size_bytes, \
-               f.sha256, f.created_at, f.file_name \
+               f.sha256, f.created_at, f.print_printer, f.print_nozzle_mm, f.print_layer_mm, \
+               f.print_bed_type, f.size_x_mm, f.size_y_mm, f.size_z_mm, f.file_name \
                FROM model_file_links l JOIN model_files f ON f.id = l.file_id \
                WHERE l.token_hash = $1 AND l.expires_at > $2",
             )

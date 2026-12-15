@@ -4,11 +4,14 @@
 
 	let {
 		narrowed,
-		onadd
+		onadd,
+		onimport
 	}: {
 		/** Filters are on, so "nothing" may only mean nothing matches. */
 		narrowed: boolean;
 		onadd: () => void;
+		/** Opens the import of a file, such as an export from Spoolman. */
+		onimport: () => void;
 	} = $props();
 </script>
 
@@ -30,8 +33,11 @@
 		<p class="font-medium">No spools yet</p>
 		<p class="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
 			Add your first one: search the community catalog by brand and color, paste a product link, or
-			type it in.
+			type it in. Coming from Spoolman or another app? Import its export file.
 		</p>
-		<button type="button" onclick={onadd} class="btn-primary mt-4 shadow-sm"> + Add spool </button>
+		<div class="mt-4 flex flex-wrap justify-center gap-2">
+			<button type="button" onclick={onadd} class="btn-primary shadow-sm"> + Add spool </button>
+			<button type="button" onclick={onimport} class="btn-outline"> Import a file </button>
+		</div>
 	{/if}
 </div>

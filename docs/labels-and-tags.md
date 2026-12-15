@@ -1,8 +1,8 @@
-# 🏷️ Labels, barcodes and NFC tags
+# 🔖 Labels, barcodes and NFC tags
 
 [← Usage](usage.md) · [All documentation](README.md)
 
-## 🏷️ QR labels
+## 🔖 QR labels
 
 Print a label for each spool, and scan it with your phone's camera to open that spool's page next to the printer.
 
@@ -44,8 +44,8 @@ What happens:
 
 - A Rollcall QR label or a location's NFC link opens that spool or shows that location's spools.
 - A spool's **label code** opens that spool.
-- A barcode Rollcall doesn't know yet, such as the UPC or EAN on a box, offers two things. **Add a new spool** opens **Add spool**, and when you save, the barcode is linked to that spool's filament. Or pick which of your filaments it's on. Either way you do it once.
-- After that, scanning it lists your spools of that filament that aren't used up, fullest first, so you can open one. **Add another** opens [Add spool(s)](spools.md#%EF%B8%8F-adding-more-of-a-filament) from your newest spool of that filament, used up or not, so a new box of the same filament takes a scan and a save. **Unlink** forgets the barcode.
+- A barcode Rollcall doesn't know yet, such as the UPC or EAN on a box, offers two things. **Add a new spool** opens **Add spool**, and when you save, the barcode is linked to that spool's filament. Or pick which of your filaments it's on. Either way you do it once. If the box's barcode is in the community catalog, the scan shows that filament and size with **Add spool**, which opens the form filled in from it.
+- After that, scanning it lists your spools of that filament that aren't used up, fullest first, so you can open one. **Add another** opens [Add spool(s)](spools.md#-adding-more-of-a-filament) from your newest spool of that filament, used up or not, so a new box of the same filament takes a scan and a save. **Unlink** forgets the barcode.
 - A 12-digit UPC and the same code read as a 13-digit EAN are the same barcode.
 
 ![A scan of a barcode Rollcall doesn't know yet, offering Add a new spool or a filament to link it to](images/scan-unknown.png)
@@ -66,7 +66,7 @@ An NFC sticker on a spool can be one of two kinds. Pick one when you write it:
 
 Choose OpenSpool if you have an OpenSpool reader, and a link if you just want a quick way into Rollcall from your phone.
 
-NFC tags and [QR labels](#%EF%B8%8F-qr-labels) work side by side: put both on a spool, the QR label for any phone's camera and the NFC tag for the printer's reader.
+NFC tags and [QR labels](#-qr-labels) work side by side: put both on a spool, the QR label for any phone's camera and the NFC tag for the printer's reader.
 
 - **Write a tag** on a spool's page with **Write NFC tag**, choose **For the printer (OpenSpool)** or **Tap to open (link)**, then hold the tag to the back of your phone.
 - **Scan a tag** from the dashboard with **Scan tag** to open its spool.

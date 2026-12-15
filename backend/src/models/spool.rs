@@ -227,6 +227,12 @@ pub struct CreateSpool {
     pub discount_note: Option<String>,
     pub lot_number: Option<String>,
     pub notes: Option<String>,
+    /// Box barcodes to link to the spool's filament once it's saved (the
+    /// code you scanned, or a catalog size's codes), unless you've linked
+    /// a code to another filament already. A code that isn't one is
+    /// skipped. Nothing is linked for a spool saved for another owner.
+    #[serde(default)]
+    pub barcodes: Vec<String>,
 }
 
 fn one() -> u32 {

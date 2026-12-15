@@ -1,7 +1,9 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
+	import '@fontsource-variable/inter';
+	import '@fontsource-variable/jetbrains-mono';
 	import '../app.css';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, handleSignedOut } from '#lib/api/client.ts';
@@ -10,6 +12,7 @@
 	import AppNav from '#lib/components/AppNav.svelte';
 	import ShortcutHelp from '#lib/components/ShortcutHelp.svelte';
 	import UpdateNotice from '#lib/components/UpdateNotice.svelte';
+	import WhatsNew from '#lib/components/WhatsNew.svelte';
 	import AppUpdate from '#lib/components/AppUpdate.svelte';
 	import ScanListener from '#lib/components/ScanListener.svelte';
 	import ScanDialog from '#lib/components/ScanDialog.svelte';
@@ -20,8 +23,20 @@
 	import { apply, followDevice, savedMode, savedTheme } from '#lib/theme.ts';
 	import { watchInstall } from '#lib/state/install.svelte.ts';
 	import { onMount } from 'svelte';
+	import { okToLeave, pending } from '#lib/state/unsaved.svelte.ts';
 
 	let { children } = $props();
+
+	// A form with changes not saved yet: ask before a link or the back
+	// button takes the page away. Closing the tab or reloading gets the
+	// browser's own question instead, which is all a page may show then.
+	beforeNavigate((nav) => {
+		if (nav.type === 'leave') {
+			if (pending().length) nav.cancel();
+			return;
+		}
+		if (!okToLeave()) nav.cancel();
+	});
 
 	// The account's own settings that every page uses, such as the amounts
 	// on the quick-deduct buttons: loaded once someone is signed in, and
@@ -105,6 +120,7 @@
 		{#if !onLogin && !wall}<AppNav />{/if}
 		{#if !onLogin && !wall}<AppUpdate />{/if}
 		{#if !onLogin && !wall && session.user?.is_admin}<UpdateNotice />{/if}
+		{#if !onLogin && !wall}<WhatsNew />{/if}
 		{#if !onLogin}<ShortcutHelp />{/if}
 		{#if !onLogin && !wall}<ScanListener /><ScanDialog />{/if}
 		<main id="main" tabindex="-1" class="outline-none">

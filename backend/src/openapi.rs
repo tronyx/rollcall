@@ -204,7 +204,7 @@ fn build() -> Value {
             "title": "Rollcall API",
             "version": env!("CARGO_PKG_VERSION"),
             "description": ABOUT,
-            "license": { "name": "MIT", "identifier": "MIT" },
+            "license": { "name": "AGPL-3.0-or-later", "identifier": "AGPL-3.0-or-later" },
         },
         "servers": [{
             "url": "/",

@@ -3,7 +3,16 @@
 // one busy key and the error and success lines are shared, and each card
 // keeps only its own open forms.
 import { api, ApiError } from '#lib/api/client.ts';
-import type { LibraryModel, Order, Print, PrintSlot, Project, Spool } from '#lib/api/types.ts';
+import type {
+	LibraryModel,
+	Order,
+	Print,
+	PrintFailureReason,
+	PrintOrder,
+	PrintSlot,
+	Project,
+	Spool
+} from '#lib/api/types.ts';
 import { grams } from '#lib/util/format.ts';
 import { gcodeSummary, spoolChoices, spoolLabel } from '#lib/util/prints.ts';
 
@@ -51,6 +60,9 @@ export class PrintsView {
 	models = $state<LibraryModel[]>([]);
 	/** Orders still being made, to count a print toward; none with Orders off. */
 	openOrders = $state<Order[]>([]);
+
+	/** Prints opened or folded by hand, by id; the rest follow needsYou. */
+	opened = $state<Record<string, boolean>>({});
 
 	/** What is being saved: a print's id, a slot's key, or 'project'. */
 	busy = $state<string | null>(null);
@@ -195,14 +207,35 @@ export class PrintsView {
 			.catch(() => (this.openOrders = []));
 	}
 
-	/** The order item a print counts toward, among the open orders. */
-	orderOf(p: Print): { order: Order; itemId: string } | null {
-		for (const order of this.openOrders) {
-			for (const i of order.items) {
-				if (i.prints.some((x) => x.print_id === p.id)) return { order, itemId: i.id };
-			}
-		}
-		return null;
+	/** A print waiting to be marked printed, or for a spool to be picked. */
+	needsYou(p: Print): boolean {
+		return p.awaiting_print || waiting(p);
+	}
+
+	/** Whether a print's card is open: folded to one line unless it needs you. */
+	isOpen(p: Print): boolean {
+		return this.opened[p.id] ?? this.needsYou(p);
+	}
+
+	toggle(p: Print) {
+		this.opened = { ...this.opened, [p.id]: !this.isOpen(p) };
+	}
+
+	/** Opens, or folds, every print shown. */
+	openAll(open: boolean) {
+		const next = { ...this.opened };
+		for (const p of this.shown) next[p.id] = open;
+		this.opened = next;
+	}
+
+	/** Whether every print shown is open. */
+	get allOpen(): boolean {
+		return this.shown.length > 0 && this.shown.every((p) => this.isOpen(p));
+	}
+
+	/** The order item a print counts toward, open or done; the first when it counts toward more. */
+	orderOf(p: Print): PrintOrder | null {
+		return p.orders?.[0] ?? null;
 	}
 
 	/**
@@ -216,10 +249,27 @@ export class PrintsView {
 		this.error = null;
 		try {
 			if (was) {
-				if (choice === `${was.order.id}:${was.itemId}`) return;
-				this.#putOrder(await api.unlinkOrderPrint(was.order.id, was.itemId, p.id));
+				if (choice === `${was.order_id}:${was.item_id}`) return;
+				this.#putOrder(await api.unlinkOrderPrint(was.order_id, was.item_id, p.id));
+				this.#setOrders(
+					p.id,
+					(p.orders ?? []).filter((l) => l.order_id !== was.order_id || l.item_id !== was.item_id)
+				);
 			}
-			if (orderId && itemId) this.#putOrder(await api.linkOrderPrint(orderId, itemId, p.id, 1));
+			if (orderId && itemId) {
+				const o = await api.linkOrderPrint(orderId, itemId, p.id, 1);
+				this.#putOrder(o);
+				const item = o.items.find((i) => i.id === itemId);
+				const link: PrintOrder = {
+					order_id: o.id,
+					number: o.number,
+					status: o.status,
+					item_id: itemId,
+					description: item?.description ?? ''
+				};
+				const now = this.prints.find((x) => x.id === p.id)?.orders ?? [];
+				this.#setOrders(p.id, [link, ...now]);
+			}
 		} catch (e) {
 			this.error = e instanceof ApiError ? e.message : 'Could not change the order.';
 		} finally {
@@ -229,6 +279,10 @@ export class PrintsView {
 
 	#putOrder(o: Order) {
 		this.openOrders = this.openOrders.map((x) => (x.id === o.id ? o : x));
+	}
+
+	#setOrders(id: string, orders: PrintOrder[]) {
+		this.prints = this.prints.map((x) => (x.id === id ? { ...x, orders } : x));
 	}
 
 	/** Brings the page up to date, keeping as many prints loaded. */
@@ -338,15 +392,23 @@ export class PrintsView {
 		return ok;
 	}
 
-	/** Sets a print's project, outcome or time, keeping the project totals current. */
+	/** Sets a print's project, outcome, why it failed or its time, keeping the project totals current. */
 	setPrint(
 		p: Print,
-		change: { project_id?: string | null; failed?: boolean; duration_s?: number | null }
+		change: {
+			project_id?: string | null;
+			failed?: boolean;
+			failure_reason?: PrintFailureReason | null;
+			failure_note?: string | null;
+			duration_s?: number | null;
+		}
 	): Promise<boolean> {
 		return this.act(p.id, async () => {
 			const updated = await api.updatePrint(p.id, {
 				project_id: change.project_id !== undefined ? change.project_id : p.project_id,
 				outcome: change.failed !== undefined ? (change.failed ? 'failed' : 'success') : p.outcome,
+				...('failure_reason' in change ? { failure_reason: change.failure_reason } : {}),
+				...('failure_note' in change ? { failure_note: change.failure_note } : {}),
 				...('duration_s' in change ? { duration_s: change.duration_s } : {})
 			});
 			this.projects = await api.projects();

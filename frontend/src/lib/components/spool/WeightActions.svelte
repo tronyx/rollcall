@@ -2,6 +2,7 @@
 	// Changing how much is left: weigh it, log a print, take a quick amount,
 	// set the number, or buy the same again. The form for the chosen one opens
 	// under the buttons, and a change that would use the spool up asks first.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import type { Spool, WeightAdjustment } from '#lib/api/types.ts';
 	import { autofocus } from '#lib/actions/focus.ts';
@@ -109,6 +110,17 @@
 		if (placedId !== spool.id) await goto(resolve('/spools/[id]', { id: placedId }) + '?split=1');
 		else await view.reload();
 	}
+
+	unsaved(
+		() =>
+			mode !== null &&
+			(changed(amount, mode === 'set' ? spool.remaining_weight_g : null) ||
+				// changed() sees nothing to lose while there's no saved value.
+				(mode !== 'set' && amount != null) ||
+				tare != null ||
+				!!printName.trim()),
+		'the weight'
+	);
 
 	function openMode(m: typeof mode) {
 		mode = mode === m ? null : m;

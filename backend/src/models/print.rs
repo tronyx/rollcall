@@ -1,4 +1,4 @@
-use super::{PrintOutcome, PrintSlotStatus};
+use super::{OrderStatus, PrintFailureReason, PrintOutcome, PrintSlotStatus};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,10 @@ pub struct Print {
     pub model_id: Option<Uuid>,
     pub model_name: Option<String>,
     pub outcome: PrintOutcome,
+    /// Why it failed, if that was said. Always None for a success.
+    pub failure_reason: Option<PrintFailureReason>,
+    /// A short note on how it failed.
+    pub failure_note: Option<String>,
     /// How long it ran (or the slicer's estimate), in seconds.
     pub duration_s: Option<i32>,
     /// What that time cost in electricity, in `power_currency`; None
@@ -41,7 +45,23 @@ pub struct Print {
     /// The energy it took, in Wh, at the watts its printer drew when it
     /// was logged. None without a time or the printer's watts.
     pub power_wh: Option<Decimal>,
+    /// How many photos it has of how it came out.
+    pub photo_count: i64,
     pub slots: Vec<PrintSlot>,
+    /// The order items it counts toward, whatever the order's status. Only
+    /// your own orders are listed.
+    pub orders: Vec<PrintOrder>,
+}
+
+/// An order item a print counts toward.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PrintOrder {
+    pub order_id: Uuid,
+    /// The order's number, as in #12.
+    pub number: i32,
+    pub status: OrderStatus,
+    pub item_id: Uuid,
+    pub description: String,
 }
 
 /// `PUT /api/prints/{id}`: what it was for and how it went.
@@ -49,6 +69,14 @@ pub struct Print {
 pub struct UpdatePrint {
     pub project_id: Option<Uuid>,
     pub outcome: PrintOutcome,
+    /// Why it failed. Left out, it stays; null clears it. Ignored, and
+    /// cleared, when `outcome` is a success.
+    #[serde(default, deserialize_with = "present")]
+    pub failure_reason: Option<Option<PrintFailureReason>>,
+    /// A note on how it failed, at most 500 characters. Left out, it
+    /// stays; null or blank clears it. Cleared with a success too.
+    #[serde(default, deserialize_with = "present")]
+    pub failure_note: Option<Option<String>>,
     /// How long it ran. Left out, it stays; null clears it.
     #[serde(default, deserialize_with = "present")]
     pub duration_s: Option<Option<i32>>,

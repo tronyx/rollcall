@@ -19,7 +19,11 @@
 	} = $props();
 </script>
 
-<li class="card {e.retired ? 'opacity-60' : ''}">
+<li
+	class="card flex flex-col transition motion-safe:hover:-translate-y-0.5 hover:shadow-md {e.retired
+		? 'opacity-60'
+		: ''}"
+>
 	<div class="flex items-start gap-3">
 		{#if e.photo_url}
 			<img
@@ -28,17 +32,27 @@
 				loading="lazy"
 				width="56"
 				height="56"
-				class="size-14 shrink-0 rounded-lg object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+				class="size-14 shrink-0 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-slate-700"
 			/>
 		{/if}
 		<div class="min-w-0 flex-1">
-			<p class="text-xs font-medium text-slate-500 dark:text-slate-400">
-				{kindLabel(e.kind) ?? (e.category === 'equipment' ? 'Equipment' : 'Accessory')}
-				{#if e.retired}· retired{/if}
+			<p class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+				<span
+					class="rounded-full px-2 py-0.5 {e.category === 'equipment'
+						? 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200'
+						: 'bg-violet-100 text-violet-800 dark:bg-violet-900/60 dark:text-violet-200'}"
+				>
+					{kindLabel(e.kind) ?? (e.category === 'equipment' ? 'Equipment' : 'Accessory')}
+				</span>
+				{#if e.retired}<span
+						class="rounded-full px-2 py-0.5 text-slate-600 ring-1 ring-slate-300 dark:text-slate-300 dark:ring-slate-600"
+					>
+						retired
+					</span>{/if}
 			</p>
-			<h2 class="font-semibold">
+			<h2 class="mt-1.5 text-base leading-snug font-semibold">
 				{e.name}{#if e.quantity !== 1}<span
-						class="ml-1 text-slate-500 dark:text-slate-400 tabular-nums"
+						class="ml-1 font-mono text-slate-500 tabular-nums dark:text-slate-400"
 					>
 						×{e.quantity}
 					</span>{/if}
@@ -57,7 +71,9 @@
 			Edit
 		</button>
 	</div>
-	<p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+	<p
+		class="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400"
+	>
 		<span
 			class="inline-flex items-center gap-1 {e.installed
 				? 'font-medium text-slate-700 dark:text-slate-200'
@@ -75,7 +91,10 @@
 				})}
 			</span>
 		{/if}
-		{#if e.price != null}<span>{e.price.toFixed(2)} {e.currency}</span>{/if}
+		{#if e.price != null}<span class="font-mono text-slate-700 tabular-nums dark:text-slate-200">
+				{e.price.toFixed(2)}
+				{e.currency}
+			</span>{/if}
 		{#if e.discounted}<span class="inline-flex items-center gap-1">
 				<MenuIcon name="tag" class="size-3.5 shrink-0" />{e.discount_note ?? 'Discounted'}
 			</span>{/if}

@@ -37,7 +37,7 @@ The OpenAPI document is made from the code (see [the architecture](architecture.
 
 Queries aren't checked when the code compiles, since one query runs on three databases. The API tests are what catch a broken query, so a change to a query or the schema should be tested on all of them; CI does that on every push. A schema change needs a migration for each database: a new file in `backend/migrations/postgres/`, `sqlite/` and `mysql/`.
 
-## 🖥️ Frontend
+## 💻 Frontend
 
 ```bash
 cd frontend
@@ -78,7 +78,7 @@ E2E_BASE_URL=http://127.0.0.1:8099 npm run e2e
 
 Delete the database file before each run. CI doesn't run this test: it is for checking a larger change to the interface by hand before it is merged.
 
-## ⚙️ On GitHub
+## 🔧 On GitHub
 
 `.github/workflows/tests.yml` runs on every push and pull request:
 
@@ -90,11 +90,11 @@ Delete the database file before each run. CI doesn't run this test: it is for ch
 | Dependency advisories | `cargo audit` on the backend's crates and `npm audit` on the frontend's packages, for known vulnerabilities. A finding fails the job, on a pull request too; an unmaintained or yanked crate is only listed. No other job waits for it, so it never holds back an image. An advisory with no fix yet, or about code Rollcall doesn't use, gets an `--ignore` for exactly that id in the workflow, with the reason |
 | Docker image | Builds the image on `amd64` and `arm64`, starts it next to PostgreSQL 18 and on its own with SQLite, checks the API, the web interface, saving a spool and the health check, and scans it with Trivy |
 | Native build | Builds the static Linux server for x86_64 and aarch64 and packs the downloads. It installs each one as a systemd service with `install.sh`, then checks the API, the `rollcall` command, an upgrade, and uninstalling. The x86_64 download is also installed in Debian 13, Ubuntu 24.04, Rocky Linux 9 and Oracle Linux 9 containers |
-| Native build (FreeBSD) | In a FreeBSD 14 virtual machine: builds the server, runs the API tests on SQLite, and installs and starts the rc.d service |
+| Native build (FreeBSD) | In a FreeBSD 14 virtual machine: builds the server, runs the API tests on SQLite, and installs and starts the rc.d service. It's slow, so it runs only for a pull request into `main`, a push to `main`, the weekly run and a run started by hand |
 | Still the newest commit | On `develop` and `main` only: whether this run's commit is still the newest on its branch. When a later push has landed, the two publish jobs skip, so an older run that finishes last can't put an older build on the tags |
 | Publish | On `develop` and `main` only: tags the tested images (see [Docker](docker.md)) |
 | Publish the native downloads | On `develop` and `main` only: puts the tested downloads on the `develop-build` or `latest` release (see [Installing without Docker](native-install.md)) |
 
 It also runs each Monday, so a new Rust release or runner image that breaks the build shows up without a push. The Dockerfile's base images are pinned by digest, and Dependabot raises them.
 
-`.github/workflows/docs.yml` builds the [docs site](https://tronyx.github.io/rollcall/) with `mkdocs build --strict` when a change touches the docs, so a link or anchor that leads nowhere fails the check. A release publishes the site on GitHub Pages.
+`.github/workflows/docs.yml` builds the [docs site](https://docs.rollcallapp.dev/) with `mkdocs build --strict` when a change touches the docs, so a link or anchor that leads nowhere fails the check. A release publishes the site on GitHub Pages.

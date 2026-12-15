@@ -14,7 +14,7 @@ The image runs on `amd64` and `arm64`, so a Raspberry Pi 4 or 5, or a NAS with a
 
 ## 🐳 With Docker Compose
 
-This uses PostgreSQL. For SQLite or MySQL/MariaDB, see [other databases](#%EF%B8%8F-other-databases) below. Save this as `docker-compose.yml`:
+This uses PostgreSQL. For SQLite or MySQL/MariaDB, see [other databases](#-other-databases) below. Save this as `docker-compose.yml`:
 
 ```yaml
 services:
@@ -72,7 +72,7 @@ sudo chgrp 10001 database_url.txt
 chmod 640 database_url.txt
 ```
 
-Rollcall reads `database_url.txt` as the user it runs as, which has UID and GID 10001 unless you set [`PUID` and `PGID`](docker.md#-the-container), so that group has to be able to read it. If it can't, Rollcall stops as it starts, and `docker compose logs rollcall` says `reading DATABASE_URL_FILE` and `Permission denied`. A password with characters such as `@`, `:` or `/` needs [percent-encoding](configuration.md#%EF%B8%8F-the-database) in `database_url.txt`, and not in `db_password.txt`.
+Rollcall reads `database_url.txt` as the user it runs as, which has UID and GID 10001 unless you set [`PUID` and `PGID`](docker.md#-the-container), so that group has to be able to read it. If it can't, Rollcall stops as it starts, and `docker compose logs rollcall` says `reading DATABASE_URL_FILE` and `Permission denied`. A password with characters such as `@`, `:` or `/` needs [percent-encoding](configuration.md#-the-database) in `database_url.txt`, and not in `db_password.txt`.
 
 Then start it:
 
@@ -108,7 +108,7 @@ docker compose cp rollcall:/app/data/backups ./rollcall-backups
 
 [Backups](docker.md#-backups) has the rest: the schedule, restoring, and what a backup holds.
 
-## 🗄️ Other databases
+## 💾 Other databases
 
 ### SQLite
 
@@ -188,7 +188,7 @@ Make the files as [above](#-with-docker-compose), with `mysql://rollcall:change-
 
 For MySQL, use `image: mysql:8.4`, rename the `MARIADB_` variables to `MYSQL_`, and use `test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]` as the health check. To use a server you already run, create a database with `CREATE DATABASE rollcall CHARACTER SET utf8mb4` and a user that can create tables in it.
 
-[Configuration](configuration.md#%EF%B8%8F-the-database) has the `DATABASE_URL` format for each database.
+[Configuration](configuration.md#-the-database) has the `DATABASE_URL` format for each database.
 
 ## 🚚 Upgrading from an older compose file
 
@@ -334,7 +334,7 @@ Put what it prints, `ghcr.io/tronyx/rollcall@sha256:...`, in `image:`.
 
 A new version may change the database's tables when it first starts, and an older version can't use a database changed that way, or restore a backup the newer one made. So take a backup before each update (`docker compose exec rollcall rollcall backup`) and keep it: going back means the older image, an empty database, and that backup.
 
-## 🛠️ From source
+## 🔨 From source
 
 ```bash
 git clone https://github.com/tronyx/rollcall.git

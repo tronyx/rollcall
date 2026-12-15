@@ -1,6 +1,7 @@
 <script lang="ts">
 	// In an item's dialog: what it has printed while on its printer, the
 	// limits after which it should be replaced, and starting over when it was.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Equipment, Wear } from '#lib/api/types.ts';
 	import { wearLine } from '#lib/util/care.ts';
@@ -38,6 +39,20 @@
 			since = w?.installed_since ? toLocalInput(w.installed_since) : '';
 		});
 	});
+
+	unsaved(
+		() =>
+			changed(
+				{ hours, total, abrasive, since },
+				{
+					hours: wear?.replace_after_hours ?? null,
+					total: wear?.replace_after_g ?? null,
+					abrasive: wear?.replace_after_abrasive_g ?? null,
+					since: wear?.installed_since ? toLocalInput(wear.installed_since) : ''
+				}
+			),
+		'the wear limits'
+	);
 
 	const num = (v: number | null) => (v == null || String(v).trim() === '' ? null : Number(v));
 

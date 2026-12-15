@@ -1,6 +1,7 @@
 <script lang="ts">
 	// An order's payments: what's been paid, what's left, and a form to
 	// record another.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Order, PaymentMethod } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -29,6 +30,10 @@
 	let error = $state<string | null>(null);
 	let deleting = $state<string | null>(null);
 
+	// The payment form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => adding && changed({ amount, method, paidOn, note }, opened), 'the payment');
+
 	function start() {
 		amount = order.balance > 0 ? order.balance : '';
 		method = methods.find((m) => m.recommended)?.name ?? '';
@@ -36,6 +41,7 @@
 		note = '';
 		error = null;
 		adding = true;
+		opened = { amount, method, paidOn, note };
 	}
 
 	async function add(e: SubmitEvent) {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Notice from '#lib/components/Notice.svelte';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { goto } from '$app/navigation';
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -24,6 +25,7 @@
 	import { dateTime, dayOf, grams, money, printedAt } from '#lib/util/format.ts';
 	import {
 		blankOrder,
+		discountTooBig,
 		nextStep,
 		otherStep,
 		orderName,
@@ -113,6 +115,7 @@
 	}
 
 	const sums = $derived(draft ? totals(draft) : { subtotal: 0, total: 0 });
+	const overDiscount = $derived(draft ? discountTooBig(draft) : false);
 	const step = $derived(order ? nextStep(order) : null);
 	const other = $derived(order ? otherStep(order) : null);
 
@@ -165,6 +168,10 @@
 			error = 'Each item needs a quantity of at least 1. To drop one, press Remove.';
 			return false;
 		}
+		if (discountTooBig(body)) {
+			error = 'The discount is more than the order comes to, with shipping and tax.';
+			return false;
+		}
 		busy = true;
 		error = null;
 		saved = false;
@@ -172,7 +179,7 @@
 			if (isNew) {
 				const made = await api.createOrder(body);
 				leaving = true;
-				await goto(resolve('/orders/[id]', { id: made.id }), { replaceState: true });
+				await goto(resolve('/shop/orders/[id]', { id: made.id }), { replaceState: true });
 				leaving = false;
 				await load();
 			} else {
@@ -203,18 +210,10 @@
 	async function openInvoice(e: MouseEvent) {
 		if (!dirty || !order) return;
 		e.preventDefault();
-		if (await saveNow()) await goto(resolve('/orders/[id]/invoice', { id: order.id }));
+		if (await saveNow()) await goto(resolve('/shop/orders/[id]/invoice', { id: order.id }));
 	}
 
-	beforeNavigate((nav) => {
-		if (leaving || !dirty || !write) return;
-		// Closing the tab or reloading: the browser asks in its own words.
-		if (nav.type === 'leave') {
-			nav.cancel();
-			return;
-		}
-		if (!confirm('Leave this order without saving your changes?')) nav.cancel();
-	});
+	unsaved(() => !leaving && dirty && write, 'this order');
 
 	let moveTo = $state<OrderStatus>('confirmed');
 	// The status picker starts at the order's own status.
@@ -283,7 +282,7 @@
 		try {
 			await api.deleteOrder(order.id);
 			leaving = true;
-			await goto(resolve('/orders'));
+			await goto(resolve('/shop/orders'));
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not delete the order.';
 			busy = false;
@@ -394,7 +393,7 @@
 </svelte:head>
 
 <p class="mb-2 text-sm">
-	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
+	<a href={resolve('/shop/orders')} class="link-action tap-pad inline-block">← Orders</a>
 </p>
 
 {#if loadError}
@@ -402,33 +401,36 @@
 {:else if !draft}
 	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading…</p>
 {:else}
-	<header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-		<div class="flex flex-wrap items-center gap-3">
-			<h1 class="text-xl font-bold tracking-tight">
-				{order ? `Order ${orderName(order)}` : 'New order'}
-			</h1>
-			{#if order}
-				{@const s = statusOf(order.status)}
-				<span class="rounded-full px-2.5 py-0.5 text-sm font-semibold {s.badge}">{s.label}</span>
-				{#if order.paid_at}
-					<span
-						class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
-					>
-						Paid
-					</span>
-				{:else if order.amount_paid > 0}
-					<span
-						class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
-					>
-						<span aria-hidden="true">◐</span> Part paid
-					</span>
+	<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+		<div>
+			<p class="eyebrow">Order</p>
+			<div class="flex flex-wrap items-center gap-3">
+				<h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">
+					{order ? `Order ${orderName(order)}` : 'New order'}
+				</h1>
+				{#if order}
+					{@const s = statusOf(order.status)}
+					<span class="rounded-full px-2.5 py-0.5 text-sm font-semibold {s.badge}">{s.label}</span>
+					{#if order.paid_at}
+						<span
+							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
+						>
+							Paid
+						</span>
+					{:else if order.amount_paid > 0}
+						<span
+							class="rounded-full px-2.5 py-0.5 text-sm font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+						>
+							<span aria-hidden="true">◐</span> Part paid
+						</span>
+					{/if}
 				{/if}
-			{/if}
+			</div>
 		</div>
 		{#if order}
 			<div class="flex flex-wrap gap-2">
 				<a
-					href={resolve('/orders/[id]/invoice', { id: order.id })}
+					href={resolve('/shop/orders/[id]/invoice', { id: order.id })}
 					class="btn-outline font-semibold"
 					onclick={openInvoice}
 				>
@@ -545,7 +547,9 @@
 								{#each customers as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
 							</select>
 						</label>
-						{#if !addingCustomer}
+						<!-- Only while making an order: an existing order's customers
+						     and addresses are kept under Customers. -->
+						{#if isNew && !addingCustomer}
 							<button
 								type="button"
 								class="link-action mt-1 text-sm"
@@ -553,7 +557,7 @@
 							>
 								+ New customer
 							</button>
-						{:else}
+						{:else if isNew}
 							<div class="mt-2 grid gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
 								<input
 									bind:value={newName}
@@ -600,7 +604,7 @@
 								{/each}
 							</select>
 						</label>
-						{#if chosen}
+						{#if chosen && isNew}
 							<button
 								type="button"
 								class="link-action mt-1 text-sm"
@@ -752,8 +756,15 @@
 							min="0"
 							step="0.01"
 							bind:value={draft.discount}
+							aria-invalid={overDiscount}
+							aria-describedby={overDiscount ? 'discount-over' : undefined}
 							class="field mt-1 w-full"
 						/>
+						{#if overDiscount}
+							<span id="discount-over" class="mt-1 block text-xs text-red-600 dark:text-red-400">
+								More than the order comes to.
+							</span>
+						{/if}
 					</label>
 					<label class="block">
 						<span class="field-label">Shipping charged</span>

@@ -17,9 +17,9 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 | **Printer error** | A Klipper printer reports an error, a Prusa printer reports one or waits for you, a printer behind OctoPrint reports one (also when OctoPrint has dropped the printer for it, which it calls "Offline after error"), or a Bambu Lab printer reports a problem (once for each of its codes) | Yes |
 | **Humidity over your limit** | A spool's or a location's humidity reading is over the limit you set under **Settings › General** (see [humidity](filament-care.md#-humidity)) | Yes |
 | **Spool used up** | A spool becomes empty | No |
-| **Drying finished** | A [drying run](filament-care.md#%EF%B8%8F-drying) reached its planned time, or a spool set to **Drying** by hand has been in for its filament's drying time (or its material's) | No |
+| **Drying finished** | A [drying run](filament-care.md#-drying) reached its planned time, or a spool set to **Drying** by hand has been in for its filament's drying time (or its material's) | No |
 | **Nozzle, plate or other item due for replacement** | An item on a printer reached a limit you set for it (see [wear](printers.md#-wear-and-when-to-replace)). Told once, until you reset its counters | Yes |
-| **Automatic backup failed** | A backup couldn't be made, didn't pass its [check](docker.md#-checking-that-a-backup-restores), or couldn't be copied to the [other storage](docker.md#%EF%B8%8F-a-copy-somewhere-else). Told once, until a backup works again (admins only) | Yes |
+| **Automatic backup failed** | A backup couldn't be made, didn't pass its [check](docker.md#-checking-that-a-backup-restores), or couldn't be copied to the [other storage](docker.md#-a-copy-somewhere-else). Told once, until a backup works again (admins only) | Yes |
 | **Backup made** | A backup was made, and passed its check and was copied where those are on (admins only) | No |
 | **Newer Rollcall is out** | The update check found a newer build (admins only) | No |
 
@@ -58,7 +58,7 @@ Rollcall says whether it's there on `rollcall/status`: `online` while connected,
 With the broker set up, each account can have its own sensors read from it, under **Settings › Notifications › Sensors over MQTT**. Select **+ Add**, pick what it is, and give the exact topic the sensor publishes to (no `#` or `+`):
 
 - A **Humidity sensor** sits **In a location**, like a dry box, or **With one spool**. Each message becomes a [humidity reading](filament-care.md#-humidity) for that spool, or one reading for the location, which goes for every spool kept there. The message is a number in percent, or JSON with `humidity` (and `temperature`), as Zigbee2MQTT, ESPHome and Tasmota send. A reading is kept when it differs from the last by a point or more, or after half an hour.
-- A **Scale** weighs a spool like [a scale that reads NFC tags](spools.md#%EF%B8%8F-a-scale-that-reads-nfc-tags) does. The message is the weight in grams with the spool on it, or JSON with `weight_g`. Pick the spool, or leave it open and have the JSON name it with `spool` (its label code) or `tag_uid`.
+- A **Scale** weighs a spool like [a scale that reads NFC tags](spools.md#-a-scale-that-reads-nfc-tags) does. The message is the weight in grams with the spool on it, or JSON with `weight_g`. Pick the spool, or leave it open and have the JSON name it with `spool` (its label code) or `tag_uid`.
 
 The list shows when each topic was last heard, and what Rollcall made of the message. The message formats are listed under [MQTT](metrics-and-webhooks.md#-mqtt).
 

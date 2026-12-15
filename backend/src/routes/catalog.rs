@@ -27,15 +27,20 @@ struct Search {
 #[derive(Serialize, utoipa::ToSchema)]
 #[schema(as = CatalogResults)]
 struct Found {
-    /// False when the catalog is turned off (`CATALOG_URLS` and
-    /// `SPOOLMANDB_URLS` are both `off`): there is nothing to search, and
-    /// the other fields are empty.
+    /// False when the catalog is turned off (`CATALOG_URLS`,
+    /// `SPOOLMANDB_URLS` and `ROLLCALLDB_URLS` are all `off`): there is
+    /// nothing to search, and the other fields are empty.
     enabled: bool,
     results: Vec<Entry>,
     /// The first source that loaded.
     status: Option<Status>,
     /// Every source that loaded, in order.
     sources: Vec<Status>,
+    /// The GitHub repository whose issue forms "Share this filament" and
+    /// "Suggest a correction" open, like `https://github.com/tronyx/rollcalldb`
+    /// (`ROLLCALLDB_SHARE_REPO`). Null when sharing or the catalog is
+    /// turned off.
+    share_url: Option<String>,
 }
 
 /// `GET /api/catalog?q=prusament galaxy black`: colors from the community
@@ -60,6 +65,7 @@ async fn search(
             results: Vec::new(),
             status: None,
             sources: Vec::new(),
+            share_url: None,
         }));
     }
     if p.q.chars().count() > 200 {
@@ -74,6 +80,7 @@ async fn search(
             results: r.results,
             status: Some(r.status),
             sources: r.sources,
+            share_url: s.catalog.share_url().map(String::from),
         })),
         Err(e) => {
             tracing::warn!("filament catalog: {e:#}");

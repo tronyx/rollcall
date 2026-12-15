@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { onMount } from 'svelte';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { onLiveChange, touches } from '#lib/state/live.ts';
@@ -104,6 +105,11 @@
 	);
 	const taken = $derived(editingId === 'new' && hasTuned(rows, target || null, newNozzle));
 
+	// The form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	const current = () => $state.snapshot({ form, target, nozzle, nozzleOther });
+	unsaved(() => editingId !== null && changed(current(), opened), 'the tuned settings');
+
 	function startNew() {
 		target = firstTarget;
 		nozzle = '';
@@ -111,6 +117,7 @@
 		form = { ...emptyValues(), notes: '', verified: false };
 		formError = null;
 		editingId = 'new';
+		opened = current();
 	}
 
 	function startEdit(row: TunedSettings) {
@@ -122,6 +129,7 @@
 		};
 		formError = null;
 		editingId = row.id;
+		opened = current();
 	}
 
 	async function save(e: SubmitEvent) {
@@ -329,7 +337,7 @@
 			<button
 				type="button"
 				onclick={() => (editingId = null)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="btn-outline px-4 py-2 font-semibold"
 			>
 				Cancel
 			</button>
@@ -351,9 +359,7 @@
 					role="radio"
 					aria-checked={slicer === s.id}
 					onclick={() => pickSlicer(s.id, row)}
-					class="rounded-full px-3 py-1 text-sm font-medium {slicer === s.id
-						? 'bg-orange-700 text-white'
-						: 'ring-1 ring-slate-300 dark:ring-slate-700'}"
+					class="pill-tab {slicer === s.id ? 'pill-tab-on' : ''}"
 				>
 					{s.name}
 				</button>
@@ -403,7 +409,7 @@
 			<button
 				type="button"
 				onclick={() => (exportingId = null)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="btn-outline px-4 py-2 font-semibold"
 			>
 				Close
 			</button>

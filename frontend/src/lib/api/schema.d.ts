@@ -1277,6 +1277,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model-files/{id}/plates/{plate}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The picture of one plate of a 3MF */
+        get: operations["models_plate_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -1600,6 +1617,88 @@ export interface paths {
         /** Change how your invoices and quotes are emailed */
         put: operations["orders_put_email_settings"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/etsy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your Etsy app and shop, and how reading its orders last went */
+        get: operations["orders_etsy_status"];
+        /**
+         * Save your Etsy app's keystring and shared secret
+         * @description From etsy.com/developers/your-apps. A different keystring signs Rollcall out of the shop the old app was signed in to.
+         */
+        put: operations["orders_save_etsy"];
+        post?: never;
+        /**
+         * Forget your Etsy app and the sign-in to your shop
+         * @description The orders that came from Etsy stay.
+         */
+        delete: operations["orders_remove_etsy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/etsy/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish signing in to your Etsy shop with the code Etsy sent back */
+        post: operations["orders_etsy_callback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/etsy/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start signing in to your Etsy shop
+         * @description Answers the Etsy address to send the browser to. Etsy sends it back to `redirect_uri` with a code for `POST /orders/etsy/callback`.
+         */
+        post: operations["orders_etsy_connect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/etsy/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read your Etsy orders now
+         * @description New paid orders come in with their buyer and address; orders shipped or cancelled on Etsy move on. It also happens every 15 minutes.
+         */
+        post: operations["orders_etsy_sync"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2185,6 +2284,59 @@ export interface paths {
         put: operations["projects_set_planned"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The print queue, with copies done and whether your spools cover the rest */
+        get: operations["print_queue_list"];
+        put?: never;
+        /** Add a model to the bottom of the print queue */
+        post: operations["print_queue_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/queue/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder the print queue */
+        put: operations["print_queue_reorder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/queue/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a print queue entry */
+        put: operations["print_queue_update"];
+        post?: never;
+        /** Take an entry off the print queue */
+        delete: operations["print_queue_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2978,6 +3130,8 @@ export interface components {
             actor_username: string | null;
             /** @description True when you did it. */
             by_me: boolean;
+            /** @description The spool's color, for a swatch beside it, while the spool exists. */
+            color_hex: string | null;
             /** Format: date-time */
             created_at: string;
             detail: string | null;
@@ -3137,6 +3291,12 @@ export interface components {
             quick_deduct_1_g?: number | null;
             /** Format: double */
             quick_deduct_2_g?: number | null;
+            /**
+             * @description Whether a filament's page offers to share it with the Rollcall
+             *     filament database (on to start with). Always set in an answer; left
+             *     out of an update, it stays.
+             */
+            share_filaments?: boolean | null;
         };
         /** @description `PUT /api/prints/{id}/slots/{slot}`: take it from a spool, or skip it. */
         AssignSlot: {
@@ -3357,23 +3517,47 @@ export interface components {
              */
             td_value: number | null;
         };
+        /** @description A filament of the catalog, and the size, whose box carries a code. */
+        CatalogMatch: {
+            entry: components["schemas"]["CatalogEntry"];
+            size: components["schemas"]["CatalogSize"];
+        };
         /** @description What `GET /api/catalog` answers. */
         CatalogResults: {
             /**
-             * @description False when the catalog is turned off (`CATALOG_URLS` and
-             *     `SPOOLMANDB_URLS` are both `off`): there is nothing to search, and
-             *     the other fields are empty.
+             * @description False when the catalog is turned off (`CATALOG_URLS`,
+             *     `SPOOLMANDB_URLS` and `ROLLCALLDB_URLS` are all `off`): there is
+             *     nothing to search, and the other fields are empty.
              */
             enabled: boolean;
             results: components["schemas"]["CatalogEntry"][];
+            /**
+             * @description The GitHub repository whose issue forms "Share this filament" and
+             *     "Suggest a correction" open, like `https://github.com/tronyx/rollcalldb`
+             *     (`ROLLCALLDB_SHARE_REPO`). Null when sharing or the catalog is
+             *     turned off.
+             */
+            share_url: string | null;
             /** @description Every source that loaded, in order. */
             sources: components["schemas"]["CatalogStatus"][];
             status: components["schemas"]["CatalogStatus"] | null;
         };
         CatalogSize: {
+            /**
+             * @description The box's barcodes (EAN-13, a UPC-A as its EAN), as Rollcall keeps a
+             *     scanned code. A code another entry of the source also carries isn't
+             *     listed: it doesn't say which filament it is.
+             */
+            barcodes: string[];
             /** Format: double */
             diameter_mm: number;
             discontinued: boolean;
+            /**
+             * @description The id of the record in another source this size comes from, when
+             *     the entry's own record doesn't list it. A correction naming the
+             *     entry's `id` can't change it.
+             */
+            from_id: string | null;
             /**
              * Format: double
              * @description The empty spool's weight, when known.
@@ -3386,7 +3570,7 @@ export interface components {
          * @description Where an entry comes from.
          * @enum {string}
          */
-        CatalogSource: "ofd" | "spoolmandb";
+        CatalogSource: "ofd" | "spoolmandb" | "rollcall";
         CatalogStatus: {
             /** @description The number of colors. */
             entries: number;
@@ -3396,7 +3580,7 @@ export interface components {
              */
             fetched_at: string | null;
             generated_at: string | null;
-            /** @description "Open Filament Database" or "SpoolmanDB". */
+            /** @description "Open Filament Database", "SpoolmanDB" or "Rollcall Filament Database". */
             name: string;
             source: components["schemas"]["CatalogSource"];
             /** @description The catalog's own version, like `2026.11.28`. */
@@ -3433,6 +3617,13 @@ export interface components {
         CreateSpool: {
             /** @description Bought (the default), a gift, or another way. */
             acquisition?: components["schemas"]["AcquisitionKind"];
+            /**
+             * @description Box barcodes to link to the spool's filament once it's saved (the
+             *     code you scanned, or a catalog size's codes), unless you've linked
+             *     a code to another filament already. A code that isn't one is
+             *     skipped. Nothing is linked for a spool saved for another owner.
+             */
+            barcodes?: string[];
             currency?: string | null;
             /** @description What the discount was. Ignored unless `discounted`. */
             discount_note?: string | null;
@@ -3645,10 +3836,72 @@ export interface components {
         };
         /** @enum {string} */
         EquipmentCategory: "equipment" | "accessory";
+        /** @description `POST /api/orders/etsy/callback`: what Etsy sent back. */
+        EtsyCallback: {
+            code: string;
+            state: string;
+        };
+        /** @description `POST /api/orders/etsy/connect`. */
+        EtsyConnect: {
+            /**
+             * @description The address Etsy sends you back to: the callback URL registered for
+             *     your app, exactly as it is there.
+             */
+            redirect_uri: string;
+        };
+        /** @description Where to send the browser to sign in to Etsy. */
+        EtsyConnectUrl: {
+            url: string;
+        };
+        /**
+         * @description `GET /api/orders/etsy`: your Etsy app and shop, and how reading its
+         *     orders last went. The shared secret and the tokens are never sent.
+         */
+        EtsyStatus: {
+            /** @description New orders are read every 15 minutes. */
+            auto_sync: boolean;
+            /** @description Whether Rollcall is signed in to your shop. */
+            connected: boolean;
+            /** @description Whether the app's shared secret is saved. */
+            has_secret: boolean;
+            /** @description The app's keystring (its API key), once saved. */
+            keystring: string | null;
+            /** @description Why the last read failed, if it did. */
+            last_error: string | null;
+            shop_id: string | null;
+            shop_name: string | null;
+            /**
+             * Format: date-time
+             * @description When the orders were last read.
+             */
+            synced_at: string | null;
+        };
+        /** @description `POST /api/orders/etsy/sync`: what reading the orders changed. */
+        EtsySync: {
+            /**
+             * Format: int32
+             * @description New orders.
+             */
+            added: number;
+            status: components["schemas"]["EtsyStatus"];
+            /**
+             * Format: int32
+             * @description Orders that moved on (shipped or cancelled on Etsy).
+             */
+            updated: number;
+        };
         FacetCount: {
             /** Format: int64 */
             count: number;
             name: string;
+        };
+        /** @description How many failed prints had one reason, and the filament they took. */
+        FailureReasonCount: {
+            /** Format: double */
+            grams: number;
+            /** Format: int64 */
+            prints: number;
+            reason: components["schemas"]["PrintFailureReason"] | null;
         };
         FavoriteSpool: {
             favorite: boolean;
@@ -4008,6 +4261,11 @@ export interface components {
         /** @description What a scan of the library folder found. */
         LibraryScan: {
             files_added: number;
+            /**
+             * @description Files found again under a new name or in a renamed folder, kept
+             *     with their model.
+             */
+            files_moved: number;
             files_removed: number;
             models_added: number;
             /** @description Files it couldn't read, with why. */
@@ -4226,6 +4484,10 @@ export interface components {
         ModelFacets: {
             designers: components["schemas"]["FacetCount"][];
             licenses: components["schemas"]["FacetCount"][];
+            /** @description The nozzles your 3MFs are set up for, in mm. */
+            nozzles: components["schemas"]["FacetCount"][];
+            /** @description The printers your 3MFs are set up for, by how many models. */
+            printers: components["schemas"]["FacetCount"][];
             tags: components["schemas"]["FacetCount"][];
         };
         ModelFile: {
@@ -4240,9 +4502,31 @@ export interface components {
             original_name: string;
             /** @description What a sliced 3MF says each plate takes; empty for the rest. */
             plates: components["schemas"]["SlicedPlate"][];
+            /** @description The build plate, like `Textured PEI Plate`. */
+            print_bed_type: string | null;
+            /** @description The layer height in mm, like `0.2`. */
+            print_layer_mm: string | null;
+            /** @description The nozzle in mm, like `0.4`. */
+            print_nozzle_mm: string | null;
+            /**
+             * @description What a 3MF was set up to print on, from the slicer's project
+             *     settings: the printer, like `Bambu Lab X1 Carbon`.
+             */
+            print_printer: string | null;
             sha256: string;
             /** Format: int64 */
             size_bytes: number;
+            /**
+             * Format: double
+             * @description How big it is, in mm: the width and depth (the longer side first)
+             *     and height of its largest part. None for STEP, or a file that
+             *     couldn't be measured.
+             */
+            size_x_mm: number | null;
+            /** Format: double */
+            size_y_mm: number | null;
+            /** Format: double */
+            size_z_mm: number | null;
             /** @description `upload` or `library`. */
             source: string;
             /** @description `/api/model-files/{id}/file`. */
@@ -4511,6 +4795,15 @@ export interface components {
         /** @description `POST /api/printers` and `PUT /api/printers/{id}`. */
         NewPrinter: {
             /**
+             * Format: int32
+             * @description Its build volume in mm: all three, or none.
+             */
+            build_x_mm?: number | null;
+            /** Format: int32 */
+            build_y_mm?: number | null;
+            /** Format: int32 */
+            build_z_mm?: number | null;
+            /**
              * @description The nozzles of tools 1 and up. Left out, they stay as they are; a
              *     list, even an empty one, replaces them.
              */
@@ -4536,6 +4829,21 @@ export interface components {
             archived?: boolean;
             name: string;
             notes?: string | null;
+        };
+        /** @description `POST /api/queue`: a model to print, added at the bottom. */
+        NewQueueEntry: {
+            /**
+             * Format: int32
+             * @description 1 to 1000; 1 when not given.
+             */
+            copies?: number | null;
+            /** Format: uuid */
+            model_id: string;
+            note?: string | null;
+            /** Format: int32 */
+            plate?: number | null;
+            /** Format: uuid */
+            printer_id?: string | null;
         };
         /** @description `POST /api/reusable-spools` and `PUT /api/reusable-spools/{id}` (admins). */
         NewReusableSpool: {
@@ -4920,7 +5228,7 @@ export interface components {
              */
             surcharge_pct: number;
         };
-        /** @description A photo you uploaded. Exactly one of the three owner ids is set. */
+        /** @description A photo you uploaded. Exactly one of the four owner ids is set. */
         Photo: {
             caption: string | null;
             content_type: string;
@@ -4933,6 +5241,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             original_name: string | null;
+            /**
+             * Format: uuid
+             * @description A photo of how a print came out.
+             */
+            print_id: string | null;
             /** Format: int32 */
             size_bytes: number;
             /** Format: uuid */
@@ -4997,6 +5310,9 @@ export interface components {
              * @description How long it ran (or the slicer's estimate), in seconds.
              */
             duration_s: number | null;
+            /** @description A short note on how it failed. */
+            failure_note: string | null;
+            failure_reason: components["schemas"]["PrintFailureReason"] | null;
             /**
              * Format: date-time
              * @description When it finished, or was marked printed. None while it waits to be
@@ -5012,7 +5328,17 @@ export interface components {
             model_id: string | null;
             model_name: string | null;
             name: string;
+            /**
+             * @description The order items it counts toward, whatever the order's status. Only
+             *     your own orders are listed.
+             */
+            orders: components["schemas"]["PrintOrder"][];
             outcome: components["schemas"]["PrintOutcome"];
+            /**
+             * Format: int64
+             * @description How many photos it has of how it came out.
+             */
+            photo_count: number;
             /**
              * Format: double
              * @description What that time cost in electricity, in `power_currency`; None
@@ -5046,6 +5372,25 @@ export interface components {
              * @description When it started printing, if a connected printer was seen running it.
              */
             started_at: string | null;
+        };
+        /**
+         * @description Why a print failed, picked when marking it failed.
+         * @enum {string}
+         */
+        PrintFailureReason: "adhesion" | "spaghetti" | "clog" | "layer_shift" | "warping" | "filament" | "power" | "other";
+        /** @description An order item a print counts toward. */
+        PrintOrder: {
+            description: string;
+            /** Format: uuid */
+            item_id: string;
+            /**
+             * Format: int32
+             * @description The order's number, as in #12.
+             */
+            number: number;
+            /** Format: uuid */
+            order_id: string;
+            status: components["schemas"]["OrderStatus"];
         };
         /**
          * @description How a print went. A failed print still used its filament.
@@ -5125,6 +5470,16 @@ export interface components {
             remaining_weight_g: number;
         };
         Printer: {
+            /**
+             * Format: int32
+             * @description How big a print it takes, in mm: width, depth and height. None when
+             *     not set.
+             */
+            build_x_mm: number | null;
+            /** Format: int32 */
+            build_y_mm: number | null;
+            /** Format: int32 */
+            build_z_mm: number | null;
             /**
              * @description The nozzles of the tools after the first, on a printer with more
              *     than one (IDEX, a tool changer). `nozzle_diameter_mm` is tool 0's.
@@ -5240,6 +5595,86 @@ export interface components {
             power_currency: string | null;
             /** Format: int64 */
             print_count: number;
+        };
+        /**
+         * @description A model waiting in the print queue, with how many copies are wanted and
+         *     how many are done.
+         */
+        QueueEntry: {
+            /** Format: int32 */
+            copies: number;
+            /**
+             * @description Whether your spools have enough for the copies still to print, after
+             *     the entries above it take theirs. None when that isn't known: no
+             *     sliced 3MF, or nothing left to print.
+             */
+            covered: boolean | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Copies done: the ones counted by hand, then prints of the model
+             *     finished since it was queued. At most `copies`.
+             */
+            done: number;
+            /**
+             * Format: int32
+             * @description Copies you counted by hand, for ones printed before or elsewhere.
+             */
+            done_by_hand: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            model_id: string;
+            model_name: string;
+            /**
+             * @description The filament the copies still to print take, from its sliced 3MF.
+             *     Empty when the 3MF wasn't sliced or there is none.
+             */
+            needs: components["schemas"]["QueueNeed"][];
+            note: string | null;
+            /**
+             * Format: int32
+             * @description The plate of its 3MF to print, or None for all of them.
+             */
+            plate: number | null;
+            /** Format: int32 */
+            position: number;
+            /** Format: uuid */
+            printer_id: string | null;
+            printer_name: string | null;
+            /**
+             * Format: int64
+             * @description The slicer's estimate for one copy, in seconds, if its 3MF says.
+             */
+            seconds_each: number | null;
+            /** @description `/api/models/{id}/thumbnail`, or None without one. */
+            thumbnail_url: string | null;
+        };
+        /** @description One filament an entry still needs. */
+        QueueNeed: {
+            color_hex: string | null;
+            filament_type: string | null;
+            /**
+             * Format: double
+             * @description For all the copies still to print.
+             */
+            grams: number;
+            /**
+             * Format: double
+             * @description On spools of this material and color family, after the entries
+             *     above take theirs.
+             */
+            in_stock_g: number;
+            /**
+             * Format: double
+             * @description How much more it takes than that; zero when there's enough.
+             */
+            short_g: number;
+        };
+        /** @description `PUT /api/queue/order`: every entry's id, top first. */
+        QueueOrder: {
+            ids: string[];
         };
         ReadLabel: {
             /**
@@ -5448,6 +5883,16 @@ export interface components {
             retired?: boolean;
         };
         /**
+         * @description `PUT /api/orders/etsy`: your Etsy app's keystring and shared secret,
+         *     from etsy.com/developers/your-apps.
+         */
+        SaveEtsy: {
+            auto_sync?: boolean;
+            keystring: string;
+            /** @description Leave out to keep the saved one. */
+            shared_secret?: string | null;
+        };
+        /**
          * @description `PUT /api/admin/integrations`. A password left out keeps the saved one;
          *     empty removes it.
          */
@@ -5578,6 +6023,13 @@ export interface components {
         };
         /** @description `GET /api/barcodes/{code}`: what a scanned code is. */
         ScanResult: {
+            /**
+             * @description The catalog's filaments whose box carries the code, each with the
+             *     size: only for a code that's neither a spool's label nor linked to
+             *     one of your filaments. Two or more when the catalog has it on more
+             *     than one filament.
+             */
+            catalog: components["schemas"]["CatalogMatch"][];
             code: string;
             filament: components["schemas"]["LinkedFilament"] | null;
             /**
@@ -5649,8 +6101,9 @@ export interface components {
         Shelve: {
             /**
              * Format: uuid
-             * @description A location of the spool's owner, such as a dry box. The shelf when
-             *     left out.
+             * @description A location of the spool's owner, such as a dry box. Left out, the
+             *     spool goes back to the location it had, or the Shelf if that was a
+             *     printer's.
              */
             location_id?: string | null;
         };
@@ -5668,6 +6121,11 @@ export interface components {
             filaments: components["schemas"]["SlicedFilament"][];
             /** Format: double */
             grams: number;
+            /**
+             * @description Whether the 3MF has a picture of this plate, at
+             *     `/api/model-files/{id}/plates/{plate}/picture`.
+             */
+            picture: boolean;
             /** Format: int32 */
             plate: number;
             /**
@@ -6045,9 +6503,27 @@ export interface components {
              * @description How long it ran. Left out, it stays; null clears it.
              */
             duration_s?: number | null;
+            /**
+             * @description A note on how it failed, at most 500 characters. Left out, it
+             *     stays; null or blank clears it. Cleared with a success too.
+             */
+            failure_note?: string | null;
+            failure_reason?: components["schemas"]["PrintFailureReason"] | null;
             outcome: components["schemas"]["PrintOutcome"];
             /** Format: uuid */
             project_id?: string | null;
+        };
+        /** @description `PUT /api/queue/{id}`: everything but the model and its place. */
+        UpdateQueueEntry: {
+            /** Format: int32 */
+            copies: number;
+            /** Format: int32 */
+            done_by_hand?: number;
+            note?: string | null;
+            /** Format: int32 */
+            plate?: number | null;
+            /** Format: uuid */
+            printer_id?: string | null;
         };
         /**
          * @description `PUT /api/spools/:id`. Replaces the editable fields. Remaining weight is
@@ -6150,6 +6626,12 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Format: int64
+             * @description Of `prints`, the ones that failed: a printer's success rate is the
+             *     rest of them.
+             */
+            failed_prints: number;
+            /**
              * Format: double
              * @description Grams its prints took.
              */
@@ -6201,6 +6683,11 @@ export interface components {
             /** @description Most grams first. */
             by_material: components["schemas"]["UsageGroup"][];
             by_printer: components["schemas"]["UsageGroup"][];
+            /**
+             * @description Why the failed prints failed: most prints first. A reason of null
+             *     is the failed prints nobody gave a reason for.
+             */
+            failure_reasons: components["schemas"]["FailureReasonCount"][];
             /** @description One per month from the first in range to now, oldest first. */
             months: components["schemas"]["UsageMonth"][];
             top_projects: components["schemas"]["UsageGroup"][];
@@ -8817,6 +9304,32 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    models_plate_picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The model file. */
+                id: string;
+                /** @description The plate number, from 1. */
+                plate: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": components["schemas"]["File"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     models_list: {
         parameters: {
             query?: {
@@ -8825,6 +9338,10 @@ export interface operations {
                 designer?: string;
                 license?: string;
                 format?: string;
+                /** @description Only models with a 3MF set up for this printer. */
+                printer?: string;
+                /** @description Only models with a 3MF set up for this nozzle, in mm. */
+                nozzle?: string;
                 /** @description Only the parts of this model. */
                 parent_id?: string;
                 /** @description `name` (default), `newest`, `oldest` or `size`. */
@@ -9539,6 +10056,142 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    orders_etsy_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsyStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_save_etsy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEtsy"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsyStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_remove_etsy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_etsy_callback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EtsyCallback"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsyStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_etsy_connect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EtsyConnect"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsyConnectUrl"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orders_etsy_sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EtsySync"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     orders_get_invoice_settings: {
         parameters: {
             query?: never;
@@ -10013,6 +10666,7 @@ export interface operations {
                 spool_id?: string;
                 filament_id?: string;
                 equipment_id?: string;
+                print_id?: string;
             };
             header?: never;
             path?: never;
@@ -10039,7 +10693,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One of `spool_id`, `filament_id` or `equipment_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. */
+        /** @description One of `spool_id`, `filament_id`, `equipment_id` or `print_id`, a `file` (JPEG, PNG, WebP, GIF or AVIF, at most 20 MB) and an optional `caption`. */
         requestBody: {
             content: {
                 "multipart/form-data": {
@@ -10053,6 +10707,8 @@ export interface operations {
                      * @description The picture: JPEG, PNG, WebP, GIF or AVIF, at most 20 MB.
                      */
                     file: string;
+                    /** Format: uuid */
+                    print_id?: string | null;
                     /** Format: uuid */
                     spool_id?: string | null;
                 };
@@ -10865,6 +11521,125 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PlannedFilament"][];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewQueueEntry"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_reorder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueOrder"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateQueueEntry"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueEntry"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    print_queue_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

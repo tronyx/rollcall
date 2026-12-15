@@ -1,16 +1,25 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { InventoryStats, Reorder, Spool, SpoolFilter, SpoolQuery } from '#lib/api/types.ts';
+	import type {
+		CatalogMatch,
+		InventoryStats,
+		Reorder,
+		Spool,
+		SpoolFilter,
+		SpoolQuery
+	} from '#lib/api/types.ts';
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
 	import { addingFor } from '#lib/state/scan.svelte.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
+	import SpoolImportModal from '#lib/components/SpoolImportModal.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import NfcScanButton from '#lib/components/NfcScanButton.svelte';
 	import CameraScanButton from '#lib/components/CameraScanButton.svelte';
@@ -86,6 +95,8 @@
 	let addOpen = $state(wanted.has('add') && canWrite());
 	const scanAtOnce = wanted.has('scan');
 	let orderOpen = $state(false);
+	// `/?import` opens the import of a file, as Settings › Export spools links it.
+	let importOpen = $state(wanted.has('import') && canWrite());
 	let pendingPrints = $state(0);
 	let reorders = $state<Reorder[]>([]);
 
@@ -210,30 +221,41 @@
 		refreshStats();
 	}
 
-	function onCreated(created: Spool) {
+	function added(created: Spool) {
 		// With a search or filter on, the server decides whether the new
 		// spool belongs in the list; otherwise it goes straight to the top.
 		if (filtering(filter)) list.reload();
 		else list.add(created);
 		refreshStats();
 		loadReorders();
+	}
+	function onCreated(created: Spool) {
+		added(created);
 		linkScanned(created);
 	}
 
-	// A scanned barcode Rollcall didn't know: "Add spool" opens for it, and
-	// the code is linked to the filament of the spool that gets saved.
+	// A scanned barcode Rollcall didn't know: "Add spool" opens for it
+	// (filled in from the catalog filament it's on, if there's one), and the
+	// code is linked to the filament of the spool that gets saved.
 	let barcodeFor = $state<string | null>(null);
+	let matchFor = $state<CatalogMatch | null>(null);
 	$effect(() => {
 		const code = addingFor.code;
+		const match = addingFor.match;
 		if (code == null) return;
 		addingFor.code = null;
+		addingFor.match = null;
 		if (!canWrite()) return;
 		barcodeFor = code;
+		matchFor = match;
 		addOpen = true;
 	});
 	// Closed without saving: the code stays unknown.
 	$effect(() => {
-		if (!addOpen && !refillOpen && !orderOpen) barcodeFor = null;
+		if (!addOpen && !refillOpen && !orderOpen) {
+			barcodeFor = null;
+			matchFor = null;
+		}
 	});
 	function linkScanned(s: Spool) {
 		const code = barcodeFor;
@@ -261,7 +283,8 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (typing(e) || addOpen || orderOpen || refillOpen || severalOpen || swapOpen) return;
+		if (typing(e) || addOpen || orderOpen || importOpen || refillOpen || severalOpen || swapOpen)
+			return;
 		if (e.key === 'n') {
 			if (!canWrite()) return;
 			e.preventDefault();
@@ -276,8 +299,8 @@
 	<title>Rollcall</title>
 </svelte:head>
 
-<div class="mb-4 flex items-center justify-between gap-2">
-	<h1 class="text-xl font-bold tracking-tight">{heading}</h1>
+<div class="mb-4 flex items-end justify-between gap-2">
+	<PageTitle eyebrow="Inventory" title={heading} />
 	<div class="flex items-center gap-2">
 		<CameraScanButton
 			autostart={scanAtOnce}
@@ -291,7 +314,7 @@
 			type="button"
 			data-write
 			onclick={() => (addOpen = true)}
-			class="hidden rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-sm hover:bg-orange-800 sm:block"
+			class="btn-primary hidden whitespace-nowrap sm:block"
 		>
 			+ Add spool
 		</button>
@@ -363,7 +386,11 @@
 	{:else if list.error && !list.spools.length}
 		<!-- Nothing to show, and no telling yet whether there are spools. -->
 	{:else if list.spools.length === 0}
-		<EmptyInventory {narrowed} onadd={() => (addOpen = true)} />
+		<EmptyInventory
+			{narrowed}
+			onadd={() => (addOpen = true)}
+			onimport={() => (importOpen = true)}
+		/>
 	{:else}
 		<SpoolGroups
 			{list}
@@ -412,15 +439,24 @@
 	bind:open={addOpen}
 	{materials}
 	{locations}
-	{onCreated}
+	barcode={barcodeFor}
+	prefill={matchFor}
+	onCreated={(s) => {
+		// The save linked the scanned code already.
+		barcodeFor = null;
+		added(s);
+	}}
 	onMerged={(s) => {
+		// So did the save before the merge, which keeps the filament.
+		barcodeFor = null;
 		onChanged(s);
-		linkScanned(s);
 	}}
 	onImportOrder={() => (orderOpen = true)}
+	onImportFile={() => (importOpen = true)}
 	onBuyAgain={buyAgain}
 />
 <OrderImportModal bind:open={orderOpen} {materials} {locations} {onCreated} />
+<SpoolImportModal bind:open={importOpen} onImported={reloadAll} />
 <RefillDialog
 	bind:open={refillOpen}
 	spool={refillFor}

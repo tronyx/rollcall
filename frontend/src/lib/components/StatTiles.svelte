@@ -24,13 +24,11 @@
 </script>
 
 <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-	<div
-		class="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
-	>
-		<div class="text-xs font-medium text-slate-500 dark:text-slate-400">
+	<div class="stat-tile">
+		<div class="stat-label">
 			{shared ? 'Your spools' : 'Spools'}
 		</div>
-		<div class="mt-1 text-2xl font-semibold tabular-nums">{mine ?? '–'}</div>
+		<div class="stat-value">{mine ?? '–'}</div>
 		{#if stats && shared}
 			<div class="mt-0.5 text-xs font-medium text-violet-800 dark:text-violet-300">
 				+ {shared} shared with you
@@ -41,13 +39,11 @@
 			</div>
 		{/if}
 	</div>
-	<div
-		class="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
-	>
-		<div class="text-xs font-medium text-slate-500 dark:text-slate-400">
+	<div class="stat-tile">
+		<div class="stat-label">
 			{shared ? 'On your spools' : 'Remaining'}
 		</div>
-		<div class="mt-1 text-2xl font-semibold tabular-nums">
+		<div class="stat-value">
 			{mineKg !== null ? kg(mineKg) : '–'}
 		</div>
 		{#if stats && shared}
@@ -60,14 +56,11 @@
 			</div>
 		{/if}
 	</div>
-	<div
-		class="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
-		title="What the filament left on your spools is worth, from what you paid"
-	>
-		<div class="text-xs font-medium text-slate-500 dark:text-slate-400">
+	<div class="stat-tile" title="What the filament left on your spools is worth, from what you paid">
+		<div class="stat-label">
 			{shared ? 'Your filament is worth' : 'Value'}
 		</div>
-		<div class="mt-1 text-2xl font-semibold tabular-nums">
+		<div class="stat-value">
 			{values[0] ? money(values[0].amount, values[0].currency) : '–'}
 		</div>
 		{#if values.length > 1}
@@ -90,14 +83,14 @@
 		type="button"
 		onclick={onLowStock}
 		aria-pressed={lowStockActive}
-		class="flex flex-col items-start rounded-xl p-3 text-left shadow-sm ring-1 transition hover:shadow-md {lowStockActive
+		class="stat-tile flex flex-col items-start text-left transition hover:shadow-md {lowStockActive
 			? 'bg-red-600 text-white ring-red-600'
 			: stats?.low_stock_count
 				? 'bg-red-50 text-red-900 ring-red-200 dark:bg-red-950 dark:text-red-100 dark:ring-red-900'
-				: 'bg-white ring-slate-200 dark:bg-slate-900 dark:ring-slate-800'}"
+				: ''}"
 	>
-		<div class="text-xs font-medium opacity-80">Low stock</div>
-		<div class="mt-1 text-2xl font-semibold tabular-nums">{stats?.low_stock_count ?? '–'}</div>
+		<div class="stat-label text-current opacity-80">Low stock</div>
+		<div class="stat-value">{stats?.low_stock_count ?? '–'}</div>
 		{#if stats}
 			<div class="mt-0.5 text-xs opacity-80">
 				under {stats.low_stock_threshold_g} g{shared ? ', shared ones too' : ''}

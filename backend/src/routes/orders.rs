@@ -4,9 +4,10 @@ use crate::{
     auth::CurrentUser,
     error::AppResult,
     models::{
-        Customer, EmailInvoice, InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted,
-        NewAddress, NewCustomer, NewOrder, NewPayment, NewPaymentMethod, Order, OrderFilter,
-        OrderSettings, PaymentMethod, SetOrderStatus,
+        Customer, EmailInvoice, EtsyCallback, EtsyConnect, EtsyConnectUrl, EtsyStatus, EtsySync,
+        InvoiceEmailSettings, InvoiceSettings, LinkOrderPrint, MarkPrinted, NewAddress,
+        NewCustomer, NewOrder, NewPayment, NewPaymentMethod, Order, OrderFilter, OrderSettings,
+        PaymentMethod, SaveEtsy, SetOrderStatus,
     },
     repo::orders,
 };
@@ -47,7 +48,11 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(add_payment))
             .routes(routes!(remove_payment))
             .routes(routes!(payment_methods, add_payment_method))
-            .routes(routes!(update_payment_method, remove_payment_method)),
+            .routes(routes!(update_payment_method, remove_payment_method))
+            .routes(routes!(etsy_status, save_etsy, remove_etsy))
+            .routes(routes!(etsy_connect))
+            .routes(routes!(etsy_callback))
+            .routes(routes!(etsy_sync)),
     )
 }
 
@@ -522,4 +527,106 @@ async fn remove_payment_method(
 ) -> AppResult<StatusCode> {
     orders::delete_payment_method(&s.pool, me.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/orders/etsy",
+    summary = "Your Etsy app and shop, and how reading its orders last went",
+    responses((status = 200, body = EtsyStatus)),
+)]
+async fn etsy_status(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<EtsyStatus>> {
+    Ok(Json(crate::repo::etsy::status(&s.pool, me.id).await?))
+}
+
+#[utoipa::path(
+    put,
+    path = "/orders/etsy",
+    summary = "Save your Etsy app's keystring and shared secret",
+    description = "From etsy.com/developers/your-apps. A different keystring signs Rollcall out \
+                   of the shop the old app was signed in to.",
+    request_body = SaveEtsy,
+    responses((status = 200, body = EtsyStatus)),
+)]
+async fn save_etsy(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<SaveEtsy>,
+) -> AppResult<Json<EtsyStatus>> {
+    Ok(Json(crate::repo::etsy::save(&s.pool, me.id, &body).await?))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/orders/etsy",
+    summary = "Forget your Etsy app and the sign-in to your shop",
+    description = "The orders that came from Etsy stay.",
+    responses((status = 204)),
+)]
+async fn remove_etsy(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<StatusCode> {
+    crate::repo::etsy::delete(&s.pool, me.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/etsy/connect",
+    summary = "Start signing in to your Etsy shop",
+    description = "Answers the Etsy address to send the browser to. Etsy sends it back to \
+                   `redirect_uri` with a code for `POST /orders/etsy/callback`.",
+    request_body = EtsyConnect,
+    responses((status = 200, body = EtsyConnectUrl)),
+)]
+async fn etsy_connect(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<EtsyConnect>,
+) -> AppResult<Json<EtsyConnectUrl>> {
+    let url = crate::etsy::connect(&s.pool, me.id, &body.redirect_uri).await?;
+    Ok(Json(EtsyConnectUrl { url }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/etsy/callback",
+    summary = "Finish signing in to your Etsy shop with the code Etsy sent back",
+    request_body = EtsyCallback,
+    responses((status = 200, body = EtsyStatus)),
+)]
+async fn etsy_callback(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<EtsyCallback>,
+) -> AppResult<Json<EtsyStatus>> {
+    Ok(Json(
+        crate::etsy::finish(&s.pool, me.id, &body.code, &body.state).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/orders/etsy/sync",
+    summary = "Read your Etsy orders now",
+    description = "New paid orders come in with their buyer and address; orders shipped or \
+                   cancelled on Etsy move on. It also happens every 15 minutes.",
+    responses((status = 200, body = EtsySync)),
+)]
+async fn etsy_sync(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+) -> AppResult<Json<EtsySync>> {
+    let result = crate::etsy::sync(&s.pool, &s.events, me.id).await;
+    let status = crate::repo::etsy::status(&s.pool, me.id).await?;
+    let (added, updated) = result?;
+    Ok(Json(EtsySync {
+        added,
+        updated,
+        status,
+    }))
 }

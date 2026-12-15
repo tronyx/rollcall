@@ -36,6 +36,8 @@ async fn matching(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Uuid>> 
     let designer = trim_opt(f.designer.clone()).map(|d| d.to_lowercase());
     let license = trim_opt(f.license.clone()).map(|d| d.to_lowercase());
     let format = trim_opt(f.format.clone()).map(|d| d.to_lowercase());
+    let printer = trim_opt(f.printer.clone()).map(|d| d.to_lowercase());
+    let nozzle = trim_opt(f.nozzle.clone());
     let sql = format!(
         r#"
         SELECT m.id, m.name, m.created_at,
@@ -57,6 +59,10 @@ async fn matching(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Uuid>> 
           AND ($6 IS NULL OR EXISTS (SELECT 1 FROM model_files mf
                                      WHERE mf.model_id = m.id AND mf.format = $6))
           AND ($7 IS NULL OR m.parent_id = $7)
+          AND ($8 IS NULL OR EXISTS (SELECT 1 FROM model_files mf
+                                     WHERE mf.model_id = m.id AND lower(mf.print_printer) = $8))
+          AND ($9 IS NULL OR EXISTS (SELECT 1 FROM model_files mf
+                                     WHERE mf.model_id = m.id AND mf.print_nozzle_mm = $9))
         "#,
         name_like = ilike("m.name", "$2"),
         designer_like = ilike("coalesce(m.designer, '')", "$2"),
@@ -73,7 +79,9 @@ async fn matching(pool: &Db, me: Uuid, f: &ModelFilter) -> AppResult<Vec<Uuid>> 
                 .bind(designer)
                 .bind(license)
                 .bind(format)
-                .bind(f.parent_id),
+                .bind(f.parent_id)
+                .bind(printer)
+                .bind(nozzle),
         )
         .await?;
     // Sorted here, so names sort the same on every database.
@@ -163,7 +171,9 @@ pub async fn get(pool: &Db, me: Uuid, id: Uuid) -> AppResult<LibraryModelDetail>
     let model = summary(pool, me, id).await?;
     let files: Vec<ModelFile> = pool
         .all(
-            q("SELECT id, model_id, source, original_name, format, size_bytes, sha256, created_at \
+            q("SELECT id, model_id, source, original_name, format, size_bytes, sha256, created_at, \
+               print_printer, print_nozzle_mm, print_layer_mm, print_bed_type, \
+               size_x_mm, size_y_mm, size_z_mm \
                FROM model_files WHERE model_id = $1 ORDER BY lower(original_name), id")
             .bind(id),
         )
@@ -214,9 +224,21 @@ pub async fn facets(pool: &Db, me: Uuid) -> AppResult<ModelFacets> {
         ))
         .bind(me)
     };
+    // How many models have a 3MF set up for each printer or nozzle.
+    let file_column = |c: &str| {
+        q(format!(
+            "SELECT min(f.{c}) AS name, count(DISTINCT f.model_id) AS count \
+             FROM model_files f JOIN models m ON m.id = f.model_id \
+             WHERE m.owner_id = $1 AND f.{c} IS NOT NULL GROUP BY lower(f.{c}) \
+             ORDER BY count(DISTINCT f.model_id) DESC, lower(f.{c})"
+        ))
+        .bind(me)
+    };
     Ok(ModelFacets {
         tags,
         designers: pool.all(column("designer")).await?,
         licenses: pool.all(column("license")).await?,
+        printers: pool.all(file_column("print_printer")).await?,
+        nozzles: pool.all(file_column("print_nozzle_mm")).await?,
     })
 }

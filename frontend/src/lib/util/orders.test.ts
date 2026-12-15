@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	blankOrder,
+	discountTooBig,
+	inView,
 	itemKey,
 	localToday,
 	nextStep,
@@ -24,6 +26,17 @@ describe('orders', () => {
 		d.shipping = 5.5;
 		d.tax = 1.25;
 		expect(totals(d)).toEqual({ subtotal: 25.3, total: 30.05 });
+	});
+	it('lets the discount cover the whole total, shipping and tax included', () => {
+		const d = blankOrder('USD');
+		d.items = [{ id: null, description: 'Dragon', quantity: 2, unit_price: 5 }];
+		d.shipping = 2;
+		d.tax = 1;
+		d.discount = 13;
+		expect(discountTooBig(d)).toBe(false);
+		expect(totals(d).total).toBe(0);
+		d.discount = 13.01;
+		expect(discountTooBig(d)).toBe(true);
 	});
 	it('offers the next step until it is done', () => {
 		expect(nextStep({ status: 'quote' })?.status).toBe('confirmed');
@@ -86,5 +99,31 @@ describe('pastItems', () => {
 			{ description: 'Dice towers', unit_price: 25 },
 			{ description: 'Dragon', unit_price: 40 }
 		]);
+	});
+});
+
+describe('order tabs', () => {
+	const o = (status: Order['status'], balance: number) => ({ status, balance });
+
+	it('keeps an unpaid order open, whatever else it is', () => {
+		expect(inView(o('shipped', 20), 'open')).toBe(true);
+		expect(inView(o('completed', 0.01), 'open')).toBe(true);
+		expect(inView(o('shipped', 20), 'done')).toBe(false);
+		// Paid, or overpaid: done.
+		expect(inView(o('shipped', 0), 'open')).toBe(false);
+		expect(inView(o('completed', -5), 'done')).toBe(true);
+	});
+
+	it('leaves quotes and cancelled orders where they are, owed or not', () => {
+		expect(inView(o('quote', 50), 'open')).toBe(false);
+		expect(inView(o('quote', 50), 'quotes')).toBe(true);
+		expect(inView(o('cancelled', 50), 'open')).toBe(false);
+		expect(inView(o('cancelled', 50), 'cancelled')).toBe(true);
+	});
+
+	it('shows orders still being made as open, paid or not', () => {
+		expect(inView(o('printing', 0), 'open')).toBe(true);
+		expect(inView(o('pickup', 30), 'open')).toBe(true);
+		expect(inView(o('printing', 0), 'all')).toBe(true);
 	});
 });

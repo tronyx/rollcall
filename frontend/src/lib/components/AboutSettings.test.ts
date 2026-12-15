@@ -5,6 +5,7 @@ import type { About, UpdateStatus } from '#lib/api/types.ts';
 import { makeUser } from '#lib/testing/fixtures.ts';
 import { fakeServer } from '#lib/testing/server.ts';
 import { session } from '#lib/state/session.svelte.ts';
+import { whatsNew } from '#lib/state/whatsNew.svelte.ts';
 import AboutSettings from './AboutSettings.svelte';
 
 const about = (over: Partial<About> = {}): About => ({
@@ -15,8 +16,8 @@ const about = (over: Partial<About> = {}): About => ({
 	image_tags: ['develop'],
 	repository_url: 'https://github.com/tronyx/rollcall',
 	changelog_url: 'https://github.com/tronyx/rollcall/blob/main/CHANGELOG.md',
-	docs_url: 'https://tronyx.github.io/rollcall/',
-	license: 'MIT',
+	docs_url: 'https://docs.rollcallapp.dev/',
+	license: 'AGPL-3.0-or-later',
 	details: null,
 	...over
 });
@@ -54,8 +55,32 @@ describe('Settings › About', () => {
 			'/commit/'
 		);
 		expect(screen.getByRole('link', { name: 'GitHub repository' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Website' }).getAttribute('href')).toBe(
+			'https://rollcallapp.dev'
+		);
 		expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
 		expect(asked.map((a) => a.path)).toEqual(['/about']);
+	});
+
+	it('shows the ways to support Rollcall', async () => {
+		session.user = makeUser('member');
+		fakeServer(() => about());
+		render(AboutSettings);
+		const sponsors = await screen.findByRole('link', { name: 'GitHub Sponsors' });
+		expect(sponsors.getAttribute('href')).toBe('https://github.com/sponsors/tronyx');
+		expect(screen.getByRole('link', { name: 'Ko-fi' }).getAttribute('href')).toBe(
+			'https://ko-fi.com/tronyx'
+		);
+	});
+
+	it('Changelog opens the changelog window', async () => {
+		session.user = makeUser('member');
+		fakeServer(() => about());
+		render(AboutSettings);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Changelog' }));
+		expect(whatsNew.open).toBe(true);
+		expect(whatsNew.mode).toBe('all');
+		whatsNew.open = false;
 	});
 
 	it('lets an admin check for updates and shows what was found', async () => {

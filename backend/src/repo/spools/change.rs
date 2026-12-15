@@ -4,7 +4,7 @@ use super::{
     CurrentWeight, MAX_OVERFILL, Take, access, check_spool_count, get_spool, lock, log_event,
     per_spool, require_edit, split_off,
 };
-use crate::repo::{filaments, lookups};
+use crate::repo::{barcodes, filaments, lookups};
 use crate::{
     db::{Db, Dec, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
@@ -56,8 +56,9 @@ fn check_new_spool(input: &CreateSpool) -> AppResult<()> {
 
 /// A spool in a location shared with you to edit belongs to the location's
 /// owner; any other new spool is yours.
-pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<SpoolView> {
+pub async fn create_spool(pool: &Db, me: Uuid, mut input: CreateSpool) -> AppResult<SpoolView> {
     check_new_spool(&input)?;
+    let codes = std::mem::take(&mut input.barcodes);
     let owner = match input.location_id {
         Some(loc) => lookups::editable_location_owner(pool, me, loc).await?,
         None => me,
@@ -67,20 +68,25 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
     }
 
     let mut tx = pool.begin().await?;
-    let spool_id = create_spool_in(&mut tx, owner, input).await?;
+    let (spool_id, filament_id) = create_spool_in(&mut tx, owner, input).await?;
+    // Your barcode links are yours: none for a spool saved for another owner.
+    if owner == me && !codes.is_empty() {
+        barcodes::link_new_in(&mut tx, me, filament_id, &codes).await?;
+    }
     tx.commit().await?;
     get_spool(pool, me, spool_id).await
 }
 
 /// Adds a spool for `owner` inside the caller's transaction, so several can
-/// be added together or not at all, and returns its id. The caller has
+/// be added together or not at all, and returns its id and its filament's.
+/// The caller has
 /// checked that the account may add to the spool's location for that
 /// owner, and that a `filament_id` given is the owner's.
 pub(crate) async fn create_spool_in(
     tx: &mut Tx,
     owner: Uuid,
     input: CreateSpool,
-) -> AppResult<Uuid> {
+) -> AppResult<(Uuid, Uuid)> {
     check_new_spool(&input)?;
     let remaining = input.remaining_weight_g.unwrap_or(input.initial_weight_g);
     let currency = input
@@ -149,7 +155,7 @@ pub(crate) async fn create_spool_in(
         .bind(now()),
     )
     .await?;
-    Ok(spool_id)
+    Ok((spool_id, filament_id))
 }
 
 /// Whether the account may put a spool of `owner`'s in a location, or in

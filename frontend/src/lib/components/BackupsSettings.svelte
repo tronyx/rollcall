@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import BackupPasswordSettings from '#lib/components/BackupPasswordSettings.svelte';
 	import BackupRemoteSettings from '#lib/components/BackupRemoteSettings.svelte';
@@ -48,9 +49,20 @@
 
 	const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
+	// The schedule's fields, as last loaded or saved.
+	const schedule = (s: BackupSettings) => ({
+		enabled: s.enabled,
+		interval_hours: s.interval_hours,
+		keep: s.keep,
+		check_after: s.check_after !== false
+	});
+	let savedSchedule: unknown = null;
+	unsaved(() => !!settings && changed(schedule(settings), savedSchedule), 'the backup schedule');
+
 	async function load() {
 		const o = await api.backups();
 		settings = o.settings;
+		savedSchedule = schedule(o.settings);
 		folder = o.folder;
 		backups = o.backups;
 		remote = o.remote;
@@ -123,12 +135,14 @@
 		return run(
 			'save',
 			async () => {
-				settings = await api.updateBackupSettings({
+				const next = await api.updateBackupSettings({
 					enabled: s.enabled,
 					interval_hours: Number(s.interval_hours),
 					keep: Number(s.keep),
 					check_after: s.check_after !== false
 				});
+				settings = next;
+				savedSchedule = schedule(next);
 				notice = 'Saved.';
 			},
 			'Could not save.'
@@ -258,8 +272,7 @@
 	const label = 'block text-xs font-medium text-slate-600 dark:text-slate-300';
 	const button =
 		'rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:ring-slate-700 dark:hover:bg-slate-800';
-	const primary =
-		'rounded-lg bg-orange-700 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50';
+	const primary = 'btn-primary px-3 py-1.5';
 	const danger =
 		'rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50';
 	const warning = 'text-xs text-red-700 dark:text-red-300';

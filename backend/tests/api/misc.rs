@@ -37,6 +37,7 @@ async fn serves_frontend_with_spa_fallback() {
             catalog: rollcall::config::CatalogConfig {
                 urls: Vec::new(),
                 spoolmandb_urls: Vec::new(),
+                rollcalldb_urls: Vec::new(),
                 ..Default::default()
             },
         };
@@ -616,6 +617,53 @@ async fn quick_deduct_amounts_are_each_accounts_own() {
     }
     let (_, s) = call(&alice, Method::GET, "/settings", None).await;
     assert_eq!(s["quick_deduct_2_g"], 25.0);
+}
+
+#[tokio::test]
+async fn sharing_filaments_is_on_until_turned_off() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let (_, s) = call(&alice, Method::GET, "/settings", None).await;
+    assert_eq!(s["share_filaments"], true);
+
+    let (status, s) = call(
+        &alice,
+        Method::PUT,
+        "/settings",
+        Some(json!({
+            "low_stock_threshold_g": 200, "default_currency": "USD", "share_filaments": false
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["share_filaments"], false);
+    let (_, s) = call(&alice, Method::GET, "/settings", None).await;
+    assert_eq!(s["share_filaments"], false);
+    let (_, s) = call(&bob, Method::GET, "/settings", None).await;
+    assert_eq!(s["share_filaments"], true, "each account's own");
+
+    // An older app that doesn't know it leaves it as it is.
+    let (status, s) = call(
+        &alice,
+        Method::PUT,
+        "/settings",
+        Some(json!({ "low_stock_threshold_g": 150, "default_currency": "USD" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{s}");
+    assert_eq!(s["share_filaments"], false);
+
+    let (_, s) = call(
+        &alice,
+        Method::PUT,
+        "/settings",
+        Some(json!({
+            "low_stock_threshold_g": 150, "default_currency": "USD", "share_filaments": true
+        })),
+    )
+    .await;
+    assert_eq!(s["share_filaments"], true);
 }
 
 #[tokio::test]

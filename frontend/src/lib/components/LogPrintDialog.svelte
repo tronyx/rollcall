@@ -2,6 +2,7 @@
 	// Logging a print by hand, without a slicer's file: a name and one row
 	// for each filament it used (the spool and the grams). All the rows are
 	// taken together or not at all, and a spool isn't used up without a word.
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Print, Spool } from '#lib/api/types.ts';
 	import { checkDeduct, maxDeduct } from '#lib/util/deduct.ts';
@@ -50,6 +51,11 @@
 				loadError = e instanceof ApiError ? e.message : 'Could not load your spools.';
 			});
 	});
+
+	unsaved(
+		() => open && (!!name.trim() || rows.some((r) => r.grams != null && r.grams > 0)),
+		'the print'
+	);
 
 	const byId = $derived(new Map((spools ?? []).map((s) => [s.id, s])));
 	// The rows that are filled in; an empty row is just left out.

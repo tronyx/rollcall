@@ -305,7 +305,9 @@ pub async fn import(pool: &Db, me: Uuid, text: &str) -> AppResult<usize> {
                 owner = owners.get(&id).copied().unwrap_or(me);
                 row.spool.location_id = Some(id);
             }
-            spools::create_spool_in(&mut tx, owner, row.spool).await
+            spools::create_spool_in(&mut tx, owner, row.spool)
+                .await
+                .map(|(spool_id, _)| spool_id)
         }
         .await;
         // The transaction is dropped with the error, which undoes the rows
@@ -545,6 +547,7 @@ fn read_row(cells: &HashMap<&str, &str>, known_materials: &[String]) -> Result<R
             },
             lot_number: text("lot_number"),
             notes: text("notes"),
+            barcodes: Vec::new(),
         },
         location: text("location"),
     })

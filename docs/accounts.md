@@ -16,7 +16,7 @@ Rollcall asks you to sign in before it shows anything.
 - **Storage for each account**: an admin can set **Storage for each account (MB)** in **Settings › Accounts** to cap the room an account's photos and uploaded model files take. It's empty by default, which means no limit. An upload that doesn't fit is refused with a message that says so, and nothing is deleted when an account is already over a new limit: it can't add more until it makes room. Photos count for the owner of the spool, filament or equipment they are of. Files read from the [library folder](models.md#-model-library) and model pictures don't count. **Settings › Your account** shows how much you use.
 - **Too many tries**: after 10 failed sign-ins from one address in 15 minutes, or 10 new accounts in an hour, Rollcall answers "Too many…" until the time is up.
 - **Updates**: when a newer build of the image or download you run is out (a release on `latest`, a preview on `develop`), admins see a note at the top of each page with the number of changes and a link to them. **Dismiss** hides it until the next one. Turn the check off with `UPDATE_CHECK=false` (see [configuration](configuration.md)).
-- **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages and photos of labels: none, a model on your own server (such as Ollama), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
+- **The AI step**: the admin picks in **Settings › AI** whether an AI model helps read product pages and photos of labels: none, an OpenAI-compatible model (on your own server, such as Ollama, or hosted, such as RunPod), or Claude with an API key. See [the AI step](configuration.md#-the-ai-step).
 - **API tokens**, also in **Settings › Your account**, let scripts sign in as you. Rollcall shows a new token once, so copy it then. Scripts send it as `Authorization: Bearer <token>`. Changing or resetting the account's password revokes all of its tokens, so make new ones after. See [API tokens](#-api-tokens) for what a token may do and how long it lasts.
 - **Forgot your password?** Ask the admin to reset it. If you're the only admin, run this in the container to get a new random password:
 
@@ -43,7 +43,7 @@ Under **Settings › Your account**, **API tokens** makes a token for a script, 
 
 | It can | What that means | For |
 | --- | --- | --- |
-| **Read and write** (`write`) | Everything a member can do, and nothing that needs an admin: no backups, accounts or server settings, even when the token is an admin's | The [slicer script](prints.md#-prints-from-your-slicer), a [scale](spools.md#%EF%B8%8F-a-scale-that-reads-nfc-tags), an AI assistant that may change things |
+| **Read and write** (`write`) | Everything a member can do, and nothing that needs an admin: no backups, accounts or server settings, even when the token is an admin's | The [slicer script](prints.md#-prints-from-your-slicer), a [scale](spools.md#-a-scale-that-reads-nfc-tags), an AI assistant that may change things |
 | **Read only** (`read`) | Looks, and changes nothing | A dashboard, Home Assistant sensors, an AI assistant that should only look |
 | **Full access** (`full`) | Whatever your account can do, admin features included | A script that downloads backups |
 

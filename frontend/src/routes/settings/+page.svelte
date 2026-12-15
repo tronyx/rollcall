@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AppSettings, Location } from '#lib/api/types.ts';
@@ -8,6 +9,7 @@
 	import ReorderSettings from '#lib/components/ReorderSettings.svelte';
 	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { onMount } from 'svelte';
+	import { okToLeave } from '#lib/state/unsaved.svelte.ts';
 
 	let settings = $state<AppSettings | null>(null);
 	let locations = $state<Location[]>([]);
@@ -29,12 +31,12 @@
 		{ id: 'general', label: 'General', icon: 'toggle' },
 		{ id: 'appearance', label: 'Appearance', icon: 'palette' },
 		{ id: 'locations', label: 'Locations', icon: 'pin' },
-		{ id: 'orders', label: 'Orders', icon: 'bag' },
+		{ id: 'orders', label: 'Shop', icon: 'bag' },
 		{ id: 'account', label: 'Your account', icon: 'user' },
 		{ id: 'notifications', label: 'Notifications', icon: 'bell' },
 		{ id: 'assistants', label: 'AI assistants', icon: 'bot' },
 		{ id: 'custom-fields', label: 'Custom fields', icon: 'fields' },
-		{ id: 'spreadsheet', label: 'Spreadsheet', icon: 'sheet' }
+		{ id: 'export', label: 'Export spools', icon: 'sheet' }
 	];
 	const server: Section[] = [
 		{ id: 'accounts', label: 'Accounts', icon: 'users' },
@@ -65,6 +67,8 @@
 		let id = decodeURIComponent(location.hash.slice(1));
 		// The old name of the Email section.
 		if (id === 'integrations') id = 'email';
+		// The old name of Export spools.
+		if (id === 'spreadsheet') id = 'export';
 		active = all.some((s) => s.id === id) ? id : (all[0]?.id ?? 'general');
 	}
 	onMount(() => {
@@ -78,15 +82,40 @@
 	});
 	function pick(id: string) {
 		if (id === active) return;
+		// Another section takes this one's form away.
+		if (!okToLeave()) return;
 		location.hash = id;
 		window.scrollTo({ top: 0 });
 	}
 	const current = $derived(all.find((s) => s.id === active) ?? all[0] ?? mine[0]);
+
+	// One line under each section's name in its header, saying what is in it.
+	const blurbs: Record<string, string> = {
+		general:
+			'Low-stock alerts, currency, the electricity rate, humidity alerts, quick deduct buttons and reorder suggestions.',
+		appearance:
+			'Light or dark, page width, the color theme, and workshop mode for use at the printer.',
+		locations: 'The places you keep spools, and the ones shared with you.',
+		orders: 'Turn the Shop on, and set up invoices, invoice emails, Etsy and payment methods.',
+		account: 'Your password, and the API tokens other apps sign in with.',
+		notifications: 'Where alerts are sent, what they tell you about, and sensors over MQTT.',
+		assistants: 'Let an AI assistant such as Claude read your spools and prints over MCP.',
+		'custom-fields': 'Your own fields on every spool, to fill in and filter by.',
+		export: 'Download your spools as a CSV file, or for HueForge.',
+		accounts: 'The accounts on this server, their roles and their passwords.',
+		materials: 'What each material starts with, such as its density and how long it stays dry.',
+		'reusable-spools': 'The spools you put refills on, and what each weighs empty.',
+		backups: 'Make a backup of every account, spool, setting and photo, or restore one.',
+		ai: 'The AI model that reads product pages and photos of labels.',
+		email: 'The mail server Rollcall sends email through, and a test email.',
+		'home-assistant': 'Your spools as Home Assistant sensors, over MQTT.',
+		about: 'Which version this is, updates, links and how to support Rollcall.'
+	};
 </script>
 
 <svelte:head><title>Settings · Rollcall</title></svelte:head>
 
-<h1 class="mb-4 text-xl font-bold tracking-tight">Settings</h1>
+<div class="mb-4"><PageTitle eyebrow="Your setup" title="Settings" /></div>
 
 {#if loadError}
 	<Notice kind="error">
@@ -114,11 +143,11 @@
 			</select>
 		</label>
 		<nav aria-label="Settings sections" class="hidden md:block">
-			<div class="sticky top-4 space-y-5">
+			<div class="sticky top-[calc(var(--header-h)+1rem)] space-y-5">
 				{#each groups as g (g.title)}
 					<div>
 						<h2
-							class="mb-1 px-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400"
+							class="mb-1.5 px-3 font-mono text-[0.6875rem] font-semibold tracking-[0.12em] text-slate-500 uppercase dark:text-slate-400"
 						>
 							{g.title}
 						</h2>
@@ -132,17 +161,25 @@
 											e.preventDefault();
 											pick(sec.id);
 										}}
-										class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium {sec.id ===
+										class="relative flex items-center gap-2.5 rounded-xl py-2 pr-3 pl-4 text-sm font-medium transition-colors {sec.id ===
 										active
-											? 'bg-orange-50 text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900'
-											: 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'}"
+											? 'bg-orange-50 font-semibold text-orange-800 shadow-sm ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900'
+											: 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white'}"
 									>
-										<MenuIcon
-											name={sec.icon}
-											class="size-[1.125rem] shrink-0 {sec.id === active
-												? ''
+										{#if sec.id === active}
+											<span
+												class="absolute inset-y-1.5 left-1 w-1 rounded-full bg-orange-600 dark:bg-orange-400"
+												aria-hidden="true"
+											></span>
+										{/if}
+										<span
+											class="flex size-7 shrink-0 items-center justify-center rounded-lg {sec.id ===
+											active
+												? 'bg-white text-orange-700 ring-1 ring-orange-200 dark:bg-orange-900 dark:text-orange-200 dark:ring-orange-800'
 												: 'text-slate-500 dark:text-slate-400'}"
-										/>
+										>
+											<MenuIcon name={sec.icon} class="size-[1.125rem]" />
+										</span>
 										{sec.label}
 									</a>
 								</li>
@@ -154,6 +191,23 @@
 		</nav>
 
 		<div class="min-w-0" aria-label={current.label} role="region">
+			<!-- What this section is: its icon, its name and a line about what's in it. -->
+			<div
+				class="mb-4 flex items-center gap-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-line sm:p-5"
+			>
+				<span
+					class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-400 dark:ring-orange-900"
+					aria-hidden="true"
+				>
+					<MenuIcon name={current.icon} class="size-6" />
+				</span>
+				<div class="min-w-0">
+					<p class="text-xl font-semibold tracking-tight sm:text-2xl">{current.label}</p>
+					{#if blurbs[current.id]}
+						<p class="mt-0.5 text-sm text-slate-600 dark:text-slate-300">{blurbs[current.id]}</p>
+					{/if}
+				</div>
+			</div>
 			{#if active === 'general'}
 				<section class="card">
 					<GeneralSettings bind:settings />
@@ -171,6 +225,10 @@
 					</section>
 					<section class="card mt-4" data-write-all>
 						{#await import('#lib/components/InvoiceEmailSettings.svelte') then { default: InvoiceEmailSettings }}<InvoiceEmailSettings
+							/>{/await}
+					</section>
+					<section class="card mt-4" data-write-all>
+						{#await import('#lib/components/EtsySettings.svelte') then { default: EtsySettings }}<EtsySettings
 							/>{/await}
 					</section>
 					<section class="card mt-4" data-write-all>
@@ -215,9 +273,9 @@
 					{#await import('#lib/components/CustomFieldsSettings.svelte') then { default: CustomFieldsSettings }}<CustomFieldsSettings
 						/>{/await}
 				</section>
-			{:else if active === 'spreadsheet'}
+			{:else if active === 'export'}
 				<section class="card">
-					{#await import('#lib/components/SpoolCsvSettings.svelte') then { default: SpoolCsvSettings }}<SpoolCsvSettings
+					{#await import('#lib/components/SpoolExportSettings.svelte') then { default: SpoolExportSettings }}<SpoolExportSettings
 						/>{/await}
 				</section>
 			{:else if active === 'accounts'}

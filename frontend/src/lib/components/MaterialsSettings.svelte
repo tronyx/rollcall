@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Material, MaterialDefaults } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -28,9 +29,15 @@
 		materials = await api.materials().catch(() => []);
 	});
 
+	// The material as its form opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => editing !== null && changed(form, opened), 'the material');
+	unsaved(() => !!(adding.code.trim() || adding.display_name.trim()), 'the new material');
+
 	function start(m: Material) {
 		const { id: _id, filament_count: _count, ...rest } = m;
 		form = rest;
+		opened = { ...rest };
 		editing = m.id;
 		confirmId = null;
 		error = null;

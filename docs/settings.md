@@ -1,33 +1,33 @@
-# ⚙️ Settings and more
+# 🔧 Settings and more
 
 [← Usage](usage.md) · [All documentation](README.md)
 
-## ⚙️ Settings
+## 🔧 Settings
 
 Select **Settings** in the bar at the top (on a phone or tablet, under **More**). The menu down the side holds your own settings, then the server's (admins only), then **About Rollcall**. A view-only account sees Appearance, Locations, Your account, AI assistants and About Rollcall.
 
 ![The settings page](images/settings.png)
 
-- **General**: the weight under which a spool counts as low stock (200 g by default; it goes by all you have left of that filament, so a spool taken out of a group, or with other spools of the same filament, isn't low while they make up the weight), the currency for new spools that don't name one, the humidity over which you're told about a spool or a location, the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own), how many days ahead you're [warned that a filament runs out](spools.md#-time-to-reorder).
+- **General**: the weight under which a spool counts as low stock (200 g by default; it goes by all you have left of that filament, so a spool taken out of a group, or with other spools of the same filament, isn't low while they make up the weight), the currency for new spools that don't name one, the humidity over which you're told about a spool or a location, the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own), how many days ahead you're [warned that a filament runs out](spools.md#-time-to-reorder), and whether a filament's page offers to [share it with the Rollcall Filament Database](spools.md#-sharing-a-filament) (on to start with; each account has its own).
 - **Appearance**: the color [theme](#-themes), light or dark, [workshop mode](#-workshop-mode), the [page width](#-page-width), and how to [install Rollcall as an app](#-install-as-an-app). These are kept in the browser, not in your account.
 - **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Each shows its newest [humidity reading](filament-care.md#-humidity). To change the order they appear in, drag one by its handle (the dots on its left) up or down among the ones beside it, and what's inside it comes along; on a keyboard, focus the handle and press the up and down arrow keys. A new location goes at the end of the ones beside it. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.
-- **Orders**: **Track orders and customers** turns on [orders](orders.md). Below it, what your invoices and quotes carry (a logo, your business name and details, a note at the bottom) and the [payment methods](orders.md#payment-methods) they list.
+- **Shop**: **Track orders and customers** turns on the [Shop](orders.md): orders, customers, the sales report and the price calculator. Below it, what your invoices and quotes carry (a logo, your business name and details, a note at the bottom), the [payment methods](orders.md#payment-methods) they list, and the connection to your [Etsy](orders.md#-etsy) shop.
 - **Your account**: change your password, sign out, and manage [API tokens](accounts.md#-api-tokens). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](notifications.md#-sensors-over-mqtt). See [notifications](notifications.md#-notifications).
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](notifications.md#-ai-assistants).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
-- **Spreadsheet**: download your spools as a CSV file, or add spools from one. See [spreadsheets](#-spreadsheets).
+- **Export spools**: download your spools as a CSV file, or your filaments for HueForge. See [exporting spools](#-export-spools). Adding spools from a file is under **+ Add spool**: see [from another app](spools.md#-from-another-app).
 - **Accounts** (admins only): turn registration on or off, set the [storage for each account](accounts.md#-accounts-and-signing-in), and manage accounts and their [roles](accounts.md#-accounts-and-signing-in).
 - **Materials** (admins only): the materials every account picks from, and what new filaments of each start with. Add one, rename it, or remove one that no filament uses. See [the spool page](spools.md#-the-spool-page).
 - **Reusable spools** (admins only): the reusable spools that refills go on, with what each weighs empty. See [adding a spool](spools.md#-adding-a-spool).
-- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, check, restore or delete. Each backup is [checked](docker.md#-checking-that-a-backup-restores) after it is made, by restoring it into an empty database on the side, and the list says how that went. **Password protection** [encrypts](docker.md#-password-protected-backups) new backups with a password only you have, and **A copy somewhere else** [copies](docker.md#%EF%B8%8F-a-copy-somewhere-else) each one to S3-compatible storage. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When a backup fails, the page says why, and admins can be [told](notifications.md#-notifications). See [Docker](docker.md#-backups).
+- **Backups** (admins only): how often Rollcall backs up by itself and how many backups it keeps, **Back up now**, and the list of backups to download, check, restore or delete. Each backup is [checked](docker.md#-checking-that-a-backup-restores) after it is made, by restoring it into an empty database on the side, and the list says how that went. **Password protection** [encrypts](docker.md#-password-protected-backups) new backups with a password only you have, and **A copy somewhere else** [copies](docker.md#-a-copy-somewhere-else) each one to S3-compatible storage. You can also restore a backup file from your computer. Restoring replaces everything and signs everyone out. When a backup fails, the page says why, and admins can be [told](notifications.md#-notifications). See [Docker](docker.md#-backups).
 - **AI** (admins only): the model that helps read product pages and [labels](spools.md#-reading-a-label). See [the AI step](configuration.md#-the-ai-step).
 - **Email** (admins only): the mail server for email notifications and [emailed invoices](orders.md#emailing-an-invoice): its host, port, security, username and password, and the **Send from** address. **Send a test email** checks the saved settings. With **None** as the security, mail and its password cross the network unencrypted; pick it only for a relay on the same machine or your own network. The page also says whether saved passwords and tokens are [encrypted](configuration.md#-saved-passwords-and-tokens).
 
   ![Settings › Email: the mail server, the address to send from, and a test email](images/settings-email.png)
 
 - **Home Assistant** (admins only): the MQTT broker for [Home Assistant sensors](notifications.md#-home-assistant-sensors).
-- **About Rollcall**: the version and build you're running, its channel and Docker tags, and links to the repository, the changelog and the documentation. Admins also see the newest release and when updates were last checked, with a **Check for updates** button, and how this Rollcall runs: Docker or not, the platform, the database and its version, how long it has been up, and the versions of the software it's built with. One image carries several tags (`:latest` and `:0.2.1` are the same build), so the page lists the tags of its channel, not the one you pulled.
+- **About Rollcall**: the version and build you're running, its channel and Docker tags, links to Rollcall's website ([rollcallapp.dev](https://rollcallapp.dev)), the repository and the documentation, a **Changelog** button that lists every change to Rollcall in a window (newest first), and ways to support Rollcall on GitHub Sponsors or Ko-fi. After an update, Rollcall opens a **What's new** window with the changes you haven't seen yet in this browser; **Got it** puts it away until the next update. Admins also see the newest release and when updates were last checked, with a **Check for updates** button, and how this Rollcall runs: Docker or not, the platform, the database and its version, how long it has been up, and the versions of the software it's built with. One image carries several tags (`:latest` and `:0.2.1` are the same build), so the page lists the tags of its channel, not the one you pulled.
 
   ![Settings › About Rollcall](images/about.png)
 
@@ -69,29 +69,19 @@ Add your own fields to every spool in **Settings › Custom fields**: text, a nu
 
 The order number sets the order the fields appear in. A field's type can't change after you add it, and deleting a field deletes its values on every spool. People you share a location with see your fields on your spools there, and can fill them in if they can edit.
 
-## 📑 Spreadsheets
+## 📤 Export spools
 
-**Settings › Spreadsheet › Download spools (CSV)** saves your own spools, of every status, as a CSV file that Excel, Numbers and Google Sheets open. Spools in locations shared with you aren't included.
+**Settings › Export spools › Download spools (CSV)** saves your own spools, of every status, as a CSV file that Excel, Numbers and Google Sheets open. Spools in locations shared with you aren't included.
 
 Text that a spreadsheet would run as a formula, such as a note starting with `=`, `+`, `-` or `@`, is written with a `'` in front, so it shows as text. Adding spools from the file takes the `'` off again.
 
 **Download for HueForge (CSV)** below it saves your filaments that have a color and a TD value in HueForge's filament library layout, to load into HueForge's library. Filaments with more than one color are left out, as HueForge models one color, and the ones you have in stock are marked as owned.
 
-To add many spools at once, fill in a CSV file with the same columns and choose it under **Add spools from a CSV file**:
+To add spools from a file, such as this one or an export from Spoolman, see [from another app](spools.md#-from-another-app).
 
-| Column | Notes |
-| --- | --- |
-| `brand`, `material`, `color`, `initial_weight_g` | Required. `material` is a material's code, such as `PLA` or `PETG-CF`. One that isn't in the materials list yet, such as `PLA-WOOD`, is added to it |
-| `product`, `color_hex`, `diameter_mm` | `color_hex` like `#1A2B3C`; `diameter_mm` 1.75 (the default), 2.85 or 3 |
-| `finish`, `color_hexes`, `multi_color` | `finish` is `matte`, `glossy`, `silk`, `translucent`, `sparkle`, `glow`, `marble`, `wood` or `carbon`; left empty, Rollcall goes by the names, and `none` leaves it unset. `color_hexes` lists every color of a multi-color filament, separated by spaces (`#FF0000 #00FF00 #0000FF`), and then wins over `color_hex`. `multi_color` is `coextruded` (side by side) or `gradient` (changing along the spool). The download has these three as its last columns |
-| `status`, `location` | `sealed` (the default), `active`, `drying`, `empty` or `archived`. A location you don't have yet is created |
-| `spool_count`, `remaining_weight_g`, `tare_weight_g` | `spool_count` is how many spools (1 by default); `initial_weight_g` and `remaining_weight_g` are totals across them. `remaining_weight_g` defaults to `initial_weight_g` |
-| `refill` | `true` for a refill (filament without a spool of its own), `false` (the default) for a spool |
-| `purchase_price`, `currency`, `purchase_date`, `vendor` | `purchase_date` like `2026-11-28`; `currency` like `USD` |
-| `acquisition`, `discounted`, `discount_note` | `bought` (the default), `gift` or `other`; `discounted` is `true` or `false` |
-| `label_code`, `lot_number`, `notes` | |
+## ✋ Unsaved changes
 
-Column names don't care about case, and you can leave out any column that isn't required. Each row adds a new spool, so importing the same file twice adds the spools twice. If any row has a problem, nothing is added (no spools and none of the locations the file names), and the message lists the lines to fix. A label code can be on only one row, and not on a spool you already have.
+A form you've changed but not saved asks before you leave it. Following a link, using the back button or opening another settings section asks **Leave without saving your changes to …?**, naming what would be lost, such as this spool or the general settings. Choose **Cancel** to stay and keep what you typed. Closing the tab or reloading the page asks too, in your browser's own words. A form you opened and left as it was doesn't ask, and neither does one you've just saved. A pop-up closed with **Cancel** doesn't ask either.
 
 ## 🔄 Live updates
 

@@ -17,7 +17,7 @@ The parser runs these steps from the most to the least trustworthy. Each field g
 7. **OpenGraph and meta tags.**
 8. **The title**: brand, material, color name, weight, and diameter.
 9. **The page text**: temperature ranges, speeds, and drying conditions.
-10. **The optional AI step**, only when a model is picked in **Settings › AI** (a model on your own server, or Claude; `ANTHROPIC_API_KEY` picks Claude until then) and important fields are still empty. It only fills gaps. It is given the codes on your materials list, so it can name a material you added yourself.
+10. **The optional AI step**, only when a model is picked in **Settings › AI** (an OpenAI-compatible model, on your own server or hosted, or Claude; `ANTHROPIC_API_KEY` picks Claude until then) and important fields are still empty. It only fills gaps. It is given the codes on your materials list, so it can name a material you added yourself.
 11. **The link itself**: the brand from the store's domain, and the material and color from the path.
 12. **Derived values**: a swatch color from the color name, the finish from the product and color names ("Silk Gold" is silk), the usual spelling of the brand, and a short product name. A material that isn't on your list yet is kept when the page names it by a short code, and is added when you save the spool.
 

@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Address, Customer, NewCustomer } from '#lib/api/types.ts';
@@ -53,6 +55,10 @@
 		viewOpen = true;
 	}
 
+	// The customer as the form opened or was last saved.
+	let opened: unknown = null;
+	unsaved(() => editOpen && changed(form, opened), 'the customer');
+
 	function edit(c: Customer | null) {
 		editingId = c?.id ?? 'new';
 		formError = null;
@@ -62,6 +68,7 @@
 			: { name: '', email: '', phone: '', notes: '' };
 		viewOpen = false;
 		editOpen = true;
+		opened = $state.snapshot(form);
 	}
 
 	async function save(e: SubmitEvent) {
@@ -72,6 +79,7 @@
 		try {
 			if (editingId === 'new') {
 				const added = await api.createCustomer(form);
+				opened = $state.snapshot(form);
 				await load();
 				// Stay here, so their addresses can go in next.
 				editingId = added.id;
@@ -137,7 +145,18 @@
 	const write = $derived(canWrite());
 
 	function ordersHref(c: Customer) {
-		return `${resolve('/orders')}?view=all&customer=${encodeURIComponent(c.name)}`;
+		return `${resolve('/shop/orders')}?view=all&customer=${encodeURIComponent(c.name)}`;
+	}
+	/** Up to two letters for the circle on a customer's card. */
+	function initials(name: string) {
+		const words = name.trim().split(/\s+/).filter(Boolean);
+		const letters = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+		return (
+			letters
+				.map((w) => [...w][0] ?? '')
+				.join('')
+				.toUpperCase() || '?'
+		);
 	}
 	function ordersText(c: Customer) {
 		return c.order_count === 1 ? '1 order' : `${c.order_count} orders`;
@@ -146,15 +165,10 @@
 
 <svelte:head><title>Customers · Rollcall</title></svelte:head>
 
-<p class="mb-2 text-sm">
-	<a href={resolve('/orders')} class="link-action tap-pad inline-block">← Orders</a>
-</p>
-<header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">Customers</h1>
+<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+	<PageTitle eyebrow="Shop" title="Customers" />
 	{#if write}
-		<button type="button" class="btn-primary shadow-sm" onclick={() => edit(null)}>
-			+ New customer
-		</button>
+		<button type="button" class="btn-primary" onclick={() => edit(null)}> + New customer </button>
 	{/if}
 </header>
 
@@ -184,35 +198,49 @@
 		aria-label="Search customers"
 		class="field mb-3 w-full"
 	/>
-	<ul class="card divide-y divide-slate-100 p-0 dark:divide-slate-800">
+	<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 		{#each shown as c (c.id)}
-			<li>
+			<li class="min-w-0">
 				<button
 					type="button"
-					class="flex w-full items-center gap-4 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
+					class="card flex h-full w-full flex-col gap-3 text-left transition hover:ring-orange-300 hover:shadow-md motion-safe:hover:-translate-y-0.5 dark:hover:ring-orange-800"
 					onclick={() => show(c)}
 				>
-					<span class="min-w-0 flex-1">
-						<span class="block truncate font-medium">{c.name}</span>
-						{#if c.email || c.phone}
-							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
-								{[c.email, c.phone].filter(Boolean).join(' · ')}
-							</span>
-						{/if}
+					<span class="flex w-full min-w-0 items-center gap-3">
+						<span
+							class="flex size-11 shrink-0 items-center justify-center rounded-full bg-orange-100 font-mono text-sm font-bold text-orange-800 ring-1 ring-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-900"
+							aria-hidden="true"
+						>
+							{initials(c.name)}
+						</span>
+						<span class="min-w-0 flex-1">
+							<span class="block truncate text-base font-semibold">{c.name}</span>
+							{#if c.email || c.phone}
+								<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+									{[c.email, c.phone].filter(Boolean).join(' · ')}
+								</span>
+							{/if}
+						</span>
+						<span class="text-slate-500 dark:text-slate-400" aria-hidden="true">›</span>
 					</span>
-					<span class="shrink-0 text-right text-sm">
-						<span class="block text-slate-700 dark:text-slate-200">{ordersText(c)}</span>
+					<span
+						class="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-slate-100 pt-3 dark:border-slate-800"
+					>
+						<span
+							class="font-mono text-sm font-semibold text-slate-700 tabular-nums dark:text-slate-200"
+						>
+							{ordersText(c)}
+						</span>
 						{#if Object.keys(c.spent).length}
-							<span class="block text-slate-600 tabular-nums dark:text-slate-300">
+							<span class="font-mono text-lg font-semibold tracking-tight tabular-nums">
 								{costs(c.spent)}
 							</span>
 						{/if}
 					</span>
-					<span class="text-slate-400" aria-hidden="true">›</span>
 				</button>
 			</li>
 		{:else}
-			<li class="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+			<li class="card col-span-full py-6 text-center text-sm text-slate-500 dark:text-slate-400">
 				No customer matches that.
 			</li>
 		{/each}
@@ -271,7 +299,7 @@
 		</dl>
 		{#if write}
 			<div class="mt-5 flex flex-wrap items-center gap-2">
-				<a class="btn-primary" href="{resolve('/orders/[id]', { id: 'new' })}?customer={c.id}">
+				<a class="btn-primary" href="{resolve('/shop/orders/[id]', { id: 'new' })}?customer={c.id}">
 					New order
 				</a>
 				<button type="button" class="btn-outline" onclick={() => edit(c)}>Edit</button>

@@ -1,4 +1,4 @@
-# ⚙️ Configuration
+# 🔧 Configuration
 
 [← All documentation](README.md)
 
@@ -8,7 +8,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | required | Which database to use and how to reach it. See [the database](#%EF%B8%8F-the-database) |
+| `DATABASE_URL` | required | Which database to use and how to reach it. See [the database](#-the-database) |
 | `BIND_ADDR` | `0.0.0.0:8080` | Listen address |
 | `STATIC_DIR` | unset (`/app/static` in the image) | Serve the built frontend from this folder |
 | `LOG_DIR` | unset (`/app/data/logs` in the image) | Where Rollcall also writes its log, one file a day (`rollcall.YYYY-MM-DD.log`), keeping the last 14. Unset, it logs only to the console |
@@ -18,7 +18,7 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `CORS_ORIGIN` | unset | An extra allowed origin, for calling the API from another site. Its pages may also change things with your sign-in (see [requests from other sites](#-requests-from-other-sites)) |
 | `TRUSTED_PROXIES` | unset | The addresses of your reverse proxy: addresses or ranges separated by commas, such as `127.0.0.1` or `172.18.0.0/16`. Rollcall believes `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto` and `X-Forwarded-Host` only from these. Unset, it believes them from no one and goes by the connection itself. See [reverse proxy](reverse-proxy.md#-tell-rollcall-about-the-proxy) |
 | `BASE_PATH` | unset | Serve Rollcall under a sub-path, such as `/rollcall`. See [a sub-path](#-a-sub-path) |
-| `FRAME_ANCESTORS` | `'self'` | Which pages may show Rollcall in a frame, as a [CSP `frame-ancestors`](https://developer.mozilla.org/docs/Web/HTTP/Headers/Content-Security-Policy/frame-ancestors) list separated by spaces. To put Rollcall on a Home Assistant dashboard, add its address: `'self' https://ha.example.com`. `'none'` allows no frames at all. See [security headers](#%EF%B8%8F-security-headers) |
+| `FRAME_ANCESTORS` | `'self'` | Which pages may show Rollcall in a frame, as a [CSP `frame-ancestors`](https://developer.mozilla.org/docs/Web/HTTP/Headers/Content-Security-Policy/frame-ancestors) list separated by spaces. To put Rollcall on a Home Assistant dashboard, add its address: `'self' https://ha.example.com`. `'none'` allows no frames at all. See [security headers](#-security-headers) |
 | `PUBLIC_URL` | unset | The address people open Rollcall at, such as `https://rollcall.example.com` (with the sub-path, if any). Notifications link to the spool or page they're about when it's set, and Rollcall knows that pages at this address are its own (see [requests from other sites](#-requests-from-other-sites)) |
 | `SECRET_KEY` | unset | Encrypts the passwords and tokens Rollcall saves for other services, in the database and in backups. At least 16 characters. See [saved passwords and tokens](#-saved-passwords-and-tokens) |
 | `SECRET_KEY_OLD` | unset | The `SECRET_KEY` you had before, while changing it or turning encryption off |
@@ -33,11 +33,14 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `CATALOG_CACHE` | `catalog.json.gz` (`/app/data/catalog.json.gz` in the image) | Where the last copy of the catalog is kept |
 | `SPOOLMANDB_URLS` | SpoolmanDB's site | Where SpoolmanDB, the catalog's second source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `SPOOLMANDB_CACHE` | `spoolmandb.json`, next to `CATALOG_CACHE` | Where the last copy of SpoolmanDB is kept |
+| `ROLLCALLDB_URLS` | the Rollcall Filament Database's site | Where the Rollcall Filament Database, the catalog's third source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
+| `ROLLCALLDB_CACHE` | `rollcalldb.json`, next to `CATALOG_CACHE` | Where the last copy of the Rollcall Filament Database is kept |
+| `ROLLCALLDB_SHARE_REPO` | `tronyx/rollcalldb` | The GitHub repository, as `owner/name`, whose forms **Share this filament** and **Suggest a correction** open, or `off` to hide them. See [the filament catalog](#-the-filament-catalog) |
 | `ANTHROPIC_API_KEY` | unset | Turns on Claude for the AI step, until an admin picks something else in **Settings › AI**. See [the AI step](#-the-ai-step) |
 | `LLM_MODEL` | `claude-opus-5-5` | Claude's model for that step |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Where Claude's API is, for a proxy or gateway in between |
 
-## 🛡️ Security headers
+## 🔒 Security headers
 
 Every response has `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and a `Content-Security-Policy` with `frame-ancestors` from `FRAME_ANCESTORS`, so other sites can't put Rollcall in a frame to trick you into clicking (clickjacking). The web interface's pages also allow only Rollcall's own scripts. Images can come from anywhere, since product photos come from the shops' sites.
 
@@ -60,7 +63,7 @@ Rollcall's own pages always pass when the browser sends `Sec-Fetch-Site: same-or
 
 ## 🔑 Saved passwords and tokens
 
-To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel tokens, the AI, mail server and MQTT passwords, and, when you use them, the [backup password](docker.md#-password-protected-backups) and the secret key of the [storage backups are copied to](docker.md#%EF%B8%8F-a-copy-somewhere-else). (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
+To talk to your printers and services, Rollcall has to keep a few secrets it can read back: printer access codes and API keys, notification channel tokens, your Etsy app's shared secret and sign-in, the AI, mail server and MQTT passwords, and, when you use them, the [backup password](docker.md#-password-protected-backups) and the secret key of the [storage backups are copied to](docker.md#-a-copy-somewhere-else). (Account passwords, sessions and API tokens are different: only their hashes are kept, with or without a key.)
 
 Without `SECRET_KEY`, these are stored in the database as they were typed, and left out of backups. Anyone who can read the database can read them.
 
@@ -86,7 +89,7 @@ How it works, for the curious: the encryption key is derived from `SECRET_KEY` w
 
 Where Rollcall has to be sure which address it connects to, it connects directly and ignores `HTTP_PROXY` and `HTTPS_PROXY`, because a proxy would look the name up itself. That is the link parser (unless `SCRAPER_ALLOW_PRIVATE_HOSTS=true`), and the notification channels and printer connections of accounts that aren't admins. Admins' notification channels, the filament catalog, the update check and the AI step still use a proxy from the environment.
 
-## 🗄️ The database
+## 💾 The database
 
 Rollcall runs on PostgreSQL, SQLite, or MySQL/MariaDB. The start of `DATABASE_URL` picks which one:
 
@@ -149,12 +152,13 @@ The same goes for any other `NAME_FILE` setting, such as `SECRET_KEY_FILE`. A fi
 
 ## 📚 The filament catalog
 
-**Search the community catalog** in **+ Add spool** searches two community databases, both under the MIT license:
+**Search the community catalog** in **+ Add spool** searches three community databases, all under the MIT license:
 
-- the [Open Filament Database](https://openfilamentdatabase.org/), and
-- [SpoolmanDB](https://github.com/Donkie/SpoolmanDB). Rollcall reads only its data file; it doesn't use Spoolman or its API.
+- the [Open Filament Database](https://openfilamentdatabase.org/),
+- [SpoolmanDB](https://github.com/Donkie/SpoolmanDB). Rollcall reads only its data file; it doesn't use Spoolman or its API, and
+- the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb), Rollcall's own. It holds filaments the other two don't have, and fixes to their records where they're wrong.
 
-Rollcall downloads each one the first time someone searches, keeps a copy (`CATALOG_CACHE`, `SPOOLMANDB_CACHE`), and downloads it again when the copy is a day old, in the background. A color that's in both shows once: the Open Filament Database's entry, with anything it lacks (such as a spool size, the empty spool's weight, or the HueForge TD) filled in from SpoolmanDB. Searching happens on your server; nothing about your spools is sent anywhere.
+Rollcall loads each one when it starts, in the background, so a scanned box can be found in it right away. It downloads it the first time, keeps a copy (`CATALOG_CACHE`, `SPOOLMANDB_CACHE`, `ROLLCALLDB_CACHE`), and downloads it again when the copy is a day old, in the background. A color that's in more than one shows once: the Open Filament Database's entry, else SpoolmanDB's, with anything it lacks (such as a spool size, the empty spool's weight, or the HueForge TD) filled in from the others. Searching happens on your server; nothing about your spools is sent anywhere.
 
 ### The Open Filament Database
 
@@ -169,7 +173,20 @@ If none answers, Rollcall keeps using the copy it has. An entry can also be a fi
 
 `SPOOLMANDB_URLS` works the same way. The default is `https://donkie.github.io/SpoolmanDB/filaments.json`, the database's compiled file (about 6 MB). Set `SPOOLMANDB_URLS=off` to leave SpoolmanDB out.
 
-The search works as long as one source loads. With both set to `off`, the search box doesn't appear.
+### The Rollcall Filament Database
+
+`ROLLCALLDB_URLS` works the same way. The default is `https://tronyx.github.io/rollcalldb/filaments.json`. Set `ROLLCALLDB_URLS=off` to leave it out; the other two sources then show exactly what they have.
+
+It holds two kinds of entry:
+
+- **Additions**: filaments the other two sources don't have, including another product line in a color they have, such as a matte black next to their silk one. They show in the search marked **Rollcall**. When one of the other sources adds the same color in the same product line later, the search shows that source's entry, with anything it lacks filled in from the addition.
+- **Corrections**: fixes to an Open Filament Database or SpoolmanDB record, such as its temperatures or an empty spool's weight. They win over both sources. A correction to a brand, material, product line or color name applies before the sources are matched, so the renamed color lines up with the same color elsewhere.
+
+Fields Rollcall's catalog doesn't use yet, such as spool dimensions, are left out. A size's box barcodes are kept, for [barcode scanning](labels-and-tags.md#-barcode-scanning).
+
+A filament's page can send a new filament, or a fix to one, to the database through its GitHub forms (see [Sharing a filament](spools.md#-sharing-a-filament)). `ROLLCALLDB_SHARE_REPO` names the repository those forms are in, such as a fork; `off` hides the links for everyone.
+
+The search works as long as one source loads. With all three set to `off`, the search box doesn't appear.
 
 ## 🤖 The AI step
 
@@ -183,7 +200,7 @@ An admin picks the model in **Settings › AI**:
 | Choice | What it is |
 | --- | --- |
 | **None** | No AI. Links are read by Rollcall's own parser only. Free, and nothing leaves your server. |
-| **A model on your own server** | Any server with an OpenAI-compatible chat API: [Ollama](https://ollama.com/), llama.cpp, LM Studio, vLLM and others. Give its address as Rollcall's server sees it (such as `http://ollama:11434`), the model's name, and a key only if the server wants one. Any chat model reads links, such as `qwen2.5` or `llama3.2`; reading labels needs one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`. Free, and pages and photos stay on your network. |
+| **OpenAI-compatible (local or hosted)** | Any server with an OpenAI-compatible chat API: [Ollama](https://ollama.com/), llama.cpp, LM Studio, vLLM and others on your own server, or a hosted GPU such as [RunPod](local-ai.md#-a-hosted-gpu-runpod). Give its address as Rollcall's server sees it (such as `http://ollama:11434`), the model's name, and a key only if the server wants one. Any chat model reads links, such as `qwen2.5` or `llama3.2`; reading labels needs one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`. On your own server it's free, and pages and photos stay on your network. |
 | **Claude** | Anthropic's model, with an API key from [the Anthropic Console](https://console.anthropic.com/). Usually the most accurate, and billed by Anthropic. |
 
 **Test** asks the model to read a short sample, so a wrong address, model name or key shows up right away. The key is kept in the database and never shown again; backups leave it out, so enter it again after restoring on a new server.
@@ -204,4 +221,4 @@ To run Ollama next to Rollcall with Docker Compose, add it as a service and pull
 docker compose exec ollama ollama pull qwen2.5:7b
 ```
 
-Then pick **A model on your own server** with the address `http://ollama:11434` and the model `qwen2.5:7b`, and add `ollama:` under `volumes:` at the bottom of the file. A 7B model wants roughly 6 GB of memory, and is much faster on a GPU than on a CPU. To read labels too, pull a vision model such as `qwen2.5vl:7b` instead and use it for both; it reads pages as well as photos. For Ollama on another computer (Windows or Linux), the model to pick and the context length labels need, see [Running your own AI model](local-ai.md).
+Then pick **OpenAI-compatible (local or hosted)** with the address `http://ollama:11434` and the model `qwen2.5:7b`, and add `ollama:` under `volumes:` at the bottom of the file. A 7B model wants roughly 6 GB of memory, and is much faster on a GPU than on a CPU. To read labels too, pull a vision model such as `qwen2.5vl:7b` instead and use it for both; it reads pages as well as photos. For Ollama on another computer (Windows or Linux), the model to pick and the context length labels need, see [Running your own AI model](local-ai.md).

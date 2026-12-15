@@ -12,7 +12,7 @@
 	// The same bar on every page, so each page is one tap from the others.
 	// `more`: on a phone there is room for four pages, so these sit one more
 	// tap away under More, and on a tablet or narrow window too (with
-	// Orders on, or in workshop mode's larger type, ten pages don't fit
+	// the Shop on, or in workshop mode's larger type, nine pages don't fit
 	// beside the logo until about 1,140 px). From 1,280 px every page is on
 	// the bar.
 	const links: {
@@ -49,10 +49,11 @@
 			match: (id: string) => id.startsWith('/models')
 		},
 		{
-			href: resolve('/orders'),
+			// Orders, customers, the sales report and the price calculator.
+			href: resolve('/shop/orders'),
 			icon: 'bag',
-			label: 'Orders',
-			match: (id: string) => id.startsWith('/orders') || id === '/customers',
+			label: 'Shop',
+			match: (id: string) => id.startsWith('/shop'),
 			more: true,
 			orders: true
 		},
@@ -61,13 +62,6 @@
 			icon: 'chart',
 			label: 'Stats',
 			match: (id: string) => id === '/stats',
-			more: true
-		},
-		{
-			href: resolve('/calculator'),
-			icon: 'calculator',
-			label: 'Pricing',
-			match: (id: string) => id === '/calculator',
 			more: true
 		},
 		{
@@ -152,13 +146,17 @@
 	}
 
 	const item =
-		'flex min-h-11 flex-col items-center justify-center rounded-lg px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 xl:flex-row xl:gap-1.5 xl:text-sm';
+		'flex min-h-11 flex-col items-center justify-center rounded-xl px-1 py-1 text-[11px] font-semibold sm:min-w-12 sm:px-2 xl:flex-row xl:gap-1.5 xl:text-sm';
 	const on =
 		'bg-orange-50 text-orange-800 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:ring-orange-800';
 	const off = 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800';
 </script>
 
-<header class="mb-4 flex items-center justify-between gap-2 print:hidden">
+<!-- Sticky, see-through and blurred, as on the website. It spans the page's
+	padding so the bar runs edge to edge; --header-h in app.css is its height. -->
+<header
+	class="sticky top-0 z-45 -mx-4 -mt-4 mb-4 flex min-h-(--header-h) items-center justify-between gap-2 border-b border-line bg-page/80 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 dark:border-line-soft print:hidden"
+>
 	<a
 		href={resolve('/')}
 		class="-m-1.5 flex shrink-0 items-center gap-2 rounded-lg p-1.5 text-xl font-bold tracking-tight"

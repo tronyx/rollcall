@@ -3,7 +3,7 @@
 
 use super::{filaments, spools};
 use crate::{
-    db::{Db, now, q, upsert},
+    db::{Db, Tx, insert_ignore, now, q, upsert},
     error::{AppError, AppResult},
     models::{SpoolFilter, SpoolView},
 };
@@ -56,6 +56,18 @@ pub struct ScanResult {
     /// A spool of yours of that filament, used up ones included, that
     /// **Add another** ("Add spool(s)") starts from: your newest one.
     pub restock_from: Option<Uuid>,
+    /// The catalog's filaments whose box carries the code, each with the
+    /// size: only for a code that's neither a spool's label nor linked to
+    /// one of your filaments. Two or more when the catalog has it on more
+    /// than one filament.
+    pub catalog: Vec<CatalogMatch>,
+}
+
+/// A filament of the catalog, and the size, whose box carries a code.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct CatalogMatch {
+    pub entry: crate::catalog::Entry,
+    pub size: crate::catalog::Size,
 }
 
 async fn linked(pool: &Db, me: Uuid, code: &str) -> AppResult<Option<LinkedFilament>> {
@@ -125,7 +137,35 @@ pub async fn lookup(pool: &Db, me: Uuid, raw: &str) -> AppResult<ScanResult> {
         filament,
         spools: of_it,
         restock_from,
+        catalog: Vec::new(),
     })
+}
+
+/// Links codes to one of your filaments in the caller's transaction,
+/// leaving a code you've linked already as it is and skipping one that
+/// isn't a code.
+pub(crate) async fn link_new_in(
+    tx: &mut Tx,
+    me: Uuid,
+    filament_id: Uuid,
+    codes: &[String],
+) -> AppResult<()> {
+    let sql = insert_ignore(
+        tx.backend(),
+        "INSERT INTO filament_barcodes (owner_id, code, filament_id, created_at) \
+         VALUES ($1, $2, $3, $4)",
+    );
+    for code in codes.iter().filter_map(|c| normalize(c).ok()) {
+        tx.run(
+            q(sql.clone())
+                .bind(me)
+                .bind(code)
+                .bind(filament_id)
+                .bind(now()),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// Links a code to one of your filaments (replacing what it was linked to).

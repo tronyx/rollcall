@@ -47,6 +47,12 @@ pub const NOT_BACKED_UP: &[(&str, &str)] = &[
     ("app_settings", "backup_remote_secret_key"),
     ("notification_channels", "token"),
     ("printer_connections", "secret"),
+    ("etsy_accounts", "shared_secret"),
+    ("etsy_accounts", "access_token"),
+    ("etsy_accounts", "refresh_token"),
+    // When the Etsy orders were last read, and how it went.
+    ("etsy_accounts", "synced_at"),
+    ("etsy_accounts", "last_error"),
     // How a channel's last message went.
     ("notification_channels", "last_sent_at"),
     ("notification_channels", "last_error"),
@@ -187,6 +193,7 @@ pub const TABLES: &[Table] = &[
             ("invoice_reply_to", Kind::Text),
             ("invoice_email_subject", Kind::Text),
             ("invoice_email_message", Kind::Text),
+            ("share_filaments", Kind::Bool),
         ],
     },
     Table {
@@ -228,6 +235,9 @@ pub const TABLES: &[Table] = &[
             ("hardened_nozzle", Kind::Bool),
             ("power_w", Kind::I32),
             ("filament_slots", Kind::I32),
+            ("build_x_mm", Kind::I32),
+            ("build_y_mm", Kind::I32),
+            ("build_z_mm", Kind::I32),
         ],
     },
     Table {
@@ -458,21 +468,6 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
-        name: "photos",
-        columns: &[
-            ("id", Kind::Uuid),
-            ("spool_id", Kind::Uuid),
-            ("filament_id", Kind::Uuid),
-            ("equipment_id", Kind::Uuid),
-            ("file_name", Kind::Text),
-            ("content_type", Kind::Text),
-            ("size_bytes", Kind::I32),
-            ("original_name", Kind::Text),
-            ("caption", Kind::Text),
-            ("created_at", Kind::Time),
-        ],
-    },
-    Table {
         name: "models",
         columns: &[
             ("id", Kind::Uuid),
@@ -506,6 +501,15 @@ pub const TABLES: &[Table] = &[
             ("sha256", Kind::Text),
             ("created_at", Kind::Time),
             ("print_info", Kind::Text),
+            ("print_printer", Kind::Text),
+            ("print_nozzle_mm", Kind::Text),
+            ("print_layer_mm", Kind::Text),
+            ("print_bed_type", Kind::Text),
+            ("print_settings_read", Kind::Bool),
+            ("size_x_mm", Kind::Dec),
+            ("size_y_mm", Kind::Dec),
+            ("size_z_mm", Kind::Dec),
+            ("size_read", Kind::Bool),
         ],
     },
     Table {
@@ -533,6 +537,8 @@ pub const TABLES: &[Table] = &[
             ("printer_id", Kind::Uuid),
             ("project_id", Kind::Uuid),
             ("outcome", Kind::Text),
+            ("failure_reason", Kind::Text),
+            ("failure_note", Kind::Text),
             ("duration_s", Kind::I32),
             ("model_id", Kind::Uuid),
             ("awaiting_print", Kind::Bool),
@@ -543,6 +549,22 @@ pub const TABLES: &[Table] = &[
             ("power_wh", Kind::Dec),
             ("power_cost", Kind::Dec),
             ("power_currency", Kind::Text),
+        ],
+    },
+    Table {
+        name: "photos",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("spool_id", Kind::Uuid),
+            ("filament_id", Kind::Uuid),
+            ("equipment_id", Kind::Uuid),
+            ("print_id", Kind::Uuid),
+            ("file_name", Kind::Text),
+            ("content_type", Kind::Text),
+            ("size_bytes", Kind::I32),
+            ("original_name", Kind::Text),
+            ("caption", Kind::Text),
+            ("created_at", Kind::Time),
         ],
     },
     Table {
@@ -596,6 +618,22 @@ pub const TABLES: &[Table] = &[
             ("filament_id", Kind::Uuid),
             ("grams", Kind::Dec),
             ("created_at", Kind::Time),
+        ],
+    },
+    Table {
+        name: "print_queue",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("model_id", Kind::Uuid),
+            ("plate", Kind::I32),
+            ("copies", Kind::I32),
+            ("printer_id", Kind::Uuid),
+            ("position", Kind::I32),
+            ("done_by_hand", Kind::I32),
+            ("note", Kind::Text),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
         ],
     },
     Table {
@@ -691,6 +729,19 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "etsy_accounts",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("keystring", Kind::Text),
+            ("token_expires_at", Kind::Time),
+            ("shop_id", Kind::Text),
+            ("shop_name", Kind::Text),
+            ("auto_sync", Kind::Bool),
+            ("synced_until", Kind::Time),
+            ("created_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "payment_methods",
         columns: &[
             ("id", Kind::Uuid),
@@ -717,6 +768,7 @@ pub const TABLES: &[Table] = &[
             ("notes", Kind::Text),
             ("created_at", Kind::Time),
             ("updated_at", Kind::Time),
+            ("etsy_buyer_id", Kind::Text),
         ],
     },
     Table {

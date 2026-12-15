@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import NfcLocationWrite from '#lib/components/NfcLocationWrite.svelte';
 	import LocationHumidity from '#lib/components/LocationHumidity.svelte';
@@ -66,12 +67,17 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
+	// The location form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => editingId !== null && changed({ form, count, start }, opened), 'the location');
+
 	function startAdd() {
 		form = empty();
 		count = 1;
 		start = 1;
 		editingId = 'new';
 		error = null;
+		opened = $state.snapshot({ form, count, start });
 	}
 
 	function startEdit(l: Location) {
@@ -85,6 +91,7 @@
 		};
 		editingId = l.id;
 		error = null;
+		opened = $state.snapshot({ form, count, start });
 	}
 
 	const sorted = (list: Location[]) =>
@@ -121,6 +128,7 @@
 	let shares = $state<LocationShare[]>([]);
 	let shareName = $state('');
 	let shareAccess = $state<ShareAccess>('view');
+	unsaved(() => sharingId !== null && !!shareName.trim(), 'the share');
 
 	// A view-only account only ever views, whatever was shared with it.
 	const accessLabel = (a: string) => (a === 'edit' && canWrite() ? 'Can edit and add' : 'Can view');

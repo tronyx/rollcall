@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool, WeightAdjustment, WeightEvent } from '#lib/api/types.ts';
@@ -57,6 +58,8 @@
 	let asking = $state<{ body: WeightAdjustment; message: string } | null>(null);
 	let printGrams = $state<number | null>(null);
 	let printName = $state('');
+	unsaved(() => logOpen && (printGrams != null || !!printName.trim()), 'the print');
+	unsaved(() => customOpen && customGrams != null, 'the amount');
 	let undoTimer: ReturnType<typeof setTimeout> | undefined;
 	// A card that leaves the list takes its Undo countdown with it.
 	onDestroy(() => clearTimeout(undoTimer));

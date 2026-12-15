@@ -200,6 +200,11 @@ pub struct Printer {
     /// How many filament slots it has (an AMS's 4), for loading spools by
     /// hand when Rollcall isn't connected to it. None: one for each tool.
     pub filament_slots: Option<i32>,
+    /// How big a print it takes, in mm: width, depth and height. None when
+    /// not set.
+    pub build_x_mm: Option<i32>,
+    pub build_y_mm: Option<i32>,
+    pub build_z_mm: Option<i32>,
     /// The spools loaded in its slots, by slot.
     #[sqlx(skip)]
     pub loaded: Vec<LoadedSpool>,
@@ -246,6 +251,13 @@ pub struct NewPrinter {
     /// How many filament slots it has, 1 to 32; left out, one for each tool.
     #[serde(default)]
     pub filament_slots: Option<i32>,
+    /// Its build volume in mm: all three, or none.
+    #[serde(default)]
+    pub build_x_mm: Option<i32>,
+    #[serde(default)]
+    pub build_y_mm: Option<i32>,
+    #[serde(default)]
+    pub build_z_mm: Option<i32>,
 }
 
 fn default_nozzle() -> Decimal {
@@ -275,4 +287,9 @@ pub struct AppSettings {
     #[sqlx(try_from = "crate::db::OptDec")]
     #[serde(default)]
     pub quick_deduct_2_g: Option<Decimal>,
+    /// Whether a filament's page offers to share it with the Rollcall
+    /// filament database (on to start with). Always set in an answer; left
+    /// out of an update, it stays.
+    #[serde(default)]
+    pub share_filaments: Option<bool>,
 }

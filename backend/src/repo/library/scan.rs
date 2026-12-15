@@ -30,6 +30,14 @@ pub async fn library_folder(root: &Path) -> AppResult<()> {
 /// your library, and files that are gone are dropped. A model's files are
 /// only read when they're new.
 ///
+/// A file that turns up under a new name with the same contents (same
+/// sha256) as one of the model's files that is gone was moved or renamed:
+/// it keeps its place in the model, and so its id and the prints linked to
+/// it. A folder that was renamed or moved keeps its model the same way:
+/// the model with the most of its files gone and matching, and whose own
+/// folder is gone, moves to the new folder with its name, tags, notes and
+/// picture.
+///
 /// It runs as a background job: `progress` is told how many of the new
 /// files are read, and a cancelled scan stops between two models, keeping
 /// the ones it already added (the next scan goes on from there).
@@ -54,10 +62,11 @@ pub async fn scan(
         id: Uuid,
         file_name: String,
         model_id: Uuid,
+        sha256: String,
     }
     let known: Vec<Known> = pool
         .all(q(
-            "SELECT id, file_name, model_id FROM model_files WHERE source = 'library'",
+            "SELECT id, file_name, model_id, sha256 FROM model_files WHERE source = 'library'",
         ))
         .await?;
     #[derive(sqlx::FromRow)]
@@ -77,6 +86,26 @@ pub async fn scan(
         .iter()
         .flat_map(|f| f.files.iter().map(String::as_str))
         .collect();
+    let found_paths: HashSet<&str> = found.iter().map(|f| f.path.as_str()).collect();
+    let is_gone = |k: &Known| {
+        !on_disk.contains(k.file_name.as_str())
+            && model_files::library_path(root, &k.file_name).is_none()
+    };
+    // The files that are gone, by their contents, for finding them again
+    // under a new name. A file used for that isn't dropped below.
+    let mut gone: HashMap<(Uuid, String), Vec<Uuid>> = HashMap::new();
+    for k in known.iter().filter(|k| is_gone(k)) {
+        gone.entry((k.model_id, k.sha256.clone()))
+            .or_default()
+            .push(k.id);
+    }
+    // A model whose own folder is gone, which a renamed folder can take.
+    let mut moveable: HashSet<Uuid> = models
+        .iter()
+        .filter(|m| !found_paths.contains(m.library_path.as_str()))
+        .map(|m| m.id)
+        .collect();
+    let mut kept: HashSet<Uuid> = HashSet::new();
 
     let mut out = LibraryScan::default();
     let is_new = |p: &&String| !known_files.contains(p.as_str());
@@ -101,19 +130,53 @@ pub async fn scan(
         if files.is_empty() {
             continue;
         }
-        out.files_added += files.len();
-        match by_path.get(&f.path) {
-            Some(m) => {
-                let mut tx = pool.begin().await?;
-                insert_files(&mut tx, m.id, &files).await?;
-                tx.commit().await?;
-            }
-            None => {
-                let thumb = first_thumbnail(uploads, root, &files).await;
-                create(pool, me, &f.name, &files, thumb, Some(f.path.clone())).await?;
-                out.models_added += 1;
+        // The model these belong to: the folder's own, or the one a
+        // renamed folder had.
+        let owner = match by_path.get(&f.path) {
+            Some(m) => Some((m.id, false)),
+            None => moved_from(&files, &gone, &moveable).map(|id| (id, true)),
+        };
+        let Some((model_id, moved)) = owner else {
+            out.files_added += files.len();
+            let thumb = first_thumbnail(uploads, root, &files).await;
+            create(pool, me, &f.name, &files, thumb, Some(f.path.clone())).await?;
+            out.models_added += 1;
+            continue;
+        };
+        let mut tx = pool.begin().await?;
+        if moved {
+            // A second folder can't take the same model.
+            moveable.remove(&model_id);
+            tx.run(
+                q("UPDATE models SET library_path = $1 WHERE id = $2")
+                    .bind(&f.path)
+                    .bind(model_id),
+            )
+            .await?;
+        }
+        let mut added = Vec::new();
+        for file in files {
+            let same = gone
+                .get_mut(&(model_id, file.sha256.clone()))
+                .and_then(Vec::pop);
+            match same {
+                Some(id) => {
+                    tx.run(q(
+                        "UPDATE model_files SET file_name = $1, original_name = $2 WHERE id = $3",
+                    )
+                    .bind(&file.file_name)
+                    .bind(&file.original_name)
+                    .bind(id))
+                        .await?;
+                    kept.insert(id);
+                    out.files_moved += 1;
+                }
+                None => added.push(file),
             }
         }
+        out.files_added += added.len();
+        insert_files(&mut tx, model_id, &added).await?;
+        tx.commit().await?;
     }
 
     // Files that are gone, and the scanned models left with none.
@@ -121,9 +184,7 @@ pub async fn scan(
     progress.say("Dropping files that are gone");
     let mut emptied = HashSet::new();
     for k in &known {
-        if !on_disk.contains(k.file_name.as_str())
-            && model_files::library_path(root, &k.file_name).is_none()
-        {
+        if is_gone(k) && !kept.contains(&k.id) {
             pool.run(q("DELETE FROM model_files WHERE id = $1").bind(k.id))
                 .await?;
             out.files_removed += 1;
@@ -147,6 +208,28 @@ pub async fn scan(
         }
     }
     Ok(out)
+}
+
+/// The model whose gone files most of `files` are, by contents, if its
+/// own folder is gone too: a folder that was renamed or moved.
+fn moved_from(
+    files: &[NewFile],
+    gone: &HashMap<(Uuid, String), Vec<Uuid>>,
+    moveable: &HashSet<Uuid>,
+) -> Option<Uuid> {
+    let mut hits: HashMap<Uuid, usize> = HashMap::new();
+    for f in files {
+        for ((model_id, sha256), left) in gone {
+            if *sha256 == f.sha256 && !left.is_empty() && moveable.contains(model_id) {
+                *hits.entry(*model_id).or_default() += 1;
+            }
+        }
+    }
+    // The most matches wins; a tie goes to the lowest id, so the same
+    // folder always picks the same model.
+    hits.into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(id, _)| id)
 }
 
 /// Hashes the new files of a found model, counting each for the job's

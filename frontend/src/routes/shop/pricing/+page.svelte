@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	// How much to charge for a print: what it costs to make (filament,
 	// electricity, the printer's wear, your time, failed prints and extras),
 	// then fees, profit and tax. A model from the library fills in its
@@ -194,12 +195,76 @@
 	);
 	const m = (n: number) => money(n, currency);
 	const pct = (n: number) => `${Math.round(n * 10) / 10}%`;
+
+	// What the price is made of, each in its own color: the costs to make it,
+	// then the fees, profit and tax on top. The bar and the rows share them.
+	type Part = { id: string; label: string; value: number; color: string };
+	const costParts = $derived<Part[]>([
+		{
+			id: 'filament',
+			label: 'Filament',
+			value: result.filament,
+			color: 'bg-sky-600 dark:bg-sky-500'
+		},
+		{
+			id: 'electricity',
+			label: 'Electricity' + (result.kwh != null ? ` (${result.kwh} kWh)` : ''),
+			value: result.electricity,
+			color: 'bg-amber-600 dark:bg-amber-300'
+		},
+		{
+			id: 'wear',
+			label: 'Printer wear',
+			value: result.machine,
+			color: 'bg-violet-500 dark:bg-violet-400'
+		},
+		{ id: 'labor', label: 'Your time', value: result.labor, color: 'bg-cyan-700 dark:bg-cyan-300' },
+		{
+			id: 'failures',
+			label: 'Failed prints',
+			value: result.failures,
+			color: 'bg-red-500 dark:bg-red-400'
+		},
+		{ id: 'extras', label: 'Extras', value: result.extras, color: 'bg-slate-500' }
+	]);
+	const feeColor = 'bg-slate-700 dark:bg-slate-300';
+	const profitColor = 'bg-emerald-600 dark:bg-emerald-400';
+	const taxColor = 'bg-slate-900 dark:bg-slate-100';
+	const barParts = $derived(
+		[
+			...costParts,
+			{ id: 'fees', label: 'Fees', value: result.fees, color: feeColor },
+			{ id: 'profit', label: 'Profit', value: result.profit, color: profitColor },
+			{ id: 'tax', label: 'Tax', value: rates.taxPct > 0 ? result.tax : 0, color: taxColor }
+		].filter((p) => p.value > 0)
+	);
+	const barTotal = $derived(barParts.reduce((sum, p) => sum + p.value, 0));
+	const row = 'flex items-center justify-between gap-3';
+	const sub =
+		'flex justify-between gap-3 border-t border-slate-200 pt-1.5 font-semibold dark:border-slate-700';
 </script>
+
+<!-- A numbered heading for each step of the form, as on the website's "How it works". -->
+{#snippet step(n: string, title: string)}
+	<div class="flex items-center gap-3">
+		<span
+			class="eyebrow rounded-lg bg-orange-50 px-2 py-1 ring-1 ring-orange-200 dark:bg-orange-950 dark:ring-orange-900"
+			aria-hidden="true"
+		>
+			{n}
+		</span>
+		<h2 class="text-lg font-semibold tracking-tight">{title}</h2>
+	</div>
+{/snippet}
+
+{#snippet dot(color: string)}
+	<span class="size-2.5 shrink-0 rounded-sm {color}" aria-hidden="true"></span>
+{/snippet}
 
 <svelte:head><title>Price calculator · Rollcall</title></svelte:head>
 
 <header class="mb-4">
-	<h1 class="text-xl font-bold tracking-tight">Price calculator</h1>
+	<PageTitle eyebrow="Shop" title="Price calculator" />
 	<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
 		What a print costs to make, and what to charge for it. Pick a model to fill in its filament and
 		print time, or type them in.
@@ -208,8 +273,8 @@
 
 <div class="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 	<div class="space-y-4">
-		<section class="card space-y-3">
-			<h2 class="font-semibold">The print</h2>
+		<section class="card space-y-4 p-5">
+			{@render step('01', 'The print')}
 			<label class="block">
 				<span class="field-label">Model</span>
 				<select
@@ -329,8 +394,8 @@
 			</div>
 		</section>
 
-		<section class="card space-y-3">
-			<h2 class="font-semibold">Printer and electricity</h2>
+		<section class="card space-y-4 p-5">
+			{@render step('02', 'Printer and electricity')}
 			<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
 				{#if printers.length}
 					<label>
@@ -383,8 +448,8 @@
 			</p>
 		</section>
 
-		<section class="card space-y-3">
-			<h2 class="font-semibold">Your time and failed prints</h2>
+		<section class="card space-y-4 p-5">
+			{@render step('03', 'Your time and failed prints')}
 			<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
 				<label>
 					<span class="field-label">Preparing (min)</span>
@@ -415,8 +480,8 @@
 			</p>
 		</section>
 
-		<section class="card space-y-3">
-			<h2 class="font-semibold">Extras, fees and profit</h2>
+		<section class="card space-y-4 p-5">
+			{@render step('04', 'Extras, fees and profit')}
 			<ul class="space-y-2">
 				{#each extras as e, i (i)}
 					<li class="flex flex-wrap items-center gap-2">
@@ -470,11 +535,22 @@
 		</section>
 	</div>
 
-	<aside class="lg:sticky lg:top-4 lg:self-start">
-		<section class="card" aria-live="polite">
-			<h2 class="font-semibold">What to charge</h2>
-			<p class="mt-2 text-3xl font-bold tracking-tight">{m(result.total)}</p>
-			<p class="text-sm text-slate-600 dark:text-slate-300">
+	<aside class="lg:sticky lg:top-[calc(var(--header-h)+1rem)] lg:self-start">
+		<section
+			class="card relative overflow-hidden p-5 shadow-lg ring-orange-200 sm:p-6 dark:ring-orange-900"
+			aria-live="polite"
+		>
+			<div
+				class="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-orange-500 to-orange-700"
+				aria-hidden="true"
+			></div>
+			<h2 class="eyebrow">What to charge</h2>
+			<p
+				class="mt-2 font-mono text-4xl font-bold tracking-tight [overflow-wrap:anywhere] tabular-nums sm:text-5xl"
+			>
+				{m(result.total)}
+			</p>
+			<p class="mt-1 font-mono text-sm text-slate-600 dark:text-slate-300">
 				{#if result.pieces > 1}
 					{m(result.perPiece)} each for {result.pieces} pieces
 				{:else}
@@ -485,37 +561,65 @@
 			{#if result.problem}
 				<div class="mt-3"><Notice kind="warning">{result.problem}</Notice></div>
 			{/if}
-			<dl class="mt-4 space-y-1 text-sm">
-				{#each [['Filament', result.filament], ['Electricity' + (result.kwh != null ? ` (${result.kwh} kWh)` : ''), result.electricity], ['Printer wear', result.machine], ['Your time', result.labor], ['Failed prints', result.failures], ['Extras', result.extras]] as [label, value] (label)}
-					<div class="flex justify-between gap-2">
-						<dt class="text-slate-600 dark:text-slate-300">{label}</dt>
-						<dd class="tabular-nums">{m(value as number)}</dd>
+			{#if result.problem}
+				<!-- No price covers the fees and profit, so there's no split to show. -->
+				<div
+					class="mt-5 h-3 rounded-full bg-red-600 bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.35)_6px_12px)] dark:bg-red-500"
+					role="img"
+					aria-label="No price covers these fees and profit"
+				></div>
+			{:else if barTotal > 0}
+				<!-- How the price splits; the colored squares in the rows below are its key. -->
+				<div
+					class="mt-5 flex h-3 gap-0.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+					role="img"
+					aria-label="How the price splits: {barParts
+						.map((p) => `${p.label} ${Math.round((p.value / barTotal) * 100)}%`)
+						.join(', ')}"
+				>
+					{#each barParts as p (p.id)}
+						<div
+							class="h-full motion-safe:transition-all {p.color}"
+							style:width="{(p.value / barTotal) * 100}%"
+						></div>
+					{/each}
+				</div>
+			{/if}
+			<dl class="mt-5 space-y-1.5 text-sm">
+				{#each costParts as p (p.id)}
+					<div class={row}>
+						<dt class="flex min-w-0 items-center gap-2 text-slate-600 dark:text-slate-300">
+							{@render dot(p.color)}{p.label}
+						</dt>
+						<dd class="font-mono tabular-nums">{m(p.value)}</dd>
 					</div>
 				{/each}
-				<div
-					class="flex justify-between gap-2 border-t border-slate-100 pt-1 font-semibold dark:border-slate-800"
-				>
+				<div class={sub}>
 					<dt>Cost to make</dt>
-					<dd class="tabular-nums">{m(result.cost)}</dd>
+					<dd class="font-mono tabular-nums">{m(result.cost)}</dd>
 				</div>
-				<div class="flex justify-between gap-2">
-					<dt class="text-slate-600 dark:text-slate-300">Fees ({pct(rates.feePct)})</dt>
-					<dd class="tabular-nums">{m(result.fees)}</dd>
+				<div class={row}>
+					<dt class="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+						{@render dot(feeColor)}Fees ({pct(rates.feePct)})
+					</dt>
+					<dd class="font-mono tabular-nums">{m(result.fees)}</dd>
 				</div>
-				<div class="flex justify-between gap-2">
-					<dt class="text-slate-600 dark:text-slate-300">Profit</dt>
-					<dd class="tabular-nums">{m(result.profit)}</dd>
+				<div class={row}>
+					<dt class="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+						{@render dot(profitColor)}Profit
+					</dt>
+					<dd class="font-mono tabular-nums">{m(result.profit)}</dd>
 				</div>
-				<div
-					class="flex justify-between gap-2 border-t border-slate-100 pt-1 font-semibold dark:border-slate-800"
-				>
+				<div class={sub}>
 					<dt>Price</dt>
-					<dd class="tabular-nums">{m(result.price)}</dd>
+					<dd class="font-mono tabular-nums">{m(result.price)}</dd>
 				</div>
 				{#if rates.taxPct > 0}
-					<div class="flex justify-between gap-2">
-						<dt class="text-slate-600 dark:text-slate-300">Tax ({pct(rates.taxPct)})</dt>
-						<dd class="tabular-nums">{m(result.tax)}</dd>
+					<div class={row}>
+						<dt class="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+							{@render dot(taxColor)}Tax ({pct(rates.taxPct)})
+						</dt>
+						<dd class="font-mono tabular-nums">{m(result.tax)}</dd>
 					</div>
 				{/if}
 			</dl>

@@ -3,7 +3,8 @@ use crate::{
     db::{Db, Dec, OptDec, q},
     error::{AppError, AppResult},
     models::{
-        InventoryStats, PrintOutcome, UsageGroup, UsageMonth, UsageStats, UsageTotals, ValueLeft,
+        FailureReasonCount, InventoryStats, PrintFailureReason, PrintOutcome, UsageGroup,
+        UsageMonth, UsageStats, UsageTotals, ValueLeft,
     },
 };
 use chrono::{DateTime, Datelike, FixedOffset, TimeZone, Utc};
@@ -170,6 +171,7 @@ pub(crate) struct UsedSlot {
     pub print_id: Uuid,
     pub created_at: DateTime<Utc>,
     pub outcome: PrintOutcome,
+    pub failure_reason: Option<PrintFailureReason>,
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
     pub printer_id: Option<Uuid>,
@@ -194,7 +196,8 @@ pub(crate) async fn used_slots(
         .all(
             q(format!(
                 r#"
-        SELECT p.id AS print_id, {PRINTED_AT} AS created_at, p.outcome, p.project_id,
+        SELECT p.id AS print_id, {PRINTED_AT} AS created_at, p.outcome, p.failure_reason,
+               p.project_id,
                pj.name AS project_name,
                p.printer_id, pr.name AS printer_name, ps.grams,
                ps.material_code, ps.brand_name, ps.cost, ps.currency
@@ -335,6 +338,7 @@ pub async fn usage(pool: &Db, me: Uuid, months: u32, tz: FixedOffset) -> AppResu
 struct Acc {
     name: String,
     prints: HashSet<Uuid>,
+    failed: HashSet<Uuid>,
     grams: Decimal,
     failed_grams: Decimal,
     costs: BTreeMap<String, Decimal>,
@@ -359,6 +363,7 @@ impl Acc {
         self.prints.insert(s.print_id);
         self.grams += s.grams;
         if s.outcome == PrintOutcome::Failed {
+            self.failed.insert(s.print_id);
             self.failed_grams += s.grams;
         }
         add_cost(&mut self.costs, s);
@@ -390,6 +395,7 @@ fn ranked<K>(
                 id,
                 name: a.name,
                 prints: a.prints.len() as i64,
+                failed_prints: a.failed.len() as i64,
                 grams: a.grams.round_dp(1),
                 costs: a.costs,
                 other_grams: a.other_grams.round_dp(1),
@@ -403,6 +409,31 @@ fn ranked<K>(
             .then_with(|| a.name.cmp(&b.name))
     });
     out.truncate(keep);
+    out
+}
+
+/// Failed prints by why: most prints first, then most grams, then the
+/// reason's name, with the ones nobody gave a reason for last on a tie.
+fn by_reason(reasons: HashMap<Option<PrintFailureReason>, Acc>) -> Vec<FailureReasonCount> {
+    let mut out: Vec<FailureReasonCount> = reasons
+        .into_iter()
+        .map(|(reason, a)| FailureReasonCount {
+            reason,
+            prints: a.prints.len() as i64,
+            grams: a.grams.round_dp(1),
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.prints
+            .cmp(&a.prints)
+            .then_with(|| b.grams.cmp(&a.grams))
+            .then_with(|| a.reason.is_none().cmp(&b.reason.is_none()))
+            .then_with(|| {
+                a.reason
+                    .map(PrintFailureReason::as_str)
+                    .cmp(&b.reason.map(PrintFailureReason::as_str))
+            })
+    });
     out
 }
 
@@ -433,6 +464,7 @@ fn summarize(
     let mut brand: HashMap<String, Acc> = HashMap::new();
     let mut printer: HashMap<Option<Uuid>, Acc> = HashMap::new();
     let mut project: HashMap<Uuid, Acc> = HashMap::new();
+    let mut reasons: HashMap<Option<PrintFailureReason>, Acc> = HashMap::new();
 
     for s in used.iter().filter(|s| s.created_at >= since) {
         prints.insert(s.print_id);
@@ -443,6 +475,7 @@ fn summarize(
             failed.insert(s.print_id);
             totals.failed_grams += s.grams;
             add_cost(&mut totals.failed_costs, s);
+            reasons.entry(s.failure_reason).or_default().add(s);
         }
         let key = s
             .created_at
@@ -543,6 +576,7 @@ fn summarize(
         by_brand: ranked(brand, 20, |_| None),
         by_printer: ranked(printer, 20, |k| *k),
         top_projects: ranked(project, 10, |k| Some(*k)),
+        failure_reasons: by_reason(reasons),
     }
 }
 
@@ -585,6 +619,7 @@ mod tests {
             print_id: Uuid::now_v7(),
             created_at: at,
             outcome: PrintOutcome::Success,
+            failure_reason: None,
             project_id: None,
             project_name: None,
             printer_id: None,

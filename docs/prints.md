@@ -6,8 +6,16 @@
 
 Rollcall can take the filament each print uses off the right spool by itself, in one of two ways:
 
-- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer) or [Prusa](#-straight-from-a-prusa-printer) printer over your network and logs each print when it ends. Nothing runs in the slicer. A Bambu Lab printer that doesn't share the print's file, such as one printing from internal storage, logs the print without grams, and you enter them on the Prints page.
-- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they slice, export or send a print. The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer, and with both together the printer and the slicer each fill in what the other can't.
+- **Straight from the printer**: Rollcall connects to a [Bambu Lab](#-straight-from-a-bambu-lab-printer), [Klipper](#-straight-from-a-klipper-printer), [Prusa](#-straight-from-a-prusa-printer) or [OctoPrint](#-straight-from-octoprint) printer over your network and logs each print when it ends, with the spools in the slots it used. The grams come from the print's file when the printer shares it. Bambu Lab printers mostly don't (never when printing from internal storage), so their prints come in without grams: use the slicer script for those, or enter the grams on the Prints page. Klipper, Prusa and OctoPrint connections are meant to read the grams with no script, but haven't been tested on real printers yet.
+- **From the slicer**: OrcaSlicer and Bambu Studio run Rollcall's script each time they export the G-code. Slicing alone doesn't run it, and Snapmaker Orca's **Print** button doesn't either: export the file, or [connect the printer](#-straight-from-a-klipper-printer). The script reads the grams of each filament from the G-code and sends them to Rollcall. This works with any printer. With a Bambu Lab printer, use both: the printer says when a print ran and from which slots, and the script gives its grams.
+
+### What Rollcall does by itself, and what the script adds
+
+| Printer | Rollcall by itself (printer connected, no script) | What the slicer script adds |
+| --- | --- | --- |
+| **Bambu Lab** | Logs each print when it ends or stops, with the printer, the AMS slots it used and the spools in them. Reads the grams only when the printer shares the print's file, which most don't: never from internal storage (X2D, P3C), MakerWorld or the printer's screen. Otherwise the print waits with a **needs grams** tag and an AMS estimate when there is one, and a print you've run before takes the grams it had last time. | The grams of every print: the slice waits until the printer reports it, then its grams come off the spools in the slots it used. **Recommended.** |
+| **Klipper, Prusa, OctoPrint** | Logs each print with its grams, read from the file (Moonraker's metadata, PrusaLink's file, OctoPrint's analysis). Not yet tested on real printers. | Nothing needed. It still works: the printer's record replaces the waiting slice. |
+| **Not connected** | Nothing. Use **Log print** on a spool, or **+ Add from G-code** on the Prints page. | The grams of every slice. Mark it **Printed it** on the Prints page, or add `--printed` to the script's line to take the filament straight away. |
 
 ### ⏳ Slices wait until they're printed
 
@@ -27,11 +35,13 @@ Prints you log by hand with **Log print** on a spool's card or page show on the 
 
 Select **Prints** in the bar at the top to see them.
 
-![The Prints page with prints two connected Bambu Lab printers logged, each filament taken from a spool with its cost](images/prints.png)
+![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, a slice waiting to be printed, and one print open with its spool, buttons and Photos (2)](images/prints.png)
 
 ### 🔌 Straight from a Bambu Lab printer
 
-Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall downloads the print's file from the printer and reads how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
+Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall tries to download the print's file from the printer to read how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
+
+**Set up the [slicer script](#set-up-the-slicer-script-once) too.** Most Bambu Lab printers don't share the print's file: one printing from internal storage (such as the X2D and P3C) never does, and neither does a print started from MakerWorld or the printer's screen. Without the script, those prints are logged with no grams, and you enter them by hand. With it, the slice the script sent waits until the printer reports the print, and then takes its grams.
 
 1. On the printer's screen, find its **IP address** and **access code** in the network (WLAN) settings, and its **serial number** in the device settings.
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**. Pick **Bambu Lab**, enter the three and choose **Connect**. The card shows when it's connected and what the printer is doing.
@@ -68,14 +78,16 @@ Things to know:
 - The connection is encrypted, but Rollcall doesn't check the printer's certificate, which Bambu Lab signs itself. The access code keeps others out.
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
 - The access code isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address: a saved code is never sent to a new address.
-- Use one way per printer: a print sent from Bambu Studio with the script set up and the printer connected is logged twice. Remove the script line from that printer's process preset.
+- The script and the connection work together: the script's slice waits, and the printer's report prints it (or replaces it, when the printer shared its own file), so nothing is logged twice. Only a script line with `--printed` logs the print at once, and then the printer logs it again; leave `--printed` out for a connected printer.
 
 ### 🔌 Straight from a Klipper printer
 
 Rollcall follows a Klipper printer through Moonraker, the same API Mainsail and Fluidd use. It keeps a WebSocket open to Moonraker, which tells it right away when a print starts, moves on or ends, and when a print ends it reads the grams of each filament from what Moonraker found in the G-code. A print you cancel takes its share, from how much filament the printer pushed against the slicer's total.
 
+This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
+
 1. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
-2. Pick **Klipper (Moonraker)** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
+2. Pick **Klipper (Moonraker), Snapmaker U1** and enter the address you open Mainsail or Fluidd at, like `192.168.1.60` or `voron.local`. Rollcall uses Moonraker's port, 7125, unless you add another: `voron.local:80` goes through Mainsail's or Fluidd's web server instead.
 3. If Moonraker asks for an API key, copy it from the Mainsail or Fluidd settings (or open `http://<printer>:7125/access/api_key` from a trusted computer). Leave it empty if Rollcall's address is in `trusted_clients` under `[authorization]` in `moonraker.conf`. Choose **Connect**.
 4. Under **Spools in the printer**, pick the spool on each tool. A printer with one extruder has one, **Extruder**. With a toolchanger or a filament changer, slicer filament 1 is tool T0, filament 2 is T1, and so on, as the `T` commands number them.
 
@@ -87,7 +99,7 @@ Things to know:
 - A print cancelled with no slicer total to compare against isn't logged, and the card says so.
 - When the WebSocket can't open, for example behind a proxy that doesn't pass WebSockets on, Rollcall asks Moonraker every few seconds instead, as it did before, and tries the WebSocket again later. Nothing to set up either way.
 - Rollcall shows up in Moonraker as a client named Rollcall. It never sends G-code, and it starts, pauses or stops nothing.
-- A macro can tell Rollcall which spool is on a tool, so you don't pick it on the card after a swap. Rollcall registers `rollcall_set_spool` with Moonraker; call it with the spool's [label code](labels-and-tags.md#%EF%B8%8F-qr-labels) (or its id), and the tool when it isn't T0. An empty `spool` empties the slot. For example, in `printer.cfg`:
+- A macro can tell Rollcall which spool is on a tool, so you don't pick it on the card after a swap. Rollcall registers `rollcall_set_spool` with Moonraker; call it with the spool's [label code](labels-and-tags.md#-qr-labels) (or its id), and the tool when it isn't T0. An empty `spool` empties the slot. For example, in `printer.cfg`:
 
   ```ini
   [gcode_macro ROLLCALL_SPOOL]
@@ -98,13 +110,26 @@ Things to know:
 
   This needs the WebSocket, and a Moonraker that lets Rollcall register as an agent; when another agent already holds the place Rollcall would take, it follows the printer as a plain client and the macro does nothing.
 - The API key isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address.
-- Use one way per printer, as with Bambu Lab: remove the script line from that printer's process preset.
+- With the slicer script set up too, leave `--printed` out of its line, as with Bambu Lab, or the print is logged twice.
+
+#### Snapmaker U1
+
+A Snapmaker U1 runs Klipper and Moonraker, so it connects as above: pick **Klipper (Moonraker), Snapmaker U1** and enter the printer's address. Rollcall sees that it's a U1 and reads more from it:
+
+- **What's in each toolhead**: the four tools, T0 to T3, show the filament the printer's screen shows, with its brand, type and color, read from the spool's tag or set on the screen. An empty toolhead shows as empty.
+- **Spool tags**: a Snapmaker spool's RFID tag works like a Bambu Lab one. Pick the spool for its toolhead once and Rollcall links the tag to it; after that the spool goes to whichever toolhead reads its tag.
+- **Which toolhead each filament printed on**: the U1 maps the slicer's filaments to its toolheads before a print (filament 1 can print on T2). Rollcall takes each filament's grams from the spool on the toolhead it was mapped to, not from tool N-1.
+- The U1's own Moonraker names the grams and colors in the G-code differently (`filament_weight` and `filament_colour`); Rollcall reads both names, on any Klipper printer.
+
+Like the rest of the Klipper connection, this is tested against a simulated U1 built from Snapmaker's published firmware, not yet on a real one. Spools without a Snapmaker tag show what was set on the screen, but aren't linked by tag.
 
 ### 🔌 Straight from a Prusa printer
 
 Rollcall follows a Prusa printer through PrusaLink, the web page the printer serves on your network. It checks the printer every few seconds, and when a print ends it takes the grams of each filament from the print file: from what PrusaLink read out of it, or by reading the file itself, binary G-code (`.bgcode`) included. A print you stop takes its share: one stopped at 40% takes 40% of its filament.
 
-This works with the MK4, MK3.9, CORE One, XL and MINI with PrusaLink turned on, and an MK3 with PrusaLink on a Raspberry Pi.
+This is meant for the MK4, MK3.9, CORE One, XL and MINI with PrusaLink turned on, and an MK3 with PrusaLink on a Raspberry Pi.
+
+This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. On the printer, open **Settings › Network › PrusaLink**, turn it on, and note the **IP address**, the **user name** (usually `maker`) and the **password**.
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
@@ -116,11 +141,13 @@ Things to know:
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it, and a print that ended while Rollcall was away is logged when it's back, as long as the printer still shows it.
 - PrusaLink signs in with HTTP Digest over plain HTTP, as the printer's own web page does. Keep the printer on a network you trust.
 - The password isn't in backups. Enter it again after restoring on a new server.
-- Use one way per printer: remove the script line from that printer's process preset.
+- With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
 
 ### 🔌 Straight from OctoPrint
 
 Rollcall follows any printer run by OctoPrint. It checks OctoPrint every few seconds, and when a print ends it works out the grams from OctoPrint's own analysis of the file: the length of filament per tool, turned into grams with the diameter and density of the spool you picked for that tool. A print you cancel takes its share: one stopped at 40% takes 40% of its filament.
+
+This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
 1. In OctoPrint, open **Settings › Application Keys**, enter a name such as `Rollcall` and choose **Generate**. Copy the key.
 2. On **Printers and equipment**, add the printer, select it, and choose **+ Connect this printer**.
@@ -134,7 +161,7 @@ Things to know:
 - Rollcall only logs a print it saw start. If Rollcall restarts during a print, it still logs it when the print ends.
 - Rollcall reads OctoPrint's job and printer state, and nothing else. It never starts, pauses or stops a print.
 - The key isn't in backups. Enter it again after restoring on a new server, and when you change the address.
-- Use one way per printer: remove the script line from that printer's process preset.
+- With the slicer script set up too, leave `--printed` out of its line, or the print is logged twice.
 
 ### Set up the slicer script once
 
@@ -178,6 +205,7 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 - When a waiting filament is more than its spool has left, the Prints page says so before you take it. What the slicer or the printer measured is taken as it is, and the spool is marked used up.
 - Spool pickers show each spool's material, color, location and grams left, with the likeliest first. Two spools that would otherwise read the same also show when each was added.
 - A print keeps what it used as it was when the filament was taken: which filament (brand, material and color) and what those grams cost at the spool's price then. Changing the spool's price later, renaming the filament or deleting the spool doesn't change a print you already logged; a print whose spool is gone still shows what it was taken from and what it cost. **Undo** clears what was kept, and taking the filament again records it afresh. One thing is filled in later: a print taken from a spool that had no price gets its cost the first time you give that spool a price, and keeps it from then on.
+- Each print folds to one line: its colors, when it printed, the printer, how long it took, the grams, what it cost and its order. Select its name to open it. A print that needs you, because it isn't printed yet or a filament needs a spool, starts open. **Expand all** and **Collapse all** are next to the project list.
 - The Prints page shows the newest 50 prints and loads more as you reach the end of the list, or when you select **Load more**. **Needs a spool** finds every waiting print, however old.
 
 ### 📁 Projects and failed prints
@@ -188,7 +216,21 @@ With [Orders](orders.md) on, each print also has an order menu that lists the it
 
 **Print again** logs the same print once more and takes the same grams from the same spools, for a part you print more than once. A filament whose spool was never picked waits under **Needs a spool** as usual.
 
-**Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose.
+**Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose. Under a failed print, **Why it failed** says what went wrong: it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else, with a short note if you like. Nothing is picked for you.
+
+**Add photos** under a print keeps pictures of how it came out: the first layer, a flaw to fix next time, or the finished piece. Once it has some, the button says how many, as in **Photos (2)**, and opens them. Click a photo to see it large, give it a caption or delete it. Deleting a print deletes its photos too, and backups keep them like any other photos.
+
+### 📋 The print queue
+
+**Queue** at the top of the Prints page lists what to print next, in your order. Add a model there, with how many copies, which plate of its 3MF (or all of them), a printer if it matters, and a note, or with **Add to queue** on the model's page, which adds one copy of every plate. **↑ Up** and **↓ Down** change the order; **Change** and **Remove** do what they say.
+
+![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
+
+Each print of the model ticks off a copy of the top entry for it that was queued before the print finished, as long as the print didn't fail. Prints are tied to a model by name, as on the model's page. Copies printed before you queued it, or without Rollcall seeing them, go in **Done by hand** under **Change**. **Clear 2 done** (with how many) takes finished entries off.
+
+When the model has a sliced 3MF, each entry shows the filament its remaining copies take, from the slicer's grams, and whether your spools cover it: **Spools cover it**, or **Short of filament** with how many grams short. Spools count when they're of the same material and color family and not empty or archived. Entries higher up take their filament first, so a short entry lower down shows what runs out. The page also adds up the slicer's time estimates for everything left.
+
+With [Orders](orders.md) on, **For your orders** lists open order items of a model that still need pieces and aren't queued; **Queue 3** (with the pieces left) adds them.
 
 ### ⚡ Power costs
 
@@ -204,7 +246,7 @@ A project shows **Planned filament** when you pick it. **+ Plan a filament** add
 
 ## 📊 Stats
 
-The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. A month is the month on the clock of the device you look from, and a print counts in the month it finished, not the month it was sliced. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
+The Stats page adds up the prints of the last 3, 6, 12 or 24 months: how many, how much filament and what it cost, and how much went to failed prints. Below that are the grams by month, and by material, brand, printer and project. Each printer with a failed print shows its success rate, and **Why prints failed** counts the failed prints by their reason. A month is the month on the clock of the device you look from, and a print counts in the month it finished, not the month it was sliced. The costs come in three tiles: **Filament cost** from each spool's purchase price (spools without one add grams but no cost), **Electricity cost** from your printers' watts and rate per kWh, and **Total cost**, the two together. A print waiting for a spool counts once you pick it.
 
 ![The Stats page: prints, filament used and costs, filament by month, and grams by material, brand and printer](images/stats.png)
 

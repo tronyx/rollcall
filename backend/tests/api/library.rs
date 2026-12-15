@@ -429,10 +429,75 @@ async fn model_library() {
     let (_, found) = call(&app, Method::GET, "/models?q=hook", None).await;
     assert_eq!(found, json!([]), "a scanned model with no files left goes");
 
+    // A folder that's renamed or moved, and a file renamed in it, keep
+    // the model: its id, what you set on it, and its files' ids.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/models/{rocket_id}"),
+        Some(json!({ "name": "Rocket", "tags": ["space"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let file_ids = |m: &Value| {
+        let mut ids: Vec<(String, String)> = m["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                (
+                    f["original_name"].as_str().unwrap().to_string(),
+                    f["id"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        ids.sort();
+        ids
+    };
+    let (_, before) = call(&app, Method::GET, &format!("/models/{rocket_id}"), None).await;
+    std::fs::create_dir_all(library.join("Designers")).unwrap();
+    std::fs::rename(
+        library.join("Designer/Rocket"),
+        library.join("Designers/Rocket v2"),
+    )
+    .unwrap();
+    std::fs::rename(
+        library.join("Designers/Rocket v2/STL/nose.stl"),
+        library.join("Designers/Rocket v2/STL/nose cone.stl"),
+    )
+    .unwrap();
+    std::fs::rename(library.join("Loose.stl"), library.join("Loose bracket.stl")).unwrap();
+    let r = scan_library(&app).await;
+    assert_eq!(r["models_added"], 0, "{r}");
+    assert_eq!(r["files_added"], 0, "{r}");
+    assert_eq!(r["files_removed"], 0, "{r}");
+    assert_eq!(r["files_moved"], 5, "{r}");
+    let (status, after) = call(&app, Method::GET, &format!("/models/{rocket_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "the same model, not a new one");
+    assert_eq!(after["library_path"], "Designers/Rocket v2");
+    assert_eq!(after["name"], "Rocket", "the name stays");
+    assert_eq!(after["tags"], json!(["space"]));
+    let moved: Vec<String> = file_ids(&after).into_iter().map(|(_, id)| id).collect();
+    let mut was: Vec<String> = file_ids(&before).into_iter().map(|(_, id)| id).collect();
+    was.sort();
+    let mut moved_sorted = moved.clone();
+    moved_sorted.sort();
+    assert_eq!(moved_sorted, was, "the same files");
+    assert!(
+        file_ids(&after).iter().any(|(n, _)| n == "nose cone.stl"),
+        "{after}"
+    );
+    let (_, loose) = call(&app, Method::GET, "/models?q=loose", None).await;
+    assert_eq!(loose.as_array().unwrap().len(), 1, "{loose}");
+    assert_eq!(loose[0]["library_path"], "Loose bracket.stl");
+    assert_eq!(loose[0]["name"], "Loose");
+    let r = scan_library(&app).await;
+    assert_eq!(r["files_moved"], 0, "nothing more to do: {r}");
+
     // Deleting a scanned model leaves the folder alone.
     let (status, _) = call(&app, Method::DELETE, &format!("/models/{rocket_id}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert!(library.join("Designer/Rocket/STL/fins.stl").exists());
+    assert!(library.join("Designers/Rocket v2/STL/fins.stl").exists());
 
     // Backups hold uploaded files and pictures, not the library folder's.
     let (_, before) = call(&app, Method::GET, &format!("/models/{vase_id}"), None).await;
@@ -500,6 +565,8 @@ async fn model_prints() {
         ("3D/3dmodel.model", b"<model/>"),
         ("Metadata/plate_1.gcode", gcode.as_bytes()),
         ("Metadata/plate_2.gcode", gcode.as_bytes()),
+        ("Metadata/plate_2.png", PNG),
+        ("Metadata/plate_2_small.png", PNG),
     ]);
     let (status, m) = post_files(&app, "/models", &[], &[("Benchy.gcode.3mf", &threemf)]).await;
     assert_eq!(status, StatusCode::CREATED, "{m}");
@@ -513,6 +580,21 @@ async fn model_prints() {
     // Read once, then kept.
     let (_, again) = call(&app, Method::GET, &format!("/models/{model_id}"), None).await;
     assert_eq!(again["files"][0]["plates"], *plates);
+
+    // Each plate says whether the 3MF has a picture of it, and serves it.
+    assert_eq!(plates[0]["picture"], false);
+    assert_eq!(plates[1]["picture"], true);
+    let file_id = m["files"][0]["id"].as_str().unwrap();
+    let (status, headers, bytes) =
+        get_bytes(&app, &format!("/model-files/{file_id}/plates/2/picture")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+    assert_eq!(bytes, PNG);
+    let (status, _, _) = get_bytes(&app, &format!("/model-files/{file_id}/plates/1/picture")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) =
+        get_bytes(&anon, &format!("/model-files/{file_id}/plates/2/picture")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (_, plain) = post_files(&app, "/models", &[], &[("Other.stl", b"solid o")]).await;
     assert_eq!(plain["files"][0]["plates"], json!([]));
 
@@ -521,7 +603,9 @@ async fn model_prints() {
         ("3D/3dmodel.model", b"<model/>"),
         (
             "Metadata/project_settings.config",
-            br##"{"filament_type": ["PLA", "PETG"], "filament_colour": ["#FF0000", "#FFFFFF"]}"##,
+            br##"{"filament_type": ["PLA", "PETG"], "filament_colour": ["#FF0000", "#FFFFFF"],
+                 "printer_model": "Bambu Lab A1", "nozzle_diameter": ["0.4"],
+                 "layer_height": "0.16", "curr_bed_type": "Textured PEI Plate"}"##,
         ),
         (
             "Metadata/model_settings.config",
@@ -541,6 +625,36 @@ async fn model_prints() {
         json!([{"filament_type": "PETG", "color_hex": "#FFFFFF", "grams": 0.0}])
     );
     assert_eq!(m["files"][0]["plates"][0]["sliced"], true);
+
+    // What each 3MF was set up to print on, and the filters on it.
+    let lid = &unsliced["files"][0];
+    assert_eq!(lid["print_printer"], "Bambu Lab A1");
+    assert_eq!(lid["print_nozzle_mm"], "0.4");
+    assert_eq!(lid["print_layer_mm"], "0.16");
+    assert_eq!(lid["print_bed_type"], "Textured PEI Plate");
+    assert_eq!(m["files"][0]["print_printer"], Value::Null);
+    assert_eq!(plain["files"][0]["print_printer"], Value::Null);
+    let names = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (status, by_printer) =
+        call(&app, Method::GET, "/models?printer=bambu%20lab%20a1", None).await;
+    assert_eq!(status, StatusCode::OK, "{by_printer}");
+    assert_eq!(names(&by_printer), ["Lid"]);
+    let (_, by_nozzle) = call(&app, Method::GET, "/models?nozzle=0.4", None).await;
+    assert_eq!(names(&by_nozzle), ["Lid"]);
+    let (_, none) = call(&app, Method::GET, "/models?nozzle=0.6", None).await;
+    assert_eq!(names(&none), Vec::<String>::new());
+    let (_, facets) = call(&app, Method::GET, "/models/facets", None).await;
+    assert_eq!(
+        facets["printers"],
+        json!([{"name": "Bambu Lab A1", "count": 1}])
+    );
+    assert_eq!(facets["nozzles"], json!([{"name": "0.4", "count": 1}]));
 
     // A print named for the model is linked to it.
     let (status, p) = post_gcode(&app, "Benchy_plate_1.gcode", &gcode).await;
@@ -651,4 +765,76 @@ async fn scan_library(app: &Router) -> Value {
     let job = job_done(app, &job).await;
     assert_eq!(job["state"], "done", "{job}");
     job["result"].clone()
+}
+
+#[tokio::test]
+async fn model_sizes_and_printer_build_volumes() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let app = signed_in(st).await;
+
+    // One triangle 120 wide, 80 deep and 45 tall, as a binary STL.
+    let mut stl = vec![0u8; 80];
+    stl.extend(1u32.to_le_bytes());
+    stl.extend([0u8; 12]);
+    for v in [[0f32, 0.0, 0.0], [120.0, 80.0, 0.0], [10.0, 10.0, 45.0]] {
+        for c in v {
+            stl.extend(c.to_le_bytes());
+        }
+    }
+    stl.extend([0u8; 2]);
+    let (status, m) = post_files(&app, "/models", &[], &[("Box.stl", &stl)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{m}");
+    let f = &m["files"][0];
+    assert_eq!(
+        (&f["size_x_mm"], &f["size_y_mm"], &f["size_z_mm"]),
+        (&json!(120.0), &json!(80.0), &json!(45.0))
+    );
+    // A file that isn't a mesh has no size.
+    let (_, step) = post_files(&app, "/models", &[], &[("Part.step", b"ISO-10303-21;")]).await;
+    assert_eq!(step["files"][0]["size_x_mm"], Value::Null);
+
+    // A printer's build volume: all three, or none.
+    let (status, p) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({ "name": "A1 mini", "build_x_mm": 180, "build_y_mm": 180, "build_z_mm": 180 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    assert_eq!(
+        (&p["build_x_mm"], &p["build_z_mm"]),
+        (&json!(180), &json!(180))
+    );
+    let id = p["id"].as_str().unwrap();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({ "name": "A1 mini", "build_x_mm": 180 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({ "name": "A1 mini", "build_x_mm": 0, "build_y_mm": 180, "build_z_mm": 180 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, p) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{id}"),
+        Some(json!({ "name": "A1 mini" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["build_x_mm"], Value::Null);
+
+    std::fs::remove_dir_all(uploads).ok();
 }

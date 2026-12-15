@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { showChangelog } from '#lib/state/whatsNew.svelte.ts';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { About, UpdateStatus } from '#lib/api/types.ts';
@@ -187,6 +188,16 @@
 		<ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
 			<li>
 				<a
+					href="https://rollcallapp.dev"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="link-action"
+				>
+					Website
+				</a>
+			</li>
+			<li>
+				<a
 					href={about.repository_url}
 					target="_blank"
 					rel="noopener noreferrer"
@@ -196,9 +207,7 @@
 				</a>
 			</li>
 			<li>
-				<a href={about.changelog_url} target="_blank" rel="noopener noreferrer" class="link-action">
-					Changelog
-				</a>
+				<button type="button" onclick={showChangelog} class="link-action">Changelog</button>
 			</li>
 			<li>
 				<a href={about.docs_url} target="_blank" rel="noopener noreferrer" class="link-action">
@@ -217,6 +226,35 @@
 			</li>
 		</ul>
 		<p class="mt-2 text-sm text-slate-600 dark:text-slate-300">License: {about.license}</p>
+	</section>
+
+	<section class="mt-6" aria-labelledby="about-support">
+		<h3 id="about-support" class="mb-2 text-sm font-semibold">Support Rollcall</h3>
+		<p class="mb-2 text-sm text-slate-600 dark:text-slate-300">
+			Rollcall is free. If it's useful to you and you'd like to give something back:
+		</p>
+		<ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+			<li>
+				<a
+					href="https://github.com/sponsors/tronyx"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="link-action"
+				>
+					GitHub Sponsors
+				</a>
+			</li>
+			<li>
+				<a
+					href="https://ko-fi.com/tronyx"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="link-action"
+				>
+					Ko-fi
+				</a>
+			</li>
+		</ul>
 	</section>
 
 	{#if about.details}

@@ -63,13 +63,15 @@ jobs:
           dockerfile: Dockerfile
           config: .hadolint.yaml
       # The README, the pages in docs/, the changelog and everything in
-      # .github, with the settings in .markdownlint.json.
+      # .github, with the settings in .markdownlint.json. LICENSE.md is the
+      # GNU AGPL's own text, which has to stay exactly as published.
       - name: Lint the Markdown files
         uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           globs: |
             **/*.md
             !**/node_modules/**
+            !LICENSE.md
 
   # Builds and lints once, then runs the API tests against each database
   # Rollcall supports: PostgreSQL, SQLite, MariaDB and MySQL. Every test
@@ -272,7 +274,10 @@ jobs:
           context: .
           pull: true
           no-cache: true
-          labels: org.opencontainers.image.revision=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.url=https://rollcallapp.dev
+            org.opencontainers.image.documentation=https://docs.rollcallapp.dev/
           # For the update notice: which build this is.
           build-args: |
             ROLLCALL_COMMIT=${{ github.sha }}
@@ -517,8 +522,18 @@ jobs:
   # The FreeBSD download, built, tested and installed in a FreeBSD virtual
   # machine (14.x, so it also runs on 15). The web interface is built on the
   # runner and synced in.
+  #
+  # The virtual machine takes far longer than the other jobs, so it runs only
+  # for a release: a pull request into main and the push to main, plus the
+  # weekly run and a run started by hand. Pull requests into develop and
+  # pushes to it skip it, so develop-build has no FreeBSD download.
   native-freebsd:
     name: Native build (freebsd-x86_64)
+    if: >-
+      github.event_name == 'schedule'
+      || github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && github.base_ref == 'main')
+      || (github.event_name == 'push' && github.ref_name == 'main')
     runs-on: ubuntu-latest
     env:
       NAME: rollcall-freebsd-x86_64
@@ -682,8 +697,10 @@ jobs:
               --annotation "index:org.opencontainers.image.title=rollcall" \
               --annotation "index:org.opencontainers.image.description=Self-hosted 3D printer filament inventory." \
               --annotation "index:org.opencontainers.image.source=$SOURCE" \
+              --annotation "index:org.opencontainers.image.url=https://rollcallapp.dev" \
+              --annotation "index:org.opencontainers.image.documentation=https://docs.rollcallapp.dev/" \
               --annotation "index:org.opencontainers.image.revision=$REVISION" \
-              --annotation "index:org.opencontainers.image.licenses=MIT" \
+              --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
               --annotation "index:org.opencontainers.image.version=$VERSION" \
               "${digests[@]/#/$repo@sha256:}"
             docker buildx imagetools inspect "$repo:$TAG"
@@ -701,8 +718,19 @@ jobs:
   native-release:
     name: Publish the native downloads
     needs: [lint, backend, frontend, docker, native, native-freebsd, newest]
+    # FreeBSD may be skipped on develop (see native-freebsd), which would
+    # skip this job too without !cancelled(); so each job it needs is checked.
     if: >-
-      needs.newest.outputs.current == 'true'
+      !cancelled()
+      && needs.lint.result == 'success'
+      && needs.backend.result == 'success'
+      && needs.frontend.result == 'success'
+      && needs.docker.result == 'success'
+      && needs.native.result == 'success'
+      && (needs.native-freebsd.result == 'success'
+          || (needs.native-freebsd.result == 'skipped' && github.ref_name == 'develop'))
+      && needs.newest.result == 'success'
+      && needs.newest.outputs.current == 'true'
       && github.repository == 'tronyx/rollcall'
       && github.event_name != 'pull_request'
       && (github.ref_name == 'main' || github.ref_name == 'develop')
@@ -736,7 +764,7 @@ jobs:
         working-directory: dist
         run: |
           sha256sum -- *.tar.gz | tee SHA256SUMS
-          notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://tronyx.github.io/rollcall/native-install/"
+          notes="Built from $BRANCH at ${SHA:0:7} on $(date -u +%Y-%m-%d). Install it with the guide: https://docs.rollcallapp.dev/native-install/"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Move the tag to this commit, then replace the files.
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true >/dev/null
@@ -748,6 +776,11 @@ jobs:
               --title "Rollcall ($BRANCH)" --notes "$notes"
           fi
           gh release upload "$TAG" --clobber -- *.tar.gz SHA256SUMS
+          # A build without FreeBSD (develop, see native-freebsd) takes down
+          # the one from an earlier build, so no download is older than the rest.
+          for old in $(gh release view "$TAG" --json assets -q '.assets[].name'); do
+            case "$old" in *.tar.gz) test -e "$old" || gh release delete-asset "$TAG" "$old" --yes ;; esac
+          done
       - name: Publish the version
         if: github.ref_name == 'main'
         working-directory: dist
@@ -765,7 +798,7 @@ jobs:
           ' ../src/CHANGELOG.md > notes.md
           test -s notes.md || echo "Rollcall $version." > notes.md
           image="ghcr.io/$GH_REPO:$version"
-          printf '\nDocker: %s. Native downloads are below; see the [install guide](https://tronyx.github.io/rollcall/native-install/).\n' \
+          printf '\nDocker: %s. Native downloads are below; see the [install guide](https://docs.rollcallapp.dev/native-install/).\n' \
             "\`$image\`" >> notes.md
           flags=(--latest=false)
           title="Rollcall $version"

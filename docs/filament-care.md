@@ -38,7 +38,7 @@ To hear about damp filament, set **Humidity alert above (%)** under **Settings �
 
 A sensor can also write the readings by itself, over MQTT. See [sensors over MQTT](notifications.md#-sensors-over-mqtt).
 
-## ♨️ Drying
+## 🔥 Drying
 
 When a spool goes in the dryer, select **Dry it…** under **Drying** on its page. Give the temperature, the hours, and the dryer (any [equipment](printers.md#-printers-and-equipment) item with "dryer" in its name or kind); the first two start from what the filament or its material says. To dry several spools at once, use **Select** above the spool list and then **Dry…**; leave temperature and hours empty there to use each filament's own.
 

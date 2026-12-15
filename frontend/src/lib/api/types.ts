@@ -116,7 +116,10 @@ export type EquipmentFilter = With<Query<'equipment_list'>, { category?: Equipme
 export type Photo = S['Photo'];
 export type PrintSlotStatus = S['PrintSlotStatus'];
 export type Print = S['Print'];
+export type PrintOrder = S['PrintOrder'];
 export type PrintOutcome = S['PrintOutcome'];
+export type PrintFailureReason = S['PrintFailureReason'];
+export type FailureReasonCount = S['FailureReasonCount'];
 export type Project = S['Project'];
 export type Customer = S['Customer'];
 export type NewCustomer = S['NewCustomer'];
@@ -127,6 +130,9 @@ export type NewPayment = S['NewPayment'];
 export type PaymentMethod = S['PaymentMethod'];
 export type InvoiceSettings = S['InvoiceSettings'];
 export type InvoiceEmailSettings = S['InvoiceEmailSettings'];
+export type EtsyStatus = S['EtsyStatus'];
+export type SaveEtsy = S['SaveEtsy'];
+export type EtsySync = S['EtsySync'];
 export type EmailInvoice = S['EmailInvoice'];
 export type NewPaymentMethod = S['NewPaymentMethod'];
 export type Order = S['Order'];
@@ -138,6 +144,10 @@ export type NewOrder = S['NewOrder'];
 export type NewOrderLine = S['NewOrderLine'];
 export type OrderFilter = Query<'orders_list'>;
 export type PlannedFilament = S['PlannedFilament'];
+export type QueueEntry = S['QueueEntry'];
+export type QueueNeed = S['QueueNeed'];
+export type NewQueueEntry = S['NewQueueEntry'];
+export type UpdateQueueEntry = S['UpdateQueueEntry'];
 export type NewProject = S['NewProject'];
 export type UsageStats = S['UsageStats'];
 export type UsageGroup = S['UsageGroup'];
@@ -175,6 +185,7 @@ export type SaveLabelTemplate = S['SaveLabelTemplate'];
 export type CatalogSource = S['CatalogSource'];
 export type CatalogEntry = S['CatalogEntry'];
 export type CatalogSize = S['CatalogSize'];
+export type CatalogMatch = S['CatalogMatch'];
 export type CatalogStatus = S['CatalogStatus'];
 export type CatalogSearch = S['CatalogResults'];
 export type AiSettings = With<S['AiSettings'], { provider: AiProvider }>;
@@ -233,7 +244,8 @@ export type LibraryScan = S['LibraryScan'];
 // --- Frontend only: the server has no type of these. ---
 
 /** Whose photo it is: exactly one of these. */
-export type PhotoOwner = { spool_id: string } | { filament_id: string } | { equipment_id: string };
+export type PhotoOwner =
+	{ spool_id: string } | { filament_id: string } | { equipment_id: string } | { print_id: string };
 
 /** Amounts by currency code, e.g. `{ USD: 12.5 }`. */
 export type Costs = Record<string, number>;

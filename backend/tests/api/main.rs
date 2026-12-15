@@ -23,6 +23,7 @@ mod auth;
 mod backups;
 mod care;
 mod equipment;
+mod etsy;
 mod filaments;
 mod import_export;
 mod jobs;
@@ -37,6 +38,7 @@ mod photos;
 mod printers;
 mod printers_bambu;
 mod prints;
+mod queue;
 mod security;
 mod sharing;
 mod shelf;
@@ -95,6 +97,9 @@ pub(crate) fn test_catalog() -> Arc<rollcall::catalog::Catalog> {
                 .into(),
             ],
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: rollcall::config::CatalogConfig::default().share_url,
         })
         .unwrap(),
     )

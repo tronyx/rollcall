@@ -48,6 +48,9 @@ pub const COLUMNS: &[(&str, Option<&str>, &str)] = &[
     ("app_settings", None, "backup_remote_secret_key"),
     ("notification_channels", Some("id"), "token"),
     ("printer_connections", Some("printer_id"), "secret"),
+    ("etsy_accounts", Some("owner_id"), "shared_secret"),
+    ("etsy_accounts", Some("owner_id"), "access_token"),
+    ("etsy_accounts", Some("owner_id"), "refresh_token"),
 ];
 
 /// A key that encrypts and decrypts saved secrets.

@@ -3,15 +3,17 @@
 ![Rollcall logo](frontend/static/logo.svg)
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/tronyx/rollcall/tests.yml?branch=develop&label=tests)](https://github.com/tronyx/rollcall/actions/workflows/tests.yml?query=branch%3Adevelop)
-[![Databases](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite%20%7C%20MySQL%2FMariaDB-blue)](docs/configuration.md#%EF%B8%8F-the-database)
+[![Databases](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite%20%7C%20MySQL%2FMariaDB-blue)](docs/configuration.md#-the-database)
 [![Docker pulls](https://img.shields.io/docker/pulls/tronyx/rollcall?label=docker%20pulls)](https://hub.docker.com/r/tronyx/rollcall)
 [![amd64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=amd64&label=amd64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
 [![arm64 image](https://img.shields.io/docker/image-size/tronyx/rollcall/latest?arch=arm64&label=arm64%20image)](https://hub.docker.com/r/tronyx/rollcall/tags?name=latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE.md)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE.md)
+
+🌐 [rollcallapp.dev](https://rollcallapp.dev) · 📖 [Documentation](https://docs.rollcallapp.dev/)
 
 Rollcall is a self-hosted home for your 3D printing: the filament you own, the prints you make with it, and the models you print. It keeps track of every spool, how much is left, where it lives, and the settings that print it well.
 
-Add a spool by pasting a store link, searching the community catalogs, taking a photo of its label for the AI to read, scanning its barcode or pasting an order email. Connect your Bambu Lab, Klipper, Prusa or OctoPrint printers, and each print is taken off the spool it used, with what it cost in filament and power. Rollcall tells you when a spool runs low, needs drying or should be reordered, prints QR labels and writes NFC tags, and shares locations with the other people in your workshop.
+Add a spool by pasting a store link, searching the community catalogs, taking a photo of its label for the AI to read, scanning its barcode or pasting an order email. Connect your Bambu Lab, Klipper, Prusa or OctoPrint printers, add the slicer script where a printer doesn't share its grams, and each print is taken off the spool it used, with what it cost in filament and power. Rollcall tells you when a spool runs low, needs drying or should be reordered, prints QR labels and writes NFC tags, and shares locations with the other people in your workshop.
 
 It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or SQLite, with scheduled backups, notifications, Home Assistant sensors and an API.
 
@@ -25,14 +27,14 @@ It runs as one Docker image or a plain service, on PostgreSQL, MySQL/MariaDB or 
 
 ## ✨ Highlights
 
-- **Add spools fast**: paste a store link, search the [Open Filament Database](https://openfilamentdatabase.org/) and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), photograph the label for the AI to read, scan a barcode, or paste an order email.
-- **Prints logged by your printers**: Bambu Lab, Klipper, Prusa and OctoPrint printers on your network take each print off the spool in the slot it used. OrcaSlicer and Bambu Studio can send it too.
+- **Add spools fast**: paste a store link, search the [Open Filament Database](https://openfilamentdatabase.org/), [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) and the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb) (and share a filament they're missing), photograph the label for the AI to read, scan a barcode, or paste an order email. Coming from Spoolman or OctoPrint's SpoolManager? Bring your spools over with their export file.
+- **Prints logged by your printers**: Bambu Lab, Klipper, Prusa and OctoPrint printers on your network log each print with the spool in the slot it used. OrcaSlicer and Bambu Studio send the grams through a small script, which Bambu Lab printers need.
 - **What it all costs**: filament and power for each print, and stats by month, material, brand, printer and project.
 - **Never run out**: low-stock alerts, and a reorder list that knows what runs out soon at the pace you print.
 - **Dry filament**: a **needs drying** tag when an open spool has been out too long, humidity readings, and drying runs with a timer.
 - **Labels and tags**: QR labels from your own designs, and NFC tags in the [OpenSpool](https://openspool.io/) format.
-- **Model library**: your STL, 3MF, OBJ and STEP files in 3D, with the filament each model needs and whether you have it.
-- **Orders for what you sell**: optional orders and customers, with prints counted toward each order, what you made, and invoices to print.
+- **Model library**: your STL, 3MF, OBJ and STEP files in 3D, with the filament each model needs and whether you have it, which of your printers each fits on, and a print queue for what's next.
+- **A shop for what you sell**: optional orders and customers, with Etsy orders coming in by themselves, prints counted toward each order, what you made, and invoices to print.
 - **Tuned settings**: what prints well for each filament on each printer, exported as slicer presets.
 - **Notifications and Home Assistant**: alerts through ntfy, email, Discord, Telegram and more, MQTT sensors, and an MCP server for AI assistants.
 - **Yours to run**: accounts with roles, shared locations, PostgreSQL, MySQL/MariaDB or SQLite, and backups that are checked, encrypted and copied off-site if you like.
@@ -49,7 +51,7 @@ docker compose up -d
 
 Open <http://localhost:8080> and create the first account, which is the admin. Rollcall sets up its database tables when it starts.
 
-Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing without Docker](docs/native-install.md). To build it yourself, see [From source](docs/installation.md#%EF%B8%8F-from-source).
+Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing without Docker](docs/native-install.md). To build it yourself, see [From source](docs/installation.md#-from-source).
 
 ## 📖 Documentation
 
@@ -65,7 +67,7 @@ Without Docker, Rollcall runs as a service on Linux or FreeBSD: see [Installing 
 | [🔀 Reverse proxy](docs/reverse-proxy.md) | HTTPS, your own address, and sub-paths |
 | [🩺 Troubleshooting](docs/troubleshooting.md) | Common problems, and what to do |
 
-The same pages are on the [documentation site](https://tronyx.github.io/rollcall/). [All documentation](docs/README.md) also covers webhooks and metrics, the link parser, the architecture and how it is tested.
+The same pages are on the [documentation site](https://docs.rollcallapp.dev/), and [rollcallapp.dev](https://rollcallapp.dev) is Rollcall's website. [All documentation](docs/README.md) also covers webhooks and metrics, the link parser, the architecture and how it is tested.
 
 ## 🤝 Contributing
 
@@ -73,7 +75,7 @@ You can send bug reports, ideas, and pull requests. The [contributing guide](.gi
 
 ## 💖 Sponsoring
 
-Rollcall is free, and everything in it is available to everyone. If it's useful to you and you'd like to support it, you can [sponsor @tronyx on GitHub](https://github.com/sponsors/tronyx). [Sponsoring Rollcall](.github/SPONSORS.md) says where the money goes and the other ways to help.
+Rollcall is free, and everything in it is available to everyone. If it's useful to you and you'd like to support it, you can [sponsor @tronyx on GitHub](https://github.com/sponsors/tronyx) or [leave a tip on Ko-fi](https://ko-fi.com/tronyx). [Sponsoring Rollcall](.github/SPONSORS.md) says where the money goes and the other ways to help.
 
 ## 🤖 A note on how this was built
 
@@ -83,6 +85,10 @@ I'd rather say that plainly than let it pass as fully hand-written. There's a lo
 
 ## 📄 License
 
-The license is MIT. See [LICENSE.md](LICENSE.md).
+Rollcall is © 2026 tronyx, licensed under the [GNU Affero General Public License](LICENSE.md), version 3 or (at your option) any later version. You can use, change and share it freely. If you share a changed version, or run one as a service that other people use, you have to make your changes available under the same license.
 
-The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, and [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, both under the MIT license. Rollcall downloads them when it runs and doesn't include a copy.
+Releases up to 0.4.0 came out under the MIT license, and copies of those stay under it.
+
+The Rollcall name and logo aren't covered by the license. Forks are welcome, but please give yours a name and logo of its own.
+
+The community filament catalog is the [Open Filament Database](https://openfilamentdatabase.org/), © OpenFilamentCollective, [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), © Donkie, and the [Rollcall Filament Database](https://github.com/tronyx/rollcalldb), © tronyx, all under the MIT license. Rollcall downloads them when it runs and doesn't include a copy.

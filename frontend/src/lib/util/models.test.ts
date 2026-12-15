@@ -5,9 +5,10 @@ import {
 	formatOf,
 	parseTags,
 	pickRandom,
+	printSetupLine,
 	plateLine,
+	platePicture,
 	unslicedLine,
-	slicerLink,
 	previewFile,
 	refused,
 	uploadGroups
@@ -23,7 +24,14 @@ const file = (format: string, size: number, id = format): ModelFile => ({
 	sha256: '',
 	created_at: '',
 	url: `/api/model-files/${id}/file`,
-	plates: []
+	plates: [],
+	print_printer: null,
+	print_nozzle_mm: null,
+	print_layer_mm: null,
+	print_bed_type: null,
+	size_x_mm: null,
+	size_y_mm: null,
+	size_z_mm: null
 });
 
 describe('model library helpers', () => {
@@ -74,12 +82,13 @@ describe('model library helpers', () => {
 		expect(pickRandom(['a', 'b', 'c'], () => 0)).toBe('a');
 	});
 
-	it('describes plates and slicer links', () => {
+	it('describes plates', () => {
 		const plate = {
 			plate: 2,
 			sliced: true,
 			grams: 13.5,
 			seconds: 4800,
+			picture: false,
 			filaments: [
 				{ filament_type: 'PETG', color_hex: null, grams: 10 },
 				{ filament_type: 'PLA', color_hex: null, grams: 3.5 },
@@ -88,13 +97,29 @@ describe('model library helpers', () => {
 		};
 		expect(plateLine(plate, 2)).toBe('Plate 2: 13.5 g · 1 h 20 min · PETG, PLA');
 		expect(plateLine({ ...plate, seconds: null, filaments: [] }, 1)).toBe('13.5 g');
+		expect(platePicture('f1', { ...plate, picture: true })).toBe(
+			'/api/model-files/f1/plates/2/picture'
+		);
+		expect(platePicture('f1', { ...plate, picture: false })).toBeNull();
 		const project = { ...plate, sliced: false, grams: 0, seconds: null };
 		expect(unslicedLine([project, { ...project, plate: 3 }])).toBe(
 			'Not sliced · 2 plates · PETG, PLA'
 		);
 		expect(unslicedLine([{ ...project, filaments: [] }])).toBe('Not sliced');
-		expect(slicerLink('bambustudio', 'http://rc.lan/api/open/abc/Benchy.3mf')).toBe(
-			'bambustudio://open?file=http%3A%2F%2Frc.lan%2Fapi%2Fopen%2Fabc%2FBenchy.3mf'
-		);
+	});
+
+	it('says what a 3MF was set up to print on', () => {
+		const f = file('3mf', 1);
+		expect(printSetupLine(f)).toBeNull();
+		expect(
+			printSetupLine({
+				...f,
+				print_printer: 'Bambu Lab A1',
+				print_nozzle_mm: '0.4',
+				print_layer_mm: '0.16',
+				print_bed_type: 'Textured PEI Plate'
+			})
+		).toBe('For Bambu Lab A1 · 0.4 mm nozzle · 0.16 mm layers · Textured PEI Plate');
+		expect(printSetupLine({ ...f, print_nozzle_mm: '0.6' })).toBe('0.6 mm nozzle');
 	});
 });

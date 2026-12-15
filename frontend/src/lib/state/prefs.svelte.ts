@@ -12,15 +12,19 @@ export const prefs = $state<{
 	orders: boolean;
 	/** Whether `orders` came from the server, not the default. */
 	ordersKnown: boolean;
+	/** Whether a filament's page offers to share it with the Rollcall Filament Database. */
+	shareFilaments: boolean;
 }>({
 	quick: [...DEFAULT_QUICK],
 	orders: false,
-	ordersKnown: false
+	ordersKnown: false,
+	shareFilaments: true
 });
 
 /** Takes them from settings that were just loaded or saved. */
 export function applyPrefs(s: AppSettings) {
 	prefs.quick = quickAmounts(s);
+	prefs.shareFilaments = s.share_filaments ?? true;
 }
 
 /** Loads them; on a failure the last known ones stay. */

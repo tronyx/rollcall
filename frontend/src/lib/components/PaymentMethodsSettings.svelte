@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The ways this account takes payment, listed on its invoices and
 	// quotes, with any surcharge for paying that way.
+	import { changed as differs, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPaymentMethod, PaymentMethod } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
@@ -37,6 +38,10 @@
 		}
 	});
 
+	// The form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => editing !== null && differs(form, opened), 'the payment method');
+
 	function start(m: PaymentMethod | null) {
 		editing = m?.id ?? 'new';
 		error = null;
@@ -50,6 +55,7 @@
 					on_invoices: m.on_invoices
 				}
 			: blank();
+		opened = $state.snapshot(form);
 	}
 
 	async function save(e: SubmitEvent) {

@@ -1,4 +1,4 @@
-# 🏗️ Architecture
+# 🧱 Architecture
 
 [← All documentation](README.md)
 
@@ -37,7 +37,7 @@ During development the SvelteKit dev server (port 5173) proxies `/api` to the ba
 
 The frontend highlights fields that came from guesses (amber) or were not found (red). Nothing is saved until the user confirms.
 
-## 🗂️ Repository layout
+## 📁 Repository layout
 
 ```text
 rollcall/
@@ -118,7 +118,7 @@ rollcall/
 │   │   │   ├── filaments.rs     # list/get/edit, POST /filaments/parse-url
 │   │   │   ├── prints.rs        # slicer uploads, assigning spools, slicer presets
 │   │   │   ├── lookups.rs       # brands, materials, locations and sharing, printers
-│   │   │   └── ...              # activity, auth, ai, backups, barcodes, catalog, connections, custom, drying, equipment, humidity, jobs, labels, library, notifications, photos, projects, reorder, settings, stats, tuned, update
+│   │   │   └── ...              # activity, auth, ai, backups, barcodes, catalog, connections, custom, drying, equipment, humidity, jobs, labels, library, notifications, photos, projects, queue, reorder, settings, stats, tuned, update
 │   │   ├── models/              # FromRow structs + request/response DTOs
 │   │   ├── repo/                # SQL lives here, routes stay thin; the largest are folders of their own
 │   │   │   ├── spools/          # listing.rs (queries, filters, order), change.rs, weight.rs, groups.rs (several in one entry, merging, taking one out)
@@ -161,7 +161,7 @@ rollcall/
 │       │   ├── testing/         # a spool and a stand-in server for the component tests
 │       │   ├── theme.ts         # the theme, light or dark, and workshop mode saved in the browser
 │       │   └── util/            # formatting, labels, slicer presets, OpenSpool NFC tags and other helpers (+ vitest tests)
-│       └── routes/              # dashboard (/), spools/[id], prints, models, stats, activity, labels, equipment, wall, settings, login
+│       └── routes/              # dashboard (/), spools/[id], prints, prints/queue, models, stats, activity, labels, equipment, wall, settings, login
 ├── Dockerfile                   # multi-stage: node build -> cargo build -> slim runtime
 ├── docker/rollcall.sh           # the image's `rollcall`: runs the server as PUID:PGID
 ├── docker-compose.yml           # postgres:18 (+ healthcheck, volume); app service under a "full" profile
@@ -187,7 +187,7 @@ The API is described by one OpenAPI 3.1 document that is made from the code, so 
 
 What keeps it honest is in [How it is tested](testing.md#-the-apis-description). Not described: `GET /metrics` (plain text for Prometheus, outside `/api`) and `GET`/`DELETE /api/mcp`, which only answer 405.
 
-## 🗃️ Data model
+## 📇 Data model
 
 See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the single-file schema for [SQLite](../backend/migrations/sqlite/0001_initial_schema.sql) and [MySQL/MariaDB](../backend/migrations/mysql/0001_initial_schema.sql). Key choices:
 
@@ -202,7 +202,7 @@ See [`backend/migrations/postgres/`](../backend/migrations/postgres/), or the si
 - **Duplicates** are your other entries with the same filament, refill flag and roll size (`repo::spools::duplicates`). `merge_spools` adds them into one row in a transaction, moves their photos, humidity readings, prints and missing custom values, logs one correction, and deletes them.
 - **Weight log** (`spool_weight_events`) records every deduction or weigh-in, written in the same transaction as the update to `spools.remaining_weight_g`.
 - **Tuned overrides** (`tuned_settings`) are per filament per printer, with an optional "any printer" row. The spool page shows a tuned value next to the manufacturer value it overrides.
-- **Photos** (`photos`) belong to exactly one spool, filament, or piece of equipment (a `CHECK` on PostgreSQL and SQLite; the app checks it on MySQL, which won't put a `CHECK` on columns whose foreign keys cascade) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.
+- **Photos** (`photos`) belong to exactly one spool, filament, piece of equipment or print (a `CHECK` on PostgreSQL and SQLite; the app checks it on MySQL, which won't put a `CHECK` on columns whose foreign keys cascade) and are deleted with it. The image is a file named `<id>.<ext>` in `UPLOAD_DIR`; the row keeps its type, size, and caption. The type is read from the file's first bytes, and the file is served with `nosniff` and a sandboxing CSP. At startup, files no row names are removed.
 - **Prints** (`prints`, `print_slots`) are what a slicer upload used, per filament slot. A logged slot points at the weight event that took its grams, so undo can give back exactly that. `slicer_profiles` maps a slicer preset name and color (`color_hex`, `''` for any color) to a filament; `repo::prints::match_spool` prefers the preset in the print's color. The G-code parser is `backend/src/gcode.rs`.
 - **Accounts** (`users`, `sessions`, `api_tokens`; `0007_accounts.sql`). Passwords are Argon2id hashes. A browser session is a random token in an `HttpOnly`, `SameSite=Lax` cookie, and an API token is sent as `Authorization: Bearer`; the database keeps only the SHA-256 of either. `auth::require_user` guards every API route but `/health` and `/auth/*`. It is also the one place roles and token scopes are enforced (`0055_roles_token_scopes.sql`): `users.role` is `admin`, `member` or `viewer`, `api_tokens.scope` is `read`, `write` or `full`, and the two together are a request's `auth::Rights`. A request that isn't `GET`, `HEAD` or `OPTIONS` from a viewer or a `read` token gets a 403 there, apart from a short list (a signed-in viewer's own password and tokens, and `POST /mcp`, where the MCP server refuses the tools that write). Handlers see the account as the role the request acts as, so an admin's `read` or `write` token is a member to them, and the `Admin` extractor lets only an admin's session or `full` token through. `users.is_admin` stays, always equal to `role = 'admin'`, for older backups and API clients. `app_settings.registration_enabled` decides whether anyone but the first account can register. Changes that could remove the last admin first write the single `app_settings` row, so they run one at a time.
 - **Per-account inventory** (`0008_per_account_inventory.sql`). `locations`, `printers`, `filaments`, `spools`, `equipment`, `prints`, and `slicer_profiles` have an `owner_id`; their unique names and codes are unique per owner. Rows from before accounts get the first admin, or, on an install with no account yet, are adopted by the first account (`repo::accounts::adopt_unowned`). Per-account settings are in `user_settings`; `app_settings` holds the defaults for new accounts. `location_shares` gives another account `view` or `edit` access to a location's spools, and `repo::spool_access` builds the SQL that gives `owner`, `edit`, `view`, or NULL for a spool. Every query filters by the signed-in account; repo functions take `me`.

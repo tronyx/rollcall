@@ -1,6 +1,8 @@
 <script lang="ts">
 	// Adds an address to a customer, or changes one, in a pop-up with a field
 	// for each part.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
+	import { untrack } from 'svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
@@ -24,6 +26,9 @@
 	let form = $state<NewAddress>(blankAddress());
 	let error = $state<string | null>(null);
 	let busy = $state(false);
+	// The address as the form opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => open && changed(form, opened), 'the address');
 
 	$effect(() => {
 		if (!open) return;
@@ -40,6 +45,7 @@
 					country: address.country ?? ''
 				}
 			: { ...blankAddress(), label: customer.addresses.length ? '' : 'Home' };
+		opened = untrack(() => $state.snapshot(form));
 	});
 
 	async function save(e: SubmitEvent) {

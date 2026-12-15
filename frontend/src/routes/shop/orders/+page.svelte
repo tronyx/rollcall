@@ -1,0 +1,279 @@
+<script lang="ts">
+	import Notice from '#lib/components/Notice.svelte';
+	import PageTitle from '#lib/components/PageTitle.svelte';
+	import { resolve } from '$app/paths';
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { Order } from '#lib/api/types.ts';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
+	import { dateOnly, money } from '#lib/util/format.ts';
+	import { inView, orderName, overdue, statusOf, VIEWS } from '#lib/util/orders.ts';
+	import { onMount } from 'svelte';
+
+	let orders = $state<Order[] | null>(null);
+	let error = $state<string | null>(null);
+	let view = $state('open');
+	let q = $state('');
+
+	async function load() {
+		error = null;
+		try {
+			orders = await api.orders();
+		} catch (e) {
+			error = e instanceof ApiError ? e.message : 'Could not load the orders.';
+		}
+	}
+
+	onMount(() => {
+		const params = new URLSearchParams(location.search);
+		const wanted = params.get('view');
+		if (VIEWS.some((v) => v.id === wanted)) view = wanted!;
+		q = params.get('customer') ?? '';
+		load();
+	});
+
+	function pick(id: string) {
+		view = id;
+		const url = new URL(location.href);
+		if (id === 'open') url.searchParams.delete('view');
+		else url.searchParams.set('view', id);
+		history.replaceState(history.state, '', url);
+	}
+
+	const counts = $derived(
+		Object.fromEntries(
+			VIEWS.map((v) => [v.id, (orders ?? []).filter((o) => inView(o, v.id)).length])
+		)
+	);
+	const shown = $derived.by(() => {
+		const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+		return (orders ?? []).filter((o) => {
+			if (!inView(o, view)) return false;
+			if (!words.length) return true;
+			const hay = [
+				o.customer_name,
+				o.source,
+				o.external_ref,
+				o.notes,
+				o.tracking,
+				...o.items.map((i) => i.description)
+			]
+				.filter(Boolean)
+				.join(' ')
+				.toLowerCase();
+			return words.every((w) =>
+				/^#\d+$/.test(w) ? Number(w.slice(1)) === o.number : hay.includes(w)
+			);
+		});
+	});
+	// What the open orders still need: pieces left to print, and how many are late.
+	const open = $derived((orders ?? []).filter((o) => inView(o, 'open')));
+	const late = $derived(open.filter((o) => overdue(o)).length);
+	const toPrint = $derived(open.reduce((n, o) => n + Math.max(0, o.pieces - o.printed), 0));
+
+	function itemsLine(o: Order): string {
+		const parts = o.items.map((i) =>
+			i.quantity > 1 ? `${i.quantity} × ${i.description}` : i.description
+		);
+		return parts.length > 3
+			? `${parts.slice(0, 3).join(', ')} and ${parts.length - 3} more`
+			: parts.join(', ');
+	}
+</script>
+
+<svelte:head><title>Orders · Rollcall</title></svelte:head>
+
+<header class="mb-4 flex flex-wrap items-end justify-between gap-3">
+	<PageTitle eyebrow="Shop" title="Orders" />
+	<div class="flex flex-wrap gap-2">
+		<a href={resolve('/shop/orders/[id]', { id: 'new' })} class="btn-primary" data-write>
+			+ New order
+		</a>
+	</div>
+</header>
+
+<!-- Only when the server said so: a failed load isn't "turned off". -->
+{#if prefs.ordersKnown && !prefs.orders && !error}
+	<div class="mb-3">
+		<Notice kind="info">
+			Orders is turned off for your account, so it isn't in the menu. Turn it on in
+			<a class="font-semibold underline" href="{resolve('/settings')}#orders">Settings › Shop</a>.
+		</Notice>
+	</div>
+{/if}
+
+{#if error}
+	<Notice kind="error">
+		<p>{error}</p>
+		<button type="button" class="link-action mt-1" onclick={load}>Try again</button>
+	</Notice>
+{:else if !orders}
+	<p class="py-12 text-center text-slate-500 dark:text-slate-400">Loading orders…</p>
+{:else}
+	{#if orders.length}
+		<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+			<div class="stat-tile">
+				<div class="stat-label">Open orders</div>
+				<div class="stat-value">{open.length}</div>
+			</div>
+			<div class="stat-tile">
+				<div class="stat-label">Still to print</div>
+				<div class="stat-value">
+					{toPrint}
+					<span class="text-sm font-medium text-slate-500 dark:text-slate-400">
+						{toPrint === 1 ? 'piece' : 'pieces'}
+					</span>
+				</div>
+			</div>
+			<div
+				class="stat-tile {late
+					? 'bg-red-50 ring-red-300 dark:bg-red-950/40 dark:ring-red-800'
+					: ''}"
+			>
+				<div class="stat-label">Past due</div>
+				<div class="stat-value {late ? 'text-red-700 dark:text-red-400' : ''}">
+					{#if late}<span aria-hidden="true">⚠</span>{/if}
+					{late}
+				</div>
+			</div>
+			<div class="stat-tile">
+				<div class="stat-label">Quotes</div>
+				<div class="stat-value">{counts.quotes ?? 0}</div>
+			</div>
+		</div>
+	{/if}
+	<div class="mb-4 flex flex-wrap items-center gap-2">
+		<div class="flex flex-wrap gap-1" role="group" aria-label="Show">
+			{#each VIEWS as v (v.id)}
+				<button
+					type="button"
+					aria-pressed={view === v.id}
+					onclick={() => pick(v.id)}
+					class="pill-tab {view === v.id ? 'pill-tab-on' : ''}"
+				>
+					{v.label} <span class="tabular-nums opacity-80">{counts[v.id]}</span>
+				</button>
+			{/each}
+		</div>
+		<input
+			type="search"
+			bind:value={q}
+			placeholder="Search customer, item, #12…"
+			aria-label="Search orders"
+			class="field min-w-48 flex-1"
+		/>
+	</div>
+
+	{#if !orders.length}
+		<div class="card py-10 text-center">
+			<p class="font-semibold">No orders yet</p>
+			<p class="mt-1 text-sm text-slate-600 dark:text-slate-300">
+				Add one for each sale: who it's for, what to print, and what it costs. Link the prints you
+				make for it to see what it cost you and what you made.
+			</p>
+		</div>
+	{:else if !shown.length}
+		<p class="py-8 text-center text-slate-500 dark:text-slate-400">No orders here.</p>
+	{:else}
+		<ul class="grid gap-3">
+			{#each shown as o (o.id)}
+				{@const s = statusOf(o.status)}
+				{@const showPieces = o.pieces && o.status !== 'quote' && o.status !== 'cancelled'}
+				<li>
+					<a
+						href={resolve('/shop/orders/[id]', { id: o.id })}
+						class="card flex flex-wrap items-start gap-x-4 gap-y-3 transition hover:shadow-md hover:ring-orange-300 motion-safe:hover:-translate-y-0.5 dark:hover:ring-orange-800 {overdue(
+							o
+						)
+							? 'border-l-4 border-red-500 dark:border-red-500'
+							: ''}"
+					>
+						<span class="block min-w-0 flex-1 basis-64">
+							<span class="flex flex-wrap items-center gap-2">
+								<span
+									class="font-mono text-sm font-semibold text-orange-700 tabular-nums dark:text-orange-400"
+								>
+									{orderName(o)}
+								</span>
+								<span
+									class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold {s.badge}"
+								>
+									<span class="size-1.5 rounded-full bg-current" aria-hidden="true"></span>
+									{s.label}
+								</span>
+								{#if o.paid_at}
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-800"
+									>
+										Paid
+									</span>
+								{:else if o.amount_paid > 0}
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-800"
+									>
+										<span aria-hidden="true">◐</span> Part paid
+									</span>
+								{:else if o.balance > 0 && (o.status === 'shipped' || o.status === 'completed')}
+									<!-- Why a shipped order is still on the Open tab. -->
+									<span
+										class="rounded-full px-2 py-0.5 text-xs font-semibold text-rose-800 ring-1 ring-rose-300 dark:text-rose-300 dark:ring-rose-800"
+									>
+										Unpaid
+									</span>
+								{/if}
+							</span>
+							<span class="mt-1.5 block truncate text-base font-semibold">
+								{o.customer_name ?? 'No customer'}{#if o.source}<span
+										class="font-normal text-slate-500 dark:text-slate-400"
+									>
+										{' · '}{o.source}
+									</span>{/if}
+							</span>
+							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+								{itemsLine(o) || 'No items'}
+							</span>
+							{#if showPieces || o.due_date}
+								<span class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+									{#if showPieces}
+										<span class="flex min-w-0 flex-1 basis-40 items-center gap-2">
+											<span
+												class="h-2 max-w-48 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+												aria-hidden="true"
+											>
+												<span
+													class="block h-full rounded-full {o.printed >= o.pieces
+														? 'bg-emerald-600 dark:bg-emerald-500'
+														: 'bg-orange-600 dark:bg-orange-500'}"
+													style="width: {Math.min(100, (o.printed / o.pieces) * 100)}%"
+												></span>
+											</span>
+											<span
+												class="font-mono text-xs whitespace-nowrap text-slate-600 tabular-nums dark:text-slate-300"
+											>
+												{o.printed} of {o.pieces} printed
+											</span>
+										</span>
+									{/if}
+									{#if o.due_date}
+										<span
+											class={overdue(o)
+												? 'rounded-full bg-red-50 px-2.5 py-0.5 font-semibold text-red-700 ring-1 ring-red-300 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-800'
+												: 'text-slate-600 dark:text-slate-300'}
+										>
+											{#if overdue(o)}<span aria-hidden="true">⚠</span> Late:{/if}
+											Due {dateOnly(o.due_date)}
+										</span>
+									{/if}
+								</span>
+							{/if}
+						</span>
+						<span
+							class="ml-auto self-center text-right font-mono text-xl font-semibold tracking-tight tabular-nums sm:text-2xl"
+						>
+							{money(o.total, o.currency)}
+						</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+{/if}

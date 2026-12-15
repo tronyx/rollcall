@@ -1,6 +1,6 @@
 # 💖 Sponsoring Rollcall
 
-Rollcall is free and open source under the [MIT license](../LICENSE.md), and it always will be. There's no paid version, no account to sign up for, and nothing held back for sponsors. If it saves you time, money or wasted filament and you'd like to give something back, sponsorship is a welcome way to do it.
+Rollcall is free and open source under the [GNU AGPL v3](../LICENSE.md), and it always will be. There's no paid version, no account to sign up for, and nothing held back for sponsors. If it saves you time, money or wasted filament and you'd like to give something back, sponsorship is a welcome way to do it.
 
 ## 🎯 Where the money goes
 
@@ -11,6 +11,8 @@ Rollcall is free and open source under the [MIT license](../LICENSE.md), and it 
 ## 💸 How to sponsor
 
 [Sponsor @tronyx on GitHub Sponsors](https://github.com/sponsors/tronyx). You can give once or every month, and GitHub doesn't take a fee. The **Sponsor** button at the top of the [repository](https://github.com/tronyx/rollcall) goes to the same page.
+
+No GitHub account? [Leave a tip on Ko-fi](https://ko-fi.com/tronyx) instead. Ko-fi takes no fee on one-time tips.
 
 ## 🤝 Other ways to help
 

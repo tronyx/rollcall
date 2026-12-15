@@ -568,6 +568,10 @@ async fn filament_catalog() {
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["status"]["version"], "2026.11.28");
     assert_eq!(
+        r["share_url"], "https://github.com/tronyx/rollcalldb",
+        "where Share this filament opens its form"
+    );
+    assert_eq!(
         r["status"]["entries"], 6,
         "the color with no filament is left out"
     );
@@ -593,11 +597,25 @@ async fn filament_catalog() {
     assert_eq!(e["density_g_cm3"], 1.24);
     assert_eq!(
         e["sizes"],
+        // The 750 g size is only SpoolmanDB's: a correction to the
+        // Open Filament Database's id can't change it.
         json!([
-            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false },
-            { "weight_g": 750.0, "diameter_mm": 1.75, "tare_g": 180.0, "discontinued": false },
-            { "weight_g": 2000.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false },
-            { "weight_g": 1000.0, "diameter_mm": 2.85, "tare_g": null, "discontinued": false }
+            {
+                "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false,
+                "from_id": null, "barcodes": ["8594173675339"]
+            },
+            {
+                "weight_g": 750.0, "diameter_mm": 1.75, "tare_g": 180.0, "discontinued": false,
+                "from_id": "spoolmandb:prusament_pla_galaxyblack", "barcodes": []
+            },
+            {
+                "weight_g": 2000.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false,
+                "from_id": null, "barcodes": []
+            },
+            {
+                "weight_g": 1000.0, "diameter_mm": 2.85, "tare_g": null, "discontinued": false,
+                "from_id": null, "barcodes": []
+            }
         ])
     );
     assert_eq!(found[1]["discontinued"], true);
@@ -628,8 +646,8 @@ async fn filament_catalog() {
     assert_eq!(
         e["sizes"],
         json!([
-            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 250.0, "discontinued": false },
-            { "weight_g": 500.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false }
+            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 250.0, "discontinued": false, "from_id": null, "barcodes": [] },
+            { "weight_g": 500.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false, "from_id": null, "barcodes": [] }
         ])
     );
     let (_, r) = call(&app, Method::GET, "/catalog?q=polymaker%20tpu", None).await;
@@ -697,6 +715,9 @@ async fn filament_catalog() {
             cache: test_upload_dir().join("catalog.json.gz"),
             spoolmandb_urls: Vec::new(),
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );
@@ -706,7 +727,10 @@ async fn filament_catalog() {
         assert_eq!(status, StatusCode::OK, "{r}");
         assert_eq!(
             r,
-            json!({ "enabled": false, "results": [], "status": null, "sources": [] })
+            json!({
+                "enabled": false, "results": [], "status": null, "sources": [],
+                "share_url": null
+            })
         );
     }
 }
@@ -723,6 +747,9 @@ async fn filament_catalog_keeps_a_copy() {
             cache: cache.clone(),
             spoolmandb_urls: Vec::new(),
             spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );
@@ -735,6 +762,9 @@ async fn filament_catalog_keeps_a_copy() {
             cache: cache.clone(),
             spoolmandb_urls: Vec::new(),
             spoolmandb_cache: cache.with_file_name("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );
@@ -746,6 +776,9 @@ async fn filament_catalog_keeps_a_copy() {
             cache: test_upload_dir().join("none.json.gz"),
             spoolmandb_urls: Vec::new(),
             spoolmandb_cache: test_upload_dir().join("none.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );
@@ -764,6 +797,9 @@ async fn filament_catalog_keeps_a_copy() {
                 .into(),
             ],
             spoolmandb_cache: test_upload_dir().join("spoolmandb.json"),
+            rollcalldb_urls: Vec::new(),
+            rollcalldb_cache: test_upload_dir().join("rollcalldb.json"),
+            share_url: None,
         })
         .unwrap(),
     );

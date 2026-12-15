@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageTitle from '#lib/components/PageTitle.svelte';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -65,20 +66,23 @@
 </svelte:head>
 
 <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<h1 class="text-xl font-bold tracking-tight">Prints</h1>
-	<div class="flex flex-wrap gap-2" data-write>
+	<PageTitle eyebrow="History" title="Prints" />
+	<div class="flex flex-wrap gap-2">
+		<a href={resolve('/prints/queue')} class="btn-outline px-4 py-2 font-semibold">Queue</a>
 		<button
 			type="button"
+			data-write
 			onclick={() => (loggingByHand = true)}
-			class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 hover:bg-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800"
+			class="btn-outline px-4 py-2 font-semibold"
 		>
 			Log by hand
 		</button>
 		<button
 			type="button"
+			data-write
 			onclick={() => fileInput?.click()}
 			disabled={uploading}
-			class="btn-primary shadow-sm"
+			class="btn-primary"
 		>
 			{uploading ? 'Reading…' : '+ Add from G-code'}
 		</button>
@@ -103,9 +107,7 @@
 				type="button"
 				aria-pressed={view.onlyPending === t.id}
 				onclick={() => showPending(t.id)}
-				class="rounded-full px-3 py-1.5 text-sm font-medium {view.onlyPending === t.id
-					? 'bg-orange-700 text-white'
-					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+				class="pill-tab {view.onlyPending === t.id ? 'pill-tab-on' : ''}"
 			>
 				{t.label}
 				{#if t.id}<span class="tabular-nums">{view.pendingCount}</span>{/if}
@@ -124,6 +126,15 @@
 				<option value={pj.id}>{pj.name}{pj.archived ? ' (archived)' : ''}</option>
 			{/each}
 		</select>
+	{/if}
+	{#if view.shown.length}
+		<button
+			type="button"
+			class="btn-outline ml-auto px-3 py-1.5 text-sm"
+			onclick={() => view.openAll(!view.allOpen)}
+		>
+			{view.allOpen ? 'Collapse all' : 'Expand all'}
+		</button>
 	{/if}
 </div>
 

@@ -1,11 +1,13 @@
 <script lang="ts">
 	// The filament the spool is wound with, shared by every spool of it: its
 	// details, their edit form, and the reorder alert.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import { api } from '#lib/api/client.ts';
 	import type { Filament, Spool } from '#lib/api/types.ts';
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import FilamentEditForm from '#lib/components/FilamentEditForm.svelte';
 	import StockForecastLine from '#lib/components/StockForecastLine.svelte';
+	import ShareFilament from '#lib/components/spool/ShareFilament.svelte';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import { finishLabel } from '#lib/util/finish.ts';
 	import { range } from '#lib/util/format.ts';
@@ -16,6 +18,7 @@
 	// "Keep at least" as typed; a fresh load puts back what is saved.
 	let keep = $derived<number | null>(filament.reorder_below);
 	let keepSaved = $state(false);
+	unsaved(() => changed(keep, filament.reorder_below), 'the reorder alert');
 
 	async function saveKeep(e: SubmitEvent) {
 		e.preventDefault();
@@ -172,6 +175,9 @@
 			<p class="mt-3 text-xs text-slate-500 dark:text-slate-400">
 				{view.sharedCount} spools share this filament's details.
 			</p>
+		{/if}
+		{#if view.isOwner}
+			<ShareFilament {filament} />
 		{/if}
 	{/if}
 </section>

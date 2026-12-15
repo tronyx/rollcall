@@ -35,3 +35,4 @@ backend/library
 backend/logs
 backend/catalog.json.gz
 backend/spoolmandb.json
+backend/rollcalldb.json

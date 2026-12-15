@@ -34,10 +34,7 @@
 				type="button"
 				aria-pressed={filter.category === t.id}
 				onclick={() => (filter.category = t.id)}
-				class="rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap {filter.category ===
-				t.id
-					? 'bg-orange-700 text-white'
-					: 'text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800'}"
+				class="pill-tab whitespace-nowrap {filter.category === t.id ? 'pill-tab-on' : ''}"
 			>
 				{t.label} <span class="tabular-nums">{counts[t.count]}</span>
 			</button>

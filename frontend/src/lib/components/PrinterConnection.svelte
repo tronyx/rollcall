@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import Notice from '#lib/components/Notice.svelte';
 	import { activity, amsAir, amsUnitLabel, slotTrays } from '#lib/util/printerSlots.ts';
@@ -64,7 +65,7 @@
 	});
 	const KINDS: { kind: ConnectionKind; label: string }[] = [
 		{ kind: 'bambu', label: 'Bambu Lab' },
-		{ kind: 'moonraker', label: 'Klipper (Moonraker)' },
+		{ kind: 'moonraker', label: 'Klipper (Moonraker), Snapmaker U1' },
 		{ kind: 'prusalink', label: 'Prusa (PrusaLink)' },
 		{ kind: 'octoprint', label: 'OctoPrint' }
 	];
@@ -73,6 +74,10 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let confirmRemove = $state(false);
+
+	// The connection form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => editing && changed(form, opened), 'the connection');
 
 	function startEdit() {
 		form = {
@@ -85,6 +90,7 @@
 		};
 		editing = true;
 		error = null;
+		opened = $state.snapshot(form);
 	}
 
 	async function save(e: SubmitEvent) {
@@ -186,10 +192,10 @@
 		<div class="flex flex-wrap gap-2 sm:col-span-3" role="radiogroup" aria-label="Kind of printer">
 			{#each KINDS as k (k.kind)}
 				<label
-					class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 {form.kind ===
+					class="pill-tab cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-orange-600 dark:has-focus-visible:outline-orange-400 {form.kind ===
 					k.kind
-						? 'bg-orange-700 text-white ring-orange-700'
-						: 'ring-slate-300 dark:ring-slate-700'}"
+						? 'pill-tab-on'
+						: ''}"
 				>
 					<input type="radio" class="sr-only" bind:group={form.kind} value={k.kind} />
 					{k.label}
@@ -309,7 +315,7 @@
 				Mainsail or Fluidd at. Moonraker's own port, 7125, is used unless you add another, like
 				<code>voron.local:80</code>. If Moonraker asks for an <strong>API key</strong>, copy it from
 				the Mainsail or Fluidd settings; leave it empty if Rollcall's address is in
-				<code>trusted_clients</code>.
+				<code>trusted_clients</code>. A Snapmaker U1 connects the same way, at its own address.
 			</p>
 			<label class="sm:col-span-2">
 				<span class="field-label">Address *</span>
@@ -359,7 +365,7 @@
 			<button
 				type="button"
 				onclick={() => (editing = false)}
-				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+				class="btn-outline px-4 py-2 font-semibold"
 			>
 				Cancel
 			</button>
@@ -371,8 +377,8 @@
 {:else if !connection}
 	<p class="mb-2 text-sm text-slate-500 dark:text-slate-400">
 		Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer and Rollcall follows it over your
-		network: each print it finishes, or stops partway, comes off the right spool by itself, with no
-		slicer script.
+		network: each print it finishes, or stops partway, is logged from the spools in its slots. Bambu
+		Lab printers mostly don't share a print's grams, so set up the slicer script for them too.
 	</p>
 	<button type="button" class="link-action" onclick={startEdit}>+ Connect this printer</button>
 	<h3 class="mt-4 text-sm font-semibold">What's loaded</h3>

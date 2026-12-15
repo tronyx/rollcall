@@ -30,7 +30,7 @@ On a phone, the same page:
 
 <img src="images/phone-dashboard.png" alt="The dashboard on a phone" width="300">
 
-More: [the dashboard](spools.md#-dashboard), [updating the weight](spools.md#%EF%B8%8F-updating-the-weight), [locations and status](spools.md#-locations-and-status), [time to reorder](spools.md#-time-to-reorder).
+More: [the dashboard](spools.md#-dashboard), [updating the weight](spools.md#-updating-the-weight), [locations and status](spools.md#-locations-and-status), [time to reorder](spools.md#-time-to-reorder).
 
 ## ➕ Adding a spool
 
@@ -71,45 +71,49 @@ Hygrometer readings, for a spool or a whole dry box, get a trend line:
 
 ![Humidity readings with a trend line](images/humidity.png)
 
-More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-care.md#-tuned-settings), [humidity](filament-care.md#-humidity), [drying](filament-care.md#%EF%B8%8F-drying), [NFC tags](labels-and-tags.md#-nfc-tags).
+More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-care.md#-tuned-settings), [humidity](filament-care.md#-humidity), [drying](filament-care.md#-drying), [NFC tags](labels-and-tags.md#-nfc-tags).
 
 ## 🧰 Printers and equipment
 
-Your printers, and for each one its nozzles, AMS units, dryers, build plates, tools and spares. Connect a Bambu Lab, Klipper, Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
+Your printers, and for each one its nozzles, AMS units, dryers, build plates, tools and spares. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
 
 ![The printers and equipment page, showing one printer's items](images/equipment.png)
 
 The **wall view** shows your connected printers and the spool in each slot, full screen, for a tablet on the workshop wall.
 
-More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#%EF%B8%8F-wall-view).
+More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [a Klipper printer or Snapmaker U1](prints.md#-straight-from-a-klipper-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#-wall-view).
 
 ## 🧾 Prints
 
-Every print, newest first: where it came from, which spools it took from and how much, and what it cost in filament and power. Prints from a connected printer show up by themselves. Prints from the slicer script wait as **sliced, not printed yet** until a printer reports them. A print that needs you, to pick a spool or enter its grams, is under **Needs a spool**.
+Every print, newest first: where it came from, which spools it took from and how much, and what it cost in filament and power. Prints from a connected printer show up by themselves, with their grams from the printer or the slicer script. Prints from the slicer script wait as **sliced, not printed yet** until a printer reports them. A print that needs you, to pick a spool or enter its grams, is under **Needs a spool**.
 
-On each print you can pick or change a spool, add a filament, mark it failed, **Print again**, link it to a model, put it in a project, or undo it.
+On each print you can pick or change a spool, add a filament, mark it failed, **Print again**, link it to a model, put it in a project, keep photos of how it came out, or undo it.
 
-![The Prints page with prints two connected Bambu Lab printers logged, each filament taken from a spool with its cost](images/prints.png)
+**Queue** at the top lists what to print next, in your order. Prints tick off its copies as they finish, and each entry says whether your spools have the filament for it.
 
-More: [prints from your slicer](prints.md#-prints-from-your-slicer), [how Rollcall picks the spool](prints.md#-how-rollcall-picks-the-spool), [projects and failed prints](prints.md#-projects-and-failed-prints), [power costs](prints.md#-power-costs).
+![The print queue: two entries with their plate, printer, time and filament, one with 2 of 4 done and spools that cover it, one short of filament, and an order's item to queue under For your orders](images/print-queue.png)
+
+![The Prints page: Queue at the top, each print folded to one line with its colors, date, printer, time, grams, cost and order, a slice waiting to be printed, and one print open with its spool, buttons and Photos (2)](images/prints.png)
+
+More: [prints from your slicer](prints.md#-prints-from-your-slicer), [how Rollcall picks the spool](prints.md#-how-rollcall-picks-the-spool), [projects and failed prints](prints.md#-projects-and-failed-prints), [the print queue](prints.md#-the-print-queue), [power costs](prints.md#-power-costs).
 
 ## 🧊 Models
 
-Your model library: STL, 3MF, OBJ and STEP files you upload or keep in a folder Rollcall scans. Search, filter by tag, designer or file type, find duplicates, or let **Surprise me** pick something to print.
+Your model library: STL, 3MF, OBJ and STEP files you upload or keep in a folder Rollcall scans. Search, filter by tag, designer, license, file type, printer or nozzle, find duplicates, or let **Surprise me** pick something to print.
 
-![The Models page, with a grid of model pictures](images/models.png)
+![The Models page, with filters by tag, file type, printer and nozzle over a grid of model pictures](images/models.png)
 
-A model's page shows its files in 3D. It also has **What it takes**: each filament the model needs, the spool in your stock that matches, and what a print costs in filament and electricity. **Open in Bambu Studio** or **OrcaSlicer** hands the file to your slicer.
+A model's page shows its files in 3D. It also has **What it takes**: each filament the model needs, the spool in your stock that matches, and what a print costs in filament and electricity. It says how big the model is and, with a **Build volume** set on your printers, which ones it fits on. A 3MF shows a picture of each plate and the printer, nozzle and layer height it was set up for. **Open in** hands a file to your slicer: the one you used last, or another from the arrow beside it. **Add to queue** puts the model on the print queue.
 
-![A model's page: its file in 3D, What it takes with the spool for each color, and what its last print cost in filament and electricity](images/model-page.png)
+![A model's page: its file in 3D; its size and the printers it fits; a 3MF's print setup, plate pictures and Open in button; Add to queue; and What it takes with the spool for each color and what a print costs](images/model-page.png)
 
 More: [model library](models.md#-model-library).
 
-## 🛍️ Orders
+## 🛒 Shop
 
-Off until you turn it on in Settings. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales** shows what you sold and made by month, your best sellers, top customers and where it sold.
+Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
 
-![The Orders page: open orders with what is printed, when each is due, its status and its total](images/orders.png)
+![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
 More: [orders](orders.md).
 
@@ -125,25 +129,25 @@ More: [stats](prints.md#-stats), [share images](spools.md#-share-images).
 
 Who added, changed, moved, weighed or printed with what, newest first. It covers your inventory and the locations shared with you. Prints that a connected printer logged show as **A printer**.
 
-![The Activity page: prints two printers logged, the weights they took off each spool, and spools added and changed](images/activity.png)
+![The Activity page: prints logged, the weights they took off each spool, and spools changed](images/activity.png)
 
 More: [activity](spools.md#-activity).
 
-## 🏷️ Labels
+## 🔖 Labels
 
 Pick spools and print QR labels for them, one per page on a label printer or a sheet on paper. Scanning a label opens the spool on your phone. Set **QR codes open** to the address your phone uses for Rollcall.
 
-![The Labels page with nine spools chosen and a preview of their labels](images/labels-page.png)
+![The Labels page: the design, label size and printer, and the spools to choose from](images/labels-page.png)
 
 **Design your own** sets the size, where the QR code goes, and which lines the label shows:
 
 ![The label designer, with the lines of a label and a preview](images/label-designer.png)
 
-More: [QR labels](labels-and-tags.md#%EF%B8%8F-qr-labels), [designing labels](labels-and-tags.md#-designing-labels).
+More: [QR labels](labels-and-tags.md#-qr-labels), [designing labels](labels-and-tags.md#-designing-labels).
 
-## ⚙️ Settings
+## 🔧 Settings
 
-Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, custom fields and spreadsheets. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant.
+Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant.
 
 ![The settings page](images/settings.png)
 
@@ -153,7 +157,7 @@ Your own settings come first: general, appearance, locations, your account, noti
 
 **Reusable spools** lists the spools refills go on, with what each weighs empty:
 
-![Settings › Reusable spools, with the Bambu Lab, Marswork and Sunlu spools and their empty weights](images/reusable-spools.png)
+![Settings › Reusable spools, with the Bambu Lab, Marswork, Masterspool and Sunlu spools and their empty weights](images/reusable-spools.png)
 
 **Notifications** sends alerts where you want them, such as this reorder reminder in Discord:
 
@@ -163,4 +167,4 @@ Your own settings come first: general, appearance, locations, your account, noti
 
 ![Settings › About Rollcall](images/about.png)
 
-More: [settings](settings.md#%EF%B8%8F-settings), [themes](settings.md#-themes), [notifications](notifications.md#-notifications), [backups](docker.md#-backups).
+More: [settings](settings.md#-settings), [themes](settings.md#-themes), [notifications](notifications.md#-notifications), [backups](docker.md#-backups).
