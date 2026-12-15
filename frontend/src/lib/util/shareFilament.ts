@@ -77,11 +77,32 @@ export function ofdKeys(brand: string, material: string, product: string, color:
 	return keys;
 }
 
+/**
+ * A SpoolmanDB color's keys. Its product is the material as written, so its
+ * "ABS+" (code ABS) stays an ABS+. A "Plus" in front of the color may belong
+ * to the material, so such a color has a second key with it there:
+ * AzureFilm's ABS "Plus BLACK" is the Black of its ABS Plus, an ABS+. The
+ * server's `spoolmandb_keys`.
+ */
+export function spoolmandbKeys(
+	brand: string,
+	material: string,
+	written: string,
+	name: string
+): string[] {
+	const key = keyMaterial(material, written);
+	const keys = [matchKey(brand, key, name)];
+	const [first, ...rest] = plusWords(name);
+	if (first === '+' && rest.length > 0) {
+		keys.push(matchKey(brand, squash(key).endsWith('+') ? key : `${key}+`, rest.join(' ')));
+	}
+	return keys;
+}
+
 /** A catalog entry's keys, as the server makes them for its source. */
 function entryKeys(e: CatalogEntry): string[] {
 	return e.source === 'spoolmandb'
-		? // Its product is its material as written: "ABS+" (code ABS) stays an ABS+.
-			[matchKey(e.brand_name, keyMaterial(e.material_code, e.product_name), e.color_name)]
+		? spoolmandbKeys(e.brand_name, e.material_code, e.product_name, e.color_name)
 		: ofdKeys(e.brand_name, e.material_code, e.product_name, e.color_name);
 }
 

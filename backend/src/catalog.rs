@@ -133,7 +133,7 @@ impl Entry {
             Source::SpoolmanDb => {
                 self.haystack =
                     format!("{brand} {product} {} {color}", self.material_code).to_lowercase();
-                self.keys = vec![match_key(brand, &key_material(material, product), color)];
+                self.keys = spoolmandb_keys(brand, material, product, color);
                 self.line = String::new();
             }
             Source::Ofd | Source::Rollcall => {
@@ -853,6 +853,30 @@ fn key_material(material: &str, product: &str) -> String {
     }
 }
 
+/// A SpoolmanDB color's keys. Its product is the material as written, so
+/// its "ABS+" (code ABS) stays an ABS+. A "Plus" in front of the color may
+/// belong to the material, so such a color has a second key with it there:
+/// AzureFilm's ABS "Plus BLACK" is the Black of its ABS Plus, an ABS+, while
+/// TECBEARS' PLA "Plus High Speed Grey" is the Open Filament Database's
+/// "Plus High Speed PLA" in Grey.
+fn spoolmandb_keys(brand: &str, material: &str, written: &str, name: &str) -> Vec<String> {
+    let key = key_material(material, written);
+    let mut keys = vec![match_key(brand, &key, name)];
+    let words = plus_words(name);
+    if let Some((first, rest)) = words.split_first()
+        && first == "+"
+        && !rest.is_empty()
+    {
+        let key = if squash(&key).ends_with('+') {
+            key
+        } else {
+            format!("{key}+")
+        };
+        keys.push(match_key(brand, &key, &rest.join(" ")));
+    }
+    keys
+}
+
 /// Brand, material and color with only letters and digits, lowercase: the
 /// same color in two sources has the same key.
 fn match_key(brand: &str, material: &str, color: &str) -> String {
@@ -1402,8 +1426,8 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
         };
         // The row id ends with the weight, diameter and spool type.
         let color_id = r.id.rsplitn(4, '_').last().unwrap_or(&r.id);
-        let key = match_key(brand, &key_material(&material, r.material.trim()), name);
-        if let Some(&i) = index.get(&key) {
+        let keys = spoolmandb_keys(brand, &material, r.material.trim(), name);
+        if let Some(&i) = index.get(&keys[0]) {
             if let Some(size) = size {
                 entries[i].sizes.push(size);
             }
@@ -1428,12 +1452,12 @@ fn parse_spoolmandb(bytes: &[u8]) -> Result<(Vec<Entry>, Status)> {
             _ => None,
         };
         let (color_hex, color_hexes, multi_color) = colors_of(hexes, direction, &names);
-        index.insert(key.clone(), entries.len());
+        index.insert(keys[0].clone(), entries.len());
         entries.push(Entry {
             id: format!("spoolmandb:{color_id}"),
             source: Source::SpoolmanDb,
             haystack: format!("{brand} {} {} {name}", r.material, material).to_lowercase(),
-            keys: vec![key],
+            keys,
             key_material: material.clone(),
             line: String::new(),
             brand_name: brand.to_string(),
@@ -2036,6 +2060,38 @@ mod tests {
         let (entries, _) = parse_spoolmandb(rows.to_string().as_bytes()).unwrap();
         let keys: Vec<&[String]> = entries.iter().map(|e| e.keys.as_slice()).collect();
         assert_eq!(keys, [["geeetech|abs+|red"], ["geeetech|abs|red"]]);
+    }
+
+    /// SpoolmanDB's keys, which the Rollcall Filament Database's upstream
+    /// check and the frontend's share links make the same way.
+    #[test]
+    fn spoolmandb_keys_agree_with_the_shared_fixture() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/spoolmandb-keys.json")).unwrap();
+        assert!(cases.len() > 5);
+        for c in &cases {
+            let s = |k: &str| c[k].as_str().unwrap();
+            let want: Vec<&str> = c["keys"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| k.as_str().unwrap())
+                .collect();
+            assert_eq!(
+                spoolmandb_keys(s("brand"), s("material"), s("written"), s("name")),
+                want,
+                "{c}"
+            );
+        }
+    }
+
+    /// AzureFilm's "ABS Plus" in Black is "Plus BLACK" of ABS in SpoolmanDB.
+    #[test]
+    fn a_plus_in_front_of_a_spoolmandb_color_is_the_material() {
+        let azure = spoolmandb_keys("AzureFilm", "ABS", "ABS", "Plus BLACK");
+        assert!(azure.contains(&ofd_keys("AzureFilm", "ABS", "ABS Plus", "Black")[0]));
+        let tecbears = spoolmandb_keys("TECBEARS", "PLA", "PLA", "Plus High Speed Grey");
+        assert!(tecbears.contains(&ofd_keys("TECBEARS", "PLA", "Plus High Speed PLA", "Grey")[1]));
     }
 
     /// The name pairs the Rollcall Filament Database's checks share: its

@@ -1,0 +1,97 @@
+[
+  {
+    "brand": "AzureFilm",
+    "material": "ABS",
+    "written": "ABS",
+    "name": "Plus BLACK",
+    "keys": [
+      "azurefilm|abs|+black",
+      "azurefilm|abs+|black"
+    ]
+  },
+  {
+    "brand": "AzureFilm",
+    "material": "ABS",
+    "written": "ABS",
+    "name": "Plus GLITTER BLACK",
+    "keys": [
+      "azurefilm|abs|+glitterblack",
+      "azurefilm|abs+|glitterblack"
+    ]
+  },
+  {
+    "brand": "TECBEARS",
+    "material": "PLA",
+    "written": "PLA",
+    "name": "Plus High Speed Grey",
+    "keys": [
+      "tecbears|pla|+highspeedgrey",
+      "tecbears|pla+|highspeedgrey"
+    ]
+  },
+  {
+    "brand": "AzureFilm",
+    "material": "ABS",
+    "written": "ABS",
+    "name": "BLACK",
+    "keys": [
+      "azurefilm|abs|black"
+    ]
+  },
+  {
+    "brand": "ANYCUBIC",
+    "material": "PLA+",
+    "written": "PLA+",
+    "name": "Yellow",
+    "keys": [
+      "anycubic|pla+|yellow"
+    ]
+  },
+  {
+    "brand": "Example",
+    "material": "ABS+",
+    "written": "ABS+",
+    "name": "Plus Red",
+    "keys": [
+      "example|abs+|+red",
+      "example|abs+|red"
+    ]
+  },
+  {
+    "brand": "Example",
+    "material": "ABS",
+    "written": "ABS+",
+    "name": "Red",
+    "keys": [
+      "example|abs+|red"
+    ]
+  },
+  {
+    "brand": "Example",
+    "material": "PLA",
+    "written": "PLA",
+    "name": "+ Red",
+    "keys": [
+      "example|pla|+red",
+      "example|pla+|red"
+    ]
+  },
+  {
+    "brand": "Example",
+    "material": "PLA",
+    "written": "PLA",
+    "name": "Glow Plus",
+    "keys": [
+      "example|pla|glow+"
+    ]
+  },
+  {
+    "brand": "Example",
+    "material": "PLA",
+    "written": "PLA",
+    "name": "Plus",
+    "keys": [
+      "example|pla|+"
+    ]
+  }
+]
