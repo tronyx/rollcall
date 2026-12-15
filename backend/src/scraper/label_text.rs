@@ -615,4 +615,229 @@ mod tests {
         let (_, lot) = parse("Made with a lot more care");
         assert_eq!(lot, None);
     }
+
+    /// What the built-in reader gives for real labels (the photos in
+    /// tests/fixtures, and the photos they were cropped from), as each
+    /// recorded it: by rows, and (the box) by columns as it read before.
+    mod recorded {
+        pub const GIANTARM: &str = "CLA\nAUW\nGIANTARM\nPLA 1.75mm Silk Red+ Yellow+Blue\n700-001-1587 BTBG048BJ\nPrinting Temp 195?C-230?C | :\nBed Temp:30 'C.60'C Net Weight:1KG\nMADE IN CHINA";
+        pub const GIANTARM_WHOLE: &str = "NAN\nGIANTARM\nPLA 1.75mm Silk Red+ Yellow+Blue\n700-001-1587 BTBG048BJ\nPrinting Temp: 195?C-230?C\nBed Temp:30'C -60\"C Net Weight:1KG\nMADE IN CHINA\nP\n3";
+        pub const MARSWORK_STICKER: &str =
+            "A 3\nN\nT\nJ\n850069227661\nMarsWork PLA Basic Red\nNEW | MADE IN CHINA";
+        pub const MARSWORK_STICKER_WHOLE: &str =
+            "OK\n1\nS\nA\nOMTM\n850069227661\nMarsWork PLA Basic Red\nNEW | MADE IN CHINA";
+        pub const MARSWORK_BOX: &str = "S\nDiameter | 1.75 +0.03 mm\nPrinting lemo | 190-230?C\nPLA | Net Weight | ko\nMARSWORK Basic\nFilament Code | 10303\nDrying Conditions | 55?C.8 H\nMade in China | Red";
+        pub const MARSWORK_BOX_WHOLE: &str = "n | G\nA | F\nS\nA\nS\nC\nDN | OT\nDiameter | 1.75 +0.03 mm\nPrinting Temp | 190-230?C\nPLA | Net Weight | 1 kg\nMARSWORK Basic | Filament Code | 10303\nDrying Conditions | 55?C8 H\nMade in China | Red";
+        /// The box read a column at a time, before rows were rebuilt.
+        pub const MARSWORK_BOX_COLUMNS: &str = "S\nDiameter\nPrinting lemo\nNet Weight\nFilament Code\nDrying Conditions\n1.75 +0.03 mm\n190-230?C\nko\n10303\n55?C.8 H\nMade in China Red\nPLA\nMARSWORK Basic";
+        pub const MARSWORK_BOX_WHOLE_COLUMNS: &str = "G\nn\nA\nF\nS\nA\nS\nC\nDN OT\n1.75 +0.03 mm\n190-230?C\n1 kg\n10303\n55?C8 H\nMade in China\nDiameter\nPrinting Temp\nNet Weight\nFilament Code\nDrying Conditions\nPLA\nMARSWORK Basic\nRed";
+        pub const MIKA3D: &str = "0\nC\nOMiKA3D | T | D\nSilk Lime Green\nPLA Filament\nA\nT\nDiameter: 1.75mm\nNet Weight: 1KG/Spool\nSuggest Print Temp: 200-235?C\nE\nL | CAY";
+        pub const MIKA3D_WHOLE: &str = "SOMiKA31 | U | L | 3\n#n\nSilk Lime Green\nPLA Filament\nDiameter: 1.75mm\nNet Weight: 1KG/Spool\nSuggest Print Temp: 200-235?C";
+    }
+
+    /// The catalog's spelling of the brands on the recorded labels.
+    fn label_brands() -> BrandIndex {
+        BrandIndex::new(["GIANTARM", "MarsWork", "MIKA3D", "Prusament", "Polymaker"])
+    }
+
+    type Temps = (Option<i16>, Option<i16>);
+
+    /// What a recorded label should give; `None` where it isn't readable.
+    struct Want {
+        brand: Option<&'static str>,
+        material: &'static str,
+        color: Option<&'static str>,
+        diameter: Option<rust_decimal::Decimal>,
+        weight: Option<rust_decimal::Decimal>,
+        nozzle: Temps,
+        bed: Temps,
+        drying: (Option<i16>, Option<i32>),
+    }
+
+    fn check(name: &str, text: &str, want: &Want) {
+        let (d, _) = super::parse(text, &label_brands());
+        assert_eq!(d.brand_name.as_deref(), want.brand, "{name}: brand");
+        assert_eq!(
+            d.material_code.as_deref(),
+            Some(want.material),
+            "{name}: material"
+        );
+        assert_eq!(d.color_name.as_deref(), want.color, "{name}: color");
+        assert_eq!(d.diameter_mm, want.diameter, "{name}: diameter");
+        assert_eq!(d.nominal_weight_g, want.weight, "{name}: weight");
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            want.nozzle,
+            "{name}: nozzle"
+        );
+        assert_eq!(
+            (d.bed_temp_min_c, d.bed_temp_max_c),
+            want.bed,
+            "{name}: bed"
+        );
+        assert_eq!(
+            (d.drying_temp_c, d.drying_time_min),
+            want.drying,
+            "{name}: drying"
+        );
+    }
+
+    const GIANTARM_WANT: Want = Want {
+        brand: Some("GIANTARM"),
+        material: "PLA-SILK",
+        color: Some("Red+Yellow+Blue"),
+        diameter: Some(dec!(1.75)),
+        weight: Some(dec!(1000)),
+        nozzle: (Some(195), Some(230)),
+        bed: (Some(30), Some(60)),
+        drying: (None, None),
+    };
+    const MARSWORK_STICKER_WANT: Want = Want {
+        brand: Some("MarsWork"),
+        material: "PLA",
+        color: Some("Red"),
+        diameter: None,
+        weight: None,
+        nozzle: (None, None),
+        bed: (None, None),
+        drying: (None, None),
+    };
+    const MARSWORK_BOX_WANT: Want = Want {
+        brand: Some("MarsWork"),
+        material: "PLA",
+        color: Some("Red"),
+        diameter: Some(dec!(1.75)),
+        weight: Some(dec!(1000)),
+        nozzle: (Some(190), Some(230)),
+        bed: (None, None),
+        drying: (Some(55), Some(480)),
+    };
+    const MIKA3D_WANT: Want = Want {
+        brand: Some("MIKA3D"),
+        material: "PLA-SILK",
+        color: Some("Lime Green"),
+        diameter: Some(dec!(1.75)),
+        weight: Some(dec!(1000)),
+        nozzle: (Some(200), Some(235)),
+        bed: (None, None),
+        drying: (None, None),
+    };
+
+    #[test]
+    fn reads_the_recorded_giantarm_label() {
+        check("crop", recorded::GIANTARM, &GIANTARM_WANT);
+        check("whole", recorded::GIANTARM_WHOLE, &GIANTARM_WANT);
+    }
+
+    #[test]
+    fn reads_the_recorded_marswork_sticker() {
+        check("crop", recorded::MARSWORK_STICKER, &MARSWORK_STICKER_WANT);
+        check(
+            "whole",
+            recorded::MARSWORK_STICKER_WHOLE,
+            &MARSWORK_STICKER_WANT,
+        );
+    }
+
+    #[test]
+    fn reads_the_recorded_marswork_box() {
+        check("whole", recorded::MARSWORK_BOX_WHOLE, &MARSWORK_BOX_WANT);
+        // The crop's "1 kg" reads as "ko".
+        let crop = Want {
+            weight: None,
+            ..MARSWORK_BOX_WANT
+        };
+        check("crop", recorded::MARSWORK_BOX, &crop);
+        // Read by columns, the values that can only be one thing are still
+        // read; the crop's "Made in China Red" is one line of prose.
+        check(
+            "crop by columns",
+            recorded::MARSWORK_BOX_COLUMNS,
+            &Want {
+                color: None,
+                ..crop
+            },
+        );
+        check(
+            "whole by columns",
+            recorded::MARSWORK_BOX_WHOLE_COLUMNS,
+            &MARSWORK_BOX_WANT,
+        );
+    }
+
+    #[test]
+    fn reads_the_recorded_mika3d_label() {
+        check("crop", recorded::MIKA3D, &MIKA3D_WANT);
+        // The whole photo's logo reads "SOMiKA31": too far from the name.
+        check(
+            "whole",
+            recorded::MIKA3D_WHOLE,
+            &Want {
+                brand: None,
+                ..MIKA3D_WANT
+            },
+        );
+    }
+
+    /// The photos in tests/fixtures read by the real models, then parsed:
+    /// only when `OCR_TEST_MODELS` names a folder with them (CI sets it).
+    async fn read_fixture(test: &str, file: &str) -> Option<String> {
+        let Ok(from) = std::env::var("OCR_TEST_MODELS") else {
+            eprintln!("{test}: skipped, OCR_TEST_MODELS isn't set");
+            return None;
+        };
+        let dir = std::env::temp_dir().join(format!("rc-label-{test}-{}", std::process::id()));
+        let models = super::super::ocr::OcrModels::new(
+            crate::config::OcrConfig {
+                models_url: from,
+                models_dir: dir.clone(),
+            },
+            reqwest::Client::new(),
+        );
+        let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
+        let photo = super::super::label::Checked {
+            media_type: "image/jpeg",
+            bytes: std::sync::Arc::new(std::fs::read(path).unwrap()),
+        };
+        let text = models.read_text(&[photo]).await.unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        eprintln!("{file}: {text:?}");
+        Some(text)
+    }
+
+    #[tokio::test]
+    async fn reads_the_giantarm_photo() {
+        if let Some(text) = read_fixture("giantarm", "label-giantarm-silk.jpg").await {
+            check("photo", &text, &GIANTARM_WANT);
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_the_marswork_sticker_photo() {
+        if let Some(text) = read_fixture("sticker", "label-marswork-sticker.jpg").await {
+            check("photo", &text, &MARSWORK_STICKER_WANT);
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_the_marswork_box_photo() {
+        if let Some(text) = read_fixture("box", "label-marswork-box.jpg").await {
+            // Its "1 kg" reads as "ko".
+            check(
+                "photo",
+                &text,
+                &Want {
+                    weight: None,
+                    ..MARSWORK_BOX_WANT
+                },
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_the_mika3d_photo() {
+        if let Some(text) = read_fixture("mika3d", "label-mika3d-silk.jpg").await {
+            check("photo", &text, &MIKA3D_WANT);
+        }
+    }
 }
