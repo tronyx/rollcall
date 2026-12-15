@@ -49,8 +49,23 @@ static TEMP_PAIR: LazyLock<Regex> =
 /// A drying temperature and its hours with a dot or nothing between
 /// ("55°C.8 H", "55°C8 H").
 static TEMP_HOURS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(\d{2,3})°C\s*\.?\s*(\d{1,2})\s*(h|hrs?|hours?)\b").expect("valid regex")
+    Regex::new(r"(?i)\b(\d{2,3})°C(?:\s*\.\s*)?(\d{1,2})\s*(h|hrs?|hours?)\b").expect("valid regex")
 });
+
+/// A rising °C range, labelled or not: a nozzle temperature when it's
+/// within [`NOZZLE_C`] and nothing else names one.
+static LONE_RANGE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(\d{3})\s*-\s*(\d{3})\s*°C").expect("valid regex"));
+/// What only a nozzle can be heated to.
+const NOZZLE_C: std::ops::RangeInclusive<i16> = 150..=350;
+/// A temperature and hours with a comma between ("55°C, 8 H"): drying, if
+/// within [`DRYING_C`] and [`DRYING_H`], labelled or not.
+static LONE_DRYING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(\d{2})\s*°C\s*,\s*(\d{1,2}(?:\.\d)?)\s*(?:h|hrs?|hours?)\b")
+        .expect("valid regex")
+});
+const DRYING_C: std::ops::RangeInclusive<i16> = 40..=90;
+const DRYING_H: std::ops::RangeInclusive<f32> = 1.0..=48.0;
 
 /// The most words a color line has; longer lines are sentences.
 const COLOR_LINE_WORDS: usize = 4;
@@ -60,6 +75,25 @@ const COLOR_LINE_WORDS: usize = 4;
 pub fn parse(text: &str, brands: &BrandIndex) -> (Draft, Option<String>) {
     let clean = clean(text);
     let mut d = heuristics::extract(&clean);
+    // A value that can only be one thing, its name misread or apart from
+    // it ("Printing lemo | 190-230°C").
+    if d.nozzle_temp_min_c.is_none()
+        && let Some((lo, hi)) = LONE_RANGE.captures_iter(&clean).find_map(|c| {
+            let (lo, hi): (i16, i16) = (c[1].parse().ok()?, c[2].parse().ok()?);
+            (lo < hi && NOZZLE_C.contains(&lo) && NOZZLE_C.contains(&hi)).then_some((lo, hi))
+        })
+    {
+        (d.nozzle_temp_min_c, d.nozzle_temp_max_c) = (Some(lo), Some(hi));
+    }
+    if d.drying_temp_c.is_none()
+        && let Some((temp, hours)) = LONE_DRYING.captures_iter(&clean).find_map(|c| {
+            let (temp, hours): (i16, f32) = (c[1].parse().ok()?, c[2].parse().ok()?);
+            (DRYING_C.contains(&temp) && DRYING_H.contains(&hours)).then_some((temp, hours))
+        })
+    {
+        d.drying_temp_c = Some(temp);
+        d.drying_time_min = Some((hours * 60.0).round() as i32);
+    }
     d.brand_name = brands.find_in_text(&clean).map(super::brands::canonicalize);
     // A short line names the color best; a longer line of specs
     // ("PLA+ 1.75mm 1KG COLD WHITE FILAMENT") is next. The columns of a
@@ -347,6 +381,42 @@ mod tests {
         assert_eq!(d.brand_name, None);
     }
 
+    /// A value that can only be one thing is read without its name: the
+    /// name was misread ("Printing lemo") or printed apart from it.
+    #[test]
+    fn values_that_can_only_be_one_thing() {
+        let (d, _) = parse("Printing lemo | 190-230?C\nPLA | Net Weight | 1 kg");
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(190), Some(230))
+        );
+        assert_eq!(d.nominal_weight_g, Some(dec!(1000)));
+        let (d, _) = parse("Drying Condltions | 55?C.8 H");
+        assert_eq!((d.drying_temp_c, d.drying_time_min), (Some(55), Some(480)));
+        let (d, _) = parse("55°C,8 H");
+        assert_eq!((d.drying_temp_c, d.drying_time_min), (Some(55), Some(480)));
+        let (d, _) = parse("Diameter | 1.75 +0.03 mm");
+        assert_eq!(d.diameter_mm, Some(dec!(1.75)));
+        let (d, _) = parse("1.75 ±0.02mm");
+        assert_eq!(d.diameter_mm, Some(dec!(1.75)));
+        // A labelled nozzle temperature wins.
+        let (d, _) = parse("NOZZLE TEMP 200-220°C\n190-240°C");
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(200), Some(220))
+        );
+        // Not a nozzle: too cool, falling, or not °C.
+        for text in ["50-60°C", "230-190°C", "190-230 mm"] {
+            let (d, _) = parse(text);
+            assert_eq!(d.nozzle_temp_min_c, None, "{text}");
+        }
+        // Not drying: outside 40–90 °C or 1–48 h, or no comma.
+        for text in ["120°C, 8 H", "55°C, 72 H", "65°C 8h"] {
+            let (d, _) = parse(text);
+            assert_eq!(d.drying_temp_c, None, "{text}");
+        }
+    }
+
     #[test]
     fn missing_temperatures_stay_empty() {
         let (d, _) = parse("SUNLU\nPETG\nBLACK\n1.75mm 1kg");
@@ -373,9 +443,11 @@ mod tests {
             "NOZZLE TEMP\nBED TEMP\n190-230°C\n50-60°C",
         ] {
             let (d, _) = parse(text);
+            // Which bed value is which can't be told; a range only a nozzle
+            // takes is read as one without its label.
             assert_eq!(
                 (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
-                (None, None),
+                (Some(190), Some(230)),
                 "{text}"
             );
             assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (None, None), "{text}");
