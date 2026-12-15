@@ -65,10 +65,11 @@ fn lot_number(text: &str) -> Option<String> {
 }
 
 /// A line short enough to be a color name and not a sentence: no sentence
-/// punctuation, and no all-lowercase word that isn't a color
-/// ("Clear the nozzle" is an instruction, "COLD WHITE" a color).
+/// punctuation, no all-lowercase word that isn't a color, and not an
+/// instruction ("Clear the nozzle" and "KEEP FROM WHITE HEAT" are
+/// instructions, "COLD WHITE" a color).
 fn is_color_line(line: &str) -> bool {
-    line.split_whitespace().count() <= COLOR_LINE_WORDS && !is_prose(line)
+    line.split_whitespace().count() <= COLOR_LINE_WORDS && !is_prose(line) && !is_instruction(line)
 }
 
 /// A line too long to be only a color, but a list of the spool's specs
@@ -289,6 +290,13 @@ mod tests {
         // A short color line still wins over a long one.
         let (d, _) = parse("PLA+ 1.75mm 1KG RED FILAMENT SPOOL\nCOLD WHITE");
         assert_eq!(d.color_name.as_deref(), Some("Cold White"));
+        // Known limit: a sentence in capitals with specs on it reads as a
+        // spec line, so the color it mentions is taken, with the word
+        // before it. Telling it from a title in capitals ("PLA FOR 3D
+        // PRINTERS WHITE 1KG") would need grammar; the form marks the
+        // color to check.
+        let (d, _) = parse("ESUN PLA+ COMES IN A WHITE BOX");
+        assert_eq!(d.color_name.as_deref(), Some("A White"));
     }
 
     #[test]
@@ -302,6 +310,13 @@ mod tests {
             // An instruction, even in capitals.
             "AVOID BLACK PLA 1KG SPOOLS NEAR HEAT",
         ] {
+            assert_eq!(parse(text).0.color_name, None, "{text}");
+        }
+    }
+
+    #[test]
+    fn short_instructions_give_no_color() {
+        for text in ["KEEP FROM WHITE HEAT", "Avoid Black Mould"] {
             assert_eq!(parse(text).0.color_name, None, "{text}");
         }
     }
