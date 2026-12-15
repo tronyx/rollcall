@@ -344,11 +344,13 @@ impl ScraperService {
     /// brand, material and color, or can't be read at all, the model reads
     /// the photos instead. Without one, whatever the text gave is kept, with
     /// a warning naming what's left. Every field the model fills is marked
-    /// as read by the AI, so the form asks to check it.
+    /// as read by the AI, so the form asks to check it. `brands` are the
+    /// names the text's brand is looked for among (`Catalog::brands`).
     pub async fn read_label(
         &self,
         photos: Vec<label::Photo>,
         materials: &[String],
+        brands: &brands::BrandIndex,
     ) -> AppResult<ParseResult> {
         let photos = label::check(photos)?;
         let ai = self.ai();
@@ -378,7 +380,7 @@ impl ScraperService {
             }
         };
         let read_text = text.map(|text| {
-            let (found, lot_number) = label_text::parse(&text);
+            let (found, lot_number) = label_text::parse(&text, brands);
             (text, found, lot_number)
         });
         match (read_text, ai) {

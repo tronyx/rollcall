@@ -6,7 +6,7 @@
 //! pages. A field that isn't on the label stays empty: nothing is guessed
 //! from the material.
 
-use super::{brands, colors, draft::Draft, heuristics};
+use super::{brands::BrandIndex, colors, draft::Draft, heuristics};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -54,17 +54,18 @@ static TEMP_HOURS: LazyLock<Regex> = LazyLock::new(|| {
 /// The most words a color line has; longer lines are sentences.
 const COLOR_LINE_WORDS: usize = 4;
 
-/// The fields found in `text`, and the lot number if there is one.
-pub fn parse(text: &str) -> (Draft, Option<String>) {
+/// The fields found in `text`, and the lot number if there is one. The
+/// brand is the longest name in `brands` that the text has.
+pub fn parse(text: &str, brands: &BrandIndex) -> (Draft, Option<String>) {
     let clean = clean(text);
     let mut d = heuristics::extract(&clean);
-    d.brand_name = brands::find_in_text(&clean).map(brands::canonicalize);
+    d.brand_name = brands.find_in_text(&clean).map(super::brands::canonicalize);
     // A short line names the color best; a longer line of specs
     // ("PLA+ 1.75mm 1KG COLD WHITE FILAMENT") is next.
     d.color_name = clean
         .lines()
         .filter(|l| is_color_line(l))
-        .chain(clean.lines().filter(|l| is_spec_line(l)))
+        .chain(clean.lines().filter(|l| is_spec_line(l, brands)))
         .find_map(colors::find_in_title)
         .map(|c| title_case(&c));
     (d, lot_number(text))
@@ -90,14 +91,14 @@ fn is_color_line(line: &str) -> bool {
 /// that may name it: not a sentence or an instruction, and with a
 /// material, diameter, weight or brand on it. Shouting ("KEEP AWAY FROM
 /// WHITE HOT SURFACES") has none of those.
-fn is_spec_line(line: &str) -> bool {
+fn is_spec_line(line: &str, brands: &BrandIndex) -> bool {
     line.split_whitespace().count() > COLOR_LINE_WORDS
         && !is_prose(line)
         && !is_instruction(line)
         && (heuristics::detect_material(line).is_some()
             || heuristics::detect_diameter(line).is_some()
             || heuristics::detect_weight_g(line).is_some()
-            || brands::find_in_text(line).is_some())
+            || brands.find_in_text(line).is_some())
 }
 
 /// Sentence punctuation, or an all-lowercase word that isn't a color.
@@ -196,6 +197,25 @@ fn title_case(s: &str) -> String {
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    /// [`super::parse`] with the fixed list of brands.
+    fn parse(text: &str) -> (Draft, Option<String>) {
+        super::parse(text, &BrandIndex::fixed())
+    }
+
+    #[test]
+    fn brands_come_from_the_index() {
+        let brands = BrandIndex::new(["MarsWork", "GIANTARM"]);
+        for (text, brand) in [
+            ("MARSWORK Basic\nPLA", "MarsWork"),
+            ("MarsWork PLA Basic Red", "MarsWork"),
+            ("GIANTARM\nPLA 1.75mm Silk", "GIANTARM"),
+            ("eSUN\nPLA+", "eSUN"),
+        ] {
+            let (d, _) = super::parse(text, &brands);
+            assert_eq!(d.brand_name.as_deref(), Some(brand), "{text}");
+        }
+    }
 
     const ESUN: &str = "eSUN\nPLA+\nCOLD WHITE\n1.75mm 1KG\nNOZZLE TEMP 205-225°C\nBED TEMP 45-60°C\nLOT: B2405-17";
 

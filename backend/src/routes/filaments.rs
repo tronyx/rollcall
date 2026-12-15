@@ -161,7 +161,12 @@ async fn read_label(
     Json(body): Json<ReadLabelRequest>,
 ) -> AppResult<Json<ParseResult>> {
     let materials = lookups::material_codes(&s.pool).await?;
-    Ok(Json(s.scraper.read_label(body.photos, &materials).await?))
+    let brands = s.catalog.brands();
+    Ok(Json(
+        s.scraper
+            .read_label(body.photos, &materials, &brands)
+            .await?,
+    ))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

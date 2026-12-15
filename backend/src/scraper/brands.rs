@@ -1,4 +1,10 @@
-//! Brand names from domains and canonical spelling of known brands.
+//! Brand names from domains and canonical spelling of known brands, and
+//! [`BrandIndex`]: finding a brand's name in the text read off a label.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock},
+};
 
 /// (alias substring in lowercase, canonical name, store domains)
 const KNOWN: &[(&str, &str, &[&str])] = &[
@@ -96,6 +102,194 @@ pub fn find_in_text(text: &str) -> Option<&'static str> {
         .map(|(_, canon, _)| *canon)
 }
 
+/// Names that are words a label prints for something else ("PLA Basic",
+/// "Made in China", "Generic"), in lowercase. A catalog brand called one
+/// of these, or only color words and these, is never looked for.
+const STOP_WORDS: &[&str] = &[
+    "basic",
+    "basics",
+    "generic",
+    "unknown",
+    "other",
+    "made",
+    "china",
+    "new",
+    "pla",
+    "petg",
+    "abs",
+    "asa",
+    "tpu",
+    "pet",
+    "nylon",
+    "filament",
+    "filaments",
+    "premium",
+    "pro",
+    "plus",
+    "silk",
+    "matte",
+    "print",
+    "printing",
+    "printer",
+    "temp",
+    "weight",
+    "net",
+    "diameter",
+    "nozzle",
+    "bed",
+    "spool",
+    "refill",
+    "color",
+    "colour",
+    "the",
+    "and",
+    "for",
+    "with",
+    "high",
+    "speed",
+    "tough",
+    "code",
+    "dry",
+    "drying",
+    "lot",
+    "batch",
+];
+
+/// Names shorter than this (once only letters and digits are kept) are
+/// never looked for: "3D" or "XY" turn up on labels by chance.
+const MIN_KEY_CHARS: usize = 3;
+
+/// The most words of the text one name is read from: a name the catalog
+/// writes as one word may be printed as two ("Mars Work").
+const MAX_WORDS: usize = 5;
+
+/// Brand names to find in a label's text: the filament catalog's (every
+/// source) and the fixed list above, the catalog's spelling first.
+/// Built once for each catalog loaded; see `Catalog::brands`.
+#[derive(Debug, Default)]
+pub struct BrandIndex {
+    /// Each name by its [`key`].
+    by_key: HashMap<String, String>,
+}
+
+static FIXED: LazyLock<Arc<BrandIndex>> = LazyLock::new(|| Arc::new(BrandIndex::new([])));
+
+impl BrandIndex {
+    /// The index of `names`, in order of preference (the first spelling of
+    /// a name wins), then of the fixed list's names and aliases. Names too
+    /// short or too common to tell from other words are left out.
+    pub fn new<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut by_key = HashMap::new();
+        let known = KNOWN
+            .iter()
+            .flat_map(|(alias, canon, _)| [(*canon, *canon), (*alias, *canon)]);
+        for (spelled, name) in names.into_iter().map(|n| (n, n)).chain(known) {
+            let name = name.trim();
+            let k = key(spelled);
+            if k.chars().count() < MIN_KEY_CHARS || is_common(spelled) {
+                continue;
+            }
+            by_key.entry(k).or_insert_with(|| name.to_string());
+        }
+        Self { by_key }
+    }
+
+    /// The fixed list alone: for when the catalog isn't loaded.
+    pub fn fixed() -> Arc<BrandIndex> {
+        FIXED.clone()
+    }
+
+    /// The brand named in `text`, in its index spelling: the longest name
+    /// found as whole words, ignoring case and the spaces and hyphens in
+    /// it ("MARSWORK", "Mars Work" and "Mars-Work" are MarsWork). A name
+    /// never runs across a line or a " | " between columns.
+    pub fn find_in_text(&self, text: &str) -> Option<&str> {
+        let words = words(text);
+        let mut best: Option<(usize, &str)> = None;
+        for i in 0..words.len() {
+            let mut k = String::new();
+            for j in i..words.len().min(i + MAX_WORDS) {
+                if j > i && !joins(&text[words[j - 1].1..words[j].0]) {
+                    break;
+                }
+                k.extend(
+                    text[words[j].0..words[j].1]
+                        .chars()
+                        .flat_map(char::to_lowercase),
+                );
+                if let Some(name) = self.by_key.get(&k)
+                    && best.is_none_or(|(len, _)| k.len() > len)
+                {
+                    best = Some((k.len(), name));
+                }
+            }
+        }
+        best.map(|(_, name)| name)
+    }
+
+    /// How many names it has.
+    pub fn len(&self) -> usize {
+        self.by_key.len()
+    }
+
+    /// Whether it has no names.
+    pub fn is_empty(&self) -> bool {
+        self.by_key.is_empty()
+    }
+}
+
+/// A name as it's compared: its letters and digits, in lowercase.
+fn key(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// A name that is only words a label uses for something else: the stop
+/// words and color names ("Basic", "Generic", "Jade White").
+fn is_common(name: &str) -> bool {
+    let text = name.to_lowercase();
+    let words: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.is_empty()
+        || STOP_WORDS.contains(&key(name).as_str())
+        || super::colors::is_known(name)
+        || words
+            .iter()
+            .all(|w| STOP_WORDS.contains(w) || super::colors::hex_for(w).is_some())
+}
+
+/// The words of `text`: each run of letters and digits, by byte range.
+fn words(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        match (c.is_alphanumeric(), start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                out.push((s, i));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        out.push((s, text.len()));
+    }
+    out
+}
+
+/// Whether what's between two words can be inside a name: spaces,
+/// hyphens and the like, but not a line break or a " | ".
+fn joins(between: &str) -> bool {
+    between
+        .chars()
+        .all(|c| matches!(c, ' ' | '\t' | '-' | '_' | '.' | '\'' | '’' | '&'))
+}
+
 fn strip_ci_prefix<'a>(s: &'a str, p: &str) -> &'a str {
     match s.get(..p.len()) {
         Some(head) if head.eq_ignore_ascii_case(p) => &s[p.len()..],
@@ -130,5 +324,81 @@ mod tests {
             find_in_text("HATCHBOX PLA 3D Printer Filament"),
             Some("HATCHBOX")
         );
+    }
+
+    fn index() -> BrandIndex {
+        BrandIndex::new([
+            "MarsWork",
+            "GIANTARM",
+            "Bambu",
+            "Bambu Lab",
+            "Das Filament",
+            "Basic",
+            "PLA",
+            "Generic",
+            "Red",
+            "Made",
+            "3D",
+            "Ab",
+        ])
+    }
+
+    #[test]
+    fn catalog_names_are_found_as_whole_words_in_any_case_or_spacing() {
+        let i = index();
+        for text in [
+            "MARSWORK Basic",
+            "MarsWork PLA Basic Red",
+            "Mars Work PLA",
+            "mars-work pla",
+            "PLA | marswork",
+        ] {
+            assert_eq!(i.find_in_text(text), Some("MarsWork"), "{text}");
+        }
+        assert_eq!(i.find_in_text("GiantArm Silk"), Some("GIANTARM"));
+        assert_eq!(i.find_in_text("DAS FILAMENT PETG"), Some("Das Filament"));
+        for text in [
+            "MarsWorks PLA",
+            "SuperMarsWork",
+            "Mars\nWork",
+            "Mars | Work",
+            "Basic Red PLA",
+            "Generic PLA Made in China",
+            "3D Ab",
+        ] {
+            assert_eq!(i.find_in_text(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_longest_name_wins() {
+        let i = index();
+        assert_eq!(i.find_in_text("Bambu Lab PLA Basic"), Some("Bambu Lab"));
+        assert_eq!(i.find_in_text("PLA by Bambu"), Some("Bambu"));
+        assert_eq!(
+            i.find_in_text("Bambu PLA, refill for GIANTARM"),
+            Some("GIANTARM")
+        );
+    }
+
+    #[test]
+    fn common_label_words_are_never_brands() {
+        let i = BrandIndex::new(STOP_WORDS.iter().copied().chain(["Black", "Jade White"]));
+        assert_eq!(i.find_in_text("Basic PLA Black Made in China"), None);
+        assert!(i.find_in_text("Jade White").is_none());
+    }
+
+    #[test]
+    fn the_fixed_list_is_the_fallback() {
+        let i = BrandIndex::fixed();
+        assert_eq!(i.find_in_text("eSUN\nPLA+"), Some("eSUN"));
+        assert_eq!(i.find_in_text("SUNLU PETG"), Some("SUNLU"));
+        assert_eq!(i.find_in_text("Bambu PLA Basic"), Some("Bambu Lab"));
+        assert_eq!(i.find_in_text("MarsWork PLA"), None);
+        // The catalog's spelling comes first; the fixed list still adds
+        // what the catalog lacks.
+        let i = BrandIndex::new(["Esun"]);
+        assert_eq!(i.find_in_text("ESUN PLA+"), Some("Esun"));
+        assert_eq!(i.find_in_text("HATCHBOX PLA"), Some("HATCHBOX"));
     }
 }

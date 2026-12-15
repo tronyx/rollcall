@@ -25,6 +25,7 @@ use crate::{
     config::CatalogConfig,
     materials,
     models::{Finish, MAX_COLORS, MultiColor},
+    scraper::brands::BrandIndex,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
@@ -402,11 +403,16 @@ struct Feed {
     refreshing: Mutex<()>,
 }
 
+/// A brand index and the sources it was made of.
+type Brands = (Vec<Arc<Loaded>>, Arc<BrandIndex>);
+
 pub struct Catalog {
     client: reqwest::Client,
     /// In order of preference: the first wins when a color is in two.
     feeds: Vec<Arc<Feed>>,
     view: RwLock<Option<Arc<View>>>,
+    /// See [`Catalog::brands`].
+    brands: RwLock<Option<Brands>>,
     /// See [`CatalogConfig::share_url`].
     share_url: Option<String>,
 }
@@ -447,6 +453,7 @@ impl Catalog {
             client,
             feeds,
             view: RwLock::new(None),
+            brands: RwLock::new(None),
             share_url: config.share_url,
         })
     }
@@ -467,6 +474,36 @@ impl Catalog {
                 }
             });
         }
+    }
+
+    /// The brand names to look for in a label's text: every loaded
+    /// source's, in order of preference, and the fixed list. Made once for
+    /// the sources loaded and kept until one is loaded again; before any
+    /// is, the fixed list alone. Never waits for a download.
+    pub fn brands(&self) -> Arc<BrandIndex> {
+        let loaded: Vec<Arc<Loaded>> = self.feeds.iter().filter_map(|f| f.current()).collect();
+        if loaded.is_empty() {
+            return BrandIndex::fixed();
+        }
+        let same = |from: &[Arc<Loaded>]| {
+            from.len() == loaded.len() && from.iter().zip(&loaded).all(|(a, b)| Arc::ptr_eq(a, b))
+        };
+        if let Some((_, index)) = self
+            .brands
+            .read()
+            .expect("catalog lock")
+            .as_ref()
+            .filter(|(from, _)| same(from))
+        {
+            return index.clone();
+        }
+        let index = Arc::new(BrandIndex::new(
+            loaded
+                .iter()
+                .flat_map(|c| c.entries.iter().map(|e| e.brand_name.as_str())),
+        ));
+        *self.brands.write().expect("catalog lock") = Some((loaded, index.clone()));
+        index
     }
 
     /// The repository whose issue forms take new filaments and
@@ -2791,6 +2828,23 @@ mod tests {
             "{weights:?}"
         );
         assert_eq!(found[0].1.weight_g, 500.0);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The brands to find on a label: the fixed list until a source is
+    /// loaded, then every loaded source's too, built once per load.
+    #[tokio::test]
+    async fn brands_come_from_every_loaded_source() {
+        let (catalog, dir) = with_rollcalldb("brands");
+        let before = catalog.brands();
+        assert_eq!(before.find_in_text("ZENITH PETG HS"), None);
+        assert_eq!(before.find_in_text("eSUN PLA+"), Some("eSUN"));
+        catalog.search("zenith", 10).await.unwrap();
+        let after = catalog.brands();
+        // The Rollcall Filament Database's and SpoolmanDB's.
+        assert_eq!(after.find_in_text("ZENITH PETG HS"), Some("Zenith"));
+        assert_eq!(after.find_in_text("extrudr PCTG"), Some("Extrudr"));
+        assert!(Arc::ptr_eq(&after, &catalog.brands()));
         std::fs::remove_dir_all(dir).ok();
     }
 
