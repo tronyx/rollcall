@@ -129,6 +129,35 @@ jobs:
             backend/target
           key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
+      # The tests in backend/src/scraper/ocr.rs that read real label images
+      # need the two text-reading models. They skip when OCR_TEST_MODELS isn't
+      # set, so CI sets it, or they would pass without running. The files come
+      # from the rollcalldb site, are kept in a cache named for their folder,
+      # and are checked against the hashes below rather than the site's own
+      # SHA256SUMS, so a file changed over there fails here. For new models,
+      # change the folder name and the hashes together.
+      - name: Cache the OCR models
+        id: ocr-models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ocr-models
+          key: ocr-models-2026-12-15
+      - name: Download the OCR models
+        if: steps.ocr-models.outputs.cache-hit != 'true'
+        env:
+          MODELS_URL: https://tronyx.github.io/rollcalldb/ocr/2026-12-15
+          MODELS_DIR: ${{ runner.temp }}/ocr-models
+        run: |
+          mkdir -p "$MODELS_DIR"
+          cd "$MODELS_DIR"
+          for f in text-detection.onnx text-recognition.onnx; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "$f" "$MODELS_URL/$f"
+          done
+          cat > SHA256SUMS <<'SUMS'
+          a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe  text-detection.onnx
+          86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5  text-recognition.onnx
+          SUMS
+          sha256sum -c SHA256SUMS
       - name: Format
         run: cargo fmt --check
       - name: Clippy
@@ -137,6 +166,7 @@ jobs:
         run: cargo test --locked
         env:
           TEST_DATABASE_URL: postgres://rollcall:rollcall@localhost:5432/rollcall
+          OCR_TEST_MODELS: ${{ runner.temp }}/ocr-models
       - name: Test on SQLite
         run: cargo test --locked --test api
         env:
