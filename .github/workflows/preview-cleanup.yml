@@ -44,22 +44,55 @@ jobs:
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
       # GHCR keeps a tag on a package version, so the version that carries
-      # the tag is deleted. Only one tagged with the preview tag alone:
-      # a version that also carries develop, latest or a release version is
-      # somebody else's image and stays.
+      # the tag is deleted. The tag is on a multi-arch index, and the
+      # per-architecture and attestation manifests it points at are separate
+      # versions with no tag of their own, so those go too. Only versions
+      # that carry no tag but the preview one are deleted: anything that also
+      # carries develop, latest or a release version is somebody else's
+      # image and stays.
+      #
+      # A branch deleted while its own publish run is still going can get
+      # the tag back when that run finishes. That is acceptable: the next
+      # branch with the same name, or a hand delete, clears it.
+      #
+      # Deleting needs the package to give this repository the Admin role
+      # (package settings, Manage Actions access). Without it the API
+      # answers 403 or 404, which is only warned about; other errors fail.
       - name: Delete the tag from GHCR
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ids=$(gh api --paginate "/users/tronyx/packages/container/rollcall/versions?per_page=100" \
-            --jq ".[] | select(.metadata.container.tags == [\"$TAG\"]) | .id")
-          if [ -z "$ids" ]; then
+          pkg=/users/tronyx/packages/container/rollcall/versions
+          no_access() {
+            echo "::warning::GitHub would not let this workflow change the rollcall package ($1), so $TAG was not deleted from GHCR. Give tronyx/rollcall the Admin role under the package's settings, Manage Actions access."
+            exit 0
+          }
+          # Runs a gh api call, keeping its output in $out. A 403 or 404 ends
+          # the step with the warning; any other failure fails the step.
+          api() {
+            if ! out=$(gh api "$@" 2>"$RUNNER_TEMP/api.err"); then
+              cat "$RUNNER_TEMP/api.err" >&2
+              if grep -qE 'HTTP (403|404)' "$RUNNER_TEMP/api.err"; then no_access "$(tail -n 1 "$RUNNER_TEMP/api.err")"; fi
+              exit 1
+            fi
+          }
+          api --paginate "$pkg?per_page=100"
+          versions=$(jq -s 'add // []' <<<"$out")
+          index_ids=$(jq -r --arg tag "$TAG" '.[] | select(.metadata.container.tags == [$tag]) | .id' <<<"$versions")
+          if [ -z "$index_ids" ]; then
             echo "::notice::No GHCR version is tagged only $TAG; nothing to delete."
             exit 0
           fi
-          for id in $ids; do
-            echo "Deleting GHCR version $id ($TAG)"
-            gh api -X DELETE "/users/tronyx/packages/container/rollcall/versions/$id"
+          # The manifests the index points at, read before it is deleted.
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          digests=$(docker buildx imagetools inspect --raw "ghcr.io/tronyx/rollcall:$TAG" | jq -r '.manifests[]?.digest')
+          child_ids=
+          for digest in $digests; do
+            child_ids+=$(jq -r --arg d "$digest" '.[] | select(.name == $d and (.metadata.container.tags | length) == 0) | .id' <<<"$versions")$'\n'
+          done
+          for id in $index_ids $child_ids; do
+            echo "Deleting GHCR version $id"
+            api -X DELETE "$pkg/$id"
           done
       # Best effort: a Docker Hub token without delete rights only gets a
       # warning, since the GHCR tag is already gone by now.
