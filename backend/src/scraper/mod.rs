@@ -26,6 +26,7 @@ pub mod heuristics;
 pub mod label;
 pub mod llm;
 pub mod local;
+pub mod ocr;
 pub mod order;
 pub mod sites;
 pub mod structured;

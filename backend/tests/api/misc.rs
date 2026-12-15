@@ -40,6 +40,7 @@ async fn serves_frontend_with_spa_fallback() {
                 rollcalldb_urls: Vec::new(),
                 ..Default::default()
             },
+            ocr: Default::default(),
         };
         let state = AppState {
             pool: pool.clone(),

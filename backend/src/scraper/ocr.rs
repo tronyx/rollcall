@@ -1,0 +1,500 @@
+//! Reading the text on a spool's label (OCR) with `ocrs`.
+//!
+//! `ocrs` needs two model files, one that finds text and one that reads it.
+//! They aren't built in: the first read downloads them from
+//! `OCR_MODELS_URL` (a dated folder on the Rollcall Filament Database's
+//! site, or a local folder) into `OCR_MODELS_DIR`, checks each against the
+//! SHA-256 hash pinned here, and keeps them, so later starts need no
+//! network. Once loaded, the engine stays in memory for the life of the
+//! process. A failed download or load isn't remembered: the next read tries
+//! again.
+
+use crate::config::OcrConfig;
+use ocrs::{OcrEngine, OcrEngineParams};
+use sha2::{Digest, Sha256};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use tokio::sync::OnceCell;
+
+/// The two model files, by name, with the SHA-256 hash each must have:
+/// text detection first, then text recognition.
+pub const MODELS: [(&str, &str); 2] = [
+    (
+        "text-detection.onnx",
+        "a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe",
+    ),
+    (
+        "text-recognition.onnx",
+        "86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5",
+    ),
+];
+
+/// More than either model file needs (2.5 and 9.7 MB): a bigger download
+/// is cut off rather than read into memory.
+const MAX_MODEL_BYTES: usize = 64 * 1024 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum OcrError {
+    /// The files couldn't be downloaded or saved. Says from where, and the
+    /// folder to copy them into by hand.
+    #[error("{0}")]
+    Download(String),
+    /// A downloaded file isn't the one expected. It isn't kept.
+    #[error(
+        "The downloaded model file {file} isn't the one this version of Rollcall expects \
+         (its SHA-256 hash doesn't match), so it wasn't kept. Check OCR_MODELS_URL."
+    )]
+    Hash { file: String },
+    /// The files are there but the engine couldn't be made from them.
+    #[error("The text-reading model files couldn't be loaded: {0}")]
+    Load(String),
+    /// Reading a photo failed.
+    #[error("The text on the photo couldn't be read: {0}")]
+    Read(String),
+}
+
+/// The model files and, once loaded, the engine made from them.
+pub struct OcrModels {
+    cfg: OcrConfig,
+    client: reqwest::Client,
+    /// (file name, SHA-256 in lowercase hex): [`MODELS`] outside tests.
+    models: [(String, String); 2],
+    /// The checked files, once both are in `models_dir`. Concurrent first
+    /// calls share one download; an error leaves it empty.
+    files: OnceCell<[PathBuf; 2]>,
+    engine: OnceCell<Arc<OcrEngine>>,
+}
+
+impl OcrModels {
+    pub fn new(cfg: OcrConfig, client: reqwest::Client) -> Self {
+        Self::with_models(
+            cfg,
+            client,
+            MODELS.map(|(n, h)| (n.to_string(), h.to_string())),
+        )
+    }
+
+    fn with_models(cfg: OcrConfig, client: reqwest::Client, models: [(String, String); 2]) -> Self {
+        Self {
+            cfg,
+            client,
+            models,
+            files: OnceCell::new(),
+            engine: OnceCell::new(),
+        }
+    }
+
+    /// The engine, loading the model files (and downloading them first if
+    /// they aren't in `models_dir` yet) on the first call.
+    pub async fn engine(&self) -> Result<Arc<OcrEngine>, OcrError> {
+        self.engine
+            .get_or_try_init(|| async {
+                let [detection, recognition] = self.ensure_files().await?;
+                tokio::task::spawn_blocking(move || load(&detection, &recognition))
+                    .await
+                    .map_err(|e| OcrError::Load(e.to_string()))?
+                    .map(Arc::new)
+            })
+            .await
+            .cloned()
+    }
+
+    /// The two files' paths in `models_dir`, each with the right hash:
+    /// the ones there already, or ones downloaded from `models_url`.
+    async fn ensure_files(&self) -> Result<[PathBuf; 2], OcrError> {
+        self.files
+            .get_or_try_init(|| async {
+                let [a, b] = &self.models;
+                Ok([self.ensure_file(a).await?, self.ensure_file(b).await?])
+            })
+            .await
+            .cloned()
+    }
+
+    /// One file in `models_dir`, downloaded unless it's there with the
+    /// right hash. A download is written next to it as `<name>.part`, then
+    /// renamed, so a file at the final name is always whole.
+    async fn ensure_file(&self, (name, hash): &(String, String)) -> Result<PathBuf, OcrError> {
+        let path = self.cfg.models_dir.join(name);
+        let existing = path.clone();
+        let present = tokio::task::spawn_blocking(move || {
+            std::fs::read(&existing).ok().map(|b| sha256_hex(&b))
+        })
+        .await
+        .ok()
+        .flatten();
+        if present.as_ref() == Some(hash) {
+            return Ok(path);
+        }
+
+        let source = self.source(name);
+        let bytes = self.fetch(&source).await.map_err(|e| {
+            OcrError::Download(format!(
+                "The text-reading model file {name} couldn't be downloaded from {source} ({e}). \
+                 Without a connection, copy {} from {} into {} (OCR_MODELS_DIR) by hand.",
+                self.names(),
+                self.cfg.models_url,
+                self.cfg.models_dir.display(),
+            ))
+        })?;
+        let (bytes, got) = tokio::task::spawn_blocking(move || {
+            let got = sha256_hex(&bytes);
+            (bytes, got)
+        })
+        .await
+        .map_err(|e| OcrError::Download(e.to_string()))?;
+        if &got != hash {
+            tracing::warn!("{source}: SHA-256 {got}, expected {hash}; not kept");
+            return Err(OcrError::Hash { file: name.clone() });
+        }
+        self.save(&path, &bytes).await.map_err(|e| {
+            OcrError::Download(format!(
+                "The text-reading model file {name} couldn't be saved in {} (OCR_MODELS_DIR): {e}",
+                self.cfg.models_dir.display(),
+            ))
+        })?;
+        tracing::info!("Downloaded the OCR model file {name} from {source}");
+        Ok(path)
+    }
+
+    /// Where `name` is read from: in the folder `models_url` names.
+    fn source(&self, name: &str) -> String {
+        let base = self.cfg.models_url.trim();
+        if is_http(base) {
+            format!("{}/{name}", base.trim_end_matches('/'))
+        } else {
+            let dir = base.strip_prefix("file://").unwrap_or(base);
+            Path::new(dir).join(name).display().to_string()
+        }
+    }
+
+    /// The bytes at `source`, an address or a local file.
+    async fn fetch(&self, source: &str) -> anyhow::Result<Vec<u8>> {
+        if !is_http(source) {
+            return Ok(tokio::fs::read(source).await?);
+        }
+        let mut res = self.client.get(source).send().await?.error_for_status()?;
+        let mut body = Vec::new();
+        while let Some(chunk) = res.chunk().await? {
+            body.extend_from_slice(&chunk);
+            anyhow::ensure!(
+                body.len() <= MAX_MODEL_BYTES,
+                "larger than {} MB",
+                MAX_MODEL_BYTES / 1024 / 1024
+            );
+        }
+        Ok(body)
+    }
+
+    async fn save(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        tokio::fs::create_dir_all(&self.cfg.models_dir).await?;
+        let mut part = path.as_os_str().to_owned();
+        part.push(".part");
+        let part = PathBuf::from(part);
+        tokio::fs::write(&part, bytes).await?;
+        if let Err(e) = tokio::fs::rename(&part, path).await {
+            tokio::fs::remove_file(&part).await.ok();
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// The files' names, for messages.
+    fn names(&self) -> String {
+        let [(a, _), (b, _)] = &self.models;
+        format!("{a} and {b}")
+    }
+}
+
+fn is_http(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    crate::secrets::hex(&Sha256::digest(bytes))
+}
+
+/// The engine made from the two files. Slow (parsing ~12 MB of model):
+/// run off the async runtime.
+fn load(detection: &Path, recognition: &Path) -> Result<OcrEngine, OcrError> {
+    let model = |path: &Path| {
+        rten::Model::load_file(path).map_err(|e| OcrError::Load(format!("{}: {e}", path.display())))
+    };
+    OcrEngine::new(OcrEngineParams {
+        detection_model: Some(model(detection)?),
+        recognition_model: Some(model(recognition)?),
+        ..Default::default()
+    })
+    .map_err(|e| OcrError::Load(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Router, extract::State, http::StatusCode, http::Uri};
+    use std::{collections::HashMap, sync::Mutex};
+
+    const DETECTION: &[u8] = b"pretend text detection model";
+    const RECOGNITION: &[u8] = b"pretend text recognition model";
+
+    fn sha(bytes: &[u8]) -> String {
+        sha256_hex(bytes)
+    }
+
+    /// The fixture files' names and hashes.
+    fn fixture_models() -> [(String, String); 2] {
+        [
+            ("text-detection.onnx".into(), sha(DETECTION)),
+            ("text-recognition.onnx".into(), sha(RECOGNITION)),
+        ]
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("rc-ocr-{name}-{}", uuid::Uuid::now_v7()))
+    }
+
+    /// Files a test server serves (changeable while it runs) and the number
+    /// of requests for each.
+    #[derive(Clone, Default)]
+    struct Served {
+        files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+        hits: Arc<Mutex<HashMap<String, usize>>>,
+    }
+
+    impl Served {
+        fn set(&self, name: &str, bytes: &[u8]) {
+            self.files
+                .lock()
+                .unwrap()
+                .insert(name.into(), bytes.to_vec());
+        }
+        fn hits(&self, name: &str) -> usize {
+            self.hits.lock().unwrap().get(name).copied().unwrap_or(0)
+        }
+    }
+
+    /// A local server under `/ocr/2026-12-15/` serving the fixture files.
+    /// Each answer waits a little, so overlapping first calls overlap.
+    async fn serve() -> (String, Served) {
+        let served = Served::default();
+        served.set("text-detection.onnx", DETECTION);
+        served.set("text-recognition.onnx", RECOGNITION);
+        async fn file(State(s): State<Served>, uri: Uri) -> Result<Vec<u8>, StatusCode> {
+            let name = uri
+                .path()
+                .strip_prefix("/ocr/2026-12-15/")
+                .ok_or(StatusCode::NOT_FOUND)?
+                .to_string();
+            *s.hits.lock().unwrap().entry(name.clone()).or_default() += 1;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let bytes = s.files.lock().unwrap().get(&name).cloned();
+            bytes.ok_or(StatusCode::NOT_FOUND)
+        }
+        let app = Router::new().fallback(file).with_state(served.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}/ocr/2026-12-15/"), served)
+    }
+
+    fn models(url: &str, dir: &Path) -> OcrModels {
+        OcrModels::with_models(
+            OcrConfig {
+                models_url: url.into(),
+                models_dir: dir.to_path_buf(),
+            },
+            reqwest::Client::new(),
+            fixture_models(),
+        )
+    }
+
+    #[tokio::test]
+    async fn downloads_both_files_once_and_keeps_them() {
+        let (url, served) = serve().await;
+        let dir = temp_dir("download");
+        let m = models(&url, &dir);
+
+        let [det, rec] = m.ensure_files().await.unwrap();
+        assert_eq!(det, dir.join("text-detection.onnx"));
+        assert_eq!(rec, dir.join("text-recognition.onnx"));
+        assert_eq!(std::fs::read(&det).unwrap(), DETECTION);
+        assert_eq!(std::fs::read(&rec).unwrap(), RECOGNITION);
+
+        m.ensure_files().await.unwrap();
+        assert_eq!(served.hits("text-detection.onnx"), 1);
+        assert_eq!(served.hits("text-recognition.onnx"), 1);
+        // No leftovers from the download.
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["text-detection.onnx", "text-recognition.onnx"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_url_without_a_trailing_slash_is_a_folder() {
+        let (url, served) = serve().await;
+        let dir = temp_dir("slash");
+        models(url.trim_end_matches('/'), &dir)
+            .ensure_files()
+            .await
+            .unwrap();
+        assert_eq!(served.hits("text-detection.onnx"), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_wrong_hash_keeps_nothing_and_isnt_remembered() {
+        let (url, served) = serve().await;
+        served.set("text-detection.onnx", b"something else");
+        let dir = temp_dir("hash");
+        let m = models(&url, &dir);
+
+        let e = m.ensure_files().await.unwrap_err();
+        assert!(
+            matches!(&e, OcrError::Hash { file } if file == "text-detection.onnx"),
+            "{e:?}"
+        );
+        assert!(!dir.join("text-detection.onnx").exists());
+        assert!(!dir.join("text-detection.onnx.part").exists());
+        assert!(e.to_string().contains("text-detection.onnx"), "{e}");
+
+        // Fixed upstream: the next call tries again.
+        served.set("text-detection.onnx", DETECTION);
+        m.ensure_files().await.unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("text-detection.onnx")).unwrap(),
+            DETECTION
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn concurrent_first_calls_download_once() {
+        let (url, served) = serve().await;
+        let dir = temp_dir("concurrent");
+        let m = models(&url, &dir);
+
+        let (a, b) = tokio::join!(m.ensure_files(), m.ensure_files());
+        assert_eq!(a.unwrap(), b.unwrap());
+        assert_eq!(served.hits("text-detection.onnx"), 1);
+        assert_eq!(served.hits("text-recognition.onnx"), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_local_folder_works_as_the_url() {
+        let from = temp_dir("from");
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::write(from.join("text-detection.onnx"), DETECTION).unwrap();
+        std::fs::write(from.join("text-recognition.onnx"), RECOGNITION).unwrap();
+        let dir = temp_dir("local");
+
+        let [det, rec] = models(from.to_str().unwrap(), &dir)
+            .ensure_files()
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(det).unwrap(), DETECTION);
+        assert_eq!(std::fs::read(rec).unwrap(), RECOGNITION);
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&from).ok();
+    }
+
+    #[tokio::test]
+    async fn files_already_there_are_used_without_a_request() {
+        let (url, served) = serve().await;
+        let dir = temp_dir("present");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("text-detection.onnx"), DETECTION).unwrap();
+        std::fs::write(dir.join("text-recognition.onnx"), RECOGNITION).unwrap();
+
+        models(&url, &dir).ensure_files().await.unwrap();
+        assert_eq!(served.hits("text-detection.onnx"), 0);
+        assert_eq!(served.hits("text-recognition.onnx"), 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_file_there_with_the_wrong_hash_is_replaced() {
+        let (url, served) = serve().await;
+        let dir = temp_dir("stale");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("text-detection.onnx"), b"half a download").unwrap();
+        std::fs::write(dir.join("text-recognition.onnx"), RECOGNITION).unwrap();
+
+        models(&url, &dir).ensure_files().await.unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("text-detection.onnx")).unwrap(),
+            DETECTION
+        );
+        assert_eq!(served.hits("text-detection.onnx"), 1);
+        assert_eq!(served.hits("text-recognition.onnx"), 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_says_where_to_put_the_files() {
+        // Nothing listens on this port once the listener is dropped.
+        let port = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let url = format!("http://127.0.0.1:{port}/ocr/");
+        let dir = temp_dir("offline");
+        let e = models(&url, &dir).ensure_files().await.unwrap_err();
+        assert!(matches!(e, OcrError::Download(_)), "{e:?}");
+        let text = e.to_string();
+        assert!(text.contains("OCR_MODELS_DIR"), "{text}");
+        assert!(text.contains(&url), "{text}");
+        assert!(text.contains(&dir.display().to_string()), "{text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_missing_file_upstream_is_a_download_error() {
+        let (url, served) = serve().await;
+        served.files.lock().unwrap().remove("text-recognition.onnx");
+        let dir = temp_dir("missing");
+        let e = models(&url, &dir).ensure_files().await.unwrap_err();
+        assert!(matches!(e, OcrError::Download(_)), "{e:?}");
+        assert!(e.to_string().contains("text-recognition.onnx"), "{e}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn files_that_arent_models_dont_load() {
+        let (url, _served) = serve().await;
+        let dir = temp_dir("bad-model");
+        let m = models(&url, &dir);
+        let e = m.engine().await.err().unwrap();
+        assert!(matches!(e, OcrError::Load(_)), "{e:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The real model files, from the folder `OCR_TEST_MODELS` names
+    /// (skipped when unset): they match [`MODELS`], load, and the engine is
+    /// kept.
+    #[tokio::test]
+    async fn the_real_models_load_once() {
+        let Ok(from) = std::env::var("OCR_TEST_MODELS") else {
+            eprintln!("OCR_TEST_MODELS not set; skipping");
+            return;
+        };
+        let dir = temp_dir("real");
+        let m = OcrModels::new(
+            OcrConfig {
+                models_url: from,
+                models_dir: dir.clone(),
+            },
+            reqwest::Client::new(),
+        );
+        let a = m.engine().await.unwrap();
+        let b = m.engine().await.unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
