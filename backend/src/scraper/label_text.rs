@@ -67,6 +67,11 @@ static LONE_DRYING: LazyLock<Regex> = LazyLock::new(|| {
 const DRYING_C: std::ops::RangeInclusive<i16> = 40..=90;
 const DRYING_H: std::ops::RangeInclusive<f32> = 1.0..=48.0;
 
+/// Words with a "+" between each, spaced or not: the colors of one
+/// filament when they're all colors ("Red+ Yellow+Blue").
+static PLUS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b\p{L}+(?:\s*\+\s*\p{L}+)+\b").expect("valid regex"));
+
 /// The most words a color line has; longer lines are sentences.
 const COLOR_LINE_WORDS: usize = 4;
 
@@ -202,6 +207,16 @@ fn clean(text: &str) -> String {
         }
     });
     let t = TEMP_HOURS.replace_all(&t, "${1}°C, ${2} ${3}");
+    // Colors joined by "+" are one color name, however OCR spaces them
+    // ("Red+ Yellow+Blue").
+    let t = PLUS.replace_all(&t, |c: &regex::Captures| {
+        let parts: Vec<&str> = c[0].split('+').map(str::trim).collect();
+        if parts.iter().all(|p| colors::hex_for(p).is_some()) {
+            parts.join("+")
+        } else {
+            c[0].to_string()
+        }
+    });
     let lines: Vec<&str> = t.lines().map(str::trim).collect();
     let mut out = String::with_capacity(t.len());
     for (i, line) in lines.iter().enumerate() {
@@ -217,21 +232,28 @@ fn clean(text: &str) -> String {
     out
 }
 
-/// "COLD WHITE" → "Cold White".
+/// "COLD WHITE" → "Cold White", "RED+BLUE" → "Red+Blue".
 fn title_case(s: &str) -> String {
     s.split(' ')
         .map(|w| {
-            let mut cs = w.chars();
-            match cs.next() {
-                Some(f) => f
-                    .to_uppercase()
-                    .chain(cs.flat_map(char::to_lowercase))
-                    .collect(),
-                None => String::new(),
-            }
+            w.split('+')
+                .map(title_case_word)
+                .collect::<Vec<_>>()
+                .join("+")
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn title_case_word(w: &str) -> String {
+    let mut cs = w.chars();
+    match cs.next() {
+        Some(f) => f
+            .to_uppercase()
+            .chain(cs.flat_map(char::to_lowercase))
+            .collect(),
+        None => String::new(),
+    }
 }
 
 #[cfg(test)]
@@ -415,6 +437,24 @@ mod tests {
             let (d, _) = parse(text);
             assert_eq!(d.drying_temp_c, None, "{text}");
         }
+    }
+
+    /// A filament of several colors keeps them all, however OCR spaces
+    /// the "+" between them.
+    #[test]
+    fn several_colors_joined_by_plus() {
+        for text in [
+            "PLA 1.75mm Silk Red+ Yellow+Blue",
+            "PLA 1.75mm | Silk Red + Yellow + Blue",
+            "Silk Red+Yellow+Blue",
+        ] {
+            let (d, _) = parse(text);
+            assert_eq!(d.color_name.as_deref(), Some("Red+Yellow+Blue"), "{text}");
+        }
+        // A "+" after a material isn't between colors.
+        let (d, _) = parse("eSUN PLA+ Black 1.75mm 1kg");
+        assert_eq!(d.color_name.as_deref(), Some("Black"));
+        assert_eq!(d.material_code.as_deref(), Some("PLA+"));
     }
 
     #[test]
