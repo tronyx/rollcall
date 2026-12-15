@@ -40,28 +40,30 @@ static O_FOR_ZERO: LazyLock<Regex> =
 /// "°C". Only before a C that ends a word or is followed by a digit
 /// ("55?C8 H"), so a "?" elsewhere stays one.
 static DEGREE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(\d)\s*(?:[*oO?'"’”º°]\s*[cC](\b|\d)|℃)"#).expect("valid regex")
+    Regex::new(r#"(\d)[ \t]*(?:[*oO?'"’”º°][ \t]*[cC](\b|\d)|℃)"#).expect("valid regex")
 });
 /// Two temperatures with a dot or a dash between ("30°C.60°C",
 /// "30°C -60°C"): a range, written the way the parsers read one.
-static TEMP_PAIR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(\d{2,3})°C\s*[.\-–~]\s*(\d{2,3})°C").expect("valid regex"));
+static TEMP_PAIR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(\d{2,3})°C[ \t]*[.\-–~][ \t]*(\d{2,3})°C").expect("valid regex")
+});
 /// A drying temperature and its hours with a dot or nothing between
 /// ("55°C.8 H", "55°C8 H").
 static TEMP_HOURS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(\d{2,3})°C(?:\s*\.\s*)?(\d{1,2})\s*(h|hrs?|hours?)\b").expect("valid regex")
+    Regex::new(r"(?i)\b(\d{2,3})°C(?:[ \t]*\.[ \t]*)?(\d{1,2})[ \t]*(h|hrs?|hours?)\b")
+        .expect("valid regex")
 });
 
 /// A rising °C range, labelled or not: a nozzle temperature when it's
 /// within [`NOZZLE_C`] and nothing else names one.
 static LONE_RANGE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(\d{3})\s*-\s*(\d{3})\s*°C").expect("valid regex"));
+    LazyLock::new(|| Regex::new(r"\b(\d{3})[ \t]*-[ \t]*(\d{3})[ \t]*°C").expect("valid regex"));
 /// What only a nozzle can be heated to.
 const NOZZLE_C: std::ops::RangeInclusive<i16> = 150..=350;
 /// A temperature and hours with a comma between ("55°C, 8 H"): drying, if
 /// within [`DRYING_C`] and [`DRYING_H`], labelled or not.
 static LONE_DRYING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(\d{2})\s*°C\s*,\s*(\d{1,2}(?:\.\d)?)\s*(?:h|hrs?|hours?)\b")
+    Regex::new(r"(?i)\b(\d{2})[ \t]*°C[ \t]*,[ \t]*(\d{1,2}(?:\.\d)?)[ \t]*(?:h|hrs?|hours?)\b")
         .expect("valid regex")
 });
 const DRYING_C: std::ops::RangeInclusive<i16> = 40..=90;
@@ -70,13 +72,13 @@ const DRYING_H: std::ops::RangeInclusive<f32> = 1.0..=48.0;
 /// Words with a "+" between each, spaced or not: the colors of one
 /// filament when they're all colors ("Red+ Yellow+Blue").
 static PLUS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b\p{L}+(?:\s*\+\s*\p{L}+)+\b").expect("valid regex"));
+    LazyLock::new(|| Regex::new(r"\b\p{L}+(?:[ \t]*\+[ \t]*\p{L}+)+\b").expect("valid regex"));
 
 /// The most words a color line has; longer lines are sentences.
 const COLOR_LINE_WORDS: usize = 4;
 
 /// The fields found in `text`, and the lot number if there is one. The
-/// brand is the longest name in `brands` that the text has.
+/// brand is the first name in `brands` that the text has.
 pub fn parse(text: &str, brands: &BrandIndex) -> (Draft, Option<String>) {
     let clean = clean(text);
     let mut d = heuristics::extract(&clean);
@@ -478,6 +480,25 @@ mod tests {
         // Only a kind of the material found, never another material.
         let (d, _) = parse("PETG Filament\nSilk Gold");
         assert_eq!(d.material_code.as_deref(), Some("PETG"));
+    }
+
+    /// The clean-up never joins across a line break: a "+" or a number
+    /// at the end of one line and a color or "'C" at the start of the next
+    /// are apart.
+    #[test]
+    fn the_clean_up_stays_within_a_line() {
+        for text in [
+            "Size 230\n'C is next",
+            "30°C\n.60°C",
+            "White+\nBlack",
+            "55°C\n8 H",
+            "200-\n230°C",
+            "55°C,\n8 H",
+        ] {
+            assert_eq!(clean(text).trim_end(), text, "{text}");
+        }
+        let (d, _) = parse("PLA+\nRED+\nBlue");
+        assert_ne!(d.color_name.as_deref(), Some("Red+Blue"));
     }
 
     #[test]
