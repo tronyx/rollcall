@@ -33,9 +33,23 @@ static LABEL_TAIL: LazyLock<Regex> = LazyLock::new(|| {
 /// anything that isn't a letter ("2O5", "6O C").
 static O_FOR_ZERO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\d)[oO](\d|[^\p{L}\d]|$)").expect("valid regex"));
-/// A degree sign read as "*", "o" or "O" before the C ("230*C", "220oC").
-static DEGREE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(\d)\s*[*oO]\s*C\b").expect("valid regex"));
+/// A degree sign after a number, as the OCR model reads it: it has no "°",
+/// so "°C" and "℃" come out as "?C", "'C", "\"C", "’C", "”C" or "*C"; "o"
+/// and "O" are misreads too ("220oC"). "ºC", "° C" and "℃" are written
+/// "°C". Only before a C that ends a word or is followed by a digit
+/// ("55?C8 H"), so a "?" elsewhere stays one.
+static DEGREE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(\d)\s*(?:[*oO?'"’”º°]\s*[cC](\b|\d)|℃)"#).expect("valid regex")
+});
+/// Two temperatures with a dot or a dash between ("30°C.60°C",
+/// "30°C -60°C"): a range, written the way the parsers read one.
+static TEMP_PAIR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(\d{2,3})°C\s*[.\-–~]\s*(\d{2,3})°C").expect("valid regex"));
+/// A drying temperature and its hours with a dot or nothing between
+/// ("55°C.8 H", "55°C8 H").
+static TEMP_HOURS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(\d{2,3})°C\s*\.?\s*(\d{1,2})\s*(h|hrs?|hours?)\b").expect("valid regex")
+});
 
 /// The most words a color line has; longer lines are sentences.
 const COLOR_LINE_WORDS: usize = 4;
@@ -137,7 +151,15 @@ fn clean(text: &str) -> String {
     for _ in 0..2 {
         t = O_FOR_ZERO.replace_all(&t, "${1}0${2}").into_owned();
     }
-    let t = DEGREE.replace_all(&t, "${1}°C");
+    let t = DEGREE.replace_all(&t, "${1}°C${2}");
+    // A falling pair ("230°C.60°C") is two values, not a range.
+    let t = TEMP_PAIR.replace_all(&t, |c: &regex::Captures| {
+        match (c[1].parse::<u16>(), c[2].parse::<u16>()) {
+            (Ok(lo), Ok(hi)) if lo < hi => format!("{lo}-{hi}°C"),
+            _ => c[0].to_string(),
+        }
+    });
+    let t = TEMP_HOURS.replace_all(&t, "${1}°C, ${2} ${3}");
     let lines: Vec<&str> = t.lines().map(str::trim).collect();
     let mut out = String::with_capacity(t.len());
     for (i, line) in lines.iter().enumerate() {
@@ -223,6 +245,58 @@ mod tests {
             (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
             (Some(200), Some(220))
         );
+    }
+
+    /// The OCR model has no degree sign: it reads "°C" and "℃" as "?C",
+    /// "'C", "\"C" and the like.
+    #[test]
+    fn degree_signs_the_model_cant_read() {
+        for text in [
+            "Printing Temp 195?C-230?C",
+            "Printing Temp 195'C-230'C",
+            "Printing Temp 195\"C-230\"C",
+            "Printing Temp 195’C-230”C",
+            "Printing Temp 195 *c - 230 * c",
+            "Printing Temp 195ºC-230ºC",
+            "Printing Temp 195℃-230℃",
+            "Printing Temp 195° C-230 ° C",
+        ] {
+            let (d, _) = parse(text);
+            assert_eq!(
+                (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+                (Some(195), Some(230)),
+                "{text}"
+            );
+        }
+        for text in [
+            "Bed Temp:30 'C.60'C Net Weight:1KG",
+            "Bed Temp:30'C -60\"C Net Weight:1KG",
+        ] {
+            let (d, _) = parse(text);
+            assert_eq!(
+                (d.bed_temp_min_c, d.bed_temp_max_c),
+                (Some(30), Some(60)),
+                "{text}"
+            );
+            assert_eq!(d.nominal_weight_g, Some(dec!(1000)), "{text}");
+        }
+        for text in ["Drying Conditions 55?C.8 H", "Drying Conditions 55?C8 H"] {
+            let (d, _) = parse(text);
+            assert_eq!(
+                (d.drying_temp_c, d.drying_time_min),
+                (Some(55), Some(480)),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_question_marks_are_not_degrees() {
+        for text in ["Why 20?Can", "Q?C", "20?", "Is it 20?"] {
+            assert_eq!(clean(text).trim_end(), text, "{text}");
+        }
+        // A falling pair isn't a range.
+        assert_eq!(clean("230'C.60'C").trim_end(), "230°C.60°C");
     }
 
     #[test]
