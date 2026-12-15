@@ -1125,7 +1125,9 @@ async fn reading_a_label_when_both_readings_fail() {
 /// anything, says so.
 #[tokio::test]
 async fn reading_a_label_with_no_text() {
-    for text in ["", "|||\n1 2"] {
+    // The last gives only a nozzle temperature that can't be right, which
+    // is dropped: nothing is left.
+    for text in ["", "|||\n1 2", "NOZZLE TEMP 100-120°C"] {
         let (_, bob, _, _, _) = reading_with(Ok(text)).await;
         let (status, r) = call(
             &bob,

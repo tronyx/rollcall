@@ -451,9 +451,6 @@ impl ScraperService {
             (None, None) => {}
         }
         finalize(&mut draft, &mut sources, materials);
-        if draft.lot_number.is_none() {
-            sources.remove("lot_number");
-        }
         // A label has no picture link, price or store.
         let missing: Vec<_> = draft
             .missing()
@@ -656,6 +653,17 @@ fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, material
     if d.finish.is_some() {
         sources.insert("finish".into(), FieldSource::Derived);
     }
+    // A value dropped above (a nozzle at 100 °C, a blank brand) has no
+    // source: the form would ask to check an empty field.
+    let missing = d.missing();
+    sources.retain(|field, _| {
+        !missing.contains(&field.as_str())
+            && match field.as_str() {
+                "lot_number" => d.lot_number.is_some(),
+                "finish" => d.finish.is_some(),
+                _ => true,
+            }
+    });
 }
 
 /// The part of [`finalize`] that only cleans up the values there: it drops
@@ -809,6 +817,34 @@ mod tests {
             let d = finalized(text, "A spool", known);
             assert_eq!(d.material_code.as_deref(), code, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_dropped_value_has_no_source() {
+        let mut d = Draft {
+            brand_name: Some("  ".into()),
+            nozzle_temp_min_c: Some(100),
+            nozzle_temp_max_c: Some(120),
+            bed_temp_min_c: Some(60),
+            lot_number: Some(" ".into()),
+            ..Default::default()
+        };
+        let mut sources: BTreeMap<String, FieldSource> = [
+            "brand_name",
+            "nozzle_temp_min_c",
+            "nozzle_temp_max_c",
+            "bed_temp_min_c",
+            "lot_number",
+        ]
+        .into_iter()
+        .map(|f| (f.to_string(), FieldSource::Ocr))
+        .collect();
+        finalize(&mut d, &mut sources, &[]);
+        assert_eq!(
+            sources.keys().collect::<Vec<_>>(),
+            ["bed_temp_min_c"],
+            "{d:?}"
+        );
     }
 
     #[test]
