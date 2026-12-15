@@ -8,7 +8,7 @@ use base64::Engine as _;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 /// Photos in one request: the spool's label, the box, and one more side.
 pub const MAX_PHOTOS: usize = 3;
@@ -30,11 +30,20 @@ pub struct Photo {
 }
 
 /// A photo that has been checked: a picture of a kind the models take, not
-/// too large.
+/// too large. It is kept decoded, the form the built-in reading needs, and
+/// shared, so handing it to a blocking task copies nothing; it is put back
+/// into base64 only if the photos go to an AI model.
 #[derive(Debug, Clone)]
 pub struct Checked {
     pub media_type: &'static str,
-    pub data: String,
+    pub bytes: Arc<Vec<u8>>,
+}
+
+impl Checked {
+    /// The picture in base64, for an AI model.
+    fn base64(&self) -> String {
+        base64::engine::general_purpose::STANDARD.encode(self.bytes.as_slice())
+    }
 }
 
 /// Checks the photos: how many, what kind (by their first bytes, not only
@@ -51,10 +60,14 @@ pub fn check(photos: Vec<Photo>) -> AppResult<Vec<Checked>> {
     photos
         .into_iter()
         .map(|p| {
-            let data: String = p.data.chars().filter(|c| !c.is_whitespace()).collect();
+            // In place, and dropped once decoded: the decoded photo is all
+            // that's kept.
+            let mut data = p.data;
+            data.retain(|c| !c.is_whitespace());
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(data.as_bytes())
                 .map_err(|_| AppError::BadRequest("A photo couldn't be read.".into()))?;
+            drop(data);
             if bytes.len() > MAX_PHOTO_BYTES {
                 return Err(AppError::TooLarge(
                     "A photo can be up to 5 MB. Try a smaller one.".into(),
@@ -65,7 +78,10 @@ pub fn check(photos: Vec<Photo>) -> AppResult<Vec<Checked>> {
                     "A photo has to be a JPEG, PNG, WebP or GIF picture.".into(),
                 ));
             };
-            Ok(Checked { media_type, data })
+            Ok(Checked {
+                media_type,
+                bytes: Arc::new(bytes),
+            })
         })
         .collect()
 }
@@ -197,7 +213,7 @@ pub fn claude_content(photos: &[Checked]) -> Value {
         .map(|p| {
             json!({
                 "type": "image",
-                "source": { "type": "base64", "media_type": p.media_type, "data": p.data }
+                "source": { "type": "base64", "media_type": p.media_type, "data": p.base64() }
             })
         })
         .collect();
@@ -210,10 +226,10 @@ pub fn claude_content(photos: &[Checked]) -> Value {
 pub fn openai_content(photos: &[Checked]) -> Value {
     let mut parts = vec![json!({ "type": "text", "text": ASK })];
     parts.extend(photos.iter().map(|p| {
-        json!({
-            "type": "image_url",
-            "image_url": { "url": format!("data:{};base64,{}", p.media_type, p.data) }
-        })
+        // Encoded straight into the URL, not into a string to copy.
+        let mut url = format!("data:{};base64,", p.media_type);
+        base64::engine::general_purpose::STANDARD.encode_string(p.bytes.as_slice(), &mut url);
+        json!({ "type": "image_url", "image_url": { "url": url } })
     }));
     Value::Array(parts)
 }
@@ -238,6 +254,13 @@ mod tests {
         .unwrap();
         assert_eq!(ok[0].media_type, "image/jpeg");
         assert_eq!(ok[1].media_type, "image/png");
+        // Kept decoded.
+        assert_eq!(*ok[1].bytes, b"\x89PNG\r\n\x1a\n....");
+        // Line breaks in the base64 are fine.
+        let mut wrapped = photo(&[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4]);
+        wrapped.data.insert_str(4, "\r\n");
+        let ok = check(vec![wrapped]).unwrap();
+        assert_eq!(*ok[0].bytes, [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4]);
         // Called a JPEG, but it isn't a picture.
         assert!(check(vec![photo(b"<html>")]).is_err());
         assert!(check(vec![]).is_err());
@@ -270,11 +293,12 @@ mod tests {
     fn each_photo_goes_in_the_message() {
         let p = Checked {
             media_type: "image/png",
-            data: "AAAA".into(),
+            bytes: Arc::new(vec![0, 0, 0]),
         };
         let c = claude_content(&[p.clone(), p.clone()]);
         assert_eq!(c.as_array().unwrap().len(), 3);
         assert_eq!(c[0]["source"]["media_type"], "image/png");
+        assert_eq!(c[0]["source"]["data"], "AAAA");
         let o = openai_content(&[p]);
         assert_eq!(o[1]["image_url"]["url"], "data:image/png;base64,AAAA");
     }

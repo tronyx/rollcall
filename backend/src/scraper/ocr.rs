@@ -14,7 +14,6 @@
 //! for the label parser.
 
 use crate::{config::OcrConfig, scraper::label};
-use base64::Engine as _;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, Limits, RgbImage};
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use sha2::{Digest, Sha256};
@@ -359,6 +358,7 @@ impl OcrModels {
         if photos.is_empty() {
             return Ok(String::new());
         }
+        // Shares the photos' bytes with the blocking task: no copy.
         let photos = photos.to_vec();
         let turn = self.turn().await?;
         let images = tokio::task::spawn_blocking(move || {
@@ -422,10 +422,7 @@ fn decode(photo: &label::Checked) -> Result<RgbImage, OcrError> {
         tracing::warn!("A {} photo couldn't be decoded: {e}", photo.media_type);
         OcrError::Photo(NOT_A_PICTURE.into())
     };
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(photo.data.as_bytes())
-        .map_err(|e| not_a_picture(&e))?;
-    let image = decode_limited(&bytes).map_err(|e| match e {
+    let image = decode_limited(&photo.bytes).map_err(|e| match e {
         ImageError::Limits(_) => {
             tracing::warn!("A {} photo is too big to decode: {e}", photo.media_type);
             OcrError::Photo("the picture is too big to read".into())
@@ -890,10 +887,9 @@ mod tests {
     const LABEL_PNG: &[u8] = include_bytes!("../../tests/fixtures/ocr-label.png");
 
     fn photo(media_type: &'static str, bytes: &[u8]) -> label::Checked {
-        use base64::Engine as _;
         label::Checked {
             media_type,
-            data: base64::engine::general_purpose::STANDARD.encode(bytes),
+            bytes: Arc::new(bytes.to_vec()),
         }
     }
 
@@ -932,19 +928,14 @@ mod tests {
         // A PNG's first bytes, then nothing a PNG decoder can use.
         let mut bytes = LABEL_PNG[..16].to_vec();
         bytes.extend_from_slice(b"not the rest of a picture");
-        for p in [
-            photo("image/png", &bytes),
-            label::Checked {
-                media_type: "image/png",
-                data: "not base64!".into(),
-            },
-        ] {
-            let e = m.read_text(&[p]).await.unwrap_err();
-            assert!(
-                matches!(&e, OcrError::Photo(m) if m == NOT_A_PICTURE),
-                "{e:?}"
-            );
-        }
+        let e = m
+            .read_text(&[photo("image/png", &bytes)])
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&e, OcrError::Photo(m) if m == NOT_A_PICTURE),
+            "{e:?}"
+        );
         assert!(!dir.exists(), "nothing should have been downloaded");
     }
 

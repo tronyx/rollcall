@@ -88,6 +88,9 @@ impl LocalExtractor {
             }
         });
         let mut req = self.client.post(chat_url(&self.cfg.url)).json(&body);
+        // The body is written out above; the JSON (with any photos in it)
+        // needn't wait for the answer too.
+        drop(body);
         if let Some(key) = self.cfg.api_key.as_deref().filter(|k| !k.is_empty()) {
             req = req.bearer_auth(key);
         }

@@ -120,7 +120,11 @@ impl LlmExtractor {
             req = req.header("anthropic-beta", "server-side-fallback-2026-07-01");
         }
 
-        let resp = req.json(&body).send().await.context("calling Claude API")?;
+        // The body is written out here; the JSON (with any photos in it)
+        // needn't wait for the answer too.
+        let req = req.json(&body);
+        drop(body);
+        let resp = req.send().await.context("calling Claude API")?;
         let status = resp.status();
         let payload: Value = resp.json().await.context("reading Claude API response")?;
         if !status.is_success() {
