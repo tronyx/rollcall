@@ -600,22 +600,66 @@ fn rows(lines: Vec<Placed>) -> Vec<String> {
         .collect()
 }
 
-/// How far the page is turned, in radians clockwise: the median slope of
-/// its lines at least three times as wide as high (a short line's box says
-/// little about its slope). A box ocrs gives exactly level is left out:
-/// it does for lines it didn't measure the slope of, whatever the page's.
-/// Level when there's none.
+/// How far the page is turned, in radians clockwise. Each line's box has a
+/// slope, but ocrs's are a degree or two off either way, and exactly level
+/// for many lines. Their median (of lines at least three times as wide as
+/// high, and not exactly level) is a first guess; the tilt is the angle
+/// within [`TILT_SEARCH`] of it that best lines up the centres of lines
+/// on one row, less [`TILT_COST`] a degree away from the guess, so a few
+/// lines aren't turned into a row they aren't on.
 fn tilt(lines: &[Placed]) -> f32 {
     let mut angles: Vec<f32> = lines
         .iter()
         .filter(|l| l.width >= 3.0 * l.height && l.angle != 0.0)
         .map(|l| l.angle)
         .collect();
-    if angles.is_empty() {
-        return 0.0;
-    }
     angles.sort_by(f32::total_cmp);
-    angles[angles.len() / 2]
+    let guess = angles.get(angles.len() / 2).copied().unwrap_or(0.0);
+    let step = TILT_STEP.to_radians();
+    let steps = (TILT_SEARCH / TILT_STEP).round() as i32;
+    (-steps..=steps)
+        .map(|k| guess + k as f32 * step)
+        .map(|angle| {
+            let away = (angle - guess).abs().to_degrees();
+            (alignment(lines, angle) - TILT_COST * away, angle)
+        })
+        .fold((f32::MIN, guess), |best, (score, angle)| {
+            let closer = (angle - guess).abs() < (best.1 - guess).abs();
+            if score > best.0 + 1e-3 || ((score - best.0).abs() <= 1e-3 && closer) {
+                (score, angle)
+            } else {
+                best
+            }
+        })
+        .1
+}
+
+/// How far either way of the first guess the tilt is looked for, and in
+/// what steps, in degrees. Two rows 300 px apart across line up at about
+/// 6°, so the search stays well inside that.
+const TILT_SEARCH: f32 = 3.0;
+const TILT_STEP: f32 = 0.1;
+/// What a degree away from the first guess costs: half of two lines
+/// exactly in line.
+const TILT_COST: f32 = 0.5;
+
+/// How well the lines' centres line up in rows with the page turned back
+/// by `angle`: for each two lines within half a height of each other, how
+/// close they are, 1 for level with each other.
+fn alignment(lines: &[Placed], angle: f32) -> f32 {
+    let (sin, cos) = angle.sin_cos();
+    let level: Vec<f32> = lines.iter().map(|l| l.y * cos - l.x * sin).collect();
+    let mut score = 0.0;
+    for i in 0..lines.len() {
+        for j in i + 1..lines.len() {
+            let half = lines[i].height.min(lines[j].height) / 2.0;
+            let off = (level[i] - level[j]).abs();
+            if off < half {
+                score += 1.0 - off / half;
+            }
+        }
+    }
+    score
 }
 
 /// The engine made from the two files. Slow (parsing ~12 MB of model):
@@ -721,6 +765,32 @@ mod tests {
             let lines = box_lines()
                 .into_iter()
                 .map(|l| tilted(l, degrees))
+                .collect();
+            assert_eq!(rows(lines), BOX_ROWS, "{degrees}°");
+        }
+    }
+
+    /// The slope of each line's box is a degree or two off, either way, and
+    /// many come out exactly level: the rows still come out right, on a
+    /// level page and on one turned 3°.
+    #[test]
+    fn rows_despite_noisy_line_slopes() {
+        let noise = [
+            1.25, -1.8, 2.8, 0.0, 0.55, -1.3, 0.0, 1.2, 0.0, 1.4, -0.9, 0.0, 0.0,
+        ];
+        for degrees in [0.0, 3.0, -3.0] {
+            let lines = box_lines()
+                .into_iter()
+                .zip(noise)
+                .map(|(l, n)| {
+                    let mut l = tilted(l, degrees);
+                    l.angle = if n == 0.0 {
+                        0.0
+                    } else {
+                        (degrees + n).to_radians()
+                    };
+                    l
+                })
                 .collect();
             assert_eq!(rows(lines), BOX_ROWS, "{degrees}°");
         }
