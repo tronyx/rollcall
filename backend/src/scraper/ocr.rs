@@ -85,8 +85,12 @@ pub enum OcrError {
          An admin can find the details in the server log."
     )]
     Hash { file: String },
-    /// The files are there but the engine couldn't be made from them.
-    #[error("The text-reading model files couldn't be loaded: {0}")]
+    /// The files are there but the engine couldn't be made from them. A
+    /// short message for the user; which file and why are in the log.
+    #[error(
+        "The files for reading label text couldn't be loaded. \
+         An admin can find the details in the server log."
+    )]
     Load(String),
     /// A photo can't be decoded or is too big: the sender's to fix.
     #[error("The photo couldn't be read: {0}")]
@@ -157,7 +161,7 @@ impl OcrModels {
                 let [detection, recognition] = self.ensure_files().await?;
                 tokio::task::spawn_blocking(move || load(&detection, &recognition))
                     .await
-                    .map_err(|e| OcrError::Load(e.to_string()))?
+                    .map_err(|e| load_failed(e.to_string()))?
                     .map(Arc::new)
             })
             .await
@@ -448,14 +452,24 @@ fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> 
 /// run off the async runtime.
 fn load(detection: &Path, recognition: &Path) -> Result<OcrEngine, OcrError> {
     let model = |path: &Path| {
-        rten::Model::load_file(path).map_err(|e| OcrError::Load(format!("{}: {e}", path.display())))
+        rten::Model::load_file(path).map_err(|e| load_failed(format!("{}: {e}", path.display())))
     };
     OcrEngine::new(OcrEngineParams {
         detection_model: Some(model(detection)?),
         recognition_model: Some(model(recognition)?),
         ..Default::default()
     })
-    .map_err(|e| OcrError::Load(e.to_string()))
+    .map_err(|e| load_failed(e.to_string()))
+}
+
+/// A [`OcrError::Load`], with the detail (which may name a file under
+/// `OCR_MODELS_DIR`) in the log rather than in what the user sees.
+fn load_failed(detail: String) -> OcrError {
+    tracing::warn!(
+        "couldn't load the files for reading label text: {detail}. \
+         Deleting them from OCR_MODELS_DIR makes Rollcall download them again"
+    );
+    OcrError::Load(detail)
 }
 
 #[cfg(test)]
@@ -760,6 +774,7 @@ mod tests {
         let m = models(&url, &dir);
         let e = m.engine().await.err().unwrap();
         assert!(matches!(e, OcrError::Load(_)), "{e:?}");
+        assert_short_user_message(&e.to_string(), &url, &dir);
         std::fs::remove_dir_all(&dir).ok();
     }
 
