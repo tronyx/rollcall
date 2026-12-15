@@ -2,13 +2,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { CatalogEntry, Filament } from '#lib/api/types.ts';
 import {
+	AI_NOTE,
 	additionUrl,
 	correctionChanges,
 	correctionUrl,
 	findMatch,
 	keyMaterial,
 	matchKey,
-	ofdKeys
+	ofdKeys,
+	PICK_NOTE
 } from './shareFilament.ts';
 
 const REPO = 'https://github.com/tronyx/rollcalldb';
@@ -109,7 +111,23 @@ describe('the Add a filament link', () => {
 		expect(q.get('sizes')).toBe('1000, 1.75, 150');
 		// The product page without its query or fragment.
 		expect(q.get('source_url')).toBe('https://www.sunlu.com/products/pla-matte');
-		expect(q.get('ai_note')).toBeNull();
+		expect(q.get('ai_note')).toBe(`${PICK_NOTE}\nFinish: matte\nAbrasive: No`);
+	});
+
+	it("names the drop-down values GitHub can't fill in from a link", () => {
+		const q = query(
+			additionUrl(
+				filament({
+					color_hexes: ['#ff0000', '#0000ff'],
+					multi_color: 'coextruded',
+					is_abrasive: true
+				}),
+				REPO
+			)
+		);
+		expect(q.get('ai_note')).toBe(
+			`${PICK_NOTE}\nMulti-color type: coextruded\nFinish: matte\nAbrasive: Yes`
+		);
 	});
 
 	it('never sends the price, notes, vendor or anything else of yours', () => {
@@ -163,11 +181,10 @@ describe('the Add a filament link', () => {
 
 	it('says so when the AI read the values', () => {
 		const q = query(additionUrl(filament({ spec_source: 'llm' }), REPO));
-		expect(q.get('ai_note')).toMatch(/AI/);
-		expect(q.get('ai_note')).toMatch(/check/i);
+		expect(q.get('ai_note')).toBe(`${AI_NOTE}\n\n${PICK_NOTE}\nFinish: matte\nAbrasive: No`);
 		expect(
 			query(additionUrl(filament({ spec_source: 'scraped' }), REPO)).get('ai_note')
-		).toBeNull();
+		).not.toMatch(/AI/);
 	});
 
 	it('leaves out what it does not know', () => {
@@ -194,6 +211,7 @@ describe('the Add a filament link', () => {
 		expect(q.get('abrasive')).toBeNull();
 		expect(q.get('sizes')).toBeNull();
 		expect(q.get('density_g_cm3')).toBeNull();
+		expect(q.get('ai_note')).toBeNull();
 		// Only an https:// page.
 		expect(q.get('source_url')).toBeNull();
 	});
