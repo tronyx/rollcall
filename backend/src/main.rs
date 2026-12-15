@@ -206,6 +206,8 @@ async fn run() -> anyhow::Result<()> {
         printers,
     };
     state.printers.start_all().await;
+    // The filament catalog, so the first scan of a box can find it there.
+    state.catalog.load();
     rollcall::about::started();
     rollcall::update::spawn(config.update_check, &state.events);
     rollcall::repo::drying::spawn(state.pool.clone(), &state.events);

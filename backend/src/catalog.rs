@@ -457,6 +457,20 @@ impl Catalog {
         !self.feeds.is_empty()
     }
 
+    /// Starts loading the sources that aren't loaded yet, without waiting:
+    /// when Rollcall starts, so the first scan finds a box in the catalog,
+    /// and on a scan, should a source have failed to load.
+    pub fn load(&self) {
+        for feed in self.feeds.iter().filter(|f| f.current().is_none()) {
+            let (feed, client) = (feed.clone(), self.client.clone());
+            tokio::spawn(async move {
+                if let Err(e) = feed.clone().get(client).await {
+                    tracing::warn!("filament catalog ({}): {e:#}", feed.source.label());
+                }
+            });
+        }
+    }
+
     /// The repository whose issue forms take new filaments and
     /// corrections, unless sharing is turned off.
     pub fn share_url(&self) -> Option<&str> {
@@ -468,20 +482,8 @@ impl Catalog {
     /// loaded is looked in, so a scan never waits for a download: a source
     /// not loaded yet starts loading in the background.
     pub async fn by_barcode(&self, code: &str) -> Vec<(Entry, Size)> {
-        let mut loaded = Vec::new();
-        for feed in &self.feeds {
-            match feed.current() {
-                Some(c) => loaded.push(c),
-                None => {
-                    let (feed, client) = (feed.clone(), self.client.clone());
-                    tokio::spawn(async move {
-                        if let Err(e) = feed.clone().get(client).await {
-                            tracing::warn!("filament catalog ({}): {e:#}", feed.source.label());
-                        }
-                    });
-                }
-            }
-        }
+        self.load();
+        let loaded: Vec<Arc<Loaded>> = self.feeds.iter().filter_map(|f| f.current()).collect();
         if loaded.is_empty() {
             return Vec::new();
         }
@@ -2625,6 +2627,22 @@ mod tests {
             "{weights:?}"
         );
         assert_eq!(found[0].1.weight_g, 500.0);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn loads_in_the_background_when_asked() {
+        let (catalog, dir) = test_catalog("load-at-start", None);
+        catalog.load();
+        let mut loaded = false;
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            loaded = catalog.feeds.iter().all(|f| f.current().is_some());
+            if loaded {
+                break;
+            }
+        }
+        assert!(loaded, "every source loaded without a search or scan");
         std::fs::remove_dir_all(dir).ok();
     }
 
