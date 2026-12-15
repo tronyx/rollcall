@@ -39,6 +39,27 @@ describe('labelQueries', () => {
 });
 
 describe('labelMatches', () => {
+	it('reads the colors of a filament of several apart', () => {
+		const silk = {
+			brand_name: 'GIANTARM',
+			material_code: 'PLA-SILK',
+			color_name: 'Red+Yellow+Blue',
+			diameter_mm: 1.75,
+			nominal_weight_g: 1000
+		};
+		expect(labelQueries(silk)[0]).toBe('giantarm pla silk red yellow blue');
+		const found = labelMatches(
+			[
+				entry({ brand_name: 'GIANTARM', material_code: 'PLA-SILK', color_name: 'Red Yellow Blue' }),
+				entry({ brand_name: 'GIANTARM', material_code: 'PLA-SILK', color_name: 'Green' })
+			],
+			silk
+		);
+		expect(found.map((e) => e.color_name)).toEqual(['Red Yellow Blue']);
+		// A "+" after a material is part of it.
+		expect(labelQueries({ ...read, material_code: 'PLA+' })[0]).toBe('polymaker pla+ galaxy blue');
+	});
+
 	it('keeps the brand and material read, best color first', () => {
 		const found = labelMatches(
 			[
