@@ -1,0 +1,169 @@
+//! Turning the text read off a label photo (OCR) into filament fields.
+//!
+//! The text comes from [`super::ocr`]: one line per line of print, photos
+//! separated by a blank line. It goes through the same parsers as a product
+//! page, after a small clean-up for the way labels and OCR differ from web
+//! pages. A field that isn't on the label stays empty: nothing is guessed
+//! from the material.
+
+use super::{brands, colors, draft::Draft, heuristics};
+use regex::Regex;
+use std::sync::LazyLock;
+
+/// "Lot", "LOT No.", "Batch #", "Batch number:" and the code after it.
+static LOT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:lot|batch)(?:\s*(?:no\.?|number|#))?\s*[:.]?\s*([A-Z0-9][A-Z0-9-]{2,})")
+        .expect("valid regex")
+});
+/// A label for a value on the next line: names a temperature, speed or
+/// drying setting and has no number of its own.
+static VALUE_LABEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)temp|speed|dry|bake").expect("valid regex"));
+/// A letter O read in place of a zero: after a digit, before a digit or
+/// anything that isn't a letter ("2O5", "6O C").
+static O_FOR_ZERO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\d)[oO](\d|[^\p{L}\d]|$)").expect("valid regex"));
+/// A degree sign read as "*", "o" or "O" before the C ("230*C", "220oC").
+static DEGREE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\d)\s*[*oO]\s*C\b").expect("valid regex"));
+
+/// The fields found in `text`, and the lot number if there is one.
+pub fn parse(text: &str) -> (Draft, Option<String>) {
+    let clean = clean(text);
+    let mut d = heuristics::extract(&clean);
+    d.brand_name = brands::find_in_text(&clean).map(brands::canonicalize);
+    d.color_name = clean
+        .lines()
+        .find_map(colors::find_in_title)
+        .map(|c| title_case(&c));
+    (d, lot_number(text))
+}
+
+/// The first lot or batch code that has a digit in it, so "a lot more"
+/// isn't read as one.
+fn lot_number(text: &str) -> Option<String> {
+    LOT.captures_iter(text)
+        .map(|c| c[1].to_string())
+        .find(|v| v.chars().any(|c| c.is_ascii_digit()))
+}
+
+/// Fixes common OCR misreads in numbers and joins a line that is only a
+/// label to the value on the next line, since the parsers read a label's
+/// value from the same line.
+fn clean(text: &str) -> String {
+    // Twice, as one match can hide the next ("2OO").
+    let mut t = text.to_string();
+    for _ in 0..2 {
+        t = O_FOR_ZERO.replace_all(&t, "${1}0${2}").into_owned();
+    }
+    let t = DEGREE.replace_all(&t, "${1}°C");
+    let mut out = String::with_capacity(t.len());
+    let mut lines = t.lines().map(str::trim).peekable();
+    while let Some(line) = lines.next() {
+        out.push_str(line);
+        let label_only = VALUE_LABEL.is_match(line) && !line.chars().any(|c| c.is_ascii_digit());
+        match lines.peek() {
+            Some(next) if label_only && !next.is_empty() => out.push(' '),
+            _ => out.push('\n'),
+        }
+    }
+    out
+}
+
+/// "COLD WHITE" → "Cold White".
+fn title_case(s: &str) -> String {
+    s.split(' ')
+        .map(|w| {
+            let mut cs = w.chars();
+            match cs.next() {
+                Some(f) => f
+                    .to_uppercase()
+                    .chain(cs.flat_map(char::to_lowercase))
+                    .collect(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    const ESUN: &str = "eSUN\nPLA+\nCOLD WHITE\n1.75mm 1KG\nNOZZLE TEMP 205-225°C\nBED TEMP 45-60°C\nLOT: B2405-17";
+
+    #[test]
+    fn reads_an_esun_label() {
+        let (d, lot) = parse(ESUN);
+        assert_eq!(d.brand_name.as_deref(), Some("eSUN"));
+        assert_eq!(d.material_code.as_deref(), Some("PLA+"));
+        assert_eq!(d.color_name.as_deref(), Some("Cold White"));
+        assert_eq!(d.diameter_mm, Some(dec!(1.75)));
+        assert_eq!(d.nominal_weight_g, Some(dec!(1000)));
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(205), Some(225))
+        );
+        assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (Some(45), Some(60)));
+        assert_eq!(lot.as_deref(), Some("B2405-17"));
+    }
+
+    #[test]
+    fn batch_numbers_are_lot_numbers() {
+        let (_, lot) = parse("PLA\nBatch No. 240517A");
+        assert_eq!(lot.as_deref(), Some("240517A"));
+    }
+
+    #[test]
+    fn labels_and_values_on_separate_lines() {
+        let (d, lot) = parse("NOZZLE TEMP\n190-230°C\nBED TEMP:\n50-60°C\nLOT:\nB2405-17");
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(190), Some(230))
+        );
+        assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (Some(50), Some(60)));
+        assert_eq!(lot.as_deref(), Some("B2405-17"));
+    }
+
+    #[test]
+    fn misread_degree_signs() {
+        let (d, _) = parse("NOZZLE TEMP 190-230*C\nBED TEMP 50-6O C");
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(190), Some(230))
+        );
+        assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (Some(50), Some(60)));
+        let (d, _) = parse("PRINTING TEMP 200-220oC");
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(200), Some(220))
+        );
+    }
+
+    #[test]
+    fn missing_temperatures_stay_empty() {
+        let (d, _) = parse("SUNLU\nPETG\nBLACK\n1.75mm 1kg");
+        assert_eq!(d.brand_name.as_deref(), Some("SUNLU"));
+        assert_eq!(d.material_code.as_deref(), Some("PETG"));
+        assert_eq!(d.color_name.as_deref(), Some("Black"));
+        assert_eq!(d.nozzle_temp_min_c, None);
+        assert_eq!(d.nozzle_temp_max_c, None);
+        assert_eq!(d.bed_temp_min_c, None);
+        assert_eq!(d.bed_temp_max_c, None);
+    }
+
+    #[test]
+    fn junk_gives_nothing() {
+        let (d, lot) = parse("|||\n1 2");
+        assert_eq!(d, Draft::default());
+        assert_eq!(lot, None);
+    }
+
+    #[test]
+    fn words_after_lot_are_not_lot_numbers() {
+        let (_, lot) = parse("Made with a lot more care");
+        assert_eq!(lot, None);
+    }
+}

@@ -24,6 +24,7 @@ pub mod draft;
 pub mod fetch;
 pub mod heuristics;
 pub mod label;
+pub mod label_text;
 pub mod llm;
 pub mod local;
 pub mod ocr;

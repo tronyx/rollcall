@@ -2355,6 +2355,7 @@
           "meta_tags",
           "title",
           "page_text",
+          "ocr",
           "llm",
           "url",
           "derived"
