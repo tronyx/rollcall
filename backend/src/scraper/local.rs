@@ -165,21 +165,25 @@ mod tests {
 
     #[tokio::test]
     async fn label_text_goes_as_one_text_message_with_the_label_schema() {
-        use axum::{Json, Router, routing::post};
+        use axum::{
+            Json, Router,
+            http::{Method, Uri},
+        };
         use std::sync::{Arc, Mutex};
-        let seen: Arc<Mutex<Option<Value>>> = Arc::default();
+        let seen: Arc<Mutex<Option<(Method, String, Value)>>> = Arc::default();
         let store = seen.clone();
-        let app = Router::new().route(
-            "/v1/chat/completions",
-            post(move |Json(body): Json<Value>| async move {
-                *store.lock().unwrap() = Some(body);
+        // A fallback, not a plain route call, which the OpenAPI test refuses.
+        // The method and path are checked below.
+        let app = Router::new().fallback(
+            move |method: Method, uri: Uri, Json(body): Json<Value>| async move {
+                *store.lock().unwrap() = Some((method, uri.path().to_string(), body));
                 Json(json!({
                     "choices": [{
                         "finish_reason": "stop",
                         "message": { "content": "{\"lot_number\": \"B123\"}" }
                     }]
                 }))
-            }),
+            },
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -195,7 +199,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(d.lot_number.as_deref(), Some("B123"));
-        let body = seen.lock().unwrap().clone().unwrap();
+        let (method, path, body) = seen.lock().unwrap().clone().unwrap();
+        assert_eq!(method, Method::POST);
+        assert_eq!(path, "/v1/chat/completions");
         let user = &body["messages"][1];
         let text = user["content"].as_str().expect("a plain string message");
         assert!(text.contains("eSUN PLA+\nLOT B123"), "{text}");
