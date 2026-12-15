@@ -223,7 +223,10 @@ mod tests {
         assert_eq!(path, "/v1/messages");
         let content = &body["messages"][0]["content"];
         let text = content.as_str().expect("a plain string message");
-        assert!(text.contains("eSUN PLA+\nLOT B123"), "{text}");
+        assert!(
+            text.contains("\n<label_text>\neSUN PLA+\nLOT B123\n</label_text>"),
+            "the text is fenced: {text}"
+        );
         assert!(!body.to_string().contains("\"image\""), "{body}");
         assert_eq!(
             body["output_config"]["format"]["schema"]["properties"]["lot_number"]["type"],

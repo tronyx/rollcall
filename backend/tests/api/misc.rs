@@ -1176,6 +1176,10 @@ async fn reading_a_label_the_ai_fills_gaps_from_the_text() {
         .as_str()
         .unwrap_or_else(|| panic!("text only: {content}"));
     assert!(text.contains("NOZZLE TEMP 205-225"), "{text}");
+    assert!(
+        text.contains("<label_text>\neSUN\n") && text.ends_with("LOT: A1234-5\n</label_text>"),
+        "the text is fenced: {text}"
+    );
 }
 
 /// With an AI step and no text to go on, the photos go to the model.

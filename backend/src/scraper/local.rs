@@ -204,7 +204,10 @@ mod tests {
         assert_eq!(path, "/v1/chat/completions");
         let user = &body["messages"][1];
         let text = user["content"].as_str().expect("a plain string message");
-        assert!(text.contains("eSUN PLA+\nLOT B123"), "{text}");
+        assert!(
+            text.contains("\n<label_text>\neSUN PLA+\nLOT B123\n</label_text>"),
+            "the text is fenced: {text}"
+        );
         assert!(!body.to_string().contains("image_url"), "{body}");
         assert_eq!(
             body["response_format"]["json_schema"]["schema"]["properties"]["lot_number"]["type"],
