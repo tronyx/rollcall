@@ -15,10 +15,20 @@ static LOT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:lot|batch)(?:\s*(?:no\.?|number|#))?\s*[:.]?\s*([A-Z0-9][A-Z0-9-]{2,})")
         .expect("valid regex")
 });
-/// A label for a value on the next line: names a temperature, speed or
-/// drying setting and has no number of its own.
-static VALUE_LABEL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)temp|speed|dry|bake").expect("valid regex"));
+/// A weight, length or size ("1KG", "500G", "330M"): never a lot number.
+static SIZE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^\d+(?:\.\d+)?(?:KG|G|MM|M|LBS?)$").expect("valid regex"));
+/// A temperature, speed or drying label word. "Drying temperature" is one.
+static LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(?:(?:dry(?:ing)?|bak(?:e|ing))\s+)?temp(?:erature)?s?\b|\b(?:speed|dry(?:ing)?|bak(?:e|ing))\b",
+    )
+    .expect("valid regex")
+});
+/// What may follow a label at the end of its line: a unit and a colon.
+static LABEL_TAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*(?:\(?\s*(?:°|º|℃)?\s*C?\s*\)?)?\s*:?\s*$").expect("valid regex")
+});
 /// A letter O read in place of a zero: after a digit, before a digit or
 /// anything that isn't a letter ("2O5", "6O C").
 static O_FOR_ZERO: LazyLock<Regex> =
@@ -27,6 +37,9 @@ static O_FOR_ZERO: LazyLock<Regex> =
 static DEGREE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\d)\s*[*oO]\s*C\b").expect("valid regex"));
 
+/// The most words a color line has; longer lines are sentences.
+const COLOR_LINE_WORDS: usize = 4;
+
 /// The fields found in `text`, and the lot number if there is one.
 pub fn parse(text: &str) -> (Draft, Option<String>) {
     let clean = clean(text);
@@ -34,22 +47,52 @@ pub fn parse(text: &str) -> (Draft, Option<String>) {
     d.brand_name = brands::find_in_text(&clean).map(brands::canonicalize);
     d.color_name = clean
         .lines()
+        .filter(|l| is_color_line(l))
         .find_map(colors::find_in_title)
         .map(|c| title_case(&c));
     (d, lot_number(text))
 }
 
-/// The first lot or batch code that has a digit in it, so "a lot more"
-/// isn't read as one.
+/// The first lot or batch code that has a digit in it and isn't a size, so
+/// "a lot more" and "BATCH 1KG" aren't read as one.
 fn lot_number(text: &str) -> Option<String> {
     LOT.captures_iter(text)
         .map(|c| c[1].to_string())
-        .find(|v| v.chars().any(|c| c.is_ascii_digit()))
+        .find(|v| v.chars().any(|c| c.is_ascii_digit()) && !SIZE.is_match(v))
+}
+
+/// A line short enough to be a color name and not a sentence: no sentence
+/// punctuation, and no all-lowercase word that isn't a color
+/// ("Clear the nozzle" is an instruction, "COLD WHITE" a color).
+fn is_color_line(line: &str) -> bool {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    words.len() <= COLOR_LINE_WORDS
+        && !line.ends_with(['.', '!', '?'])
+        && !line.contains(". ")
+        && !words.iter().any(|w| {
+            w.len() > 1 && w.chars().all(|c| c.is_lowercase()) && colors::hex_for(w).is_none()
+        })
+}
+
+/// A line that is one temperature, speed or drying label and nothing else
+/// ("NOZZLE TEMP", "Drying temperature (°C):").
+fn is_single_label(line: &str) -> bool {
+    let mut labels = LABEL.find_iter(line);
+    match (labels.next(), labels.next()) {
+        (Some(m), None) => {
+            !line.chars().any(|c| c.is_ascii_digit())
+                && line.split_whitespace().count() <= 4
+                && LABEL_TAIL.is_match(&line[m.end()..])
+        }
+        _ => false,
+    }
 }
 
 /// Fixes common OCR misreads in numbers and joins a line that is only a
 /// label to the value on the next line, since the parsers read a label's
-/// value from the same line.
+/// value from the same line. A table (labels side by side or stacked, values
+/// after them) is left as it is: which value is which can't be told, and an
+/// empty field is better than a wrong one.
 fn clean(text: &str) -> String {
     // Twice, as one match can hide the next ("2OO").
     let mut t = text.to_string();
@@ -57,15 +100,17 @@ fn clean(text: &str) -> String {
         t = O_FOR_ZERO.replace_all(&t, "${1}0${2}").into_owned();
     }
     let t = DEGREE.replace_all(&t, "${1}°C");
+    let lines: Vec<&str> = t.lines().map(str::trim).collect();
     let mut out = String::with_capacity(t.len());
-    let mut lines = t.lines().map(str::trim).peekable();
-    while let Some(line) = lines.next() {
+    for (i, line) in lines.iter().enumerate() {
         out.push_str(line);
-        let label_only = VALUE_LABEL.is_match(line) && !line.chars().any(|c| c.is_ascii_digit());
-        match lines.peek() {
-            Some(next) if label_only && !next.is_empty() => out.push(' '),
-            _ => out.push('\n'),
-        }
+        let prev_is_label = i > 0 && LABEL.is_match(lines[i - 1]);
+        let join = is_single_label(line)
+            && !prev_is_label
+            && lines.get(i + 1).is_some_and(|next| {
+                next.starts_with(|c: char| c.is_ascii_digit()) && !LABEL.is_match(next)
+            });
+        out.push(if join { ' ' } else { '\n' });
     }
     out
 }
@@ -159,6 +204,50 @@ mod tests {
         let (d, lot) = parse("|||\n1 2");
         assert_eq!(d, Draft::default());
         assert_eq!(lot, None);
+    }
+
+    #[test]
+    fn table_layouts_are_not_joined() {
+        for text in [
+            "NOZZLE TEMP BED TEMP\n190-230°C 50-60°C",
+            "NOZZLE TEMP\nBED TEMP\n190-230°C\n50-60°C",
+        ] {
+            let (d, _) = parse(text);
+            assert_eq!(
+                (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+                (None, None),
+                "{text}"
+            );
+            assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (None, None), "{text}");
+        }
+    }
+
+    #[test]
+    fn prose_is_not_a_label() {
+        // "dry" in a sentence isn't a drying label to join to the next line.
+        assert!(!is_single_label("Keep in a dry place"));
+        assert!(is_single_label("Drying temperature:"));
+        assert!(!is_single_label("NOZZLE TEMP BED TEMP"));
+        let (d, _) = parse("Keep in a dry place\n65°C 8h");
+        assert_eq!((d.drying_temp_c, d.drying_time_min), (None, None));
+    }
+
+    #[test]
+    fn colors_come_from_short_lines_not_prose() {
+        let (d, _) = parse("PLA\nClear the nozzle before use\nCOLD WHITE");
+        assert_eq!(d.color_name.as_deref(), Some("Cold White"));
+        let (d, _) = parse("PLA\nClear the nozzle\nCOLD WHITE");
+        assert_eq!(d.color_name.as_deref(), Some("Cold White"));
+    }
+
+    #[test]
+    fn sizes_are_not_lot_numbers() {
+        assert_eq!(parse("BATCH 1KG").1, None);
+        assert_eq!(parse("LOT\n1.75MM 1KG").1, None);
+        assert_eq!(
+            parse("LOT 500G\nLOT: B2405-17").1.as_deref(),
+            Some("B2405-17")
+        );
     }
 
     #[test]
