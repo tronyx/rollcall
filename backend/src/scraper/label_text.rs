@@ -80,6 +80,15 @@ const COLOR_LINE_WORDS: usize = 4;
 pub fn parse(text: &str, brands: &BrandIndex) -> (Draft, Option<String>) {
     let clean = clean(text);
     let mut d = heuristics::extract(&clean);
+    // The kind may be on the next line ("Silk Lime Green" over "PLA
+    // Filament"): a kind of the material found is taken from the lines read
+    // as one.
+    if let Some(code) = d.material_code.as_deref()
+        && let Some(kind) = heuristics::detect_material(&clean.replace('\n', " "))
+            .filter(|k| k.len() > code.len() && k.starts_with(code))
+    {
+        d.material_code = Some(kind.to_string());
+    }
     // A value that can only be one thing, its name misread or apart from
     // it ("Printing lemo | 190-230°C").
     if d.nozzle_temp_min_c.is_none()
@@ -455,6 +464,20 @@ mod tests {
         let (d, _) = parse("eSUN PLA+ Black 1.75mm 1kg");
         assert_eq!(d.color_name.as_deref(), Some("Black"));
         assert_eq!(d.material_code.as_deref(), Some("PLA+"));
+    }
+
+    /// The kind of a material may be on the line next to it ("Silk Lime
+    /// Green" over "PLA Filament").
+    #[test]
+    fn a_material_kind_on_the_next_line() {
+        let (d, _) = parse("Silk Lime Green\nPLA Filament");
+        assert_eq!(d.material_code.as_deref(), Some("PLA-SILK"));
+        assert_eq!(d.color_name.as_deref(), Some("Lime Green"));
+        let (d, _) = parse("PLA\nMatte Black");
+        assert_eq!(d.material_code.as_deref(), Some("PLA-MATTE"));
+        // Only a kind of the material found, never another material.
+        let (d, _) = parse("PETG Filament\nSilk Gold");
+        assert_eq!(d.material_code.as_deref(), Some("PETG"));
     }
 
     #[test]
