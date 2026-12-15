@@ -474,15 +474,17 @@ fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> 
     let lines = engine
         .recognize_text(&input, &lines)
         .map_err(|e| failed(&e))?;
-    // The photo is upright (turned the way its EXIF says), so a line's box
-    // is near level: its centre and its height across the text say which
-    // row it's on.
+    // The photo is upright (turned the way its EXIF says), but may be a
+    // few degrees off level: each line's box gives its centre, height and
+    // slope, and a part of a line its own centre along that slope.
     let placed = lines
         .iter()
         .flatten()
         .flat_map(|line| {
             let rect = line.rotated_rect();
-            let (y, height) = (rect.center().y, rect.height());
+            let (centre, height, width) = (rect.center(), rect.height(), rect.width());
+            let up = rect.up_axis();
+            let angle = up.x.atan2(-up.y);
             let words = line
                 .words()
                 .map(|w| {
@@ -495,11 +497,17 @@ fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> 
             } else {
                 split_at_gaps(words, height)
             };
-            parts.into_iter().map(move |(text, left)| Placed {
-                text,
-                left,
-                y,
-                height,
+            parts.into_iter().map(move |(text, left, right)| {
+                let x = (left + right) / 2.0;
+                Placed {
+                    text,
+                    left,
+                    x,
+                    y: centre.y + (x - centre.x) * angle.tan(),
+                    height,
+                    width,
+                    angle,
+                }
             })
         })
         .collect();
@@ -512,14 +520,17 @@ fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> 
 pub const COLUMN_GAP: &str = " | ";
 
 /// One line of text as ocrs read it, or a part of one (see
-/// [`split_at_gaps`]), and where, in pixels: its left edge, and the
-/// centre and height of its box.
+/// [`split_at_gaps`]), and where, in pixels: its left edge, the centre,
+/// height and width of its box, and its slope in radians (clockwise).
 #[derive(Debug, Clone)]
 struct Placed {
     text: String,
     left: f32,
+    x: f32,
     y: f32,
     height: f32,
+    width: f32,
+    angle: f32,
 }
 
 /// A gap between two words of a line wider than this many times the
@@ -528,8 +539,9 @@ struct Placed {
 const WORD_GAP: f32 = 1.5;
 
 /// The words of one line (text, left and right edge) in parts split at
-/// gaps wider than [`WORD_GAP`] heights: each part's text and left edge.
-fn split_at_gaps(words: Vec<(String, f32, f32)>, height: f32) -> Vec<(String, f32)> {
+/// gaps wider than [`WORD_GAP`] heights: each part's text and its left
+/// and right edges.
+fn split_at_gaps(words: Vec<(String, f32, f32)>, height: f32) -> Vec<(String, f32, f32)> {
     let mut parts: Vec<(Vec<String>, f32, f32)> = Vec::new();
     for (word, left, right) in words {
         match parts.last_mut() {
@@ -542,15 +554,28 @@ fn split_at_gaps(words: Vec<(String, f32, f32)>, height: f32) -> Vec<(String, f3
     }
     parts
         .into_iter()
-        .map(|(texts, left, _)| (texts.join(" "), left))
+        .map(|(texts, left, right)| (texts.join(" "), left, right))
         .collect()
 }
 
 /// The lines as rows of the label, top to bottom: ocrs reads a table or
 /// two columns one column at a time, so a name and its value come out
-/// apart. Lines whose middles are each within the other's height are on
-/// one row, and are joined left to right with [`COLUMN_GAP`].
-fn rows(mut lines: Vec<Placed>) -> Vec<String> {
+/// apart. With the page's [`tilt`] taken out, lines whose middles are
+/// each within the other's height are on one row, and are joined left to
+/// right with [`COLUMN_GAP`].
+fn rows(lines: Vec<Placed>) -> Vec<String> {
+    // Level the page first: turned back by its tilt, the centres of one
+    // row line up again.
+    let (sin, cos) = tilt(&lines).sin_cos();
+    let mut lines: Vec<Placed> = lines
+        .into_iter()
+        .map(|l| Placed {
+            left: l.left * cos + l.y * sin,
+            x: l.x * cos + l.y * sin,
+            y: l.y * cos - l.x * sin,
+            ..l
+        })
+        .collect();
     let same_row = |a: &Placed, b: &Placed| (a.y - b.y).abs() < a.height.min(b.height) / 2.0;
     lines.sort_by(|a, b| a.y.total_cmp(&b.y));
     let mut rows: Vec<Vec<Placed>> = Vec::new();
@@ -573,6 +598,25 @@ fn rows(mut lines: Vec<Placed>) -> Vec<String> {
                 .join(COLUMN_GAP)
         })
         .collect()
+}
+
+/// How far the page is turned, in radians clockwise: the median slope
+/// of its lines at least twice as wide as high (a short line's box says
+/// little about its slope), or of all of them if none is.
+fn tilt(lines: &[Placed]) -> f32 {
+    let mut angles: Vec<f32> = lines
+        .iter()
+        .filter(|l| l.width >= 2.0 * l.height)
+        .map(|l| l.angle)
+        .collect();
+    if angles.is_empty() {
+        angles = lines.iter().map(|l| l.angle).collect();
+    }
+    if angles.is_empty() {
+        return 0.0;
+    }
+    angles.sort_by(f32::total_cmp);
+    angles[angles.len() / 2]
 }
 
 /// The engine made from the two files. Slow (parsing ~12 MB of model):
@@ -605,20 +649,40 @@ mod tests {
     use axum::{Router, body::Body, extract::State, http::StatusCode, http::Uri};
     use std::{collections::HashMap, sync::Mutex};
 
+    /// A level line: `left` edge, centre `y`, `height`, and a width from
+    /// its length.
     fn placed(text: &str, left: f32, y: f32, height: f32) -> Placed {
+        let width = text.len() as f32 * height * 0.5;
         Placed {
             text: text.into(),
             left,
+            x: left + width / 2.0,
             y,
             height,
+            width,
+            angle: 0.0,
+        }
+    }
+
+    /// `line` on a page turned `degrees` clockwise about its top left.
+    fn tilted(line: Placed, degrees: f32) -> Placed {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let turn = |x: f32, y: f32| (x * cos - y * sin, x * sin + y * cos);
+        let (x, y) = turn(line.x, line.y);
+        let (left, _) = turn(line.left, line.y);
+        Placed {
+            left,
+            x,
+            y,
+            angle: degrees.to_radians(),
+            ..line
         }
     }
 
     /// The MarsWork box as ocrs reads it, a column at a time: the names,
     /// the values, then the logo, "PLA", "Basic" and the color's name.
-    #[test]
-    fn lines_side_by_side_are_one_row() {
-        let lines = vec![
+    fn box_lines() -> Vec<Placed> {
+        vec![
             placed("Diameter", 790.0, 73.0, 18.0),
             placed("Printing Temp", 805.0, 105.0, 18.0),
             placed("Net Weight", 795.0, 138.0, 18.0),
@@ -632,19 +696,35 @@ mod tests {
             placed("PLA", 550.0, 136.0, 38.0),
             placed("Basic", 548.0, 181.0, 30.0),
             placed("Red", 1383.0, 227.0, 16.0),
-        ];
-        assert_eq!(
-            rows(lines),
-            [
-                "Diameter | 1.75 +0.03 mm",
-                "Printing Temp | 190-230?C",
-                "PLA | Net Weight | 1 kg",
-                "MARSWORK",
-                "Basic",
-                "Drying Conditions | 55?C,8 H",
-                "Made in China | Red",
-            ]
-        );
+        ]
+    }
+
+    const BOX_ROWS: [&str; 7] = [
+        "Diameter | 1.75 +0.03 mm",
+        "Printing Temp | 190-230?C",
+        "PLA | Net Weight | 1 kg",
+        "MARSWORK",
+        "Basic",
+        "Drying Conditions | 55?C,8 H",
+        "Made in China | Red",
+    ];
+
+    #[test]
+    fn lines_side_by_side_are_one_row() {
+        assert_eq!(rows(box_lines()), BOX_ROWS);
+    }
+
+    /// A photo a few degrees off level puts a value 300 px to the right
+    /// a row lower or higher; the page's tilt is taken out first.
+    #[test]
+    fn rows_of_a_tilted_photo() {
+        for degrees in [3.0, -3.0, 5.0] {
+            let lines = box_lines()
+                .into_iter()
+                .map(|l| tilted(l, degrees))
+                .collect();
+            assert_eq!(rows(lines), BOX_ROWS, "{degrees}°");
+        }
     }
 
     /// ocrs sometimes reads two columns as one line ("Made in China" and,
@@ -666,13 +746,13 @@ mod tests {
                 20.0
             ),
             [
-                ("Made in China".to_string(), 0.0),
-                ("Red".to_string(), 400.0)
+                ("Made in China".to_string(), 0.0, 120.0),
+                ("Red".to_string(), 400.0, 430.0)
             ]
         );
         assert_eq!(
             split_at_gaps(words(&[("PLA", 0.0, 30.0), ("Basic", 40.0, 90.0)]), 20.0),
-            [("PLA Basic".to_string(), 0.0)]
+            [("PLA Basic".to_string(), 0.0, 90.0)]
         );
     }
 
