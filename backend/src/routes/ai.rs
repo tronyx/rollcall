@@ -27,9 +27,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
 struct Status {
     /// `none`, `claude` or `local`: the AI step in use.
     provider: &'static str,
-    /// Photos of a label can be read. True whenever there is an AI step; a
-    /// local model also has to be one that takes pictures, which only trying
-    /// tells.
+    /// Photos of a label can be read. Always true: the text on them is read
+    /// without an AI step, which, when there is one, fills in the rest.
     reads_labels: bool,
 }
 
@@ -49,7 +48,7 @@ async fn status(State(s): State<AppState>) -> Json<Status> {
     };
     Json(Status {
         provider,
-        reads_labels: provider != "none",
+        reads_labels: true,
     })
 }
 

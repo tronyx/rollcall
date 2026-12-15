@@ -82,6 +82,15 @@ pub enum OcrError {
     Read(String),
 }
 
+/// The client the model files are downloaded with. Each file's download
+/// has its own time limit ([`DOWNLOAD_TIMEOUT`]).
+pub fn client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(concat!("Rollcall/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(15))
+        .build()
+}
+
 /// The model files and, once loaded, the engine made from them.
 pub struct OcrModels {
     cfg: OcrConfig,

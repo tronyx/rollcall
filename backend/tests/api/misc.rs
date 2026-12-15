@@ -861,70 +861,123 @@ async fn local_model() -> (String, Seen) {
     (format!("http://{addr}"), seen)
 }
 
-#[tokio::test]
-async fn reading_a_label() {
+/// A stand-in for the OCR engine: it reads every photo as `text`, or fails
+/// with a download error, and counts the reads.
+struct FakeReader {
+    text: Result<&'static str, &'static str>,
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+impl rollcall::scraper::TextReader for FakeReader {
+    fn read<'a>(
+        &'a self,
+        _photos: &'a [rollcall::scraper::label::Checked],
+    ) -> futures_util::future::BoxFuture<'a, Result<String, rollcall::scraper::ocr::OcrError>> {
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move {
+            self.text
+                .map(String::from)
+                .map_err(|e| rollcall::scraper::ocr::OcrError::Download(e.into()))
+        })
+    }
+}
+
+/// The API with a fake OCR engine that reads every photo as `text`, and a
+/// local model server; `admin` can choose the AI step.
+async fn reading_with(
+    text: Result<&'static str, &'static str>,
+) -> (Router, Router, String, Seen, Arc<FakeReader>) {
     let pool = test_db().await;
     let (base, seen) = local_model().await;
-    let st = state(pool.clone());
+    let reader = Arc::new(FakeReader {
+        text,
+        reads: Default::default(),
+    });
+    let st = AppState {
+        scraper: Arc::new(
+            ScraperService::new(&ScraperConfig::default(), None)
+                .unwrap()
+                .with_text_reader(reader.clone()),
+        ),
+        ..state(pool)
+    };
     let (admin, _) = as_user_in(st.clone(), "chris").await;
-    let (bob, _) = as_user_in(st.clone(), "bob").await;
-    // The first bytes of a JPEG are enough to count as one.
-    let jpeg = "/9j/4AAQSkZJRgABAQ==";
-    let photos = json!({ "photos": [{ "media_type": "image/jpeg", "data": jpeg }] });
+    let (bob, _) = as_user_in(st, "bob").await;
+    (admin, bob, base, seen, reader)
+}
 
-    // No AI step: the form doesn't offer it, and asking says why.
+async fn choose_local_model(admin: &Router, url: &str) {
+    let (status, r) = call(
+        admin,
+        Method::PUT,
+        "/admin/ai",
+        Some(json!({ "provider": "local", "url": url, "model": "qwen2.5vl:7b" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+}
+
+// The first bytes of a JPEG are enough to count as one.
+const JPEG: &str = "/9j/4AAQSkZJRgABAQ==";
+
+fn label_photos() -> Value {
+    json!({ "photos": [{ "media_type": "image/jpeg", "data": JPEG }] })
+}
+
+const FULL_LABEL: &str =
+    "eSUN\nPLA+\nCOLD WHITE\n1.75mm 1KG\nNOZZLE TEMP 205-225°C\nBED TEMP 45-60°C\nLOT: B2405-17";
+
+/// Without an AI step, the text read off the label fills the form.
+#[tokio::test]
+async fn reading_a_label() {
+    let (_, bob, _, seen, reader) = reading_with(Ok(FULL_LABEL)).await;
+
+    // The form offers it without an AI step.
     let (status, r) = call(&bob, Method::GET, "/ai", None).await;
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["provider"], "none");
-    assert_eq!(r["reads_labels"], false);
-    let (status, r) = call(
-        &bob,
-        Method::POST,
-        "/filaments/read-label",
-        Some(photos.clone()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{r}");
-    assert!(
-        r["error"]["message"].as_str().unwrap().contains("Settings"),
-        "{r}"
-    );
-
-    let (status, _) = call(
-        &admin,
-        Method::PUT,
-        "/admin/ai",
-        Some(json!({ "provider": "local", "url": base, "model": "qwen2.5vl:7b" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let (_, r) = call(&bob, Method::GET, "/ai", None).await;
-    assert_eq!(r["provider"], "local");
     assert_eq!(r["reads_labels"], true);
 
     // Only pictures, and not too many.
     for body in [
         json!({ "photos": [] }),
         json!({ "photos": [{ "media_type": "image/jpeg", "data": "PGh0bWw+" }] }),
-        json!({ "photos": vec![json!({ "media_type": "image/jpeg", "data": jpeg }); 4] }),
+        json!({ "photos": vec![json!({ "media_type": "image/jpeg", "data": JPEG }); 4] }),
     ] {
         let (status, r) = call(&bob, Method::POST, "/filaments/read-label", Some(body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{r}");
     }
-    assert!(
-        seen.lock().unwrap().is_empty(),
-        "nothing was sent to the model"
+    assert_eq!(
+        reader.reads.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "nothing was read"
     );
 
-    let (status, r) = call(&bob, Method::POST, "/filaments/read-label", Some(photos)).await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["draft"]["brand_name"], "eSUN");
+    assert_eq!(r["draft"]["material_code"], "PLA+");
     assert_eq!(r["draft"]["color_name"], "Cold White");
+    assert_eq!(r["draft"]["bed_temp_min_c"], 45);
     assert_eq!(r["draft"]["lot_number"], "B2405-17");
-    assert_eq!(r["sources"]["brand_name"], "llm");
-    assert_eq!(r["sources"]["lot_number"], "llm");
+    for field in [
+        "brand_name",
+        "material_code",
+        "color_name",
+        "bed_temp_min_c",
+        "lot_number",
+    ] {
+        assert_eq!(r["sources"][field], "ocr", "{field}: {r}");
+    }
     assert_eq!(r["url"], "");
     assert_eq!(r["complete"], true);
+    assert_eq!(r["warnings"], json!([]));
     let missing: Vec<&str> = r["missing"]
         .as_array()
         .unwrap()
@@ -935,25 +988,172 @@ async fn reading_a_label() {
         !missing.contains(&"price") && !missing.contains(&"image_url"),
         "{missing:?}"
     );
-    // The photo went to the model as a picture, with the label's questions.
-    let (_, body) = seen.lock().unwrap().pop().unwrap();
-    assert_eq!(body["model"], "qwen2.5vl:7b");
+    assert!(seen.lock().unwrap().is_empty(), "no AI step was asked");
+}
+
+/// Without an AI step, model files that can't be had are an error saying
+/// what to do.
+#[tokio::test]
+async fn reading_a_label_without_the_model_files() {
+    let (_, bob, _, seen, _) = reading_with(Err(
+        "The text-reading model files couldn't be downloaded. Copy them into OCR_MODELS_DIR.",
+    ))
+    .await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{r}");
     assert!(
-        body["messages"][0]["content"]
+        r["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("lot_number")
+            .contains("OCR_MODELS_DIR"),
+        "{r}"
     );
-    let parts = body["messages"][1]["content"].as_array().unwrap();
-    assert_eq!(parts[0]["type"], "text");
-    assert_eq!(
-        parts[1]["image_url"]["url"],
-        format!("data:image/jpeg;base64,{jpeg}")
-    );
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+/// Without an AI step, a label with no text on it says so.
+#[tokio::test]
+async fn reading_a_label_with_no_text() {
+    let (_, bob, _, _, _) = reading_with(Ok("")).await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["complete"], false);
     assert!(
-        body["response_format"]["json_schema"]["schema"]["properties"]
-            .get("lot_number")
-            .is_some()
+        r["warnings"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("Nothing could be read"),
+        "{r}"
+    );
+}
+
+/// With an AI step, the model fills only what the text left out, from the
+/// text: no photos are sent.
+#[tokio::test]
+async fn reading_a_label_the_ai_fills_gaps_from_the_text() {
+    let without_bed = "eSUN\nPLA+\nCOLD WHITE\n1.75mm 1KG\nNOZZLE TEMP 205-225°C\nLOT: A1234-5";
+    let (admin, bob, base, seen, _) = reading_with(Ok(without_bed)).await;
+    choose_local_model(&admin, &base).await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["draft"]["brand_name"], "eSUN");
+    assert_eq!(r["sources"]["brand_name"], "ocr");
+    assert_eq!(r["draft"]["nozzle_temp_min_c"], 205);
+    assert_eq!(r["sources"]["nozzle_temp_min_c"], "ocr");
+    assert_eq!(r["draft"]["bed_temp_min_c"], 60);
+    assert_eq!(r["sources"]["bed_temp_min_c"], "llm");
+    // The label's own lot number, not the model's.
+    assert_eq!(r["draft"]["lot_number"], "A1234-5");
+    assert_eq!(r["sources"]["lot_number"], "ocr");
+    assert_eq!(r["complete"], true);
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "the model was asked once");
+    let content = &seen[0].1["messages"][1]["content"];
+    let text = content
+        .as_str()
+        .unwrap_or_else(|| panic!("text only: {content}"));
+    assert!(text.contains("NOZZLE TEMP 205-225"), "{text}");
+}
+
+/// With an AI step and no text to go on, the photos go to the model.
+#[tokio::test]
+async fn reading_a_label_falls_back_to_the_ai_reading_the_photos() {
+    for text in [
+        Ok(""),
+        Ok("|||\n1 2"),
+        Err("no model files: OCR_MODELS_DIR"),
+    ] {
+        let (admin, bob, base, seen, _) = reading_with(text).await;
+        choose_local_model(&admin, &base).await;
+        let (status, r) = call(
+            &bob,
+            Method::POST,
+            "/filaments/read-label",
+            Some(label_photos()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text:?}: {r}");
+        assert_eq!(r["draft"]["brand_name"], "eSUN");
+        assert_eq!(r["draft"]["color_name"], "Cold White");
+        assert_eq!(r["draft"]["lot_number"], "B2405-17");
+        assert_eq!(r["sources"]["brand_name"], "llm");
+        assert_eq!(r["sources"]["lot_number"], "llm");
+        assert_eq!(r["complete"], true);
+
+        // The photo went to the model as a picture, with the label's questions.
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "{text:?}");
+        let body = &seen[0].1;
+        assert_eq!(body["model"], "qwen2.5vl:7b");
+        assert!(
+            body["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("lot_number")
+        );
+        let parts = body["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(parts[0]["type"], "text");
+        assert_eq!(
+            parts[1]["image_url"]["url"],
+            format!("data:image/jpeg;base64,{JPEG}")
+        );
+        assert!(
+            body["response_format"]["json_schema"]["schema"]["properties"]
+                .get("lot_number")
+                .is_some()
+        );
+    }
+}
+
+/// When the model can't fill the gaps, the text's fields stay, with a warning.
+#[tokio::test]
+async fn reading_a_label_keeps_the_text_when_the_ai_fails() {
+    let (admin, bob, _, _, _) = reading_with(Ok("SUNLU\nPETG\nBLACK\n1.75mm 1kg")).await;
+    // Nothing listens there.
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    };
+    choose_local_model(&admin, &closed).await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["draft"]["brand_name"], "SUNLU");
+    assert_eq!(r["sources"]["brand_name"], "ocr");
+    assert_eq!(r["draft"]["color_name"], "Black");
+    assert!(r["draft"]["bed_temp_min_c"].is_null(), "{r}");
+    assert_eq!(r["complete"], false);
+    let warnings = r["warnings"].as_array().unwrap();
+    assert!(
+        warnings.iter().any(|w| w
+            .as_str()
+            .unwrap()
+            .starts_with("The AI model couldn't fill in the rest: ")),
+        "{r}"
     );
 }
 

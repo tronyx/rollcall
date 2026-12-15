@@ -33,7 +33,7 @@ pub mod sites;
 pub mod structured;
 
 use crate::{
-    config::{LlmConfig, ScraperConfig},
+    config::{LlmConfig, OcrConfig, ScraperConfig},
     error::{AppError, AppResult},
 };
 use draft::{Draft, FieldSource};
@@ -70,6 +70,27 @@ pub struct ScraperService {
     ai: RwLock<Option<Arc<Ai>>>,
     /// Claude from `ANTHROPIC_API_KEY`, used unless the admin chose otherwise.
     env_llm: Option<LlmConfig>,
+    /// Reads the text on photos of a label.
+    ocr: Arc<dyn TextReader>,
+}
+
+/// Reads the text on photos of a label: [`ocr::OcrModels`], or a stand-in
+/// in tests.
+pub trait TextReader: Send + Sync {
+    /// The photos' text, line by line; empty when nothing was read.
+    fn read<'a>(
+        &'a self,
+        photos: &'a [label::Checked],
+    ) -> futures_util::future::BoxFuture<'a, Result<String, ocr::OcrError>>;
+}
+
+impl TextReader for ocr::OcrModels {
+    fn read<'a>(
+        &'a self,
+        photos: &'a [label::Checked],
+    ) -> futures_util::future::BoxFuture<'a, Result<String, ocr::OcrError>> {
+        Box::pin(self.read_text(photos))
+    }
 }
 
 /// The model that reads product pages.
@@ -107,7 +128,6 @@ impl Ai {
 
     /// Fills in a filament's details from the text OCR read off its label
     /// photos.
-    #[allow(dead_code)] // used by read_label in Task 8
     pub async fn read_label_text(&self, text: &str, materials: &[String]) -> anyhow::Result<Draft> {
         match self {
             Ai::Claude(c) => c.read_label_text(text, materials).await,
@@ -142,6 +162,8 @@ struct HtmlLayers {
 }
 
 impl ScraperService {
+    /// The service, reading labels with the model files from
+    /// [`OcrConfig::default`] until [`Self::with_text_reader`] says otherwise.
     pub fn new(cfg: &ScraperConfig, llm: Option<LlmConfig>) -> anyhow::Result<Self> {
         Ok(Self {
             client: fetch::build_client(cfg)?,
@@ -153,7 +175,14 @@ impl ScraperService {
                     .map(|c| Arc::new(Ai::Claude(c))),
             ),
             env_llm: llm,
+            ocr: Arc::new(ocr::OcrModels::new(OcrConfig::default(), ocr::client()?)),
         })
+    }
+
+    /// Reads the text on label photos with `reader`.
+    pub fn with_text_reader(mut self, reader: Arc<dyn TextReader>) -> Self {
+        self.ocr = reader;
+        self
     }
 
     /// Switches the AI step to `choice`.
@@ -311,38 +340,87 @@ impl ScraperService {
     }
 
     /// Reads a filament's details from photos of its label or box, for the
-    /// same form a product page fills. Needs the AI step, with a model that
-    /// takes pictures. Every field it fills is marked as read by the AI, so
-    /// the form asks to check it.
+    /// same form a product page fills. The text on the photos is read first
+    /// (OCR) and turned into fields. With an AI step, the model then fills
+    /// what the text left out, from the text; when the text gives none of
+    /// brand, material and color, or can't be read at all, the model reads
+    /// the photos instead. Every field the model fills is marked as read by
+    /// the AI, so the form asks to check it.
     pub async fn read_label(
         &self,
         photos: Vec<label::Photo>,
         materials: &[String],
     ) -> AppResult<ParseResult> {
         let photos = label::check(photos)?;
-        let Some(ai) = self.ai() else {
-            return Err(AppError::BadRequest(
-                "Reading labels needs an AI model. An admin can choose one under Settings › AI."
-                    .into(),
-            ));
-        };
-        let read = ai.read_label(&photos, materials).await.map_err(|e| {
-            tracing::warn!(error = %format!("{e:#}"), "reading a label failed");
-            AppError::Unavailable(match &*ai {
-                Ai::Claude(_) => format!("Claude couldn't read the photos: {e:#}"),
-                Ai::Local(_) => format!(
-                    "The AI model couldn't read the photos: {e:#}. Reading labels needs a model \
-                     that takes pictures, such as qwen2.5vl, llama3.2-vision or gemma3."
-                ),
-            })
-        })?;
+        let ai = self.ai();
         let mut draft = Draft::default();
         let mut sources = BTreeMap::new();
-        let lot_number = read.lot_number.clone();
-        draft.fill_from(read, FieldSource::Llm, &mut sources);
-        draft.lot_number = lot_number;
-        if draft.lot_number.is_some() {
-            sources.insert("lot_number".into(), FieldSource::Llm);
+        let mut warnings = Vec::new();
+        let text = match self.ocr.read(&photos).await {
+            Ok(text) => Some(text),
+            Err(e) if ai.is_some() => {
+                tracing::warn!(error = %e, "reading a label's text failed; the AI model reads the photos");
+                None
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "reading a label's text failed");
+                return Err(AppError::Unavailable(e.to_string()));
+            }
+        };
+        let read_text = text.map(|text| {
+            let (found, lot_number) = label_text::parse(&text);
+            (text, found, lot_number)
+        });
+        match (read_text, ai) {
+            // The text gave something to go on.
+            (Some((text, found, lot_number)), ai)
+                if found.brand_name.is_some()
+                    || found.material_code.is_some()
+                    || found.color_name.is_some() =>
+            {
+                draft.fill_from(found, FieldSource::Ocr, &mut sources);
+                if let Some(lot) = lot_number {
+                    draft.lot_number = Some(lot);
+                    sources.insert("lot_number".into(), FieldSource::Ocr);
+                }
+                if let Some(ai) = ai.filter(|_| !draft.has_essentials()) {
+                    match ai.read_label_text(&text, materials).await {
+                        Ok(filled) => {
+                            let lot_number = filled.lot_number.clone();
+                            draft.fill_from(filled, FieldSource::Llm, &mut sources);
+                            if draft.lot_number.is_none() && lot_number.is_some() {
+                                draft.lot_number = lot_number;
+                                sources.insert("lot_number".into(), FieldSource::Llm);
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %format!("{e:#}"), "filling in a label's text failed");
+                            warnings.push(format!("The AI model couldn't fill in the rest: {e}"));
+                        }
+                    }
+                }
+            }
+            // No text, or none of it useful: the model reads the photos.
+            (_, Some(ai)) => {
+                let read = ai.read_label(&photos, materials).await.map_err(|e| {
+                    tracing::warn!(error = %format!("{e:#}"), "reading a label failed");
+                    AppError::Unavailable(match &*ai {
+                        Ai::Claude(_) => format!("Claude couldn't read the photos: {e:#}"),
+                        Ai::Local(_) => format!(
+                            "The AI model couldn't read the photos: {e:#}. Reading labels needs a \
+                             model that takes pictures, such as qwen2.5vl, llama3.2-vision or gemma3."
+                        ),
+                    })
+                })?;
+                let lot_number = read.lot_number.clone();
+                draft.fill_from(read, FieldSource::Llm, &mut sources);
+                draft.lot_number = lot_number;
+                if draft.lot_number.is_some() {
+                    sources.insert("lot_number".into(), FieldSource::Llm);
+                }
+            }
+            // Nothing to go on and no model to ask: the warning below says so.
+            (_, None) => {}
         }
         finalize(&mut draft, &mut sources, materials);
         if draft.lot_number.is_none() {
@@ -355,7 +433,6 @@ impl ScraperService {
             .filter(|f| !matches!(*f, "title" | "image_url" | "price" | "currency"))
             .collect();
         let complete = draft.has_essentials();
-        let mut warnings = Vec::new();
         if sources.is_empty() {
             warnings.push(
                 "Nothing could be read from the photos. Try a closer, sharper photo of the label."

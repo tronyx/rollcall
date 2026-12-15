@@ -376,7 +376,7 @@
             "type": "string"
           },
           "reads_labels": {
-            "description": "Photos of a label can be read. True whenever there is an AI step; a\nlocal model also has to be one that takes pictures, which only trying\ntells.",
+            "description": "Photos of a label can be read. Always true: the text on them is read\nwithout an AI step, which, when there is one, fills in the rest.",
             "type": "boolean"
           }
         },
