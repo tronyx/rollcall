@@ -32,10 +32,10 @@ use chrono::{DateTime, Utc};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, RwLock},
+    sync::{Arc, RwLock, Weak},
     time::{Duration, SystemTime},
 };
 use tokio::sync::Mutex;
@@ -403,8 +403,8 @@ struct Feed {
     refreshing: Mutex<()>,
 }
 
-/// A brand index and the sources it was made of.
-type Brands = (Vec<Arc<Loaded>>, Arc<BrandIndex>);
+/// A brand index and the sources it was made of, not kept loaded by it.
+type Brands = (Vec<Weak<Loaded>>, Arc<BrandIndex>);
 
 pub struct Catalog {
     client: reqwest::Client,
@@ -478,15 +478,20 @@ impl Catalog {
 
     /// The brand names to look for in a label's text: every loaded
     /// source's, in order of preference, and the fixed list. Made once for
-    /// the sources loaded and kept until one is loaded again; before any
-    /// is, the fixed list alone. Never waits for a download.
-    pub fn brands(&self) -> Arc<BrandIndex> {
+    /// the sources loaded (on a thread of its own: it reads every entry)
+    /// and kept until one is loaded again; before any is, the fixed list
+    /// alone. Never waits for a download.
+    pub async fn brands(&self) -> Arc<BrandIndex> {
         let loaded: Vec<Arc<Loaded>> = self.feeds.iter().filter_map(|f| f.current()).collect();
         if loaded.is_empty() {
             return BrandIndex::fixed();
         }
-        let same = |from: &[Arc<Loaded>]| {
-            from.len() == loaded.len() && from.iter().zip(&loaded).all(|(a, b)| Arc::ptr_eq(a, b))
+        let same = |from: &[Weak<Loaded>]| {
+            from.len() == loaded.len()
+                && from
+                    .iter()
+                    .zip(&loaded)
+                    .all(|(a, b)| std::ptr::eq(a.as_ptr(), Arc::as_ptr(b)))
         };
         if let Some((_, index)) = self
             .brands
@@ -497,12 +502,26 @@ impl Catalog {
         {
             return index.clone();
         }
-        let index = Arc::new(BrandIndex::new(
-            loaded
+        let from: Vec<Weak<Loaded>> = loaded.iter().map(Arc::downgrade).collect();
+        let built = tokio::task::spawn_blocking(move || {
+            // Each name once, in order, before it's keyed and checked.
+            let mut seen = HashSet::new();
+            let names: Vec<&str> = loaded
                 .iter()
-                .flat_map(|c| c.entries.iter().map(|e| e.brand_name.as_str())),
-        ));
-        *self.brands.write().expect("catalog lock") = Some((loaded, index.clone()));
+                .flat_map(|c| c.entries.iter().map(|e| e.brand_name.as_str()))
+                .filter(|n| seen.insert(*n))
+                .collect();
+            Arc::new(BrandIndex::new(names))
+        })
+        .await;
+        let index = match built {
+            Ok(index) => index,
+            Err(e) => {
+                tracing::warn!("filament catalog: reading its brands stopped: {e}");
+                return BrandIndex::fixed();
+            }
+        };
+        *self.brands.write().expect("catalog lock") = Some((from, index.clone()));
         index
     }
 
@@ -2836,15 +2855,27 @@ mod tests {
     #[tokio::test]
     async fn brands_come_from_every_loaded_source() {
         let (catalog, dir) = with_rollcalldb("brands");
-        let before = catalog.brands();
+        let before = catalog.brands().await;
         assert_eq!(before.find_in_text("ZENITH PETG HS"), None);
         assert_eq!(before.find_in_text("eSUN PLA+"), Some("eSUN"));
         catalog.search("zenith", 10).await.unwrap();
-        let after = catalog.brands();
+        let held: Vec<usize> = catalog
+            .feeds
+            .iter()
+            .map(|f| Arc::strong_count(&f.current().unwrap()))
+            .collect();
+        let after = catalog.brands().await;
         // The Rollcall Filament Database's and SpoolmanDB's.
         assert_eq!(after.find_in_text("ZENITH PETG HS"), Some("Zenith"));
         assert_eq!(after.find_in_text("extrudr PCTG"), Some("Extrudr"));
-        assert!(Arc::ptr_eq(&after, &catalog.brands()));
+        assert!(Arc::ptr_eq(&after, &catalog.brands().await));
+        // The index doesn't keep a source loaded after it's refreshed.
+        let now: Vec<usize> = catalog
+            .feeds
+            .iter()
+            .map(|f| Arc::strong_count(&f.current().unwrap()))
+            .collect();
+        assert_eq!(held, now);
         std::fs::remove_dir_all(dir).ok();
     }
 

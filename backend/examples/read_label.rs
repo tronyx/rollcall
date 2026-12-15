@@ -56,7 +56,7 @@ async fn main() {
         if let Err(e) = catalog.search("pla", 1).await {
             eprintln!("the catalog didn't load ({e:#}); using the fixed list");
         }
-        catalog.brands()
+        catalog.brands().await
     } else {
         Arc::new(BrandIndex::new(extra.iter().map(String::as_str)))
     };

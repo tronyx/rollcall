@@ -161,7 +161,7 @@ async fn read_label(
     Json(body): Json<ReadLabelRequest>,
 ) -> AppResult<Json<ParseResult>> {
     let materials = lookups::material_codes(&s.pool).await?;
-    let brands = s.catalog.brands();
+    let brands = s.catalog.brands().await;
     Ok(Json(
         s.scraper
             .read_label(body.photos, &materials, &brands)
