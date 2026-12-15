@@ -617,8 +617,13 @@ fn url_layer(url: &Url) -> Draft {
 /// are the codes on the list.
 fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, materials: &[String]) {
     normalize(d, materials);
+    // Several colors ("Red+Yellow+Blue") have no one swatch to derive.
     if d.color_hex.is_none()
-        && let Some(hex) = d.color_name.as_deref().and_then(colors::hex_for)
+        && let Some(hex) = d
+            .color_name
+            .as_deref()
+            .filter(|c| !c.contains('+'))
+            .and_then(colors::hex_for)
     {
         d.color_hex = crate::models::normalize_hex(hex);
         sources.insert("color_hex".into(), FieldSource::Derived);
@@ -790,6 +795,25 @@ mod tests {
     }
 
     /// A material and a finish, as the extractors might have left them.
+    /// A filament of several colors has no one swatch to derive.
+    #[test]
+    fn several_colors_derive_no_swatch() {
+        let mut d = Draft {
+            color_name: Some("Red+Yellow+Blue".into()),
+            ..Default::default()
+        };
+        let mut src = BTreeMap::new();
+        finalize(&mut d, &mut src, &[]);
+        assert_eq!(d.color_hex, None);
+        assert!(!src.contains_key("color_hex"));
+        let mut d = Draft {
+            color_name: Some("Red".into()),
+            ..Default::default()
+        };
+        finalize(&mut d, &mut src, &[]);
+        assert_eq!(d.color_hex.as_deref(), Some("#D32F2F"));
+    }
+
     fn finalized(material: &str, title: &str, known: &[&str]) -> Draft {
         let mut d = Draft {
             material_code: Some(material.into()),
