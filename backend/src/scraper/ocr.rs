@@ -77,9 +77,12 @@ pub enum OcrError {
     /// The files are there but the engine couldn't be made from them.
     #[error("The text-reading model files couldn't be loaded: {0}")]
     Load(String),
-    /// Reading a photo failed.
+    /// A photo can't be decoded or is too big: the sender's to fix.
+    #[error("The photo couldn't be read: {0}")]
+    Photo(String),
+    /// The engine failed on a photo it could open, or stopped.
     #[error("The text on the photo couldn't be read: {0}")]
-    Read(String),
+    Engine(String),
 }
 
 /// The client the model files are downloaded with. Each file's download
@@ -319,7 +322,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// A blocking task for a read that didn't finish (it panicked).
 fn stopped(e: tokio::task::JoinError) -> OcrError {
     tracing::warn!("Reading a photo's text stopped: {e}");
-    OcrError::Read("reading it stopped unexpectedly".into())
+    OcrError::Engine("reading it stopped unexpectedly".into())
 }
 
 /// A photo as RGB pixels, turned the way its EXIF orientation says and
@@ -328,7 +331,7 @@ fn stopped(e: tokio::task::JoinError) -> OcrError {
 fn decode(photo: &label::Checked) -> Result<RgbImage, OcrError> {
     let not_a_picture = |e: &dyn std::fmt::Display| {
         tracing::warn!("A {} photo couldn't be decoded: {e}", photo.media_type);
-        OcrError::Read(NOT_A_PICTURE.into())
+        OcrError::Photo(NOT_A_PICTURE.into())
     };
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(photo.data.as_bytes())
@@ -336,7 +339,7 @@ fn decode(photo: &label::Checked) -> Result<RgbImage, OcrError> {
     let image = decode_limited(&bytes).map_err(|e| match e {
         ImageError::Limits(_) => {
             tracing::warn!("A {} photo is too big to decode: {e}", photo.media_type);
-            OcrError::Read("the picture is too big to read".into())
+            OcrError::Photo("the picture is too big to read".into())
         }
         e => not_a_picture(&e),
     })?;
@@ -375,7 +378,7 @@ fn decode_limited(bytes: &[u8]) -> Result<DynamicImage, ImageError> {
 fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> {
     let failed = |e: &dyn std::fmt::Display| {
         tracing::warn!("ocrs couldn't read a photo: {e}");
-        OcrError::Read("the text-reading engine failed on it".into())
+        OcrError::Engine("the text-reading engine failed on it".into())
     };
     let source =
         ImageSource::from_bytes(image.as_raw(), image.dimensions()).map_err(|e| failed(&e))?;
@@ -793,7 +796,7 @@ mod tests {
         ] {
             let e = m.read_text(&[p]).await.unwrap_err();
             assert!(
-                matches!(&e, OcrError::Read(m) if m == NOT_A_PICTURE),
+                matches!(&e, OcrError::Photo(m) if m == NOT_A_PICTURE),
                 "{e:?}"
             );
         }
@@ -867,7 +870,7 @@ mod tests {
                 .await
                 .unwrap_err();
             assert!(
-                matches!(&e, OcrError::Read(m) if m.contains("too big")),
+                matches!(&e, OcrError::Photo(m) if m.contains("too big")),
                 "{w}×{h}: {e:?}"
             );
             assert!(start.elapsed() < Duration::from_secs(1), "{w}×{h}");

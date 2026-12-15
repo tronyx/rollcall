@@ -197,14 +197,14 @@ async fn run() -> anyhow::Result<()> {
     let state = AppState {
         notify,
         pool,
-        scraper: Arc::new(
-            ScraperService::new(&config.scraper, config.llm.clone())?.with_text_reader(Arc::new(
-                rollcall::scraper::ocr::OcrModels::new(
-                    config.ocr.clone(),
-                    rollcall::scraper::ocr::client()?,
-                ),
+        scraper: Arc::new(ScraperService::new(
+            &config.scraper,
+            config.llm.clone(),
+            Arc::new(rollcall::scraper::ocr::OcrModels::new(
+                config.ocr.clone(),
+                rollcall::scraper::ocr::client()?,
             )),
-        ),
+        )?),
         uploads: Arc::new(config.upload_dir.clone()),
         backups: Arc::new(config.backup_dir.clone()),
         library: Arc::new(config.library_dir.clone()),

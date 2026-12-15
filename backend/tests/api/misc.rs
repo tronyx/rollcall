@@ -44,7 +44,7 @@ async fn serves_frontend_with_spa_fallback() {
         };
         let state = AppState {
             pool: pool.clone(),
-            scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
+            scraper: Arc::new(test_scraper()),
             uploads: Arc::new(config.upload_dir.clone()),
             backups: Arc::new(config.backup_dir.clone()),
             library: Arc::new(config.library_dir.clone()),
@@ -887,23 +887,27 @@ impl rollcall::scraper::TextReader for FakeReader {
 async fn reading_with(
     text: Result<&'static str, &'static str>,
 ) -> (Router, Router, String, Seen, Arc<FakeReader>) {
-    let pool = test_db().await;
-    let (base, seen) = local_model().await;
     let reader = Arc::new(FakeReader {
         text,
         reads: Default::default(),
     });
+    let (admin, bob, base, seen) = reading_with_reader(reader.clone()).await;
+    (admin, bob, base, seen, reader)
+}
+
+/// The API reading label text with `reader`, and a local model server.
+async fn reading_with_reader(
+    reader: Arc<dyn rollcall::scraper::TextReader>,
+) -> (Router, Router, String, Seen) {
+    let pool = test_db().await;
+    let (base, seen) = local_model().await;
     let st = AppState {
-        scraper: Arc::new(
-            ScraperService::new(&ScraperConfig::default(), None)
-                .unwrap()
-                .with_text_reader(reader.clone()),
-        ),
+        scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None, reader).unwrap()),
         ..state(pool)
     };
     let (admin, _) = as_user_in(st.clone(), "chris").await;
     let (bob, _) = as_user_in(st, "bob").await;
-    (admin, bob, base, seen, reader)
+    (admin, bob, base, seen)
 }
 
 async fn choose_local_model(admin: &Router, url: &str) {
@@ -1015,6 +1019,106 @@ async fn reading_a_label_without_the_model_files() {
         "{r}"
     );
     assert!(seen.lock().unwrap().is_empty());
+}
+
+/// Without an AI step, a photo that can't be opened is the sender's to fix:
+/// 400, before any model file is downloaded.
+#[tokio::test]
+async fn reading_a_label_that_isnt_a_picture() {
+    let dir = test_upload_dir().join("ocr-models");
+    let reader = rollcall::scraper::ocr::OcrModels::new(
+        rollcall::config::OcrConfig {
+            // Nothing listens there.
+            models_url: "http://127.0.0.1:9/".into(),
+            models_dir: dir.clone(),
+        },
+        rollcall::scraper::ocr::client().unwrap(),
+    );
+    let (_, bob, _, seen) = reading_with_reader(Arc::new(reader)).await;
+    // A JPEG's first bytes pass the check, but aren't a whole picture.
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{r}");
+    assert!(
+        r["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("The photo couldn't be read"),
+        "{r}"
+    );
+    assert!(!dir.exists(), "nothing was downloaded");
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+/// With an AI step, a label whose text has everything needs no model.
+#[tokio::test]
+async fn reading_a_full_label_doesnt_ask_the_ai() {
+    let (admin, bob, base, seen, _) = reading_with(Ok(FULL_LABEL)).await;
+    choose_local_model(&admin, &base).await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["complete"], true);
+    let sources = r["sources"].as_object().unwrap();
+    for field in [
+        "brand_name",
+        "material_code",
+        "color_name",
+        "nozzle_temp_min_c",
+        "bed_temp_min_c",
+        "lot_number",
+    ] {
+        assert_eq!(sources[field], "ocr", "{field}: {r}");
+    }
+    assert!(
+        sources.values().all(|s| s != "llm"),
+        "nothing came from the model: {r}"
+    );
+    assert!(seen.lock().unwrap().is_empty(), "the model wasn't asked");
+}
+
+/// When neither the built-in reading nor the model can read the photos,
+/// the message gives both reasons.
+#[tokio::test]
+async fn reading_a_label_when_both_readings_fail() {
+    let (admin, bob, _, _, _) = reading_with(Err(
+        "The model files couldn't be downloaded (OCR_MODELS_DIR).",
+    ))
+    .await;
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    };
+    choose_local_model(&admin, &closed).await;
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/filaments/read-label",
+        Some(label_photos()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{r}");
+    let msg = r["error"]["message"].as_str().unwrap();
+    assert!(
+        msg.starts_with("The AI model couldn't read the photos"),
+        "{msg}"
+    );
+    assert!(
+        msg.ends_with(
+            "(Built-in reading also failed: The model files couldn't be downloaded (OCR_MODELS_DIR).)"
+        ),
+        "{msg}"
+    );
 }
 
 /// Without an AI step, a label with no text on it says so.
@@ -1275,7 +1379,7 @@ async fn choosing_the_ai_step() {
     assert_eq!(r["provider"], "none");
     let (status, _) = call(&admin, Method::POST, "/admin/ai/test", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let restarted = ScraperService::new(&ScraperConfig::default(), None).unwrap();
+    let restarted = test_scraper();
     rollcall::repo::ai::apply(&pool, &restarted).await.unwrap();
     assert!(restarted.ai().is_none());
     call(

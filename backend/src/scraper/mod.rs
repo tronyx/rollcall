@@ -33,7 +33,7 @@ pub mod sites;
 pub mod structured;
 
 use crate::{
-    config::{LlmConfig, OcrConfig, ScraperConfig},
+    config::{LlmConfig, ScraperConfig},
     error::{AppError, AppResult},
 };
 use draft::{Draft, FieldSource};
@@ -162,9 +162,13 @@ struct HtmlLayers {
 }
 
 impl ScraperService {
-    /// The service, reading labels with the model files from
-    /// [`OcrConfig::default`] until [`Self::with_text_reader`] says otherwise.
-    pub fn new(cfg: &ScraperConfig, llm: Option<LlmConfig>) -> anyhow::Result<Self> {
+    /// The service. `ocr` reads the text on label photos: the
+    /// [`ocr::OcrModels`] from the config, or a stand-in in tests.
+    pub fn new(
+        cfg: &ScraperConfig,
+        llm: Option<LlmConfig>,
+        ocr: Arc<dyn TextReader>,
+    ) -> anyhow::Result<Self> {
         Ok(Self {
             client: fetch::build_client(cfg)?,
             cfg: cfg.clone(),
@@ -175,14 +179,8 @@ impl ScraperService {
                     .map(|c| Arc::new(Ai::Claude(c))),
             ),
             env_llm: llm,
-            ocr: Arc::new(ocr::OcrModels::new(OcrConfig::default(), ocr::client()?)),
+            ocr,
         })
-    }
-
-    /// Reads the text on label photos with `reader`.
-    pub fn with_text_reader(mut self, reader: Arc<dyn TextReader>) -> Self {
-        self.ocr = reader;
-        self
     }
 
     /// Switches the AI step to `choice`.
@@ -356,15 +354,23 @@ impl ScraperService {
         let mut draft = Draft::default();
         let mut sources = BTreeMap::new();
         let mut warnings = Vec::new();
+        // Why the text couldn't be read, for the message if the model
+        // can't read the photos either.
+        let mut ocr_failed = None;
         let text = match self.ocr.read(&photos).await {
             Ok(text) => Some(text),
             Err(e) if ai.is_some() => {
                 tracing::warn!(error = %e, "reading a label's text failed; the AI model reads the photos");
+                ocr_failed = Some(e);
                 None
             }
             Err(e) => {
                 tracing::warn!(error = %e, "reading a label's text failed");
-                return Err(AppError::Unavailable(e.to_string()));
+                return Err(match e {
+                    // The photo is the sender's to fix.
+                    ocr::OcrError::Photo(_) => AppError::BadRequest(e.to_string()),
+                    _ => AppError::Unavailable(e.to_string()),
+                });
             }
         };
         let read_text = text.map(|text| {
@@ -404,13 +410,17 @@ impl ScraperService {
             (_, Some(ai)) => {
                 let read = ai.read_label(&photos, materials).await.map_err(|e| {
                     tracing::warn!(error = %format!("{e:#}"), "reading a label failed");
-                    AppError::Unavailable(match &*ai {
+                    let mut msg = match &*ai {
                         Ai::Claude(_) => format!("Claude couldn't read the photos: {e:#}"),
                         Ai::Local(_) => format!(
                             "The AI model couldn't read the photos: {e:#}. Reading labels needs a \
                              model that takes pictures, such as qwen2.5vl, llama3.2-vision or gemma3."
                         ),
-                    })
+                    };
+                    if let Some(ocr) = &ocr_failed {
+                        msg.push_str(&format!(" (Built-in reading also failed: {ocr})"));
+                    }
+                    AppError::Unavailable(msg)
                 })?;
                 let lot_number = read.lot_number.clone();
                 draft.fill_from(read, FieldSource::Llm, &mut sources);
