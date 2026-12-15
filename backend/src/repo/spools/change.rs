@@ -4,7 +4,7 @@ use super::{
     CurrentWeight, MAX_OVERFILL, Take, access, check_spool_count, get_spool, lock, log_event,
     per_spool, require_edit, split_off,
 };
-use crate::repo::{filaments, lookups};
+use crate::repo::{barcodes, filaments, lookups};
 use crate::{
     db::{Db, Dec, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
@@ -56,8 +56,9 @@ fn check_new_spool(input: &CreateSpool) -> AppResult<()> {
 
 /// A spool in a location shared with you to edit belongs to the location's
 /// owner; any other new spool is yours.
-pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<SpoolView> {
+pub async fn create_spool(pool: &Db, me: Uuid, mut input: CreateSpool) -> AppResult<SpoolView> {
     check_new_spool(&input)?;
+    let codes = std::mem::take(&mut input.barcodes);
     let owner = match input.location_id {
         Some(loc) => lookups::editable_location_owner(pool, me, loc).await?,
         None => me,
@@ -68,6 +69,13 @@ pub async fn create_spool(pool: &Db, me: Uuid, input: CreateSpool) -> AppResult<
 
     let mut tx = pool.begin().await?;
     let spool_id = create_spool_in(&mut tx, owner, input).await?;
+    // Your barcode links are yours: none for a spool saved for another owner.
+    if owner == me && !codes.is_empty() {
+        let filament_id: Uuid = tx
+            .scalar(q("SELECT filament_id FROM spools WHERE id = $1").bind(spool_id))
+            .await?;
+        barcodes::link_new_in(&mut tx, me, filament_id, &codes).await?;
+    }
     tx.commit().await?;
     get_spool(pool, me, spool_id).await
 }

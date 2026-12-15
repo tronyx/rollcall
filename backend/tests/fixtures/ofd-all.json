@@ -38,11 +38,11 @@
   ],
   "sizes": [
     { "variant_id": "v-galaxy-black", "filament_weight": 2000, "diameter": 1.75, "empty_spool_weight": 0 },
-    { "variant_id": "v-galaxy-black", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 193 },
+    { "variant_id": "v-galaxy-black", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 193, "gtin": "8594173675339" },
     { "variant_id": "v-galaxy-black", "filament_weight": 1000, "diameter": 2.85 },
     { "variant_id": "v-galaxy-black", "filament_weight": 1000, "diameter": 1.75 },
-    { "variant_id": "v-orange", "filament_weight": 1000, "diameter": 1.75, "discontinued": true },
-    { "variant_id": "v-esun-black", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 165 }
+    { "variant_id": "v-orange", "filament_weight": 1000, "diameter": 1.75, "discontinued": true, "ean": "5901234123457" },
+    { "variant_id": "v-esun-black", "filament_weight": 1000, "diameter": 1.75, "empty_spool_weight": 165, "ean": ["5901234123457", ""] }
   ],
   "stores": [],
   "purchase_links": []

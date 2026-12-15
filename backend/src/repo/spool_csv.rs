@@ -545,6 +545,7 @@ fn read_row(cells: &HashMap<&str, &str>, known_materials: &[String]) -> Result<R
             },
             lot_number: text("lot_number"),
             notes: text("notes"),
+            barcodes: Vec::new(),
         },
         location: text("location"),
     })

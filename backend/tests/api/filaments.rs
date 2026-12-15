@@ -600,13 +600,22 @@ async fn filament_catalog() {
         // The 750 g size is only SpoolmanDB's: a correction to the
         // Open Filament Database's id can't change it.
         json!([
-            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false, "from_id": null },
+            {
+                "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 193.0, "discontinued": false,
+                "from_id": null, "barcodes": ["8594173675339"]
+            },
             {
                 "weight_g": 750.0, "diameter_mm": 1.75, "tare_g": 180.0, "discontinued": false,
-                "from_id": "spoolmandb:prusament_pla_galaxyblack"
+                "from_id": "spoolmandb:prusament_pla_galaxyblack", "barcodes": []
             },
-            { "weight_g": 2000.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false, "from_id": null },
-            { "weight_g": 1000.0, "diameter_mm": 2.85, "tare_g": null, "discontinued": false, "from_id": null }
+            {
+                "weight_g": 2000.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false,
+                "from_id": null, "barcodes": []
+            },
+            {
+                "weight_g": 1000.0, "diameter_mm": 2.85, "tare_g": null, "discontinued": false,
+                "from_id": null, "barcodes": []
+            }
         ])
     );
     assert_eq!(found[1]["discontinued"], true);
@@ -637,8 +646,8 @@ async fn filament_catalog() {
     assert_eq!(
         e["sizes"],
         json!([
-            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 250.0, "discontinued": false, "from_id": null },
-            { "weight_g": 500.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false, "from_id": null }
+            { "weight_g": 1000.0, "diameter_mm": 1.75, "tare_g": 250.0, "discontinued": false, "from_id": null, "barcodes": [] },
+            { "weight_g": 500.0, "diameter_mm": 1.75, "tare_g": null, "discontinued": false, "from_id": null, "barcodes": [] }
         ])
     );
     let (_, r) = call(&app, Method::GET, "/catalog?q=polymaker%20tpu", None).await;

@@ -414,7 +414,8 @@ describe('the Correct a filament link', () => {
 			diameter_mm: 1.75,
 			tare_g: 80,
 			discontinued: false,
-			from_id: null
+			from_id: null,
+			barcodes: [] as string[]
 		};
 		// The same size from SpoolmanDB: the record named by upstream_id doesn't have it.
 		const twin = { ...own, from_id: 'spoolmandb:sunlu_pla_matte_black' };

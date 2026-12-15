@@ -185,6 +185,7 @@ export type SaveLabelTemplate = S['SaveLabelTemplate'];
 export type CatalogSource = S['CatalogSource'];
 export type CatalogEntry = S['CatalogEntry'];
 export type CatalogSize = S['CatalogSize'];
+export type CatalogMatch = S['CatalogMatch'];
 export type CatalogStatus = S['CatalogStatus'];
 export type CatalogSearch = S['CatalogResults'];
 export type AiSettings = With<S['AiSettings'], { provider: AiProvider }>;

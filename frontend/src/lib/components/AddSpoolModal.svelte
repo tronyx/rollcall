@@ -20,6 +20,7 @@
 		ParseDraft,
 		ParseResult,
 		CatalogEntry,
+		CatalogMatch,
 		CatalogSize,
 		Spool,
 		SpoolStatus,
@@ -50,7 +51,9 @@
 		onMerged,
 		onImportOrder,
 		onImportFile,
-		onBuyAgain
+		onBuyAgain,
+		barcode = null,
+		prefill = null
 	}: {
 		open: boolean;
 		materials: Material[];
@@ -64,6 +67,10 @@
 		onImportFile?: () => void;
 		/** Opens "Add spool(s)" for a filament that's already here, instead of this form. */
 		onBuyAgain?: (s: Spool) => void;
+		/** A scanned box barcode, linked to the new spool's filament on save. */
+		barcode?: string | null;
+		/** The catalog filament and size a scanned box is: the form opens filled in from it. */
+		prefill?: CatalogMatch | null;
 	} = $props();
 
 	type Form = {
@@ -194,6 +201,22 @@
 	let fromCatalog = $state<CatalogEntry | null>(null);
 	// The empty spool weight the catalog gave, if any.
 	let catalogTare: number | null = null;
+	// The box barcodes of the catalog size picked, linked on save.
+	let catalogCodes: string[] = [];
+
+	// Opened for a scanned box the catalog knows: start from that, once,
+	// so "Back" still leads to the other ways to add one.
+	let prefilled = false;
+	$effect(() => {
+		if (!open) {
+			prefilled = false;
+			return;
+		}
+		if (prefill && !prefilled) {
+			prefilled = true;
+			applyCatalog(prefill.entry, prefill.size);
+		}
+	});
 
 	/** A refill has no spool of its own, so the maker's spool weight doesn't apply. */
 	function kindChanged(refill: boolean) {
@@ -219,6 +242,7 @@
 		finishSet = false;
 		multiSet = false;
 		fromCatalog = null;
+		catalogCodes = [];
 		form = emptyForm();
 	}
 
@@ -383,6 +407,7 @@
 		// The maker's empty spool; a refill doesn't come with one.
 		catalogTare = size?.tare_g ?? null;
 		form.tare_weight_g = form.is_refill ? null : catalogTare;
+		catalogCodes = size?.barcodes ?? [];
 		fromCatalog = e;
 		step = 'review';
 	}
@@ -409,6 +434,21 @@
 		const count = Math.max(1, Math.floor(num(form.spool_count) ?? 1));
 		saving = true;
 		error = null;
+		// The scanned code, then the catalog size's: each linked to the new
+		// spool's filament unless you've linked it to another already.
+		// The catalog's codes only while it's still the filament picked: one
+		// renamed after the pick is another filament, not that box.
+		const same = (a: string | null | undefined, b: string | null | undefined) =>
+			(a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+		const stillPicked =
+			fromCatalog != null &&
+			same(form.brand_name, fromCatalog.brand_name) &&
+			same(form.material_code, fromCatalog.material_code) &&
+			same(form.product_name, fromCatalog.product_name) &&
+			same(form.color_name, fromCatalog.color_name);
+		const codes = [
+			...new Set([...(barcode ? [barcode] : []), ...(stillPicked ? catalogCodes : [])])
+		];
 		try {
 			const usedLlm = parsed && Object.values(parsed.sources).includes('llm');
 			const spool = await api.createSpool({
@@ -454,7 +494,8 @@
 				status: form.status,
 				label_code: text(form.label_code),
 				lot_number: text(form.lot_number),
-				notes: text(form.notes)
+				notes: text(form.notes),
+				...(codes.length ? { barcodes: codes } : {})
 			});
 			const dups = await api.spoolDuplicates(spool.id).catch(() => []);
 			if (dups.length > 0) {

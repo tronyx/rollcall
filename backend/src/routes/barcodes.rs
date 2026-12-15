@@ -3,7 +3,7 @@ use crate::{
     AppState,
     auth::CurrentUser,
     error::AppResult,
-    repo::barcodes::{self, ScanResult},
+    repo::barcodes::{self, CatalogMatch, ScanResult},
 };
 use axum::{
     Json,
@@ -35,7 +35,18 @@ async fn lookup(
     CurrentUser(me): CurrentUser,
     Path(code): Path<String>,
 ) -> AppResult<Json<ScanResult>> {
-    Ok(Json(barcodes::lookup(&s.pool, me.id, &code).await?))
+    let mut found = barcodes::lookup(&s.pool, me.id, &code).await?;
+    // A box Rollcall doesn't know yet: is it in the catalog?
+    if found.spool_id.is_none() && found.filament.is_none() {
+        found.catalog = s
+            .catalog
+            .by_barcode(&found.code)
+            .await
+            .into_iter()
+            .map(|(entry, size)| CatalogMatch { entry, size })
+            .collect();
+    }
+    Ok(Json(found))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

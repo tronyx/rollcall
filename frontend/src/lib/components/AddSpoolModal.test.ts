@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CatalogEntry, ParseResult } from '#lib/api/types.ts';
+import type { CatalogEntry, CatalogSize, ParseResult } from '#lib/api/types.ts';
+import { makeSpool } from '#lib/testing/fixtures.ts';
 import { fakeServer, refusal, type Asked } from '#lib/testing/server.ts';
 import AddSpoolModal from './AddSpoolModal.svelte';
 
@@ -68,6 +69,145 @@ function open(answer: (a: Asked) => unknown) {
 const photo = (name: string) => new File(['x'], name, { type: 'image/jpeg' });
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('box barcodes', () => {
+	const size = (barcodes: string[]): CatalogSize => ({
+		weight_g: 1000,
+		diameter_mm: 1.75,
+		tare_g: 193,
+		discontinued: false,
+		from_id: null,
+		barcodes
+	});
+	const galaxy = (barcodes: string[]): CatalogEntry => ({
+		id: 'ofd-galaxy',
+		source: 'ofd',
+		brand_name: 'Prusament',
+		material_code: 'PLA',
+		product_name: 'PLA',
+		color_name: 'Galaxy Black',
+		color_hex: '#3D3E3D',
+		color_hexes: [],
+		finish: null,
+		multi_color: null,
+		td_value: null,
+		density_g_cm3: null,
+		nozzle_temp_min_c: 205,
+		nozzle_temp_max_c: 225,
+		bed_temp_min_c: null,
+		bed_temp_max_c: null,
+		print_speed_min_mm_s: null,
+		print_speed_max_mm_s: null,
+		drying_temp_c: null,
+		drying_time_min: null,
+		discontinued: false,
+		sizes: [size(barcodes)]
+	});
+
+	function answer(results: CatalogEntry[] = []) {
+		return (a: Asked) =>
+			a.method === 'POST' && a.path === '/spools'
+				? { status: 201, body: makeSpool({ id: 'new' }) }
+				: a.path.startsWith('/catalog')
+					? { enabled: true, results, sources: [{ source: 'ofd', count: results.length }] }
+					: [];
+	}
+	const saved = (asked: Asked[]) =>
+		asked.find((a) => a.method === 'POST' && a.path === '/spools')?.body as
+			Record<string, unknown> | undefined;
+
+	async function save(asked: Asked[]) {
+		await fireEvent.click(await screen.findByRole('button', { name: 'Save spool' }));
+		await waitFor(() => expect(saved(asked)).toBeTruthy());
+		return saved(asked)!;
+	}
+
+	it('opens filled in from a scanned box', async () => {
+		const asked = fakeServer(answer());
+		const e = galaxy(['8594173675339', '0012345678905']);
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {},
+			barcode: '0012345678905',
+			prefill: { entry: e, size: e.sizes[0] }
+		});
+		expect(((await screen.findByLabelText('Brand *')) as HTMLInputElement).value).toBe('Prusament');
+		expect((screen.getByLabelText(/^Net weight/) as HTMLInputElement).value).toBe('1000');
+		// The scanned code first, then the size's others, each once.
+		expect((await save(asked)).barcodes).toEqual(['0012345678905', '8594173675339']);
+	});
+
+	it("a catalog pick sends its size's codes", async () => {
+		const asked = fakeServer(answer([galaxy(['6938936716518'])]));
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {}
+		});
+		await fireEvent.input(await screen.findByRole('searchbox'), {
+			target: { value: 'prusament galaxy' }
+		});
+		await fireEvent.click(
+			await screen.findByRole('button', { name: /Galaxy Black/ }, { timeout: 2000 })
+		);
+		expect((await save(asked)).barcodes).toEqual(['6938936716518']);
+	});
+
+	it('goes back from a scanned box to the other ways to add one', async () => {
+		fakeServer(answer());
+		const e = galaxy([]);
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {},
+			prefill: { entry: e, size: e.sizes[0] }
+		});
+		await fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+		expect(await screen.findByRole('button', { name: 'Fetch details' })).toBeTruthy();
+		await new Promise((r) => setTimeout(r, 20));
+		expect(screen.queryByRole('button', { name: 'Save spool' })).toBeNull();
+	});
+
+	it("doesn't link a catalog size's codes to a filament changed after the pick", async () => {
+		const asked = fakeServer(answer());
+		const e = galaxy(['8594173675339']);
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {},
+			barcode: '0012345678905',
+			prefill: { entry: e, size: e.sizes[0] }
+		});
+		await fireEvent.input(await screen.findByLabelText(/^Color name/), {
+			target: { value: 'Galaxy Purple' }
+		});
+		// The box you scanned is still yours to say; the catalog's codes are Galaxy Black's.
+		expect((await save(asked)).barcodes).toEqual(['0012345678905']);
+	});
+
+	it('sends no codes when there are none', async () => {
+		const asked = fakeServer(answer());
+		const e = galaxy([]);
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {},
+			prefill: { entry: e, size: e.sizes[0] }
+		});
+		expect('barcodes' in (await save(asked))).toBe(false);
+	});
+});
 
 describe('reading a label', () => {
 	it('fills the form from photos of the label, lot number included', async () => {
@@ -136,8 +276,22 @@ describe('reading a label', () => {
 		drying_time_min: null,
 		discontinued: false,
 		sizes: [
-			{ weight_g: 250, diameter_mm: 1.75, tare_g: null, discontinued: false, from_id: null },
-			{ weight_g: 1000, diameter_mm: 1.75, tare_g: 220, discontinued: false, from_id: null }
+			{
+				weight_g: 250,
+				diameter_mm: 1.75,
+				tare_g: null,
+				discontinued: false,
+				from_id: null,
+				barcodes: []
+			},
+			{
+				weight_g: 1000,
+				diameter_mm: 1.75,
+				tare_g: 220,
+				discontinued: false,
+				from_id: null,
+				barcodes: []
+			}
 		],
 		...over
 	});

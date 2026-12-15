@@ -1267,6 +1267,22 @@
         ],
         "type": "object"
       },
+      "CatalogMatch": {
+        "description": "A filament of the catalog, and the size, whose box carries a code.",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/CatalogEntry"
+          },
+          "size": {
+            "$ref": "#/components/schemas/CatalogSize"
+          }
+        },
+        "required": [
+          "entry",
+          "size"
+        ],
+        "type": "object"
+      },
       "CatalogResults": {
         "description": "What `GET /api/catalog` answers.",
         "properties": {
@@ -1317,6 +1333,13 @@
       },
       "CatalogSize": {
         "properties": {
+          "barcodes": {
+            "description": "The box's barcodes (EAN-13, a UPC-A as its EAN), as Rollcall keeps a\nscanned code. A code another entry of the source also carries isn't\nlisted: it doesn't say which filament it is.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "diameter_mm": {
             "format": "double",
             "type": "number"
@@ -1345,6 +1368,7 @@
           }
         },
         "required": [
+          "barcodes",
           "diameter_mm",
           "discontinued",
           "from_id",
@@ -1486,6 +1510,13 @@
           "acquisition": {
             "$ref": "#/components/schemas/AcquisitionKind",
             "description": "Bought (the default), a gift, or another way."
+          },
+          "barcodes": {
+            "description": "Box barcodes to link to the spool's filament once it's saved (the\ncode you scanned, or a catalog size's codes), unless you've linked\na code to another filament already. A code that isn't one is\nskipped. Nothing is linked for a spool saved for another owner.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "currency": {
             "type": [
@@ -8170,6 +8201,13 @@
       "ScanResult": {
         "description": "`GET /api/barcodes/{code}`: what a scanned code is.",
         "properties": {
+          "catalog": {
+            "description": "The catalog's filaments whose box carries the code, each with the\nsize: only for a code that's neither a spool's label nor linked to\none of your filaments. Two or more when the catalog has it on more\nthan one filament.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogMatch"
+            },
+            "type": "array"
+          },
           "code": {
             "type": "string"
           },
@@ -8209,6 +8247,7 @@
           }
         },
         "required": [
+          "catalog",
           "code",
           "filament",
           "restock_from",

@@ -182,7 +182,7 @@ It holds two kinds of entry:
 - **Additions**: filaments the other two sources don't have, including another product line in a color they have, such as a matte black next to their silk one. They show in the search marked **Rollcall**. When one of the other sources adds the same color in the same product line later, the search shows that source's entry, with anything it lacks filled in from the addition.
 - **Corrections**: fixes to an Open Filament Database or SpoolmanDB record, such as its temperatures or an empty spool's weight. They win over both sources. A correction to a brand, material, product line or color name applies before the sources are matched, so the renamed color lines up with the same color elsewhere.
 
-Fields Rollcall's catalog doesn't use yet, such as barcodes and spool dimensions, are left out.
+Fields Rollcall's catalog doesn't use yet, such as spool dimensions, are left out. A size's box barcodes are kept, for [barcode scanning](labels-and-tags.md#-barcode-scanning). The catalog loads with the first search or scan after Rollcall starts, so a scan right after a start may not find a box in it yet; scan it again in a moment.
 
 A filament's page can send a new filament, or a fix to one, to the database through its GitHub forms (see [Sharing a filament](spools.md#-sharing-a-filament)). `ROLLCALLDB_SHARE_REPO` names the repository those forms are in, such as a fork; `off` hides the links for everyone.
 

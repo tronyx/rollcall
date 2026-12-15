@@ -3517,6 +3517,11 @@ export interface components {
              */
             td_value: number | null;
         };
+        /** @description A filament of the catalog, and the size, whose box carries a code. */
+        CatalogMatch: {
+            entry: components["schemas"]["CatalogEntry"];
+            size: components["schemas"]["CatalogSize"];
+        };
         /** @description What `GET /api/catalog` answers. */
         CatalogResults: {
             /**
@@ -3538,6 +3543,12 @@ export interface components {
             status: components["schemas"]["CatalogStatus"] | null;
         };
         CatalogSize: {
+            /**
+             * @description The box's barcodes (EAN-13, a UPC-A as its EAN), as Rollcall keeps a
+             *     scanned code. A code another entry of the source also carries isn't
+             *     listed: it doesn't say which filament it is.
+             */
+            barcodes: string[];
             /** Format: double */
             diameter_mm: number;
             discontinued: boolean;
@@ -3606,6 +3617,13 @@ export interface components {
         CreateSpool: {
             /** @description Bought (the default), a gift, or another way. */
             acquisition?: components["schemas"]["AcquisitionKind"];
+            /**
+             * @description Box barcodes to link to the spool's filament once it's saved (the
+             *     code you scanned, or a catalog size's codes), unless you've linked
+             *     a code to another filament already. A code that isn't one is
+             *     skipped. Nothing is linked for a spool saved for another owner.
+             */
+            barcodes?: string[];
             currency?: string | null;
             /** @description What the discount was. Ignored unless `discounted`. */
             discount_note?: string | null;
@@ -6005,6 +6023,13 @@ export interface components {
         };
         /** @description `GET /api/barcodes/{code}`: what a scanned code is. */
         ScanResult: {
+            /**
+             * @description The catalog's filaments whose box carries the code, each with the
+             *     size: only for a code that's neither a spool's label nor linked to
+             *     one of your filaments. Two or more when the catalog has it on more
+             *     than one filament.
+             */
+            catalog: components["schemas"]["CatalogMatch"][];
             code: string;
             filament: components["schemas"]["LinkedFilament"] | null;
             /**
