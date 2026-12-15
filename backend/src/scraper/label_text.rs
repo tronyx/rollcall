@@ -1,18 +1,19 @@
 //! Turning the text read off a label photo (OCR) into filament fields.
 //!
-//! The text comes from [`super::ocr`]: one line per line of print, photos
-//! separated by a blank line. It goes through the same parsers as a product
-//! page, after a small clean-up for the way labels and OCR differ from web
-//! pages. A field that isn't on the label stays empty: nothing is guessed
-//! from the material.
+//! The text comes from [`super::ocr`]: one line per row of print, its
+//! columns joined by [`COLUMN_GAP`], photos separated by a blank line. It
+//! goes through the same parsers as a product page, after a small clean-up
+//! for the way labels and OCR differ from web pages. A field that isn't on
+//! the label stays empty: nothing is guessed from the material.
 
-use super::{brands::BrandIndex, colors, draft::Draft, heuristics};
+use super::{brands::BrandIndex, colors, draft::Draft, heuristics, ocr::COLUMN_GAP};
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// "Lot", "LOT No.", "Batch #", "Batch number:" and the code after it.
+/// "Lot", "LOT No.", "Batch #", "Batch number:" and the code after it,
+/// in the next column too ("LOT | B2405-17").
 static LOT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:lot|batch)(?:\s*(?:no\.?|number|#))?\s*[:.]?\s*([A-Z0-9][A-Z0-9-]{2,})")
+    Regex::new(r"(?i)\b(?:lot|batch)(?:\s*(?:no\.?|number|#))?\s*[:.|]?\s*([A-Z0-9][A-Z0-9-]{2,})")
         .expect("valid regex")
 });
 /// A weight, length or size ("1KG", "500G", "330M"): never a lot number.
@@ -61,11 +62,17 @@ pub fn parse(text: &str, brands: &BrandIndex) -> (Draft, Option<String>) {
     let mut d = heuristics::extract(&clean);
     d.brand_name = brands.find_in_text(&clean).map(super::brands::canonicalize);
     // A short line names the color best; a longer line of specs
-    // ("PLA+ 1.75mm 1KG COLD WHITE FILAMENT") is next.
-    d.color_name = clean
-        .lines()
+    // ("PLA+ 1.75mm 1KG COLD WHITE FILAMENT") is next. The columns of a
+    // row are read apart.
+    let parts = || {
+        clean
+            .lines()
+            .flat_map(|l| l.split(COLUMN_GAP))
+            .map(str::trim)
+    };
+    d.color_name = parts()
         .filter(|l| is_color_line(l))
-        .chain(clean.lines().filter(|l| is_spec_line(l, brands)))
+        .chain(parts().filter(|l| is_spec_line(l, brands)))
         .find_map(colors::find_in_title)
         .map(|c| title_case(&c));
     (d, lot_number(text))
@@ -317,6 +324,27 @@ mod tests {
         }
         // A falling pair isn't a range.
         assert_eq!(clean("230'C.60'C").trim_end(), "230°C.60°C");
+    }
+
+    /// The OCR reader joins a row's columns with " | ": each part is read
+    /// on its own for a color, and a name never runs across it.
+    #[test]
+    fn columns_of_a_row_are_read_apart() {
+        let (d, _) = parse("Made in China | Red");
+        assert_eq!(d.color_name.as_deref(), Some("Red"));
+        let (d, _) = parse("PLA | Net Weight | 1 kg\nMade in China | Red");
+        assert_eq!(d.color_name.as_deref(), Some("Red"));
+        assert_eq!(d.nominal_weight_g, Some(dec!(1000)));
+        let (d, _) = parse("Printing Temp | 190-230°C\nBed Temp | 50-60°C");
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(190), Some(230))
+        );
+        assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (Some(50), Some(60)));
+        let (_, lot) = parse("LOT | B2405-17");
+        assert_eq!(lot.as_deref(), Some("B2405-17"));
+        let (d, _) = super::parse("Mars | Work PLA", &BrandIndex::new(["MarsWork"]));
+        assert_eq!(d.brand_name, None);
     }
 
     #[test]

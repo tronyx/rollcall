@@ -10,12 +10,12 @@
 //! next 30 seconds, those waiting on it included; the first read after
 //! that tries again.
 //!
-//! [`OcrModels::read_text`] turns the photos into plain text, line by line,
-//! for the label parser.
+//! [`OcrModels::read_text`] turns the photos into plain text, a row of the
+//! label to a line, for the label parser.
 
 use crate::{config::OcrConfig, scraper::label};
 use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, Limits, RgbImage};
-use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
+use ocrs::{ImageSource, OcrEngine, OcrEngineParams, TextItem};
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
@@ -459,8 +459,8 @@ fn decode_limited(bytes: &[u8]) -> Result<DynamicImage, ImageError> {
     Ok(image)
 }
 
-/// The lines of text on one photo, in reading order, trimmed, without
-/// empty ones.
+/// The lines of text on one photo, trimmed, without empty ones: each row
+/// of the label on a line, top to bottom (see [`rows`]).
 fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> {
     let failed = |e: &dyn std::fmt::Display| {
         tracing::warn!("ocrs couldn't read a photo: {e}");
@@ -474,13 +474,105 @@ fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> 
     let lines = engine
         .recognize_text(&input, &lines)
         .map_err(|e| failed(&e))?;
-    Ok(lines
+    // The photo is upright (turned the way its EXIF says), so a line's box
+    // is near level: its centre and its height across the text say which
+    // row it's on.
+    let placed = lines
         .iter()
         .flatten()
-        .map(|line| line.to_string().trim().to_string())
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n"))
+        .flat_map(|line| {
+            let rect = line.rotated_rect();
+            let (y, height) = (rect.center().y, rect.height());
+            let words = line
+                .words()
+                .map(|w| {
+                    let b = w.bounding_rect();
+                    (w.to_string(), b.left() as f32, b.right() as f32)
+                })
+                .collect::<Vec<_>>();
+            let parts = if words.is_empty() {
+                Vec::new()
+            } else {
+                split_at_gaps(words, height)
+            };
+            parts.into_iter().map(move |(text, left)| Placed {
+                text,
+                left,
+                y,
+                height,
+            })
+        })
+        .collect();
+    Ok(rows(placed).join("\n"))
+}
+
+/// Between two lines of text side by side on a label (a name and its
+/// value in a table, or two columns): the label parser reads it as the end
+/// of one part of the line and the start of the next.
+pub const COLUMN_GAP: &str = " | ";
+
+/// One line of text as ocrs read it, or a part of one (see
+/// [`split_at_gaps`]), and where, in pixels: its left edge, and the
+/// centre and height of its box.
+#[derive(Debug, Clone)]
+struct Placed {
+    text: String,
+    left: f32,
+    y: f32,
+    height: f32,
+}
+
+/// A gap between two words of a line wider than this many times the
+/// line's height splits it: words are a fraction of a height apart, the
+/// columns of a label several.
+const WORD_GAP: f32 = 1.5;
+
+/// The words of one line (text, left and right edge) in parts split at
+/// gaps wider than [`WORD_GAP`] heights: each part's text and left edge.
+fn split_at_gaps(words: Vec<(String, f32, f32)>, height: f32) -> Vec<(String, f32)> {
+    let mut parts: Vec<(Vec<String>, f32, f32)> = Vec::new();
+    for (word, left, right) in words {
+        match parts.last_mut() {
+            Some((texts, _, end)) if left - *end <= WORD_GAP * height => {
+                texts.push(word);
+                *end = right;
+            }
+            _ => parts.push((vec![word], left, right)),
+        }
+    }
+    parts
+        .into_iter()
+        .map(|(texts, left, _)| (texts.join(" "), left))
+        .collect()
+}
+
+/// The lines as rows of the label, top to bottom: ocrs reads a table or
+/// two columns one column at a time, so a name and its value come out
+/// apart. Lines whose middles are each within the other's height are on
+/// one row, and are joined left to right with [`COLUMN_GAP`].
+fn rows(mut lines: Vec<Placed>) -> Vec<String> {
+    let same_row = |a: &Placed, b: &Placed| (a.y - b.y).abs() < a.height.min(b.height) / 2.0;
+    lines.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let mut rows: Vec<Vec<Placed>> = Vec::new();
+    for line in lines {
+        match rows
+            .iter_mut()
+            .rev()
+            .find(|row| row.iter().any(|l| same_row(l, &line)))
+        {
+            Some(row) => row.push(line),
+            None => rows.push(vec![line]),
+        }
+    }
+    rows.into_iter()
+        .map(|mut row| {
+            row.sort_by(|a, b| a.left.total_cmp(&b.left));
+            row.into_iter()
+                .map(|l| l.text)
+                .collect::<Vec<_>>()
+                .join(COLUMN_GAP)
+        })
+        .collect()
 }
 
 /// The engine made from the two files. Slow (parsing ~12 MB of model):
@@ -512,6 +604,91 @@ mod tests {
     use super::*;
     use axum::{Router, body::Body, extract::State, http::StatusCode, http::Uri};
     use std::{collections::HashMap, sync::Mutex};
+
+    fn placed(text: &str, left: f32, y: f32, height: f32) -> Placed {
+        Placed {
+            text: text.into(),
+            left,
+            y,
+            height,
+        }
+    }
+
+    /// The MarsWork box as ocrs reads it, a column at a time: the names,
+    /// the values, then the logo, "PLA", "Basic" and the color's name.
+    #[test]
+    fn lines_side_by_side_are_one_row() {
+        let lines = vec![
+            placed("Diameter", 790.0, 73.0, 18.0),
+            placed("Printing Temp", 805.0, 105.0, 18.0),
+            placed("Net Weight", 795.0, 138.0, 18.0),
+            placed("Drying Conditions", 825.0, 202.0, 18.0),
+            placed("1.75 +0.03 mm", 1095.0, 72.0, 18.0),
+            placed("190-230?C", 1115.0, 104.0, 18.0),
+            placed("1 kg", 1145.0, 137.0, 18.0),
+            placed("55?C,8 H", 1112.0, 201.0, 18.0),
+            placed("Made in China", 1100.0, 232.0, 18.0),
+            placed("MARSWORK", 250.0, 158.0, 45.0),
+            placed("PLA", 550.0, 136.0, 38.0),
+            placed("Basic", 548.0, 181.0, 30.0),
+            placed("Red", 1383.0, 227.0, 16.0),
+        ];
+        assert_eq!(
+            rows(lines),
+            [
+                "Diameter | 1.75 +0.03 mm",
+                "Printing Temp | 190-230?C",
+                "PLA | Net Weight | 1 kg",
+                "MARSWORK",
+                "Basic",
+                "Drying Conditions | 55?C,8 H",
+                "Made in China | Red",
+            ]
+        );
+    }
+
+    /// ocrs sometimes reads two columns as one line ("Made in China" and,
+    /// far to its right, "Red"): a gap of more than [`WORD_GAP`] heights
+    /// between words splits it.
+    #[test]
+    fn a_wide_gap_splits_a_line() {
+        let words = |ws: &[(&str, f32, f32)]| -> Vec<(String, f32, f32)> {
+            ws.iter().map(|(w, l, r)| (w.to_string(), *l, *r)).collect()
+        };
+        assert_eq!(
+            split_at_gaps(
+                words(&[
+                    ("Made", 0.0, 40.0),
+                    ("in", 48.0, 60.0),
+                    ("China", 68.0, 120.0),
+                    ("Red", 400.0, 430.0)
+                ]),
+                20.0
+            ),
+            [
+                ("Made in China".to_string(), 0.0),
+                ("Red".to_string(), 400.0)
+            ]
+        );
+        assert_eq!(
+            split_at_gaps(words(&[("PLA", 0.0, 30.0), ("Basic", 40.0, 90.0)]), 20.0),
+            [("PLA Basic".to_string(), 0.0)]
+        );
+    }
+
+    #[test]
+    fn lines_in_different_rows_stay_apart() {
+        // One under the other, read bottom first: top to bottom.
+        let lines = vec![
+            placed("1.75mm 1KG", 100.0, 60.0, 20.0),
+            placed("PLA+", 100.0, 30.0, 20.0),
+        ];
+        assert_eq!(rows(lines), ["PLA+", "1.75mm 1KG"]);
+        // Half a line apart: two rows.
+        let lines = vec![placed("A", 10.0, 0.0, 20.0), placed("B", 50.0, 11.0, 20.0)];
+        assert_eq!(rows(lines), ["A", "B"]);
+        assert!(rows(Vec::new()).is_empty());
+    }
 
     const DETECTION: &[u8] = b"pretend text detection model";
     const RECOGNITION: &[u8] = b"pretend text recognition model";
