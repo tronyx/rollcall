@@ -237,12 +237,12 @@ describe('reading a label', () => {
 			a.path === '/ai'
 				? { provider: 'local', reads_labels: true }
 				: a.path === '/filaments/read-label'
-					? refusal(503, 'unavailable', 'The AI model couldn’t read the photos')
+					? refusal(503, 'unavailable', 'Claude couldn’t read the photos: it timed out')
 					: []
 		);
 		const input = await screen.findByTestId('label-photos');
 		await fireEvent.change(input, { target: { files: [photo('a.jpg')] } });
-		expect(await screen.findByText('The AI model couldn’t read the photos.')).toBeTruthy();
+		expect(await screen.findByText('Claude couldn’t read the photos: it timed out.')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Read a label' })).toBeTruthy();
 	});
 
@@ -288,7 +288,8 @@ describe('reading a label', () => {
 
 	it('marks fields read off the label by OCR to check, and saves them as scraped', async () => {
 		const asked = await readAndSave({ brand_name: 'ocr', color_name: 'ocr', lot_number: 'ocr' });
-		expect(screen.getAllByText('check').length).toBeGreaterThanOrEqual(2);
+		// Brand and color; the lot number has no hint.
+		expect(screen.getAllByText('check')).toHaveLength(2);
 		expect(await savedSource(asked)).toBe('scraped');
 	});
 
