@@ -217,7 +217,7 @@ struct View {
     /// one source share (the same color name in two product lines) isn't
     /// listed: it doesn't say which color it is.
     spec_keys: HashMap<String, Vec<(Source, String, String)>>,
-    /// Where each box barcode is: the source, the entry and the size.
+    /// Where each box barcode is: the source, the entry and each size.
     barcodes: HashMap<String, Vec<(usize, usize, usize)>>,
 }
 
@@ -287,10 +287,8 @@ impl View {
             for (j, e) in list.iter().enumerate() {
                 for (k, size) in e.sizes.iter().enumerate() {
                     for code in size.barcodes.iter().chain(&size.shared_barcodes) {
-                        let at = barcodes.entry(code.clone()).or_default();
-                        if !at.iter().any(|&(a, b, _)| (a, b) == (i, j)) {
-                            at.push((i, j, k));
-                        }
+                        // Each size with it: one filament can carry a code on two.
+                        barcodes.entry(code.clone()).or_default().push((i, j, k));
                     }
                 }
             }
@@ -1114,12 +1112,9 @@ struct SizeRow {
 /// code is left out, and each is listed once.
 fn codes_in(fields: &[Option<serde_json::Value>]) -> Vec<String> {
     fn add(v: &serde_json::Value, out: &mut Vec<String>) {
-        let text = match v {
-            serde_json::Value::String(t) => t.clone(),
-            serde_json::Value::Number(n) => match n.as_u64() {
-                Some(n) => n.to_string(),
-                None => return,
-            },
+        let code = match v {
+            serde_json::Value::String(t) => gtin(t, false),
+            serde_json::Value::Number(n) => n.as_u64().and_then(|n| gtin(&n.to_string(), true)),
             serde_json::Value::Array(list) => {
                 for v in list {
                     add(v, out);
@@ -1128,7 +1123,8 @@ fn codes_in(fields: &[Option<serde_json::Value>]) -> Vec<String> {
             }
             _ => return,
         };
-        if let Ok(code) = crate::repo::barcodes::normalize(&text)
+        if let Some(code) = code
+            && let Ok(code) = crate::repo::barcodes::normalize(&code)
             && !out.contains(&code)
         {
             out.push(code);
@@ -1139,6 +1135,50 @@ fn codes_in(fields: &[Option<serde_json::Value>]) -> Vec<String> {
         add(v, &mut out);
     }
     out
+}
+
+/// A box barcode as a scanner reads it, from how a catalog wrote it: the
+/// digits of an EAN-8, UPC-A, EAN-13 or GTIN-14 with a right check digit,
+/// without dashes or spaces, a GTIN-14 that's an EAN-13 with a 0 in front
+/// as that EAN-13. Written as a number, a code lost its leading 0s: a
+/// 7-digit one is an EAN-8's, 9 to 11 digits a UPC-A's. Anything else,
+/// such as "TBD", isn't a code.
+fn gtin(text: &str, from_number: bool) -> Option<String> {
+    let mut d: String = text
+        .trim()
+        .chars()
+        .filter(|c| *c != ' ' && *c != '-')
+        .collect();
+    if d.is_empty() || !d.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    if from_number {
+        let to = match d.len() {
+            7 => 8,
+            9..=11 => 12,
+            n => n,
+        };
+        d = format!("{d:0>to$}");
+    }
+    if ![8, 12, 13, 14].contains(&d.len()) {
+        return None;
+    }
+    // The check digit: the others weighted 3, 1, 3… from the right.
+    let digits: Vec<u32> = d.chars().filter_map(|c| c.to_digit(10)).collect();
+    let (body, check) = digits.split_at(digits.len() - 1);
+    let sum: u32 = body
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, v)| if i % 2 == 0 { v * 3 } else { *v })
+        .sum();
+    if (10 - sum % 10) % 10 != check[0] {
+        return None;
+    }
+    if d.len() == 14 && d.starts_with('0') {
+        d.remove(0);
+    }
+    Some(d)
 }
 
 /// Takes a code more than one record carries out of their sizes' own
@@ -1804,6 +1844,8 @@ fn parse_rollcalldb(bytes: &[u8]) -> Result<Parsed> {
             Err(e) => tracing::warn!("Rollcall Filament Database: skipping an addition: {e}"),
         }
     }
+    // A code on two additions doesn't say which filament it is.
+    share_codes(entries.iter_mut().map(|e| (e.id.as_str(), &mut e.sizes)));
     let mut corrections = Corrections::default();
     let mut unused: Vec<String> = Vec::new();
     for c in json.corrections {
@@ -2507,12 +2549,34 @@ mod tests {
         use serde_json::json;
         let codes = codes_in(&[
             Some(json!("6938936716518")),
-            Some(json!(["4062497001234", "", "6938936716518"])),
+            Some(json!(["4062497001232", "", "6938936716518"])),
             Some(json!(712345678904u64)),
             Some(json!("not a/code")),
             None,
         ]);
-        assert_eq!(codes, ["6938936716518", "4062497001234", "0712345678904"]);
+        assert_eq!(codes, ["6938936716518", "4062497001232", "0712345678904"]);
+    }
+
+    #[test]
+    fn keeps_only_codes_a_scanner_reads() {
+        use serde_json::json;
+        let read = |v: serde_json::Value| codes_in(&[Some(v)]);
+        // Placeholders and junk aren't codes.
+        for junk in ["TBD", "none", "0", "-", "n/a", "12345", "6938936716519"] {
+            assert!(read(json!(junk)).is_empty(), "{junk}");
+        }
+        // Written with dashes or spaces, it's the code.
+        assert_eq!(read(json!("693-8936716518")), ["6938936716518"]);
+        assert_eq!(read(json!(" 693 8936 716518 ")), ["6938936716518"]);
+        // A GTIN-14 that's an EAN-13 with a 0 in front is the EAN-13; one
+        // that isn't (a case's) stays as it is.
+        assert_eq!(read(json!("08594173675339")), ["8594173675339"]);
+        assert_eq!(read(json!("18594173675336")), ["18594173675336"]);
+        // A UPC-A written as a number lost its leading 0.
+        assert_eq!(read(json!(12345678905u64)), ["0012345678905"]);
+        // And an EAN-8 its own.
+        assert_eq!(read(json!("96385074")), ["96385074"]);
+        assert_eq!(read(json!(2345673u64)), ["02345673"]);
     }
 
     #[tokio::test]
@@ -2538,6 +2602,50 @@ mod tests {
         ids.sort();
         assert_eq!(ids.len(), 2, "{ids:?}");
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_code_on_two_additions_isnt_either_ones_own() {
+        let (entries, ..) = parse_rollcalldb(
+            br#"{"additions": [
+  {"id": "rollcall:a.json", "brand": "Zenith", "material": "PLA", "color": "Red", "sizes": [{"weight_g": 1000, "diameter_mm": 1.75, "barcodes": ["6938936716518", "4062497001232"]}]},
+  {"id": "rollcall:b.json", "brand": "Zenith", "material": "PLA", "color": "Blue", "sizes": [{"weight_g": 1000, "diameter_mm": 1.75, "barcodes": ["6938936716518"]}]}
+], "corrections": []}"#,
+        )
+        .unwrap();
+        assert_eq!(entries[0].sizes[0].barcodes, ["4062497001232"]);
+        assert_eq!(entries[0].sizes[0].shared_barcodes, ["6938936716518"]);
+        assert!(entries[1].sizes[0].barcodes.is_empty());
+    }
+
+    #[test]
+    fn a_scan_offers_every_size_with_the_code() {
+        let (mut entries, status, _) = parse_rollcalldb(
+            br#"{"additions": [
+  {"id": "rollcall:a.json", "brand": "Zenith", "material": "PLA", "color": "Red", "sizes": [
+    {"weight_g": 1000, "diameter_mm": 1.75, "barcodes": ["6938936716518"]},
+    {"weight_g": 3000, "diameter_mm": 1.75, "barcodes": ["6938936716518"]}
+  ]}
+], "corrections": []}"#,
+        )
+        .unwrap();
+        for e in &mut entries {
+            e.index();
+        }
+        let loaded = Arc::new(Loaded {
+            entries: Arc::new(entries),
+            status,
+            corrections: Corrections::default(),
+            fetched: SystemTime::now(),
+        });
+        let view = View::new(vec![loaded]);
+        let mut weights: Vec<f64> = view
+            .by_barcode("6938936716518")
+            .iter()
+            .map(|(_, s)| s.weight_g)
+            .collect();
+        weights.sort_by(f64::total_cmp);
+        assert_eq!(weights, [1000.0, 3000.0]);
     }
 
     #[tokio::test]

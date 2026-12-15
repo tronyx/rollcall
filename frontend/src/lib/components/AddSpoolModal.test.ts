@@ -335,6 +335,34 @@ describe('reading a label', () => {
 		expect((screen.getByLabelText(/^Net weight/) as HTMLInputElement).value).toBe('1000');
 	});
 
+	it('links the box barcodes of the catalog record the label is', async () => {
+		const coded = entry('Cold White');
+		coded.sizes[1] = { ...coded.sizes[1], barcodes: ['6938936716518'] };
+		const asked = open((a) =>
+			a.path === '/ai'
+				? { provider: 'claude', reads_labels: true }
+				: a.path === '/filaments/read-label'
+					? read
+					: a.path.startsWith('/catalog')
+						? { enabled: true, results: [coded], sources: [{ source: 'ofd', count: 1 }] }
+						: a.method === 'POST' && a.path === '/spools'
+							? { status: 201, body: makeSpool({ id: 'new' }) }
+							: []
+		);
+		const input = await screen.findByTestId('label-photos');
+		await fireEvent.change(input, { target: { files: [photo('a.jpg')] } });
+		await fireEvent.click(await screen.findByRole('button', { name: /Cold White/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Save spool' }));
+		await waitFor(() =>
+			expect(asked.some((a) => a.method === 'POST' && a.path === '/spools')).toBe(true)
+		);
+		const body = asked.find((a) => a.method === 'POST' && a.path === '/spools')!.body as {
+			barcodes?: string[];
+		};
+		// The label's 1 kg size: its code, so scanning the box later finds the filament.
+		expect(body.barcodes).toEqual(['6938936716518']);
+	});
+
 	it('adds a new filament from the label when none of them is it', async () => {
 		withCatalog([entry('Cold White')]);
 		const input = await screen.findByTestId('label-photos');
