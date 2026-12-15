@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Fixed
+
+- **Share this filament**: GitHub doesn't fill in an issue form's drop-down lists from a link, so the finish, whether the filament is abrasive and its multi-color type were left blank. The form now lists them under **Where the values came from**, for you to pick.
+
 ## 0.5.0 (beta), 2026-12-14
 
 ### Added
