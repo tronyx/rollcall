@@ -8,9 +8,14 @@
 //! network. Once loaded, the engine stays in memory for the life of the
 //! process. A failed download or load isn't remembered: the next read tries
 //! again.
+//!
+//! [`OcrModels::read_text`] turns the photos into plain text, line by line,
+//! for the label parser.
 
-use crate::config::OcrConfig;
-use ocrs::{OcrEngine, OcrEngineParams};
+use crate::{config::OcrConfig, scraper::label};
+use base64::Engine as _;
+use image::{RgbImage, imageops::FilterType};
+use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
@@ -35,6 +40,11 @@ pub const MODELS: [(&str, &str); 2] = [
 /// More than either model file needs (2.5 and 9.7 MB): a bigger download
 /// is cut off rather than read into memory.
 const MAX_MODEL_BYTES: usize = 64 * 1024 * 1024;
+
+/// The longest side a photo is read at. A phone photo (4000 px or more) is
+/// scaled down to it first: label text stays legible, and reading takes a
+/// fraction of the time.
+const MAX_SIDE: u32 = 1568;
 
 /// The most one file's download may take, so a server that stops sending
 /// can't hold every read up behind it.
@@ -128,8 +138,9 @@ impl OcrModels {
     }
 
     /// One file in `models_dir`, downloaded unless it's there with the
-    /// right hash. A download is written next to it as `<name>.part`, then
-    /// renamed, so a file at the final name is always whole.
+    /// right hash. A download is written next to it as
+    /// `<name>.<pid>.<n>.part`, then renamed, so a file at the final name is
+    /// always whole.
     async fn ensure_file(&self, (name, hash): &(String, String)) -> Result<PathBuf, OcrError> {
         let path = self.cfg.models_dir.join(name);
         let existing = path.clone();
@@ -240,6 +251,35 @@ impl OcrModels {
         written
     }
 
+    /// The text on `photos`: each photo's lines in reading order, one per
+    /// line, and a blank line between photos. Empty when nothing was read.
+    /// The photos are decoded before the engine is loaded, so a photo that
+    /// can't be read fails without downloading anything.
+    pub async fn read_text(&self, photos: &[label::Checked]) -> Result<String, OcrError> {
+        if photos.is_empty() {
+            return Ok(String::new());
+        }
+        let photos = photos.to_vec();
+        let images = tokio::task::spawn_blocking(move || {
+            photos.iter().map(decode).collect::<Result<Vec<_>, _>>()
+        })
+        .await
+        .map_err(|e| OcrError::Read(e.to_string()))??;
+        let engine = self.engine().await?;
+        tokio::task::spawn_blocking(move || {
+            let mut texts = Vec::new();
+            for image in &images {
+                let text = read_lines(&engine, image)?;
+                if !text.is_empty() {
+                    texts.push(text);
+                }
+            }
+            Ok(texts.join("\n\n"))
+        })
+        .await
+        .map_err(|e| OcrError::Read(e.to_string()))?
+    }
+
     /// The files' names, for messages.
     fn names(&self) -> String {
         let [(a, _), (b, _)] = &self.models;
@@ -253,6 +293,44 @@ fn is_http(url: &str) -> bool {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     crate::secrets::hex(&Sha256::digest(bytes))
+}
+
+/// A photo as RGB pixels, scaled down so its longer side is at most
+/// [`MAX_SIDE`]. Slow for a big photo: run off the async runtime.
+fn decode(photo: &label::Checked) -> Result<RgbImage, OcrError> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(photo.data.as_bytes())
+        .map_err(|e| OcrError::Read(format!("the photo isn't valid base64 ({e})")))?;
+    let image = image::load_from_memory(&bytes).map_err(|e| OcrError::Read(e.to_string()))?;
+    let (w, h) = (image.width(), image.height());
+    let image = if w.max(h) > MAX_SIDE {
+        // Keeps the shape; `resize` fits it within MAX_SIDE × MAX_SIDE.
+        image.resize(MAX_SIDE, MAX_SIDE, FilterType::Triangle)
+    } else {
+        image
+    };
+    Ok(image.into_rgb8())
+}
+
+/// The lines of text on one photo, in reading order, trimmed, without
+/// empty ones.
+fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> {
+    let read = |e: &dyn std::fmt::Display| OcrError::Read(e.to_string());
+    let source =
+        ImageSource::from_bytes(image.as_raw(), image.dimensions()).map_err(|e| read(&e))?;
+    let input = engine.prepare_input(source).map_err(|e| read(&e))?;
+    let words = engine.detect_words(&input).map_err(|e| read(&e))?;
+    let lines = engine.find_text_lines(&input, &words);
+    let lines = engine
+        .recognize_text(&input, &lines)
+        .map_err(|e| read(&e))?;
+    Ok(lines
+        .iter()
+        .flatten()
+        .map(|line| line.to_string().trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// The engine made from the two files. Slow (parsing ~12 MB of model):
@@ -569,16 +647,15 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// The real model files, from the folder `OCR_TEST_MODELS` names
-    /// (skipped when unset): they match [`MODELS`], load, and the engine is
-    /// kept.
-    #[tokio::test]
-    async fn the_real_models_load_once() {
+    /// The real model files, copied from the folder `OCR_TEST_MODELS` names
+    /// into a new folder (returned too, to remove after). `None`, and the
+    /// test skipped, when it's unset.
+    fn real_models(name: &str) -> Option<(OcrModels, PathBuf)> {
         let Ok(from) = std::env::var("OCR_TEST_MODELS") else {
             eprintln!("OCR_TEST_MODELS not set; skipping");
-            return;
+            return None;
         };
-        let dir = temp_dir("real");
+        let dir = temp_dir(name);
         let m = OcrModels::new(
             OcrConfig {
                 models_url: from,
@@ -586,9 +663,151 @@ mod tests {
             },
             reqwest::Client::new(),
         );
+        Some((m, dir))
+    }
+
+    /// The real model files match [`MODELS`], load, and the engine is kept.
+    #[tokio::test]
+    async fn the_real_models_load_once() {
+        let Some((m, dir)) = real_models("real") else {
+            return;
+        };
         let a = m.engine().await.unwrap();
         let b = m.engine().await.unwrap();
         assert!(Arc::ptr_eq(&a, &b));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    const LABEL_PNG: &[u8] = include_bytes!("../../tests/fixtures/ocr-label.png");
+
+    fn photo(media_type: &'static str, bytes: &[u8]) -> label::Checked {
+        use base64::Engine as _;
+        label::Checked {
+            media_type,
+            data: base64::engine::general_purpose::STANDARD.encode(bytes),
+        }
+    }
+
+    /// The label fixture drawn 4000 px wide in the middle of a white
+    /// 4000×3000 picture, as a JPEG: the size of a phone photo.
+    fn big_jpeg() -> Vec<u8> {
+        let label = image::load_from_memory(LABEL_PNG).unwrap().to_rgb8();
+        let label = image::imageops::resize(
+            &label,
+            4000,
+            4000 * label.height() / label.width(),
+            image::imageops::FilterType::Triangle,
+        );
+        let mut big = image::RgbImage::from_pixel(4000, 3000, image::Rgb([255, 255, 255]));
+        image::imageops::overlay(&mut big, &label, 0, i64::from((3000 - label.height()) / 2));
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+            .encode_image(&big)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn a_big_photo_is_scaled_down_to_1568_px() {
+        let rgb = decode(&photo("image/jpeg", &big_jpeg())).unwrap();
+        assert_eq!(rgb.dimensions(), (1568, 1176));
+    }
+
+    #[test]
+    fn a_small_photo_keeps_its_size() {
+        let rgb = decode(&photo("image/png", LABEL_PNG)).unwrap();
+        assert_eq!(rgb.dimensions(), (1200, 400));
+    }
+
+    /// Fails before the models are needed, so it runs without them.
+    #[tokio::test]
+    async fn a_photo_that_cant_be_decoded_is_a_read_error() {
+        let dir = temp_dir("undecodable");
+        let m = models("http://127.0.0.1:9/nothing/", &dir);
+        // A PNG's first bytes, then nothing a PNG decoder can use.
+        let mut bytes = LABEL_PNG[..16].to_vec();
+        bytes.extend_from_slice(b"not the rest of a picture");
+        for p in [
+            photo("image/png", &bytes),
+            label::Checked {
+                media_type: "image/png",
+                data: "not base64!".into(),
+            },
+        ] {
+            let e = m.read_text(&[p]).await.unwrap_err();
+            assert!(matches!(e, OcrError::Read(_)), "{e:?}");
+        }
+        assert!(!dir.exists(), "nothing should have been downloaded");
+    }
+
+    #[tokio::test]
+    async fn no_photos_read_as_nothing() {
+        let dir = temp_dir("none");
+        let m = models("http://127.0.0.1:9/nothing/", &dir);
+        assert_eq!(m.read_text(&[]).await.unwrap(), "");
+    }
+
+    #[tokio::test]
+    async fn reads_the_text_on_a_label() {
+        let Some((m, dir)) = real_models("read") else {
+            return;
+        };
+        let text = m.read_text(&[photo("image/png", LABEL_PNG)]).await.unwrap();
+        eprintln!("read: {text:?}");
+        for want in ["eSUN", "PLA+", "1.75"] {
+            assert!(text.contains(want), "{want} not in {text:?}");
+        }
+        assert_eq!(text, text.trim());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn photos_are_separated_by_a_blank_line() {
+        let Some((m, dir)) = real_models("two") else {
+            return;
+        };
+        let one = m.read_text(&[photo("image/png", LABEL_PNG)]).await.unwrap();
+        let two = m
+            .read_text(&[photo("image/png", LABEL_PNG), photo("image/png", LABEL_PNG)])
+            .await
+            .unwrap();
+        assert_eq!(two, format!("{one}\n\n{one}"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_blank_photo_reads_as_nothing() {
+        let Some((m, dir)) = real_models("blank") else {
+            return;
+        };
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(800, 600, image::Rgb([255, 255, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        assert_eq!(m.read_text(&[photo("image/png", &png)]).await.unwrap(), "");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A phone-sized photo: read, and in a release build within 10 s (a
+    /// debug build's unoptimized maths is far slower, so it's only timed
+    /// there for the log).
+    #[tokio::test]
+    async fn reads_a_phone_sized_jpeg_in_time() {
+        let Some((m, dir)) = real_models("big") else {
+            return;
+        };
+        let jpeg = photo("image/jpeg", &big_jpeg());
+        m.engine().await.unwrap();
+        let start = std::time::Instant::now();
+        let text = m.read_text(&[jpeg]).await.unwrap();
+        let took = start.elapsed();
+        eprintln!("read {text:?} in {took:?}");
+        for want in ["eSUN", "PLA+", "1.75"] {
+            assert!(text.contains(want), "{want} not in {text:?}");
+        }
+        if !cfg!(debug_assertions) {
+            assert!(took < Duration::from_secs(10), "took {took:?}");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 }

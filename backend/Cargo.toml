@@ -66,6 +66,8 @@ url = "2"
 # files are ONNX, downloaded on first use (see `src/scraper/ocr.rs`).
 ocrs = { version = "0.14", default-features = false, features = ["onnx"] }
 rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+# Decoding the photos for OCR: the kinds `label::check` accepts, nothing else.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 
 # The OpenAPI description of the API, made from the handlers themselves
 # (see `src/openapi.rs`): a route and its description are registered together.
