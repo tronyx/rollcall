@@ -342,8 +342,9 @@ impl ScraperService {
     /// (OCR) and turned into fields. With an AI step, the model then fills
     /// what the text left out, from the text; when the text gives none of
     /// brand, material and color, or can't be read at all, the model reads
-    /// the photos instead. Every field the model fills is marked as read by
-    /// the AI, so the form asks to check it.
+    /// the photos instead. Without one, whatever the text gave is kept, with
+    /// a warning naming what's left. Every field the model fills is marked
+    /// as read by the AI, so the form asks to check it.
     pub async fn read_label(
         &self,
         photos: Vec<label::Photo>,
@@ -357,6 +358,9 @@ impl ScraperService {
         // Why the text couldn't be read, for the message if the model
         // can't read the photos either.
         let mut ocr_failed = None;
+        // The text gave some details but none of brand, material and
+        // color, and there's no model to ask for them.
+        let mut partial = false;
         let text = match self.ocr.read(&photos).await {
             Ok(text) => Some(text),
             Err(e) if ai.is_some() => {
@@ -432,8 +436,19 @@ impl ScraperService {
                     sources.insert("lot_number".into(), FieldSource::Llm);
                 }
             }
-            // Nothing to go on and no model to ask: the warning below says so.
-            (_, None) => {}
+            // No model to ask: whatever the text gave (temperatures, a lot
+            // number) fills the form, and the warning below says what's
+            // left. Text that gave nothing leaves `sources` empty.
+            (Some((_, found, lot_number)), None) => {
+                draft.fill_from(found, FieldSource::Ocr, &mut sources);
+                if let Some(lot) = lot_number {
+                    draft.lot_number = Some(lot);
+                    sources.insert("lot_number".into(), FieldSource::Ocr);
+                }
+                partial = true;
+            }
+            // Unreachable: without a model, a failed reading returned above.
+            (None, None) => {}
         }
         finalize(&mut draft, &mut sources, materials);
         if draft.lot_number.is_none() {
@@ -449,6 +464,12 @@ impl ScraperService {
         if sources.is_empty() {
             warnings.push(
                 "Nothing could be read from the photos. Try a closer, sharper photo of the label."
+                    .into(),
+            );
+        } else if partial {
+            warnings.push(
+                "The brand, material and color couldn't be read from the label. \
+                 Fill them in, and check the other highlighted fields."
                     .into(),
             );
         } else if !complete {

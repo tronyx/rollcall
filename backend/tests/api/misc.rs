@@ -1121,26 +1121,69 @@ async fn reading_a_label_when_both_readings_fail() {
     );
 }
 
-/// Without an AI step, a label with no text on it says so.
+/// Without an AI step, a label with no text on it, or none that means
+/// anything, says so.
 #[tokio::test]
 async fn reading_a_label_with_no_text() {
-    let (_, bob, _, _, _) = reading_with(Ok("")).await;
-    let (status, r) = call(
-        &bob,
-        Method::POST,
-        "/filaments/read-label",
-        Some(label_photos()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{r}");
-    assert_eq!(r["complete"], false);
-    assert!(
-        r["warnings"][0]
-            .as_str()
-            .unwrap()
-            .starts_with("Nothing could be read"),
-        "{r}"
-    );
+    for text in ["", "|||\n1 2"] {
+        let (_, bob, _, _, _) = reading_with(Ok(text)).await;
+        let (status, r) = call(
+            &bob,
+            Method::POST,
+            "/filaments/read-label",
+            Some(label_photos()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text:?}: {r}");
+        assert_eq!(r["complete"], false);
+        assert_eq!(r["sources"], json!({}), "{text:?}: {r}");
+        let warnings = r["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1, "{text:?}: {r}");
+        assert!(
+            warnings[0]
+                .as_str()
+                .unwrap()
+                .starts_with("Nothing could be read"),
+            "{text:?}: {r}"
+        );
+    }
+}
+
+/// Without an AI step, a label that gives only some details (no brand,
+/// material or color) fills those in and says what's left to fill.
+#[tokio::test]
+async fn reading_part_of_a_label_without_ai() {
+    for (text, field, value) in [
+        (
+            "NOZZLE TEMP 205-225°C\nBED TEMP 45-60°C",
+            "nozzle_temp_min_c",
+            json!(205),
+        ),
+        ("LOT: B2405-17", "lot_number", json!("B2405-17")),
+    ] {
+        let (_, bob, _, seen, _) = reading_with(Ok(text)).await;
+        let (status, r) = call(
+            &bob,
+            Method::POST,
+            "/filaments/read-label",
+            Some(label_photos()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text:?}: {r}");
+        assert_eq!(r["draft"][field], value, "{text:?}: {r}");
+        assert_eq!(r["sources"][field], "ocr", "{text:?}: {r}");
+        assert!(r["draft"]["brand_name"].is_null(), "{r}");
+        assert_eq!(r["complete"], false);
+        assert_eq!(
+            r["warnings"],
+            json!([
+                "The brand, material and color couldn't be read from the label. \
+                 Fill them in, and check the other highlighted fields."
+            ]),
+            "{text:?}: {r}"
+        );
+        assert!(seen.lock().unwrap().is_empty());
+    }
 }
 
 /// With an AI step, the model fills only what the text left out, from the
