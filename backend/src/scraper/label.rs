@@ -97,19 +97,15 @@ fn material_codes(known: &[String]) -> String {
     }
 }
 
-/// What the model is told. Like the product page prompt, it asks for codes
-/// from this install's material list.
-pub fn system_prompt(known: &[String]) -> String {
+/// What both label prompts say about the fields: what each one is, the
+/// material codes to answer with, and the units. Each prompt adds its own
+/// opening and its own word on the color.
+fn field_rules(known: &[String]) -> String {
     let codes = material_codes(known);
     format!(
-        "You read 3D printer filament labels. The photos show one filament's spool label, box \
-         or bag. Return only what is printed on them or clearly shown; use null for anything \
-         that isn't, and do not guess typical values for the material. \
-         brand_name is the maker. product_name is the product line without the brand, color \
+        "brand_name is the maker. product_name is the product line without the brand, color \
          or material when the label names one (such as \"PolyTerra\" or \"PLA Basic\"). \
-         color_name is the color as the label names it; color_hex is a hex guess of that color \
-         from the photo (#RRGGBB), or null when the filament isn't visible and the name gives no \
-         clear color. material_code is the filament's material: {codes}, or null. \
+         material_code is the filament's material: {codes}, or null. \
          Temperatures are in °C, speeds in mm/s, drying_time_min in minutes, nominal_weight_g \
          is the net filament weight in grams, diameter_mm is the filament's diameter. \
          lot_number is the batch, lot or production number printed on the label, exactly as \
@@ -117,24 +113,32 @@ pub fn system_prompt(known: &[String]) -> String {
     )
 }
 
+/// What the model is told. Like the product page prompt, it asks for codes
+/// from this install's material list.
+pub fn system_prompt(known: &[String]) -> String {
+    let rules = field_rules(known);
+    format!(
+        "You read 3D printer filament labels. The photos show one filament's spool label, box \
+         or bag. Return only what is printed on them or clearly shown; use null for anything \
+         that isn't, and do not guess typical values for the material. \
+         color_name is the color as the label names it; color_hex is a hex guess of that color \
+         from the photo (#RRGGBB), or null when the filament isn't visible and the name gives no \
+         clear color. {rules}"
+    )
+}
+
 /// What the model is told when it gets the text that OCR read off the
 /// photos instead of the photos themselves.
 pub fn text_system_prompt(known: &[String]) -> String {
-    let codes = material_codes(known);
+    let rules = field_rules(known);
     format!(
         "You read 3D printer filament labels. The input is text read by OCR from photos of one \
          filament's spool label, box or bag. OCR may misread characters (such as O for 0); \
          correct only the obvious ones. Return only what the text states; use null for \
          anything it doesn't, and do not guess typical values for the material. \
-         brand_name is the maker. product_name is the product line without the brand, color \
-         or material when the label names one (such as \"PolyTerra\" or \"PLA Basic\"). \
          color_name is the color as the label names it; color_hex is null unless the text names \
          a color clearly enough to give its hex (#RRGGBB), as there is no photo to look at. \
-         material_code is the filament's material: {codes}, or null. \
-         Temperatures are in °C, speeds in mm/s, drying_time_min in minutes, nominal_weight_g \
-         is the net filament weight in grams, diameter_mm is the filament's diameter. \
-         lot_number is the batch, lot or production number printed on the label, exactly as \
-         printed, or null."
+         {rules}"
     )
 }
 
@@ -258,6 +262,23 @@ mod tests {
         assert_eq!(c[0]["source"]["media_type"], "image/png");
         let o = openai_content(&[p]);
         assert_eq!(o[1]["image_url"]["url"], "data:image/png;base64,AAAA");
+    }
+
+    #[test]
+    fn both_prompts_share_the_field_rules() {
+        let known = ["PLA".to_string()];
+        let shared = field_rules(&known);
+        assert!(shared.contains("brand_name is the maker"), "{shared}");
+        assert!(shared.contains("lot_number"), "{shared}");
+        assert!(
+            shared.contains("one of these codes when one fits: PLA"),
+            "{shared}"
+        );
+        assert!(system_prompt(&known).contains(&shared));
+        assert!(text_system_prompt(&known).contains(&shared));
+        // Each keeps its own word on the color's hex.
+        assert!(system_prompt(&known).contains("from the photo"));
+        assert!(text_system_prompt(&known).contains("color_hex is null"));
     }
 
     #[test]
