@@ -6,6 +6,8 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+## 0.5.1 (beta), 2026-12-15
+
 ### Fixed
 
 - **The filament catalog**: AzureFilm's ABS Plus showed twice in each of its 10 colors, once from the Open Filament Database and once from SpoolmanDB, which names them "Plus BLACK" and so on under ABS. A "Plus" in front of a SpoolmanDB color now also counts as part of the material, so each color shows once with both sources' details.
