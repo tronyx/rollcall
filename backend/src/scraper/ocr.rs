@@ -14,7 +14,7 @@
 
 use crate::{config::OcrConfig, scraper::label};
 use base64::Engine as _;
-use image::{RgbImage, imageops::FilterType};
+use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, Limits, RgbImage};
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use sha2::{Digest, Sha256};
 use std::{
@@ -45,6 +45,18 @@ const MAX_MODEL_BYTES: usize = 64 * 1024 * 1024;
 /// scaled down to it first: label text stays legible, and reading takes a
 /// fraction of the time.
 const MAX_SIDE: u32 = 1568;
+
+/// The largest photo decoded, a side and in memory. A photo is at most
+/// 5 MB as sent, but a picture of one colour compresses to almost nothing
+/// whatever its size, so the size it declares is checked before decoding.
+/// A 12000 px side is more than any phone takes; 256 MiB holds a 48 MP
+/// photo as RGB (144 MB) but not a grey 20000 × 20000 one.
+const MAX_PHOTO_SIDE: u32 = 12_000;
+const MAX_PHOTO_ALLOC: u64 = 256 * 1024 * 1024;
+
+/// What a photo that can't be decoded reads as. The decoder's own words go
+/// to the log.
+const NOT_A_PICTURE: &str = "the photo couldn't be opened as a picture";
 
 /// The most one file's download may take, so a server that stops sending
 /// can't hold every read up behind it.
@@ -264,7 +276,7 @@ impl OcrModels {
             photos.iter().map(decode).collect::<Result<Vec<_>, _>>()
         })
         .await
-        .map_err(|e| OcrError::Read(e.to_string()))??;
+        .map_err(stopped)??;
         let engine = self.engine().await?;
         tokio::task::spawn_blocking(move || {
             let mut texts = Vec::new();
@@ -277,7 +289,7 @@ impl OcrModels {
             Ok(texts.join("\n\n"))
         })
         .await
-        .map_err(|e| OcrError::Read(e.to_string()))?
+        .map_err(stopped)?
     }
 
     /// The files' names, for messages.
@@ -295,35 +307,75 @@ fn sha256_hex(bytes: &[u8]) -> String {
     crate::secrets::hex(&Sha256::digest(bytes))
 }
 
-/// A photo as RGB pixels, scaled down so its longer side is at most
-/// [`MAX_SIDE`]. Slow for a big photo: run off the async runtime.
+/// A blocking task for a read that didn't finish (it panicked).
+fn stopped(e: tokio::task::JoinError) -> OcrError {
+    tracing::warn!("Reading a photo's text stopped: {e}");
+    OcrError::Read("reading it stopped unexpectedly".into())
+}
+
+/// A photo as RGB pixels, turned the way its EXIF orientation says and
+/// scaled down so its longer side is at most [`MAX_SIDE`]. Slow for a big
+/// photo: run off the async runtime.
 fn decode(photo: &label::Checked) -> Result<RgbImage, OcrError> {
+    let not_a_picture = |e: &dyn std::fmt::Display| {
+        tracing::warn!("A {} photo couldn't be decoded: {e}", photo.media_type);
+        OcrError::Read(NOT_A_PICTURE.into())
+    };
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(photo.data.as_bytes())
-        .map_err(|e| OcrError::Read(format!("the photo isn't valid base64 ({e})")))?;
-    let image = image::load_from_memory(&bytes).map_err(|e| OcrError::Read(e.to_string()))?;
-    let (w, h) = (image.width(), image.height());
-    let image = if w.max(h) > MAX_SIDE {
-        // Keeps the shape; `resize` fits it within MAX_SIDE × MAX_SIDE.
-        image.resize(MAX_SIDE, MAX_SIDE, FilterType::Triangle)
-    } else {
-        image
-    };
+        .map_err(|e| not_a_picture(&e))?;
+    let image = decode_limited(&bytes).map_err(|e| match e {
+        ImageError::Limits(_) => {
+            tracing::warn!("A {} photo is too big to decode: {e}", photo.media_type);
+            OcrError::Read("the picture is too big to read".into())
+        }
+        e => not_a_picture(&e),
+    })?;
     Ok(image.into_rgb8())
+}
+
+/// The picture in `bytes`, refused before decoding if it declares more
+/// than [`MAX_PHOTO_SIDE`] a side or [`MAX_PHOTO_ALLOC`] of pixels;
+/// scaled down (in its own colour type, no larger copy) and then turned
+/// upright.
+fn decode_limited(bytes: &[u8]) -> Result<DynamicImage, ImageError> {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_PHOTO_SIDE);
+    limits.max_image_height = Some(MAX_PHOTO_SIDE);
+    limits.max_alloc = Some(MAX_PHOTO_ALLOC);
+    let mut reader = ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder()?;
+    limits.reserve(decoder.total_bytes())?;
+    // Broken EXIF isn't worth refusing the photo for: read it as it is.
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    if image.width().max(image.height()) > MAX_SIDE {
+        // Fits it within MAX_SIDE × MAX_SIDE, keeping the shape.
+        image = image.thumbnail(MAX_SIDE, MAX_SIDE);
+    }
+    // After scaling, so a quarter turn copies the small picture.
+    image.apply_orientation(orientation);
+    Ok(image)
 }
 
 /// The lines of text on one photo, in reading order, trimmed, without
 /// empty ones.
 fn read_lines(engine: &OcrEngine, image: &RgbImage) -> Result<String, OcrError> {
-    let read = |e: &dyn std::fmt::Display| OcrError::Read(e.to_string());
+    let failed = |e: &dyn std::fmt::Display| {
+        tracing::warn!("ocrs couldn't read a photo: {e}");
+        OcrError::Read("the text-reading engine failed on it".into())
+    };
     let source =
-        ImageSource::from_bytes(image.as_raw(), image.dimensions()).map_err(|e| read(&e))?;
-    let input = engine.prepare_input(source).map_err(|e| read(&e))?;
-    let words = engine.detect_words(&input).map_err(|e| read(&e))?;
+        ImageSource::from_bytes(image.as_raw(), image.dimensions()).map_err(|e| failed(&e))?;
+    let input = engine.prepare_input(source).map_err(|e| failed(&e))?;
+    let words = engine.detect_words(&input).map_err(|e| failed(&e))?;
     let lines = engine.find_text_lines(&input, &words);
     let lines = engine
         .recognize_text(&input, &lines)
-        .map_err(|e| read(&e))?;
+        .map_err(|e| failed(&e))?;
     Ok(lines
         .iter()
         .flatten()
@@ -652,7 +704,7 @@ mod tests {
     /// test skipped, when it's unset.
     fn real_models(name: &str) -> Option<(OcrModels, PathBuf)> {
         let Ok(from) = std::env::var("OCR_TEST_MODELS") else {
-            eprintln!("OCR_TEST_MODELS not set; skipping");
+            eprintln!("{name}: skipped, OCR_TEST_MODELS isn't set");
             return None;
         };
         let dir = temp_dir(name);
@@ -700,11 +752,7 @@ mod tests {
         );
         let mut big = image::RgbImage::from_pixel(4000, 3000, image::Rgb([255, 255, 255]));
         image::imageops::overlay(&mut big, &label, 0, i64::from((3000 - label.height()) / 2));
-        let mut out = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
-            .encode_image(&big)
-            .unwrap();
-        out
+        jpeg_of(&big)
     }
 
     #[test]
@@ -735,9 +783,153 @@ mod tests {
             },
         ] {
             let e = m.read_text(&[p]).await.unwrap_err();
-            assert!(matches!(e, OcrError::Read(_)), "{e:?}");
+            assert!(
+                matches!(&e, OcrError::Read(m) if m == NOT_A_PICTURE),
+                "{e:?}"
+            );
         }
         assert!(!dir.exists(), "nothing should have been downloaded");
+    }
+
+    /// CRC-32 (as in PNG chunks), for building a PNG by hand.
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &b in bytes {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+
+    /// A PNG of a few dozen bytes that declares `w` × `h` pixels, 8-bit
+    /// grey or (`rgba16`) 16-bit RGBA, 8 bytes a pixel.
+    fn png_declaring(w: u32, h: u32, rgba16: bool) -> Vec<u8> {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut chunk = |kind: &[u8], data: &[u8]| {
+            png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            let body = [kind, data].concat();
+            png.extend_from_slice(&body);
+            png.extend_from_slice(&crc32(&body).to_be_bytes());
+        };
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        let (depth, colour) = if rgba16 { (16, 6) } else { (8, 0) };
+        ihdr.extend_from_slice(&[depth, colour, 0, 0, 0]);
+        chunk(b"IHDR", &ihdr);
+        chunk(b"IDAT", &[0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]);
+        chunk(b"IEND", &[]);
+        png
+    }
+
+    #[test]
+    fn the_hand_built_png_is_a_png() {
+        // So the next test is refused for its size, not for being broken.
+        let mut reader =
+            ImageReader::new(std::io::Cursor::new(png_declaring(20_000, 20_000, false)))
+                .with_guessed_format()
+                .unwrap();
+        reader.no_limits();
+        assert_eq!(reader.into_dimensions().unwrap(), (20_000, 20_000));
+    }
+
+    /// Refused from its header: nothing that size is allocated, and the
+    /// models aren't needed.
+    #[tokio::test]
+    async fn a_photo_declaring_huge_dimensions_is_refused_quickly() {
+        let dir = temp_dir("huge");
+        let m = models("http://127.0.0.1:9/nothing/", &dir);
+        // Too wide or high; within the sides but over the memory limit.
+        for (w, h, rgba16) in [
+            (20_000, 20_000, false),
+            (12_001, 10, false),
+            (10, 12_001, false),
+            (6_000, 6_000, true),
+        ] {
+            let start = std::time::Instant::now();
+            let e = m
+                .read_text(&[photo("image/png", &png_declaring(w, h, rgba16))])
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&e, OcrError::Read(m) if m.contains("too big")),
+                "{w}×{h}: {e:?}"
+            );
+            assert!(start.elapsed() < Duration::from_secs(1), "{w}×{h}");
+        }
+        assert!(!dir.exists(), "nothing should have been downloaded");
+    }
+
+    /// `jpeg` with an EXIF block saying how to turn it (1 to 8), after
+    /// its first two bytes (SOI).
+    fn with_orientation(jpeg: &[u8], orientation: u8) -> Vec<u8> {
+        let mut exif = b"Exif\0\0MM\0\x2a\0\0\0\x08".to_vec();
+        exif.extend_from_slice(&[0, 1]); // one entry:
+        exif.extend_from_slice(&[0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0]);
+        exif.extend_from_slice(&[0, 0, 0, 0]); // no next IFD
+        let mut out = jpeg[..2].to_vec();
+        out.extend_from_slice(&[0xFF, 0xE1]);
+        out.extend_from_slice(&(exif.len() as u16 + 2).to_be_bytes());
+        out.extend_from_slice(&exif);
+        out.extend_from_slice(&jpeg[2..]);
+        out
+    }
+
+    fn jpeg_of(image: &RgbImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+            .encode_image(image)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn a_photo_is_turned_the_way_its_exif_says() {
+        // 200 × 100: the left half black, the right half white.
+        let side = RgbImage::from_fn(200, 100, |x, _| {
+            image::Rgb(if x < 100 { [0; 3] } else { [255; 3] })
+        });
+        let plain = decode(&photo("image/jpeg", &jpeg_of(&side))).unwrap();
+        assert_eq!(plain.dimensions(), (200, 100));
+
+        // 6: turn 90° clockwise to view, so the left half ends up on top.
+        let turned = decode(&photo("image/jpeg", &with_orientation(&jpeg_of(&side), 6))).unwrap();
+        assert_eq!(turned.dimensions(), (100, 200));
+        assert!(turned.get_pixel(50, 20).0[0] < 50, "top should be black");
+        assert!(
+            turned.get_pixel(50, 180).0[0] > 200,
+            "bottom should be white"
+        );
+    }
+
+    /// The fixture stored turned a quarter anticlockwise, with EXIF saying
+    /// to turn it back, reads like the upright one.
+    #[tokio::test]
+    async fn reads_a_label_photographed_sideways() {
+        let Some((m, dir)) = real_models("sideways") else {
+            return;
+        };
+        let label = image::load_from_memory(LABEL_PNG).unwrap().to_rgb8();
+        let stored = image::imageops::rotate270(&label);
+        // Quality 100: at 90, JPEG ringing around this small, sharp-edged
+        // text made ocrs read "PILA+".
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100)
+            .encode_image(&stored)
+            .unwrap();
+        let jpeg = with_orientation(&jpeg, 6);
+        let text = m.read_text(&[photo("image/jpeg", &jpeg)]).await.unwrap();
+        eprintln!("read sideways: {text:?}");
+        for want in ["eSUN", "PLA+", "1.75"] {
+            assert!(text.contains(want), "{want} not in {text:?}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
