@@ -60,6 +60,10 @@ static LONE_RANGE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(\d{3})[ \t]*-[ \t]*(\d{3})[ \t]*°C").expect("valid regex"));
 /// What only a nozzle can be heated to.
 const NOZZLE_C: std::ops::RangeInclusive<i16> = 150..=350;
+/// What a labelled nozzle temperature may be (PEEK prints near 400 °C).
+const ANY_NOZZLE_C: std::ops::RangeInclusive<i16> = 150..=500;
+/// What a bed is heated to.
+const BED_C: std::ops::RangeInclusive<i16> = 0..=130;
 /// A temperature and hours with a comma between ("55°C, 8 H"): drying, if
 /// within [`DRYING_C`] and [`DRYING_H`], labelled or not.
 static LONE_DRYING: LazyLock<Regex> = LazyLock::new(|| {
@@ -90,6 +94,17 @@ pub fn parse(text: &str, brands: &BrandIndex) -> (Draft, Option<String>) {
             .filter(|k| k.len() > code.len() && k.starts_with(code))
     {
         d.material_code = Some(kind.to_string());
+    }
+    // A labelled value that can't be its field's was read on the wrong
+    // row: dropped rather than saved.
+    let fits = |lo: Option<i16>, hi: Option<i16>, range: &std::ops::RangeInclusive<i16>| {
+        lo.is_none_or(|v| range.contains(&v)) && hi.is_none_or(|v| range.contains(&v))
+    };
+    if !fits(d.nozzle_temp_min_c, d.nozzle_temp_max_c, &ANY_NOZZLE_C) {
+        (d.nozzle_temp_min_c, d.nozzle_temp_max_c) = (None, None);
+    }
+    if !fits(d.bed_temp_min_c, d.bed_temp_max_c, &BED_C) {
+        (d.bed_temp_min_c, d.bed_temp_max_c) = (None, None);
     }
     // A value that can only be one thing, its name misread or apart from
     // it ("Printing lemo | 190-230°C").
@@ -499,6 +514,27 @@ mod tests {
         }
         let (d, _) = parse("PLA+\nRED+\nBlue");
         assert_ne!(d.color_name.as_deref(), Some("Red+Blue"));
+    }
+
+    /// A labelled temperature that can't be that field's (a value read
+    /// on the wrong row) is dropped rather than saved.
+    #[test]
+    fn temperatures_that_cant_be_their_field_are_dropped() {
+        let (d, _) = parse("Bed Temp | 190-230°C");
+        assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (None, None));
+        // A range only a nozzle takes is still read as one.
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(190), Some(230))
+        );
+        let (d, _) = parse("Printing Temp | 50-60°C");
+        assert_eq!((d.nozzle_temp_min_c, d.nozzle_temp_max_c), (None, None));
+        let (d, _) = parse("Nozzle Temp 200-220°C\nBed Temp 55-65°C");
+        assert_eq!(
+            (d.nozzle_temp_min_c, d.nozzle_temp_max_c),
+            (Some(200), Some(220))
+        );
+        assert_eq!((d.bed_temp_min_c, d.bed_temp_max_c), (Some(55), Some(65)));
     }
 
     #[test]
