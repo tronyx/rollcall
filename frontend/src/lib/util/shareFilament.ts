@@ -12,6 +12,13 @@ import type { CatalogEntry, Filament } from '#lib/api/types.ts';
 export const AI_NOTE =
 	"Rollcall's AI read these values from the label or the product page. Check each one against the label, box or maker's page before you submit.";
 
+/**
+ * GitHub fills in an issue form's text boxes from the link but not its
+ * drop-down lists, so the note names what to pick in them.
+ */
+export const PICK_NOTE =
+	"GitHub can't fill in the drop-down lists from a link, so pick these yourself:";
+
 const ALNUM = /[\p{Alphabetic}\p{N}]/u;
 
 /**
@@ -70,11 +77,32 @@ export function ofdKeys(brand: string, material: string, product: string, color:
 	return keys;
 }
 
+/**
+ * A SpoolmanDB color's keys. Its product is the material as written, so its
+ * "ABS+" (code ABS) stays an ABS+. A "Plus" in front of the color may belong
+ * to the material, so such a color has a second key with it there:
+ * AzureFilm's ABS "Plus BLACK" is the Black of its ABS Plus, an ABS+. The
+ * server's `spoolmandb_keys`.
+ */
+export function spoolmandbKeys(
+	brand: string,
+	material: string,
+	written: string,
+	name: string
+): string[] {
+	const key = keyMaterial(material, written);
+	const keys = [matchKey(brand, key, name)];
+	const [first, ...rest] = plusWords(name);
+	if (first === '+' && rest.length > 0) {
+		keys.push(matchKey(brand, squash(key).endsWith('+') ? key : `${key}+`, rest.join(' ')));
+	}
+	return keys;
+}
+
 /** A catalog entry's keys, as the server makes them for its source. */
 function entryKeys(e: CatalogEntry): string[] {
 	return e.source === 'spoolmandb'
-		? // Its product is its material as written: "ABS+" (code ABS) stays an ABS+.
-			[matchKey(e.brand_name, keyMaterial(e.material_code, e.product_name), e.color_name)]
+		? spoolmandbKeys(e.brand_name, e.material_code, e.product_name, e.color_name)
 		: ofdKeys(e.brand_name, e.material_code, e.product_name, e.color_name);
 }
 
@@ -155,6 +183,23 @@ const both = (
 	max: number | null | undefined
 ): [number | null, number | null] => (min != null && max != null ? [min, max] : [null, null]);
 
+/**
+ * The "Where the values came from" box: the AI note when the AI read the
+ * values, then each drop-down value to pick by hand.
+ */
+function addNote(f: Filament, multiColor: string | null, abrasive: string | null): string | null {
+	const picks = [
+		['Multi-color type', multiColor],
+		['Finish', f.finish],
+		['Abrasive', abrasive]
+	].filter(([, v]) => v);
+	const parts = [
+		f.spec_source === 'llm' ? AI_NOTE : null,
+		picks.length > 0 ? [PICK_NOTE, ...picks.map(([k, v]) => `${k}: ${v}`)].join('\n') : null
+	].filter((p) => p !== null);
+	return parts.length > 0 ? parts.join('\n\n') : null;
+}
+
 /** The "Add a filament" form, filled in from the filament. */
 export function additionUrl(f: Filament, repo: string): string {
 	const nozzle = both(f.nozzle_temp_min_c, f.nozzle_temp_max_c);
@@ -165,6 +210,8 @@ export function additionUrl(f: Filament, repo: string): string {
 		f.nominal_weight_g != null
 			? [f.nominal_weight_g, f.diameter_mm, f.typical_tare_g].filter((v) => v != null).join(', ')
 			: null;
+	const multiColor = colors.length > 1 ? f.multi_color : null;
+	const abrasive = f.is_abrasive == null ? null : f.is_abrasive ? 'Yes' : 'No';
 	return issueUrl(repo, [
 		['template', 'add-filament.yml'],
 		['title', `Add ${words(f.brand_name, f.product_name, f.color_name)}`],
@@ -174,7 +221,7 @@ export function additionUrl(f: Filament, repo: string): string {
 		['color', f.color_name],
 		['color_hex', colors.length === 1 ? colors[0] : null],
 		['color_hexes', colors.length > 1 ? colors.join(' ') : null],
-		['multi_color', colors.length > 1 ? f.multi_color : null],
+		['multi_color', multiColor],
 		['finish', f.finish],
 		['density_g_cm3', f.density_g_cm3],
 		['td_value', f.td_value],
@@ -186,10 +233,10 @@ export function additionUrl(f: Filament, repo: string): string {
 		['speed_max', speed[1]],
 		['drying_temp', f.drying_temp_c],
 		['drying_time', f.drying_time_min],
-		['abrasive', f.is_abrasive == null ? null : f.is_abrasive ? 'Yes' : 'No'],
+		['abrasive', abrasive],
 		['sizes', size],
 		['source_url', cleanUrl(f.source_url)],
-		['ai_note', f.spec_source === 'llm' ? AI_NOTE : null]
+		['ai_note', addNote(f, multiColor, abrasive)]
 	]);
 }
 
