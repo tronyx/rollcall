@@ -153,6 +153,16 @@ const STOP_WORDS: &[&str] = &[
     "drying",
     "lot",
     "batch",
+    // Catalog brands that are ordinary words ("Nebula Purple", "Closing
+    // the bag", "Island Blue").
+    "nebula",
+    "mosaic",
+    "fusion",
+    "spectrum",
+    "insignia",
+    "ambrosia",
+    "island",
+    "closing",
 ];
 
 /// Names shorter than this (once only letters and digits are kept) are
@@ -199,14 +209,16 @@ impl BrandIndex {
         FIXED.clone()
     }
 
-    /// The brand named in `text`, in its index spelling: the longest name
-    /// found as whole words, ignoring case and the spaces and hyphens in
-    /// it ("MARSWORK", "Mars Work" and "Mars-Work" are MarsWork). A name
-    /// never runs across a line or a " | " between columns.
+    /// The brand named in `text`, in its index spelling: the first name
+    /// found as whole words (the brand comes before the printers it fits),
+    /// the longest of those starting at one word ("Bambu Lab" over
+    /// "Bambu"), ignoring case and the spaces and hyphens in it
+    /// ("MARSWORK", "Mars Work" and "Mars-Work" are MarsWork). A name never
+    /// runs across a line or a " | " between columns.
     pub fn find_in_text(&self, text: &str) -> Option<&str> {
         let words = words(text);
-        let mut best: Option<(usize, &str)> = None;
         for i in 0..words.len() {
+            let mut best: Option<&str> = None;
             let mut k = String::new();
             for j in i..words.len().min(i + MAX_WORDS) {
                 if j > i && !joins(&text[words[j - 1].1..words[j].0]) {
@@ -217,39 +229,42 @@ impl BrandIndex {
                         .chars()
                         .flat_map(char::to_lowercase),
                 );
-                if let Some(name) = self.by_key.get(&k)
-                    && best.is_none_or(|(len, _)| k.len() > len)
-                {
-                    best = Some((k.len(), name));
+                if let Some(name) = self.by_key.get(&k) {
+                    best = Some(name);
                 }
             }
+            if best.is_some() {
+                return best;
+            }
         }
-        best.map(|(_, name)| name).or_else(|| self.near_logo(text))
+        self.near_logo(text)
     }
 
     /// A brand misread by one letter, as a stylised logo often is
-    /// ("OMiKA3D" for MIKA3D): a word of at least [`FUZZY_MIN_CHARS`] alone
-    /// on a part of a line of at most [`LOGO_WORDS`] words, one edit away
-    /// from exactly one brand that long. Words a label prints for
-    /// something else are never one.
+    /// ("OMiKA3D" for MIKA3D): a word of at least [`LOGO_MIN_CHARS`] alone
+    /// on a part of a line, one edit away from exactly one brand of at
+    /// least [`FUZZY_MIN_CHARS`]. A word of letters only may only have a
+    /// letter changed, as one added or lost makes too many ordinary words
+    /// a brand ("Twinkle", "Reality"). Words a label prints for something
+    /// else are never one.
     fn near_logo(&self, text: &str) -> Option<&str> {
         let mut found: Option<&str> = None;
         for part in text.lines().flat_map(|l| l.split('|')) {
             let words = words(part);
-            if words.len() > LOGO_WORDS {
-                continue;
-            }
-            for (start, end) in words {
+            if let [(start, end)] = words[..] {
                 let word = &part[start..end];
                 let k = key(word);
-                if k.chars().count() < FUZZY_MIN_CHARS
+                if k.chars().count() < LOGO_MIN_CHARS
                     || !k.chars().any(char::is_alphabetic)
                     || is_common(word)
                 {
                     continue;
                 }
+                let letters_only = k.chars().all(char::is_alphabetic);
                 let mut near = self.by_key.iter().filter(|(b, _)| {
-                    b.chars().count() >= FUZZY_MIN_CHARS && within_one_edit(&k, b)
+                    b.chars().count() >= FUZZY_MIN_CHARS
+                        && (!letters_only || b.chars().count() == k.chars().count())
+                        && within_one_edit(&k, b)
                 });
                 match (near.next(), near.next()) {
                     (Some((_, name)), None) => match found {
@@ -278,8 +293,8 @@ impl BrandIndex {
 /// The shortest name, and word, a one-letter slip is forgiven in.
 const FUZZY_MIN_CHARS: usize = 5;
 
-/// The most words a part of a line has for a word on it to be a logo.
-const LOGO_WORDS: usize = 3;
+/// The shortest word read as a logo a letter off.
+const LOGO_MIN_CHARS: usize = 6;
 
 /// Whether `a` becomes `b` by changing, adding or removing one character
 /// (or none).
@@ -447,10 +462,48 @@ mod tests {
         let i = index();
         assert_eq!(i.find_in_text("Bambu Lab PLA Basic"), Some("Bambu Lab"));
         assert_eq!(i.find_in_text("PLA by Bambu"), Some("Bambu"));
+    }
+
+    /// Between names at different places, the first on the label: the
+    /// brand is printed before the printers it fits.
+    #[test]
+    fn the_first_name_on_the_label_wins() {
+        let i = BrandIndex::new(["SUNLU", "Creality", "Anycubic", "GIANTARM"]);
+        assert_eq!(
+            i.find_in_text("SUNLU PLA 1.75mm\nCompatible with Creality, Anycubic"),
+            Some("SUNLU")
+        );
         assert_eq!(
             i.find_in_text("Bambu PLA, refill for GIANTARM"),
-            Some("GIANTARM")
+            Some("Bambu Lab")
         );
+    }
+
+    /// Catalog brands that are ordinary words never are one on a label.
+    #[test]
+    fn catalog_brands_that_are_ordinary_words() {
+        let i = BrandIndex::new([
+            "Nebula",
+            "Mosaic",
+            "Fusion",
+            "Spectrum",
+            "Insignia",
+            "Ambrosia",
+            "The Filament",
+        ]);
+        for text in [
+            "eSUN PLA+\nNebula Purple",
+            "Mosaic Fusion Spectrum",
+            "Insignia Ambrosia",
+            "Keep the filament dry",
+        ] {
+            assert_ne!(
+                i.find_in_text(text).map(|b| b != "eSUN"),
+                Some(true),
+                "{text}"
+            );
+        }
+        assert_eq!(i.find_in_text("eSUN PLA+\nNebula Purple"), Some("eSUN"));
     }
 
     #[test]
@@ -488,7 +541,7 @@ mod tests {
         assert_eq!(i.find_in_text("Polymaket"), Some("Polymaker"));
         for text in [
             // Two brands one letter away.
-            "Amolan PLA",
+            "Amolan",
             // Too short to tell.
             "MIKA PLA",
             // Two letters off.
@@ -498,6 +551,16 @@ mod tests {
             // Words a label prints for something else.
             "Silk Lime Green\nPLA Filament",
             "Diameter: 1.75mm\nNet Weight: 1KG/Spool",
+            // A logo is a word alone.
+            "Polymaket PLA",
+        ] {
+            assert_eq!(i.find_in_text(text), None, "{text}");
+        }
+        // Ordinary words one letter from a catalog brand: a word of
+        // letters only may have one letter changed, not added or lost.
+        let i = BrandIndex::new(["Inland", "Winkle", "Closin", "Creality", "Mosaic"]);
+        for text in [
+            "Island", "Twinkle", "Wrinkle", "Closing", "Reality", "Mosaics",
         ] {
             assert_eq!(i.find_in_text(text), None, "{text}");
         }
