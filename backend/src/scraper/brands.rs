@@ -324,9 +324,10 @@ fn confusable(a: char, b: char) -> bool {
 }
 
 /// Whether a logo `word` (a [`key`]) holds `brand` (a key) with a mark or
-/// two around it, and at most one character of it misread as one the
-/// OCR model confuses it with ("somika31": "so", then "mika3d" with its
-/// D read as a 1). Only a brand with a digit, like the logos the model
+/// two around it, and at most one character of it misread: a letter as
+/// any other letter, or either as a character the OCR model confuses it
+/// with ("somika31": "so", then "mika3d" with its D read as a 1; at other
+/// sizes the D is an I or an H). Only a brand with a digit, like the logos the model
 /// misreads so, and [`LOGO_INSIDE_MIN_LETTERS`]; and only in a word with
 /// a digit, every one of them inside the brand: a word of letters only
 /// holds names by chance ("Twinkle" holds "Winkle", "MACH1NE" "Machi"),
@@ -361,7 +362,11 @@ fn inside_logo(word: &str, brand: &str) -> bool {
             let mut misread = w[start..end].iter().zip(&brand).filter(|(a, b)| a != b);
             match (misread.next(), misread.next()) {
                 (None, _) => true,
-                (Some((&a, &b)), None) => !fixed && confusable(a, b),
+                // A letter may be read as any letter (the brand's digits
+                // already pin it down), a digit only as one it looks like.
+                (Some((&a, &b)), None) => {
+                    !fixed && (confusable(a, b) || (a.is_alphabetic() && b.is_alphabetic()))
+                }
                 _ => false,
             }
         })
@@ -663,6 +668,9 @@ mod tests {
             "SOMIKA3D",
             // "m" read as "rn".
             "SORNIKA3D",
+            // The D read as another letter: the same photo at other sizes.
+            "SOMiKA3I | T",
+            "SOMiKA3H | PE\nEA\nB\nPLA Filament",
         ] {
             assert_eq!(i.find_in_text(text), Some("Mika3D"), "{text}");
         }
@@ -683,7 +691,8 @@ mod tests {
             // Too much else in the word.
             "ESUN3DPRO",
             "MIKA3D2024",
-            // A letter changed that OCR doesn't confuse, or two.
+            // A letter read as a digit OCR doesn't take it for, or two
+            // characters changed.
             "SOMiKA32",
             "SOMLKA31",
             "ISLAND3",
