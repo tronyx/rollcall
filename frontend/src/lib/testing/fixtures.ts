@@ -30,6 +30,7 @@ export function makeSpool(over: Partial<Spool> = {}): Spool {
 		discount_note: null,
 		lot_number: null,
 		printer_tag: null,
+		tag_uids: [],
 		opened_at: '2026-01-01T00:00:00Z',
 		last_dried_at: null,
 		emptied_at: null,

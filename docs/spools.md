@@ -197,7 +197,7 @@ curl -X POST https://rollcall.example.com/api/spools/scale \
 
 - `weight_g` is the reading with the spool on it. Rollcall takes off the empty spool's weight, as for **Weigh**, and logs a weigh-in "From the scale". The spool needs its empty weight set.
 - `spool` is what the tag holds: an OpenSpool tag's JSON (or just its `rollcall_id`), a link tag's address, or the spool's label code.
-- `tag_uid` is the tag's serial number. Send it with `spool` once, and Rollcall remembers it, so after that a reader that only sees serial numbers can send `tag_uid` alone.
+- `tag_uid` is the tag's serial number. Send it with `spool` once, and Rollcall links the tag to that spool, so after that a reader that only sees serial numbers can send `tag_uid` alone. A tag linked on the spool page works too, and a spool can have several tags.
 - The same reading again, within a gram, logs nothing, so the scale can send every few seconds. The answer has the spool and `changed`.
 - Make an [API token](accounts.md#-api-tokens) under **Settings › Your account** for the scale. It needs **Read and write**, which is what a new token gets.
 

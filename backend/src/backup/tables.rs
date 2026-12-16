@@ -334,7 +334,6 @@ pub const TABLES: &[Table] = &[
             ("lot_number", Kind::Text),
             ("opened_at", Kind::Time),
             ("last_dried_at", Kind::Time),
-            ("nfc_uid", Kind::Text),
             ("printer_tag", Kind::Text),
             ("emptied_at", Kind::Time),
             ("notes", Kind::Text),
@@ -347,6 +346,15 @@ pub const TABLES: &[Table] = &[
             ("is_refill", Kind::Bool),
             ("spool_count", Kind::I32),
             ("favorite", Kind::Bool),
+        ],
+    },
+    Table {
+        name: "spool_tags",
+        columns: &[
+            ("owner_id", Kind::Uuid),
+            ("uid", Kind::Text),
+            ("spool_id", Kind::Uuid),
+            ("created_at", Kind::Time),
         ],
     },
     Table {

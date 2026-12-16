@@ -1,6 +1,6 @@
 //! A scale that weighs a spool and reads its NFC tag: `POST /api/spools/scale`.
 
-use super::{spool_access, spools};
+use super::{spool_access, spool_tags, spools};
 use crate::{
     db::{Db, q},
     error::{AppError, AppResult},
@@ -19,8 +19,9 @@ pub struct ScaleReading {
     /// or the whole OpenSpool JSON), its page address (a link tag), or its
     /// label code.
     pub spool: Option<String>,
-    /// The tag's serial number. Sent with `spool` once, it's remembered, so
-    /// a reader that sees only serial numbers finds the spool after that.
+    /// The tag's serial number. Sent with `spool` once, it's linked to that
+    /// spool (and taken off any other), so a reader that sees only serial
+    /// numbers finds the spool after that. A spool can have several tags.
     pub tag_uid: Option<String>,
 }
 
@@ -48,17 +49,6 @@ pub(crate) fn spool_id(raw: &str) -> Option<Uuid> {
         .split(['/', '?', '#'])
         .next()
         .and_then(|s| s.parse().ok())
-}
-
-/// "04:a2:3b..." → "04A23B...": hex digits only, upper case.
-fn uid(raw: &str) -> Option<String> {
-    let hex: String = raw
-        .chars()
-        .filter(|c| !matches!(c, ':' | '-' | ' '))
-        .collect::<String>()
-        .to_ascii_uppercase();
-    (!hex.is_empty() && hex.len() <= 64 && hex.chars().all(|c| c.is_ascii_hexdigit()))
-        .then_some(hex)
 }
 
 async fn find(pool: &Db, me: Uuid, column: &str, value: &str) -> AppResult<Option<Uuid>> {
@@ -93,7 +83,7 @@ pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResul
         ));
     }
     let tag = match r.tag_uid.as_deref() {
-        Some(raw) => Some(uid(raw).ok_or_else(|| {
+        Some(raw) => Some(spool_tags::normalize(raw).ok_or_else(|| {
             AppError::BadRequest("tag_uid is the tag's serial number, in hex".into())
         })?),
         None => None,
@@ -108,7 +98,7 @@ pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResul
     };
     let id = match (id, &tag) {
         (Some(id), _) => id,
-        (None, Some(t)) => find(pool, me, "nfc_uid", t).await?.ok_or(AppError::NotFound(
+        (None, Some(t)) => spool_tags::find(pool, me, t).await?.ok_or(AppError::NotFound(
             "spool with that tag; send its Rollcall id with the tag's serial number once to link them",
         ))?,
         (None, None) if named.is_some() => return Err(AppError::NotFound("spool")),
@@ -121,19 +111,9 @@ pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResul
     let owner = spools::require_edit(pool, me, id).await?;
     if let Some(t) = &tag {
         // A tag is on one spool: moving it to this one takes it off the other.
-        pool.run(
-            q("UPDATE spools SET nfc_uid = NULL WHERE owner_id = $1 AND nfc_uid = $2 AND id <> $3")
-                .bind(owner)
-                .bind(t.as_str())
-                .bind(id),
-        )
-        .await?;
-        pool.run(
-            q("UPDATE spools SET nfc_uid = $1 WHERE id = $2")
-                .bind(t.as_str())
-                .bind(id),
-        )
-        .await?;
+        let mut tx = pool.begin().await?;
+        spool_tags::put(&mut tx, owner, id, t).await?;
+        tx.commit().await?;
     }
     let spool = spools::get_spool(pool, me, id).await?;
     let Some(tare) = spool.tare_weight_g else {
@@ -174,7 +154,7 @@ pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResul
 
 #[cfg(test)]
 mod tests {
-    use super::{spool_id, uid};
+    use super::spool_id;
 
     #[test]
     fn what_a_tag_holds() {
@@ -189,7 +169,5 @@ mod tests {
         let open = format!(r#"{{"protocol":"openspool","type":"PLA","rollcall_id":"{id}"}}"#);
         assert_eq!(spool_id(&open).unwrap().to_string(), id);
         assert_eq!(spool_id("A-12"), None);
-        assert_eq!(uid("04:a2:3b:4c").as_deref(), Some("04A23B4C"));
-        assert_eq!(uid("zz"), None);
     }
 }

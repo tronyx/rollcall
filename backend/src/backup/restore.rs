@@ -259,6 +259,45 @@ pub(super) fn read_data(path: &Path, unlocked: &Unlocked) -> Result<Data> {
 /// scanning). A backup that has them restores without them.
 const RETIRED: &[&str] = &["barcodes"];
 
+/// Columns that older versions backed up and this one keeps elsewhere: a
+/// spool's one NFC tag, now a row of `spool_tags` (see [`older_tags`]).
+const RETIRED_COLUMNS: &[(&str, &str)] = &[("spools", "nfc_uid")];
+
+/// The `spool_tags` rows of a backup from before spools could have several
+/// NFC tags, from each spool's `nfc_uid`. As when the database itself was
+/// migrated, should two spools have had the same tag, the one changed last
+/// keeps it.
+fn older_tags(data: &Data) -> Result<Vec<Vec<Arg>>> {
+    let spools = data
+        .tables
+        .get("spools")
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut tagged: Vec<_> = spools
+        .iter()
+        .filter_map(|row| {
+            let uid = crate::repo::spool_tags::normalize(row.get("nfc_uid")?.as_str()?)?;
+            let owner = row.get("owner_id").filter(|v| !v.is_null())?;
+            let changed = row.get("updated_at").and_then(Value::as_str).unwrap_or("");
+            Some((changed, owner, uid, row.get("id")?))
+        })
+        .collect();
+    tagged.sort_by(|a, b| b.0.cmp(a.0));
+    let mut seen = HashSet::new();
+    let mut rows = Vec::new();
+    for (_, owner, uid, id) in tagged {
+        if !seen.insert((owner.to_string(), uid.clone())) {
+            continue;
+        }
+        rows.push(vec![
+            from_json(Kind::Uuid, owner).context("spools, owner_id")?,
+            from_json(Kind::Text, &Value::String(uid)).context("spools, nfc_uid")?,
+            from_json(Kind::Uuid, id).context("spools, id")?,
+        ]);
+    }
+    Ok(rows)
+}
+
 /// Each table's columns and rows, as values ready to insert.
 pub(super) type Rows = Vec<(&'static Table, Vec<&'static str>, Vec<Vec<Arg>>)>;
 
@@ -282,6 +321,9 @@ pub(super) fn check(data: &Data) -> Result<Rows> {
         let mut present: HashSet<&str> = HashSet::new();
         for row in rows {
             for col in row.keys() {
+                if RETIRED_COLUMNS.contains(&(t.name, col.as_str())) {
+                    continue;
+                }
                 let Some((c, _)) = t.columns.iter().find(|(c, _)| c == col) else {
                     bail!(
                         "this backup has a column this version of Rollcall doesn't know ({}.{col}); update Rollcall first",
@@ -310,6 +352,15 @@ pub(super) fn check(data: &Data) -> Result<Rows> {
             })
             .collect::<Result<Vec<_>>>()?;
         out.push((t, cols.iter().map(|(c, _)| *c).collect(), values));
+    }
+    if !data.tables.contains_key("spool_tags") {
+        let tags = older_tags(data)?;
+        if let Some(entry) = out.iter_mut().find(|(t, ..)| t.name == "spool_tags")
+            && !tags.is_empty()
+        {
+            entry.1 = vec!["owner_id", "uid", "spool_id"];
+            entry.2 = tags;
+        }
     }
     let users = &out
         .iter()
@@ -495,5 +546,40 @@ mod tests {
         };
         assert!(!unknown(&["spools", "barcodes"]));
         assert!(unknown(&["spools", "mystery"]));
+    }
+
+    #[test]
+    fn an_older_spools_tag_becomes_a_spool_tag() {
+        let owner = uuid::Uuid::new_v4().to_string();
+        let row = |id: &str, uid: Option<&str>, changed: &str| {
+            serde_json::json!({
+                "id": id, "owner_id": owner, "nfc_uid": uid, "updated_at": changed,
+            })
+            .as_object()
+            .unwrap()
+            .clone()
+        };
+        let (a, b) = (
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        );
+        let mut d = data(&[]);
+        d.tables.insert(
+            "spools".into(),
+            vec![
+                row(&a, Some("04:a2"), "2026-01-01T00:00:00Z"),
+                // The same tag, on a spool changed later: it keeps it.
+                row(&b, Some("04A2"), "2026-02-01T00:00:00Z"),
+                row(
+                    &uuid::Uuid::new_v4().to_string(),
+                    None,
+                    "2026-03-01T00:00:00Z",
+                ),
+            ],
+        );
+        let tags = older_tags(&d).unwrap();
+        assert_eq!(tags.len(), 1);
+        assert!(matches!(&tags[0][1], Arg::Text(Some(t)) if t == "04A2"));
+        assert!(matches!(&tags[0][2], Arg::Uuid(Some(id)) if id.to_string() == b));
     }
 }

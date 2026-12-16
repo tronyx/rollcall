@@ -3396,6 +3396,22 @@
         ],
         "type": "object"
       },
+      "LinkSpoolTag": {
+        "properties": {
+          "move": {
+            "description": "Move the tag here when it's on another of the owner's spools.\nWithout it, that is a 409.",
+            "type": "boolean"
+          },
+          "uid": {
+            "description": "The tag's serial number in hex, with or without separators\n(`04:a2:3b:4c` and `04A23B4C` are the same tag).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uid"
+        ],
+        "type": "object"
+      },
       "LinkState": {
         "description": "Whether Rollcall is connected to the printer right now.",
         "enum": [
@@ -8185,7 +8201,7 @@
             ]
           },
           "tag_uid": {
-            "description": "The tag's serial number. Sent with `spool` once, it's remembered, so\na reader that sees only serial numbers finds the spool after that.",
+            "description": "The tag's serial number. Sent with `spool` once, it's linked to that\nspool (and taken off any other), so a reader that sees only serial\nnumbers finds the spool after that. A spool can have several tags.",
             "type": [
               "string",
               "null"
@@ -8912,6 +8928,13 @@
           "status": {
             "$ref": "#/components/schemas/SpoolStatus"
           },
+          "tag_uids": {
+            "description": "The serial numbers (UIDs) of the NFC tags on it, in upper-case hex\nwith no separators, oldest first. Computed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tare_weight_g": {
             "format": "double",
             "type": [
@@ -8989,6 +9012,7 @@
           "spool_weight_g",
           "spools_left",
           "status",
+          "tag_uids",
           "tare_weight_g",
           "td_value",
           "updated_at",
@@ -9150,6 +9174,48 @@
         "required": [
           "planned_min",
           "temperature_c"
+        ],
+        "type": "object"
+      },
+      "TagElsewhereAnswer": {
+        "description": "The 409 of `POST /api/spools/{id}/tags`, for the API's description.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorDetail"
+          },
+          "spool": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaggedSpool",
+                "description": "The spool the tag is on; null when it isn't one you can see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "spool"
+        ],
+        "type": "object"
+      },
+      "TaggedSpool": {
+        "description": "A spool a tag is on, named for the person.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Brand, product, color and label code: \"Bambu Lab PLA Basic · Black (A12)\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -20711,6 +20777,52 @@
         ]
       }
     },
+    "/api/spools/by-tag/{uid}": {
+      "get": {
+        "operationId": "spools_by_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The spool an NFC tag is on",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
     "/api/spools/drying": {
       "get": {
         "operationId": "drying_running",
@@ -21995,6 +22107,128 @@
           }
         ],
         "summary": "Take one spool out of an entry into its own",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
+    "/api/spools/{id}/tags": {
+      "post": {
+        "operationId": "spools_link_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkSpoolTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagElsewhereAnswer"
+                }
+              }
+            },
+            "description": "The tag is on another of the owner's spools and `move` isn't true: code `tag_on_other_spool`, and that spool under `spool`."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Link an NFC tag to a spool by its serial number",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
+    "/api/spools/{id}/tags/{uid}": {
+      "delete": {
+        "operationId": "spools_unlink_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take an NFC tag off a spool",
         "tags": [
           "Spools"
         ]
