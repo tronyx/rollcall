@@ -878,6 +878,14 @@ async fn served_under_spoolman_with_the_base_path() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+/// `f`, or a failed test after 10 seconds: a socket that never answers
+/// fails the test rather than hanging it.
+async fn within<T>(what: &str, f: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(std::time::Duration::from_secs(10), f)
+        .await
+        .unwrap_or_else(|_| panic!("{what} took more than 10 seconds"))
+}
+
 /// A Spoolman API served on a real port, for the WebSocket.
 async fn serve(st: AppState) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -903,25 +911,27 @@ async fn the_websocket_stays_open_and_answers() {
     let port = serve(st).await;
     // Moonraker's socket, and Fluidd's.
     for path in [format!("/{t}/api/v1/spool"), format!("/{t}/api/v1/")] {
-        let mut ws = Socket::open(Reach::Anywhere, "127.0.0.1", port, &path)
-            .await
-            .unwrap_or_else(|e| panic!("{path}: {e}"));
-        ws.send_text("hello").await.unwrap();
-        match tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
-            .await
-            .unwrap()
-            .unwrap()
-        {
+        let mut ws = within(
+            "opening",
+            Socket::open(Reach::Anywhere, "127.0.0.1", port, &path),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{path}: {e}"));
+        within("sending", ws.send_text("hello")).await.unwrap();
+        match within("the answer", ws.next()).await.unwrap() {
             Incoming::Text(text) => assert_eq!(text, r#"{"status":"healthy"}"#),
             other => panic!("{other:?}"),
         }
-        ws.ping().await.unwrap();
+        within("a ping", ws.ping()).await.unwrap();
     }
-    match Socket::open(
-        Reach::Anywhere,
-        "127.0.0.1",
-        port,
-        "/rcsm_nope/api/v1/spool",
+    match within(
+        "opening with a wrong token",
+        Socket::open(
+            Reach::Anywhere,
+            "127.0.0.1",
+            port,
+            "/rcsm_nope/api/v1/spool",
+        ),
     )
     .await
     {
@@ -953,11 +963,14 @@ async fn moonraker_and_the_u1_firmware_as_they_call() {
         assert!(fields.as_array().is_some());
     }
     // Moonraker opens its socket: without it, it reports nothing.
-    let mut ws = rollcall::connect::ws::Socket::open(
-        rollcall::net::Reach::Anywhere,
-        "127.0.0.1",
-        port,
-        &format!("/{t}/api/v1/spool"),
+    let mut ws = within(
+        "opening",
+        rollcall::connect::ws::Socket::open(
+            rollcall::net::Reach::Anywhere,
+            "127.0.0.1",
+            port,
+            &format!("/{t}/api/v1/spool"),
+        ),
     )
     .await
     .unwrap();
@@ -1060,12 +1073,9 @@ async fn moonraker_and_the_u1_firmware_as_they_call() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(e["message"].is_string(), "{e}");
     // The socket is still open.
-    ws.send_text("ping").await.unwrap();
+    within("sending", ws.send_text("ping")).await.unwrap();
     assert!(matches!(
-        tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
-            .await
-            .unwrap()
-            .unwrap(),
+        within("the answer", ws.next()).await.unwrap(),
         rollcall::connect::ws::Incoming::Text(_)
     ));
     let _ = blue;
