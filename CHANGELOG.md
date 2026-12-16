@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- **NFC tags by serial number**: a spool can have several NFC tags, found by each tag's own serial number. Rollcall links a tag it writes to its spool, **Link a tag** on a spool's page links any tag (asking before it moves one from another spool), and **Scan tag** opens the spool a tag is linked to even when the tag holds nothing Rollcall wrote. The scale's `tag_uid` uses the same links. Spools have `tag_uids` in the API, with `POST /api/spools/{id}/tags`, `DELETE /api/spools/{id}/tags/{uid}` and `GET /api/spools/by-tag/{uid}`.
+
 ### Changed
 
 - **Orders**: an item can say how many **Plates** one piece is printed on, for a model sliced into several plates printed one at a time. Each print counted toward the item is then a plate, and the item counts as printed only once all its plates are, where before the first plate's print marked it printed. Picking a library model with a sliced 3MF fills the plates in. Order items have `plates` and `plates_printed` in the API.
