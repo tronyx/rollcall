@@ -3,6 +3,7 @@
 	import { FINISHES, MAX_COLORS, MULTI_COLORS } from '#lib/util/finish.ts';
 	import { parseHexList } from '#lib/util/swatch.ts';
 	import { untrack, type Snippet } from 'svelte';
+	import ColorScanButton from './ColorScanButton.svelte';
 	import ColorSwatch from './ColorSwatch.svelte';
 
 	let {
@@ -117,6 +118,10 @@
 					aria-label={colors.length ? 'Add another color' : 'Pick the color'}
 				/>
 			</label>
+			<ColorScanButton
+				onpick={(hex) => (colors = [...colors, hex])}
+				class="h-11 rounded-lg border border-dashed border-slate-400 px-3 text-sm font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200"
+			/>
 		{/if}
 	</div>
 	<input

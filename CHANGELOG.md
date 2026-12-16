@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- **Scan color** next to a filament's colors picks a color with the camera: the average of a small square in the middle of the view. It's approximate, as the light changes it.
+
 ### Changed
 
 - **Orders**: an item can say how many **Plates** one piece is printed on, for a model sliced into several plates printed one at a time. Each print counted toward the item is then a plate, and the item counts as printed only once all its plates are, where before the first plate's print marked it printed. Picking a library model with a sliced 3MF fills the plates in. Order items have `plates` and `plates_printed` in the API.
