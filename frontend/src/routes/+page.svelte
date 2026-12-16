@@ -221,16 +221,14 @@
 		refreshStats();
 	}
 
-	function added(created: Spool) {
-		// With a search or filter on, the server decides whether the new
-		// spool belongs in the list; otherwise it goes straight to the top.
-		if (filtering(filter)) list.reload();
-		else list.add(created);
+	function added() {
+		// The server puts the new spool where the sort and filters say.
+		list.add();
 		refreshStats();
 		loadReorders();
 	}
 	function onCreated(created: Spool) {
-		added(created);
+		added();
 		linkScanned(created);
 	}
 
@@ -453,10 +451,10 @@
 	barcode={barcodeFor}
 	prefill={matchFor}
 	draft={draftFor}
-	onCreated={(s) => {
+	onCreated={() => {
 		// The save linked the scanned code already.
 		barcodeFor = null;
-		added(s);
+		added();
 	}}
 	onMerged={(s) => {
 		// So did the save before the merge, which keeps the filament.
