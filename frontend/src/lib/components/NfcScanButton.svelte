@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, BASE_PATH } from '#lib/api/client.ts';
 	import {
-		isForeignOpenSpool,
+		foreignOpenSpool,
 		locationIdFromRecords,
 		ndefReader,
 		nfcError,
@@ -12,7 +12,9 @@
 		spoolIdFromRecords,
 		tagSerial
 	} from '#lib/util/nfc.ts';
+	import { readOpenSpool, type OpenSpoolRead } from '#lib/util/openspoolMatch.ts';
 	import NfcToast from './NfcToast.svelte';
+	import OpenSpoolMatchDialog from './OpenSpoolMatchDialog.svelte';
 	import { onMount } from 'svelte';
 
 	let {
@@ -26,6 +28,8 @@
 
 	let supported = $state(false);
 	let status = $state<string | null>(null);
+	// An OpenSpool tag Rollcall didn't write, for picking its spool.
+	let foreign = $state<OpenSpoolRead | null>(null);
 	let abort: AbortController | null = null;
 
 	onMount(() => {
@@ -86,10 +90,17 @@
 				}
 				if (controller.signal.aborted) return;
 			}
+			// Another app's OpenSpool tag, not linked yet: pick its spool.
+			const tag = id ? null : foreignOpenSpool(e.message.records);
+			if (tag) {
+				stop();
+				status = null;
+				foreign = readOpenSpool(tag);
+				return;
+			}
 			if (!id) {
-				status = isForeignOpenSpool(e.message.records)
-					? "That OpenSpool tag wasn't written by Rollcall. Link it on the spool's page, or write it again there."
-					: "That tag doesn't open a spool or location on this Rollcall. Link it on a spool's page.";
+				status =
+					"That tag doesn't open a spool or location on this Rollcall. Link it on a spool's page.";
 				return;
 			}
 			stop();
@@ -121,3 +132,4 @@
 	</button>
 {/if}
 {#if supported}<NfcToast text={status} onclose={close} />{/if}
+<OpenSpoolMatchDialog bind:tag={foreign} />

@@ -33,7 +33,7 @@ const same = (a: string | null | undefined, b: string | null | undefined) =>
 
 // "Bambu" on a box is the catalog's "Bambu Lab": every word of the shorter
 // name is in the longer one.
-function sameBrand(a: string | null | undefined, b: string | null | undefined) {
+export function sameBrand(a: string | null | undefined, b: string | null | undefined) {
 	const [x, y] = [words(a), words(b)].sort((p, q) => p.length - q.length);
 	return x.length > 0 && x.every((w) => y.includes(w));
 }
