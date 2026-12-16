@@ -151,6 +151,34 @@ pub struct NewApiToken {
     pub secret: String,
 }
 
+/// A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),
+/// which Moonraker and the Snapmaker U1 Extended Firmware call. It reads the
+/// account's spools, reports the filament they use and links NFC tags, and
+/// works nowhere else.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct SpoolmanToken {
+    pub id: Uuid,
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+    /// To the nearest few minutes.
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+/// A new Spoolman token, with its secret, which is part of the address
+/// the printer is given. The secret is only ever returned here.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct NewSpoolmanToken {
+    #[serde(flatten)]
+    pub token: SpoolmanToken,
+    pub secret: String,
+}
+
+/// `POST /api/account/spoolman-tokens`.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct CreateSpoolmanToken {
+    pub name: String,
+}
+
 /// `POST /api/account/tokens`.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct CreateApiToken {

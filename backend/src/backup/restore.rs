@@ -463,6 +463,21 @@ pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
              coalesce((SELECT max(id) FROM spool_weight_events), 0) + 1, false)",
         ))
         .await?;
+        // The Spoolman API's numbers go on from the highest ever given, here
+        // or in the backup, so none is given to a second spool (SQLite and
+        // MySQL keep counting up by themselves).
+        for table in [
+            "spoolman_spool_ids",
+            "spoolman_filament_ids",
+            "spoolman_vendor_ids",
+        ] {
+            tx.run(q(format!(
+                "SELECT setval(pg_get_serial_sequence('{table}', 'id'), \
+                 greatest(coalesce((SELECT max(id) FROM {table}), 0), \
+                          (SELECT last_value FROM {table}_id_seq)) + 1, false)"
+            )))
+            .await?;
+        }
     }
     settle_roles(tx, rows).await?;
     Ok(())

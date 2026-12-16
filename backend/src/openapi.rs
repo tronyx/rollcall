@@ -637,7 +637,9 @@ mod tests {
     /// Routes are registered with `routes!`, which takes the address from
     /// the handler's description. A plain `route` call has none, so a new one
     /// fails here. The ones allowed: `/metrics` (for Prometheus, outside
-    /// `/api`) and two in a unit test of `routes/mod.rs`.
+    /// `/api`), two in a unit test of `routes/mod.rs`, and the
+    /// Spoolman-compatible API in `spoolman.rs`, which is Spoolman's API
+    /// rather than Rollcall's and is described in `docs/printers.md`.
     #[test]
     fn no_route_is_registered_without_a_description() {
         let mut files = Vec::new();
@@ -651,8 +653,11 @@ mod tests {
         let service = [".", "route_service("].concat();
         for (path, text) in &files {
             let found = text.matches(&plain).count() + text.matches(&service).count();
-            let allowed = if path.replace('\\', "/").ends_with("routes/mod.rs") {
+            let path_fwd = path.replace('\\', "/");
+            let allowed = if path_fwd.ends_with("routes/mod.rs") {
                 3
+            } else if path_fwd.ends_with("src/spoolman.rs") {
+                10
             } else {
                 0
             };

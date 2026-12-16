@@ -43,6 +43,7 @@ mod security;
 mod sharing;
 mod shelf;
 mod spool_tags;
+mod spoolman;
 mod spools;
 mod stats;
 

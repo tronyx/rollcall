@@ -12,7 +12,7 @@ publish = false
 
 [dependencies]
 # Web
-axum = { version = "0.8", features = ["macros", "multipart"] }
+axum = { version = "0.8", features = ["macros", "multipart", "ws"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "io-util", "time", "sync"] }
 tokio-util = { version = "0.7", features = ["io"] }
 http-body-util = "0.1"

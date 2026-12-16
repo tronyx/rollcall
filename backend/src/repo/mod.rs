@@ -35,6 +35,7 @@ pub mod snapshots;
 pub mod spool_csv;
 pub mod spool_page;
 pub mod spool_tags;
+pub mod spoolman;
 pub mod spools;
 pub mod stats;
 pub mod storage;

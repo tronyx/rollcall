@@ -1,0 +1,1066 @@
+//! A Spoolman-compatible API, so a printer that talks to Spoolman can use
+//! Rollcall instead: Moonraker (Klipper) and the Snapmaker U1 Extended
+//! Firmware, and Fluidd and Mainsail through Moonraker.
+//!
+//! It is served at `/spoolman/<token>/api/v1/...`: the printer is given
+//! `<Rollcall's address>/spoolman/<token>` as its Spoolman server, since
+//! Spoolman clients send no credentials of their own. The token is a
+//! Spoolman token (see `repo::spoolman`), which works nowhere else, and the
+//! API acts as the token's account.
+//!
+//! Only what those clients use is here, in Spoolman's shapes rather than
+//! Rollcall's, so it isn't part of Rollcall's own OpenAPI document (see
+//! `docs/printers.md`):
+//!
+//! - `GET /health`, `GET /info`
+//! - `GET /spool` (`limit`, `offset`, `sort`, `allow_archived`, `tag`, and
+//!   the total in `X-Total-Count`), `GET /spool/{id}`
+//! - `PUT /spool/{id}/use` with `use_weight` (g) or `use_length` (mm)
+//! - `PATCH /spool/{id}` with `extra.card_uids`, the spool's NFC tags
+//! - `GET /field/{entity}`, `POST /field/{entity}/{key}` for the custom
+//!   fields the U1 firmware looks for (`card_uids`, `variant`)
+//! - `GET /setting/currency`
+//! - the WebSocket on `/spool` (Moonraker) and on `/` (Fluidd): it is kept
+//!   open and answers, but sends no events.
+
+use crate::{
+    AppState,
+    auth::hash_secret,
+    error::{AppError, AppResult},
+    events::{Change, audience},
+    models::{MultiColor, Role, SpoolFilter, SpoolStatus, SpoolView, User},
+    ratelimit::{LOGIN_FAILURES, LOGIN_WINDOW, Limiter, client_ip, too_many},
+    repo::{
+        activity::{self, Action},
+        spool_tags,
+        spoolman::{self as store, FilamentExtra, Numbers, Used},
+        spools,
+    },
+    site::Site,
+};
+use axum::{
+    Extension, Json, Router,
+    body::{Body, Bytes},
+    extract::{
+        FromRequestParts, Path, Request, State,
+        ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderValue, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post, put},
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use rust_decimal::{Decimal, prelude::ToPrimitive};
+use serde_json::{Map, Value, json};
+use std::{cmp::Ordering, collections::HashMap, net::IpAddr, sync::Arc, time::Instant};
+use uuid::Uuid;
+
+/// Spoolman tokens start with this, so they're easy to tell from API tokens.
+pub const TOKEN_PREFIX: &str = "rcsm_";
+
+/// The Spoolman version `GET /info` gives. 0.26 is the last before native
+/// NFC tags (0.27), which this API doesn't have: the U1 firmware's
+/// `tag_store: native` then says plainly that it needs a newer server, and
+/// its default, the `card_uids` field, works. Fluidd asks for the currency
+/// from 0.16 on.
+pub const VERSION: &str = "0.26.1";
+
+/// A filament's density when neither it nor its material has one, to turn
+/// a length into grams: PLA's.
+const DEFAULT_DENSITY: Decimal = Decimal::from_parts(124, 0, 0, false, 2);
+
+const UNKNOWN_TOKEN: &str = "This Spoolman address isn't valid: its token is unknown or was \
+                             deleted. Make a new one in Rollcall under Settings › Spoolman API.";
+
+/// The account a Spoolman token belongs to, and the token's hash, for the
+/// handlers.
+#[derive(Clone)]
+struct Caller {
+    user: User,
+    token_hash: Vec<u8>,
+}
+
+/// The routes, to be nested at `/spoolman`. Wrong tokens are counted per
+/// address, like failed sign-ins; each router gets its own counts.
+pub fn router(state: AppState, site: Site) -> Router {
+    let limits = Arc::new(Limiter::<IpAddr>::new(LOGIN_FAILURES, LOGIN_WINDOW));
+    Router::new()
+        .route("/{token}/api/v1", get(socket))
+        .route("/{token}/api/v1/", get(socket))
+        .route("/{token}/api/v1/health", get(health))
+        .route("/{token}/api/v1/info", get(info))
+        .route("/{token}/api/v1/spool", get(list))
+        .route("/{token}/api/v1/spool/{id}", get(one).patch(patch))
+        .route("/{token}/api/v1/spool/{id}/use", put(use_spool))
+        .route("/{token}/api/v1/field/{entity}", get(fields))
+        .route("/{token}/api/v1/field/{entity}/{key}", post(add_field))
+        .route("/{token}/api/v1/setting/{key}", get(setting))
+        .route_layer(middleware::from_fn_with_state(
+            (state.clone(), limits),
+            authorize,
+        ))
+        .fallback(unknown_path)
+        // Layers added later run first: every answer, refusals too, is in
+        // Spoolman's shape and counted.
+        .layer(middleware::map_response(spoolman_response))
+        .layer(Extension(Arc::new(site)))
+        .layer(middleware::from_fn(crate::metrics::track))
+        .with_state(state)
+}
+
+/// Middleware: lets a request through only with a Spoolman token in the
+/// address, as the token's account. An unknown or deleted token is a 401,
+/// the same either way; too many from one address are a 429.
+async fn authorize(
+    State((state, limits)): State<(AppState, Arc<Limiter<IpAddr>>)>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let token = req
+        .uri()
+        .path()
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let ip = client_ip(&req);
+    if let Err(wait) = limits.take(ip, Instant::now()) {
+        tracing::warn!(%ip, "too many Spoolman API requests with a wrong token");
+        return too_many(
+            wait,
+            "Too many requests with a wrong Spoolman token. Try again later.",
+        );
+    }
+    let hash = hash_secret(&token);
+    let found = if token.starts_with(TOKEN_PREFIX) {
+        store::token_user(&state.pool, &hash).await
+    } else {
+        Ok(None)
+    };
+    match found {
+        Ok(Some(user)) => {
+            limits.refund(&ip);
+            req.extensions_mut().insert(Caller {
+                user,
+                token_hash: hash,
+            });
+            next.run(req).await
+        }
+        Ok(None) => {
+            tracing::warn!(%ip, "a Spoolman API request with an unknown token");
+            AppError::Unauthorized(UNKNOWN_TOKEN.into()).into_response()
+        }
+        Err(e) => {
+            limits.refund(&ip);
+            e.into_response()
+        }
+    }
+}
+
+/// Every answer: an error is `{"message": ...}`, as Spoolman gives it and
+/// Moonraker reads it, and nothing is kept by a cache.
+async fn spoolman_response(res: Response) -> Response {
+    let mut res = if res.status().is_client_error() || res.status().is_server_error() {
+        let (mut parts, body) = res.into_parts();
+        let bytes = axum::body::to_bytes(body, 64 * 1024)
+            .await
+            .unwrap_or_default();
+        let message = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
+            .unwrap_or_else(|| {
+                parts
+                    .status
+                    .canonical_reason()
+                    .unwrap_or("That request isn't valid.")
+                    .to_string()
+            });
+        parts.headers.remove(header::CONTENT_LENGTH);
+        parts.headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        let body = json!({ "message": message }).to_string();
+        Response::from_parts(parts, Body::from(body))
+    } else {
+        res
+    };
+    res.headers_mut()
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
+    res
+}
+
+async fn unknown_path() -> AppError {
+    AppError::NotFound("path")
+}
+
+// ---------------------------------------------------------------------------
+// Status
+// ---------------------------------------------------------------------------
+
+async fn health() -> Json<Value> {
+    Json(json!({ "status": "healthy" }))
+}
+
+async fn info(State(s): State<AppState>) -> Json<Value> {
+    let db_type = match s.pool.backend() {
+        crate::db::Backend::Postgres => "postgres",
+        crate::db::Backend::Sqlite => "sqlite",
+        crate::db::Backend::MySql => "mysql",
+    };
+    Json(json!({
+        "version": VERSION,
+        "debug_mode": false,
+        "automatic_backups": false,
+        "data_dir": "",
+        "logs_dir": "",
+        "backups_dir": "",
+        "db_type": db_type,
+    }))
+}
+
+/// `GET /setting/{key}`: only the currency, which Fluidd shows prices in.
+/// Like every Spoolman setting, the value is JSON in a string.
+async fn setting(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    Path((_, key)): Path<(String, String)>,
+) -> AppResult<Json<Value>> {
+    if key != "currency" {
+        return Err(AppError::NotFound("setting"));
+    }
+    let settings = crate::repo::settings::get_settings(&s.pool, me.user.id).await?;
+    Ok(Json(json!({
+        "value": Value::String(settings.default_currency).to_string(),
+        "is_set": true,
+        "type": "string",
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Custom fields
+// ---------------------------------------------------------------------------
+
+/// The custom fields there are: the U1 firmware's, which Rollcall fills in
+/// from what it knows (a spool's NFC tags, a filament's finish).
+fn known_fields(entity: &str) -> Option<Vec<Value>> {
+    let field = |key: &str, name: &str| {
+        json!({
+            "key": key,
+            "entity_type": entity,
+            "name": name,
+            "order": 1,
+            "field_type": "text",
+            "default_value": "\"\"",
+        })
+    };
+    match entity {
+        "spool" => Some(vec![field("card_uids", "Card UIDs")]),
+        "filament" => Some(vec![field("variant", "Variant")]),
+        "vendor" => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+async fn fields(Path((_, entity)): Path<(String, String)>) -> AppResult<Json<Vec<Value>>> {
+    known_fields(&entity)
+        .map(Json)
+        .ok_or(AppError::NotFound("entity type"))
+}
+
+/// `POST /field/{entity}/{key}`: a field that is already there (the U1
+/// firmware adds its fields when they're missing) is left as it is. Others
+/// can't be added.
+async fn add_field(
+    Path((_, entity, key)): Path<(String, String, String)>,
+) -> AppResult<Json<Vec<Value>>> {
+    let list = known_fields(&entity).ok_or(AppError::NotFound("entity type"))?;
+    if list.iter().any(|f| f["key"] == key.as_str()) {
+        return Ok(Json(list));
+    }
+    Err(AppError::BadRequest(format!(
+        "Rollcall can't add the custom field {key}: its Spoolman API has only card_uids on \
+         spools and variant on filaments."
+    )))
+}
+
+// ---------------------------------------------------------------------------
+// Spools
+// ---------------------------------------------------------------------------
+
+/// What `GET /spool` takes.
+#[derive(Debug, Default, PartialEq)]
+struct ListQuery {
+    limit: Option<usize>,
+    offset: usize,
+    sort: Vec<(Vec<String>, bool)>,
+    allow_archived: bool,
+    tag: Option<String>,
+}
+
+/// The fields of a spool, for `sort`.
+const SPOOL_FIELDS: &[&str] = &[
+    "id",
+    "registered",
+    "first_used",
+    "last_used",
+    "filament",
+    "price",
+    "remaining_weight",
+    "initial_weight",
+    "spool_weight",
+    "used_weight",
+    "remaining_length",
+    "used_length",
+    "location",
+    "lot_nr",
+    "comment",
+    "archived",
+    "extra",
+];
+
+/// A yes or no in a query, as Spoolman (FastAPI) reads one.
+fn yes_no(v: &str) -> Option<bool> {
+    match v.to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Some(true),
+        "false" | "0" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Reads the query of `GET /spool`. Spoolman's other filters aren't here,
+/// and are refused rather than ignored, so no client takes a list for
+/// filtered when it isn't.
+fn list_query(raw: Option<&str>) -> AppResult<ListQuery> {
+    let mut out = ListQuery::default();
+    for (k, v) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
+        let bad = |what: &str| AppError::BadRequest(format!("{k}={v}: {what}"));
+        match k.as_ref() {
+            "limit" => out.limit = Some(v.parse().map_err(|_| bad("not a whole number"))?),
+            "offset" => out.offset = v.parse().map_err(|_| bad("not a whole number"))?,
+            "allow_archived" => {
+                out.allow_archived = yes_no(&v).ok_or_else(|| bad("not true or false"))?
+            }
+            "tag" => {
+                out.tag = Some(spool_tags::normalize(&v).ok_or_else(|| bad("not a UID in hex"))?)
+            }
+            "sort" => {
+                for item in v.split(',').map(str::trim).filter(|i| !i.is_empty()) {
+                    let (field, dir) = item.split_once(':').unwrap_or((item, "asc"));
+                    let path: Vec<String> = field.split('.').map(str::to_string).collect();
+                    if !SPOOL_FIELDS.contains(&path[0].as_str()) {
+                        return Err(bad(&format!("can't sort by {field}")));
+                    }
+                    let asc = match dir.to_ascii_lowercase().as_str() {
+                        "asc" => true,
+                        "desc" => false,
+                        _ => return Err(bad("sort by field:asc or field:desc")),
+                    };
+                    out.sort.push((path, asc));
+                }
+            }
+            other => {
+                return Err(AppError::BadRequest(format!(
+                    "Rollcall's Spoolman API doesn't filter spools by {other}. It takes \
+                     limit, offset, sort, allow_archived and tag."
+                )));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// What sits at a dotted path in a spool's JSON.
+fn at<'a>(v: &'a Value, path: &[String]) -> Option<&'a Value> {
+    path.iter().try_fold(v, |v, key| v.get(key))
+}
+
+/// Two values of one field, in order: numbers by size, text without case,
+/// and a missing value last.
+fn compare(a: Option<&Value>, b: Option<&Value>) -> Ordering {
+    let a = a.filter(|v| !v.is_null());
+    let b = b.filter(|v| !v.is_null());
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(Value::Number(x)), Some(Value::Number(y))) => x
+            .as_f64()
+            .partial_cmp(&y.as_f64())
+            .unwrap_or(Ordering::Equal),
+        (Some(Value::String(x)), Some(Value::String(y))) => x.to_lowercase().cmp(&y.to_lowercase()),
+        (Some(Value::Bool(x)), Some(Value::Bool(y))) => x.cmp(y),
+        _ => Ordering::Equal,
+    }
+}
+
+/// Puts the spools in the order `sort` asks for, then by id.
+fn sort_spools(spools: &mut [Value], sort: &[(Vec<String>, bool)]) {
+    spools.sort_by(|a, b| {
+        for (path, asc) in sort {
+            let o = compare(at(a, path), at(b, path));
+            let o = if *asc { o } else { o.reverse() };
+            if o != Ordering::Equal {
+                return o;
+            }
+        }
+        a["id"].as_i64().cmp(&b["id"].as_i64())
+    });
+}
+
+/// A spool Spoolman would call archived: one used up or archived in
+/// Rollcall, which a printer's list leaves out unless asked.
+fn archived(s: &SpoolView) -> bool {
+    matches!(s.status, SpoolStatus::Empty | SpoolStatus::Archived)
+}
+
+fn is_upgrade(req: &Request) -> bool {
+    req.headers()
+        .get(header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+}
+
+/// `GET /spool`: the spools the account can see, or, asked to upgrade, the
+/// WebSocket Moonraker listens on.
+async fn list(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    req: Request,
+) -> AppResult<Response> {
+    if is_upgrade(&req) {
+        return Ok(upgrade(s, me, req).await);
+    }
+    let query = list_query(req.uri().query())?;
+    let all = SpoolFilter {
+        include_empty: true,
+        ..SpoolFilter::default()
+    };
+    let found: Vec<SpoolView> = spools::list_spools(&s.pool, me.user.id, &all)
+        .await?
+        .into_iter()
+        .filter(|sp| query.allow_archived || !archived(sp))
+        .filter(|sp| query.tag.as_ref().is_none_or(|t| sp.tag_uids.contains(t)))
+        .collect();
+    let mut shaped = shape(&s, &found).await?;
+    sort_spools(&mut shaped, &query.sort);
+    let total = shaped.len();
+    let page: Vec<Value> = shaped
+        .into_iter()
+        .skip(query.offset)
+        .take(query.limit.unwrap_or(usize::MAX))
+        .collect();
+    let mut res = Json(page).into_response();
+    res.headers_mut()
+        .insert("x-total-count", HeaderValue::from(total));
+    Ok(res)
+}
+
+/// The spool a number in the address stands for, as `me` sees it.
+async fn spool_by_number(s: &AppState, me: &Caller, number: &str) -> AppResult<SpoolView> {
+    let number: i64 = number.parse().map_err(|_| AppError::NotFound("spool"))?;
+    let id = store::spool_by_number(&s.pool, number)
+        .await?
+        .ok_or(AppError::NotFound("spool"))?;
+    spools::get_spool(&s.pool, me.user.id, id).await
+}
+
+async fn one_shaped(s: &AppState, spool: &SpoolView) -> AppResult<Json<Value>> {
+    shape(s, std::slice::from_ref(spool))
+        .await?
+        .pop()
+        .map(Json)
+        .ok_or(AppError::NotFound("spool"))
+}
+
+/// `GET /spool/{id}`. Asked to upgrade, the WebSocket, as on `/spool`.
+async fn one(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    req: Request,
+) -> AppResult<Response> {
+    let (mut parts, body) = req.into_parts();
+    let Path((_, number)) = Path::<(String, String)>::from_request_parts(&mut parts, &s)
+        .await
+        .map_err(|_| AppError::NotFound("spool"))?;
+    let spool = spool_by_number(&s, &me, &number).await?;
+    let req = Request::from_parts(parts, body);
+    if is_upgrade(&req) {
+        return Ok(upgrade(s, me, req).await);
+    }
+    Ok(one_shaped(&s, &spool).await?.into_response())
+}
+
+/// A view-only account looks and changes nothing.
+fn check_write(me: &Caller) -> AppResult<()> {
+    if me.user.role == Role::Viewer {
+        return Err(AppError::Forbidden(
+            "This account is view only, so it can't change anything.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A JSON object from the body, whatever its Content-Type says: not every
+/// client sends one.
+fn object(body: &Bytes) -> AppResult<Map<String, Value>> {
+    match serde_json::from_slice::<Value>(body) {
+        Ok(Value::Object(m)) => Ok(m),
+        _ => Err(AppError::BadRequest(
+            "The request body isn't a JSON object.".into(),
+        )),
+    }
+}
+
+/// A number in the body, if it's there and not null.
+fn number(body: &Map<String, Value>, key: &str) -> AppResult<Option<f64>> {
+    match body.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => Ok(n.as_f64()),
+        Some(_) => Err(AppError::BadRequest(format!("{key} isn't a number."))),
+    }
+}
+
+/// Grams in `length_mm` of filament: its length times its cross-section,
+/// times its density, as Spoolman works it out.
+pub fn grams_of_length(
+    length_mm: Decimal,
+    diameter_mm: Decimal,
+    density_g_cm3: Decimal,
+) -> Decimal {
+    let r = diameter_mm / Decimal::TWO;
+    let mm3 = length_mm * Decimal::PI * r * r;
+    density_g_cm3 * mm3 / Decimal::ONE_THOUSAND
+}
+
+/// `PUT /spool/{id}/use`: the filament a printer used, by weight (g) or by
+/// length (mm), which comes off the spool, never below 0. Not for a spool in
+/// a printer Rollcall follows: Rollcall logs that printer's prints itself,
+/// so the report is left out rather than counted twice.
+async fn use_spool(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    Path((_, number_text)): Path<(String, String)>,
+    body: Bytes,
+) -> AppResult<Json<Value>> {
+    let body = object(&body)?;
+    let (weight, length) = (number(&body, "use_weight")?, number(&body, "use_length")?);
+    let spool = spool_by_number(&s, &me, &number_text).await?;
+    check_write(&me)?;
+    let to_dec = |v: f64, what: &str| {
+        Decimal::try_from(v)
+            .ok()
+            .filter(|d| *d >= Decimal::ZERO)
+            .ok_or_else(|| AppError::BadRequest(format!("{what} must be 0 or more.")))
+    };
+    let grams = match (weight, length) {
+        (Some(_), Some(_)) => {
+            return Err(AppError::BadRequest(
+                "Only specify either use_weight or use_length.".into(),
+            ));
+        }
+        (None, None) => {
+            return Err(AppError::BadRequest(
+                "Either use_weight or use_length must be specified.".into(),
+            ));
+        }
+        (Some(w), None) => to_dec(w, "use_weight")?,
+        (None, Some(l)) => grams_of_length(
+            to_dec(l, "use_length")?,
+            spool.diameter_mm,
+            spool
+                .density_g_cm3
+                .filter(|d| *d > Decimal::ZERO)
+                .unwrap_or(DEFAULT_DENSITY),
+        ),
+    };
+    if !grams.is_zero() {
+        let used = store::use_filament(&s.pool, me.user.id, spool.id, grams.round_dp(6)).await?;
+        if used == Used::Started {
+            let after = spools::get_spool(&s.pool, me.user.id, spool.id).await?;
+            activity::spool(
+                &s.pool,
+                Some(me.user.id),
+                &after,
+                Action::Weight,
+                Some("a printer started using it, as it reported through the Spoolman API".into()),
+            )
+            .await;
+            announce(&s, me.user.id).await;
+        }
+    }
+    let after = spools::get_spool(&s.pool, me.user.id, spool.id).await?;
+    one_shaped(&s, &after).await
+}
+
+/// Open pages of the accounts that see the spools reload them.
+async fn announce(s: &AppState, me: Uuid) {
+    match audience(&s.pool, me).await {
+        Ok(users) => s.events.send(Change {
+            topic: "spools".into(),
+            client: None,
+            users,
+        }),
+        Err(e) => tracing::warn!("the Spoolman API's change wasn't announced: {e}"),
+    }
+}
+
+/// The UIDs in a `card_uids` value: JSON text holding a comma-separated
+/// list (`"\"04A1B2,AABBCCDD\""`), or the list itself, which clients take
+/// too. Each is normalized; one that isn't hex is refused.
+pub fn card_uids(value: &Value) -> AppResult<Vec<String>> {
+    let text = match value {
+        Value::Null => String::new(),
+        Value::String(s) => match serde_json::from_str::<Value>(s) {
+            Ok(Value::String(inner)) => inner,
+            _ => s.clone(),
+        },
+        _ => {
+            return Err(AppError::BadRequest(
+                "extra.card_uids is text: the UIDs, separated by commas, as JSON.".into(),
+            ));
+        }
+    };
+    let mut out: Vec<String> = Vec::new();
+    for raw in text.split(',').map(str::trim).filter(|u| !u.is_empty()) {
+        let uid = spool_tags::normalize(raw)
+            .ok_or_else(|| AppError::BadRequest(format!("The card UID {raw} isn't in hex.")))?;
+        if !out.contains(&uid) {
+            out.push(uid);
+        }
+    }
+    Ok(out)
+}
+
+/// `PATCH /spool/{id}`: only `extra.card_uids`, which the U1 firmware
+/// writes to link and unlink NFC cards. The list becomes the spool's tags:
+/// one on another of the owner's spools moves here, and one on a spool the
+/// account can't change is refused (403), as with `POST /api/spools/{id}/tags`.
+/// Anything else is refused rather than ignored.
+async fn patch(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    Path((_, number_text)): Path<(String, String)>,
+    body: Bytes,
+) -> AppResult<Json<Value>> {
+    let body = object(&body)?;
+    let only = "Rollcall's Spoolman API changes only extra.card_uids (a spool's NFC tags). \
+                Change the rest in Rollcall.";
+    if body.keys().any(|k| k != "extra") {
+        return Err(AppError::BadRequest(only.into()));
+    }
+    let uids = match body.get("extra") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(extra)) => {
+            if extra.keys().any(|k| k != "card_uids") {
+                return Err(AppError::BadRequest(only.into()));
+            }
+            extra.get("card_uids").map(card_uids).transpose()?
+        }
+        Some(_) => {
+            return Err(AppError::BadRequest("extra isn't an object.".into()));
+        }
+    };
+    let spool = spool_by_number(&s, &me, &number_text).await?;
+    check_write(&me)?;
+    if let Some(uids) = uids {
+        store::set_tags(&s.pool, me.user.id, spool.id, &uids).await?;
+        announce(&s, me.user.id).await;
+    }
+    let after = spools::get_spool(&s.pool, me.user.id, spool.id).await?;
+    one_shaped(&s, &after).await
+}
+
+// ---------------------------------------------------------------------------
+// Spools in Spoolman's shape
+// ---------------------------------------------------------------------------
+
+fn time(t: DateTime<Utc>) -> Value {
+    Value::String(t.to_rfc3339_opts(SecondsFormat::Secs, true))
+}
+
+fn num(d: Decimal) -> Value {
+    d.to_f64().map_or(Value::Null, Value::from)
+}
+
+/// Puts `key` in `m` unless the value is missing: Spoolman leaves out the
+/// fields it has no value for.
+fn set(m: &mut Map<String, Value>, key: &str, v: Option<Value>) {
+    if let Some(v) = v.filter(|v| !v.is_null()) {
+        m.insert(key.into(), v);
+    }
+}
+
+/// A color as Spoolman keeps it: six (or eight) hex digits, no `#`.
+fn hex(c: &str) -> Option<String> {
+    let c = c.trim().trim_start_matches('#').to_ascii_uppercase();
+    (matches!(c.len(), 6 | 8) && c.chars().all(|ch| ch.is_ascii_hexdigit())).then_some(c)
+}
+
+/// One temperature from a range: its middle, or the end there is.
+fn temp(lo: Option<i16>, hi: Option<i16>) -> Option<Value> {
+    match (lo, hi) {
+        (Some(a), Some(b)) => Some(Value::from((i32::from(a) + i32::from(b)) / 2)),
+        (Some(t), None) | (None, Some(t)) => Some(Value::from(t)),
+        (None, None) => None,
+    }
+}
+
+/// A finish as the subtype slicers and the U1 name it ("PLA Silk"), as on
+/// the OpenSpool tags Rollcall writes.
+fn variant(s: &SpoolView) -> Option<&'static str> {
+    use crate::models::Finish::*;
+    Some(match s.finish? {
+        Glossy => "Basic",
+        Matte => "Matte",
+        Silk => "Silk",
+        Translucent => "Translucent",
+        Sparkle => "Sparkle",
+        Glow => "Glow",
+        Marble => "Marble",
+        Wood => "Wood",
+        Carbon => "CF",
+    })
+}
+
+/// Millimetres of filament in `grams`.
+fn length_mm(grams: Decimal, s: &SpoolView) -> Option<Value> {
+    let per_mm = grams_of_length(
+        Decimal::ONE,
+        s.diameter_mm,
+        s.density_g_cm3.filter(|d| *d > Decimal::ZERO)?,
+    );
+    (per_mm > Decimal::ZERO).then(|| num((grams.max(Decimal::ZERO) / per_mm).round_dp(1)))
+}
+
+fn filament_json(s: &SpoolView, n: &Numbers, extra: Option<&FilamentExtra>) -> Value {
+    let mut f = Map::new();
+    set(
+        &mut f,
+        "id",
+        n.filaments.get(&s.filament_id).map(|i| json!(i)),
+    );
+    set(&mut f, "registered", extra.map(|e| time(e.created_at)));
+    let name = match &s.product_name {
+        Some(p) if !p.trim().is_empty() => format!("{} {}", p.trim(), s.color_name),
+        _ => s.color_name.clone(),
+    };
+    f.insert("name".into(), json!(name.trim()));
+    let mut vendor = Map::new();
+    set(
+        &mut vendor,
+        "id",
+        n.vendors.get(&s.brand_id).map(|i| json!(i)),
+    );
+    set(
+        &mut vendor,
+        "registered",
+        extra.map(|e| time(e.brand_created_at)),
+    );
+    vendor.insert("name".into(), json!(s.brand_name));
+    vendor.insert("extra".into(), json!({}));
+    f.insert("vendor".into(), Value::Object(vendor));
+    f.insert("material".into(), json!(s.material_code));
+    f.insert(
+        "density".into(),
+        num(s
+            .density_g_cm3
+            .filter(|d| *d > Decimal::ZERO)
+            .unwrap_or(DEFAULT_DENSITY)),
+    );
+    f.insert("diameter".into(), num(s.diameter_mm));
+    set(
+        &mut f,
+        "weight",
+        Some(num(extra
+            .and_then(|e| e.nominal_weight_g)
+            .unwrap_or(s.spool_weight_g))),
+    );
+    set(
+        &mut f,
+        "spool_weight",
+        extra
+            .and_then(|e| e.typical_tare_g)
+            .or(s.tare_weight_g)
+            .map(num),
+    );
+    set(
+        &mut f,
+        "settings_extruder_temp",
+        extra.and_then(|e| temp(e.nozzle_temp_min_c, e.nozzle_temp_max_c)),
+    );
+    set(
+        &mut f,
+        "settings_bed_temp",
+        extra.and_then(|e| temp(e.bed_temp_min_c, e.bed_temp_max_c)),
+    );
+    let colors: Vec<String> = s.color_hexes.iter().filter_map(|c| hex(c)).collect();
+    set(
+        &mut f,
+        "color_hex",
+        colors
+            .first()
+            .cloned()
+            .or_else(|| s.color_hex.as_deref().and_then(hex))
+            .map(Value::String),
+    );
+    if colors.len() > 1 {
+        f.insert("multi_color_hexes".into(), json!(colors.join(",")));
+        set(
+            &mut f,
+            "multi_color_direction",
+            s.multi_color.map(|m| {
+                json!(match m {
+                    MultiColor::Coextruded => "coaxial",
+                    MultiColor::Gradient => "longitudinal",
+                })
+            }),
+        );
+    }
+    let mut fextra = Map::new();
+    if let Some(v) = variant(s) {
+        fextra.insert("variant".into(), json!(Value::String(v.into()).to_string()));
+    }
+    f.insert("extra".into(), Value::Object(fextra));
+    Value::Object(f)
+}
+
+/// One spool as Spoolman shows it. An entry of several spools is shown as
+/// one, with its totals.
+fn spool_json(
+    s: &SpoolView,
+    n: &Numbers,
+    extra: Option<&FilamentExtra>,
+    last_used: Option<DateTime<Utc>>,
+) -> Option<Value> {
+    let id = *n.spools.get(&s.id)?;
+    let used = (s.initial_weight_g - s.remaining_weight_g).max(Decimal::ZERO);
+    let mut m = Map::new();
+    m.insert("id".into(), json!(id));
+    m.insert("registered".into(), time(s.created_at));
+    set(&mut m, "first_used", s.opened_at.map(time));
+    set(&mut m, "last_used", last_used.map(time));
+    m.insert("filament".into(), filament_json(s, n, extra));
+    set(&mut m, "price", s.purchase_price.map(num));
+    m.insert("remaining_weight".into(), num(s.remaining_weight_g));
+    m.insert("initial_weight".into(), num(s.initial_weight_g));
+    set(&mut m, "spool_weight", s.tare_weight_g.map(num));
+    m.insert("used_weight".into(), num(used));
+    set(
+        &mut m,
+        "remaining_length",
+        length_mm(s.remaining_weight_g, s),
+    );
+    m.insert(
+        "used_length".into(),
+        length_mm(used, s).unwrap_or_else(|| json!(0)),
+    );
+    set(
+        &mut m,
+        "location",
+        s.location_name.clone().map(Value::String),
+    );
+    set(&mut m, "lot_nr", s.lot_number.clone().map(Value::String));
+    set(&mut m, "comment", s.notes.clone().map(Value::String));
+    m.insert("archived".into(), json!(archived(s)));
+    let mut extra_map = Map::new();
+    if !s.tag_uids.is_empty() {
+        // Spoolman keeps each extra value as JSON, so the list is a JSON
+        // string inside the string, as the U1 firmware writes it.
+        extra_map.insert(
+            "card_uids".into(),
+            json!(Value::String(s.tag_uids.join(",")).to_string()),
+        );
+    }
+    m.insert("extra".into(), Value::Object(extra_map));
+    Some(Value::Object(m))
+}
+
+/// The spools in Spoolman's shape, numbering what has no number yet.
+async fn shape(s: &AppState, list: &[SpoolView]) -> AppResult<Vec<Value>> {
+    store::number_all(&s.pool).await?;
+    let ids: Vec<Uuid> = list.iter().map(|x| x.id).collect();
+    let filaments: Vec<Uuid> = list.iter().map(|x| x.filament_id).collect();
+    let brands: Vec<Uuid> = list.iter().map(|x| x.brand_id).collect();
+    let numbers = store::numbers(&s.pool, &ids, &filaments, &brands).await?;
+    let extras: HashMap<Uuid, FilamentExtra> = store::filament_extras(&s.pool, &filaments).await?;
+    let last = store::last_used(&s.pool, &ids).await?;
+    Ok(list
+        .iter()
+        .filter_map(|x| {
+            spool_json(
+                x,
+                &numbers,
+                extras.get(&x.filament_id),
+                last.get(&x.id).copied(),
+            )
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------------------
+// The WebSocket
+// ---------------------------------------------------------------------------
+
+/// How often an open socket checks its token is still there, and pings.
+const SOCKET_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// `GET /` asked to upgrade: the socket Fluidd opens. Not asked, there's
+/// nothing here.
+async fn socket(
+    State(s): State<AppState>,
+    Extension(me): Extension<Caller>,
+    req: Request,
+) -> AppResult<Response> {
+    if !is_upgrade(&req) {
+        return Err(AppError::NotFound("path"));
+    }
+    Ok(upgrade(s, me, req).await)
+}
+
+async fn upgrade(s: AppState, me: Caller, req: Request) -> Response {
+    let (mut parts, _) = req.into_parts();
+    match WebSocketUpgrade::from_request_parts(&mut parts, &s).await {
+        Ok(ws) => ws.on_upgrade(move |socket| run_socket(socket, s, me.token_hash)),
+        Err(rejection) => rejection.into_response(),
+    }
+}
+
+/// Keeps a socket open: Moonraker reports filament use only while it has
+/// one. A text message gets Spoolman's `{"status": "healthy"}`, pings are
+/// answered, and the socket is closed when its token is deleted or the
+/// server shuts down. No change events are sent: Moonraker finds a deleted
+/// spool when its next report gets a 404.
+async fn run_socket(mut ws: WebSocket, s: AppState, token_hash: Vec<u8>) {
+    let mut check = tokio::time::interval(SOCKET_CHECK);
+    check.tick().await;
+    loop {
+        tokio::select! {
+            msg = ws.recv() => match msg {
+                Some(Ok(Message::Text(_))) => {
+                    let healthy = Message::Text(r#"{"status":"healthy"}"#.into());
+                    if ws.send(healthy).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            },
+            _ = check.tick() => {
+                match store::token_user(&s.pool, &token_hash).await {
+                    Ok(Some(_)) => {
+                        if ws.send(Message::Ping(Bytes::new())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(None) => {
+                        let _ = ws
+                            .send(Message::Close(Some(CloseFrame {
+                                code: 1008,
+                                reason: "The Spoolman token was deleted.".into(),
+                            })))
+                            .await;
+                        break;
+                    }
+                    Err(e) => tracing::warn!("a Spoolman socket couldn't check its token: {e}"),
+                }
+            }
+            _ = s.events.closed() => {
+                let _ = ws
+                    .send(Message::Close(Some(CloseFrame {
+                        code: 1001,
+                        reason: "Rollcall is shutting down.".into(),
+                    })))
+                    .await;
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    #[test]
+    fn a_length_is_weighed_as_spoolman_does() {
+        // Spoolman: 1000 mm of 1.75 mm filament at 1.24 g/cm³ is 2.98 g.
+        let g = grams_of_length(dec!(1000), dec!(1.75), dec!(1.24));
+        assert_eq!(g.round_dp(3), dec!(2.983));
+        assert_eq!(grams_of_length(dec!(0), dec!(1.75), dec!(1.24)), dec!(0));
+    }
+
+    #[test]
+    fn card_uids_come_double_encoded_or_plain() {
+        assert_eq!(
+            card_uids(&json!("\"04a1b2c3,AA:BB:CC:DD\"")).unwrap(),
+            ["04A1B2C3", "AABBCCDD"]
+        );
+        assert_eq!(
+            card_uids(&json!("04A1B2C3, 04a1b2c3")).unwrap(),
+            ["04A1B2C3"]
+        );
+        assert!(card_uids(&json!("\"\"")).unwrap().is_empty());
+        assert!(card_uids(&Value::Null).unwrap().is_empty());
+        assert!(card_uids(&json!("\"zz\"")).is_err());
+        assert!(card_uids(&json!(12)).is_err());
+    }
+
+    #[test]
+    fn the_list_takes_what_spoolman_clients_send() {
+        assert_eq!(list_query(None).unwrap(), ListQuery::default());
+        let q = list_query(Some(
+            "limit=1000&offset=5&allow_archived=true&tag=04:a1&sort=filament.vendor.name:desc,id",
+        ))
+        .unwrap();
+        assert_eq!(q.limit, Some(1000));
+        assert_eq!(q.offset, 5);
+        assert!(q.allow_archived);
+        assert_eq!(q.tag.as_deref(), Some("04A1"));
+        assert_eq!(
+            q.sort,
+            [
+                (
+                    vec!["filament".into(), "vendor".into(), "name".into()],
+                    false
+                ),
+                (vec!["id".into()], true)
+            ]
+        );
+        for bad in [
+            "limit=x",
+            "allow_archived=maybe",
+            "tag=zz",
+            "sort=nope",
+            "sort=id:up",
+            "location=Shelf",
+        ] {
+            assert!(list_query(Some(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn sorting_puts_missing_values_last() {
+        let mut v = vec![
+            json!({"id": 1, "location": "b"}),
+            json!({"id": 2}),
+            json!({"id": 3, "location": "A"}),
+        ];
+        sort_spools(&mut v, &[(vec!["location".into()], true)]);
+        let ids: Vec<i64> = v.iter().map(|x| x["id"].as_i64().unwrap()).collect();
+        assert_eq!(ids, [3, 1, 2]);
+    }
+
+    #[test]
+    fn colors_and_temperatures() {
+        assert_eq!(hex("#ff00aa").as_deref(), Some("FF00AA"));
+        assert_eq!(hex("nope"), None);
+        assert_eq!(temp(Some(190), Some(230)), Some(json!(210)));
+        assert_eq!(temp(None, Some(60)), Some(json!(60)));
+        assert_eq!(temp(None, None), None);
+    }
+}
