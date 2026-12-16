@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- **Read a label without AI**: **Read a label** in **Add spool** now reads the text on the photos on your own server, with the [ocrs](https://github.com/robertknight/ocrs) text reader, so it works without an AI step and costs nothing. With an AI step, the model fills in only what the text leaves out, from the text rather than the photos, and reads the photos as before when the text isn't enough. The reader's files (about 12 MB) are downloaded the first time a label is read; `OCR_MODELS_URL` and `OCR_MODELS_DIR` set where from and where they're kept. Fields read from the text are marked **check**, and a photo that can't be opened now gets a plain error.
+
 ### Changed
 
 - **Orders**: an item can say how many **Plates** one piece is printed on, for a model sliced into several plates printed one at a time. Each print counted toward the item is then a plate, and the item counts as printed only once all its plates are, where before the first plate's print marked it printed. Picking a library model with a sliced 3MF fills the plates in. Order items have `plates` and `plates_printed` in the API.
