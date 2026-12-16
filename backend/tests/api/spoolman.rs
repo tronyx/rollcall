@@ -198,8 +198,14 @@ async fn wrong_tokens_from_one_address_are_held_back() {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
     assert!(headers.contains_key(header::RETRY_AFTER));
     assert!(body["message"].is_string(), "{body}");
-    // The right token is held back from there too: the address waits.
-    let (status, _, _) = sm(&smr, &good, Method::GET, "/health", None).await;
+    // A printer with a deleted token, which Moonraker retries every few
+    // seconds, doesn't lock out the printers beside it: a right token from
+    // the same address still works, and isn't counted.
+    for _ in 0..5 {
+        let (status, _, _) = sm(&smr, &good, Method::GET, "/health", None).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, _, _) = sm(&smr, &bad, Method::GET, "/health", None).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
 }
 
@@ -814,6 +820,118 @@ async fn a_view_only_account_changes_nothing() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // Signed in with its password, it can still delete the ones it has.
+    let web = routes::api(st.clone());
+    let (status, h, _) = send(
+        &web,
+        Method::POST,
+        "/auth/login",
+        Some(json!({ "username": "member", "password": "test password" })),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session = cookie(&h);
+    let (_, _, list) = send(
+        &web,
+        Method::GET,
+        "/account/spoolman-tokens",
+        None,
+        Some(session.clone()),
+    )
+    .await;
+    let id = list[0]["id"].as_str().unwrap().to_string();
+    let (status, _, body) = send(
+        &web,
+        Method::DELETE,
+        &format!("/account/spoolman-tokens/{id}"),
+        None,
+        Some(session),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, _, _) = sm(&smr, &t, Method::GET, "/health", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn linking_cards_at_once_from_two_places_works() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    let id = spool(&app, "Red", 500.0).await;
+    let n = number_of(&smr, &t, "Red").await;
+    let uri = format!("/spool/{n}");
+    let tries = (0..6).map(|_| {
+        sm(
+            &smr,
+            &t,
+            Method::PATCH,
+            &uri,
+            Some(json!({ "extra": { "card_uids": "\"AABBCCDD,01020304\"" } })),
+        )
+    });
+    let all = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        futures_util::future::join_all(tries),
+    )
+    .await
+    .expect("linking at once took more than a minute");
+    for (status, _, r) in all {
+        assert_eq!(status, StatusCode::OK, "{r}");
+    }
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    let mut tags: Vec<&str> = s["tag_uids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    tags.sort_unstable();
+    assert_eq!(tags, ["01020304", "AABBCCDD"]);
+}
+
+#[tokio::test]
+async fn out_of_range_reports_are_refused() {
+    let (_, app, smr) = setup().await;
+    let t = token(&app).await;
+    spool(&app, "Red", 500.0).await;
+    let n = number_of(&smr, &t, "Red").await;
+    for body in [
+        json!({ "use_length": 1e30 }),
+        json!({ "use_length": 1e20 }),
+        json!({ "use_weight": 1e30 }),
+    ] {
+        let (status, _, e) = sm(
+            &smr,
+            &t,
+            Method::PUT,
+            &format!("/spool/{n}/use"),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {e}");
+        assert!(e["message"].is_string(), "{e}");
+    }
+    // At most 20 cards on one spool.
+    let many: Vec<String> = (0..21).map(|i| format!("{:08X}", i + 1)).collect();
+    let (status, _, e) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{n}"),
+        Some(json!({ "extra": { "card_uids": many.join(",") } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
+    let (status, _, _) = sm(
+        &smr,
+        &t,
+        Method::PATCH,
+        &format!("/spool/{n}"),
+        Some(json!({ "extra": { "card_uids": many[..20].join(",") } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 #[tokio::test]

@@ -138,26 +138,6 @@ const NUMBERED: [(&str, &str, &str); 3] = [
     ("spoolman_vendor_ids", "brand_id", "brands"),
 ];
 
-/// Gives every spool, filament and brand that has no number yet the next
-/// ones, oldest first. Numbers are given on first use rather than when a
-/// row is added, so nothing else in Rollcall has to know about them; a
-/// number never changes and is never given out again.
-pub async fn number_all(pool: &Db) -> AppResult<()> {
-    let backend = pool.backend();
-    for (table, column, source) in NUMBERED {
-        pool.run(q(insert_ignore(
-            backend,
-            &format!(
-                "INSERT INTO {table} ({column}) SELECT x.id FROM {source} x \
-                 WHERE NOT EXISTS (SELECT 1 FROM {table} n WHERE n.{column} = x.id) \
-                 ORDER BY x.created_at, x.id"
-            ),
-        )))
-        .await?;
-    }
-    Ok(())
-}
-
 /// How many ids go in one `IN (...)`, well under every database's limit on
 /// bound values.
 const CHUNK: usize = 500;
@@ -171,12 +151,46 @@ fn marks(first: usize, n: usize) -> String {
 }
 
 /// The numbers of these rows of one numbered table (0, 1 or 2 in
-/// [`NUMBERED`]), as far as they have one.
+/// [`NUMBERED`]). Rows without one get the next ones first, oldest first.
+/// Numbers are given when a row is first shown rather than when it's
+/// added, so nothing else in Rollcall has to know about them; a number
+/// never changes and is never given out again. When every row has its
+/// number, as nearly always, this is one read.
 async fn numbers_in(pool: &Db, which: usize, ids: &[Uuid]) -> AppResult<HashMap<Uuid, i64>> {
-    let (table, column, _) = NUMBERED[which];
     let mut unique = ids.to_vec();
     unique.sort_unstable();
     unique.dedup();
+    let mut out = read_numbers(pool, which, &unique).await?;
+    let missing: Vec<Uuid> = unique
+        .into_iter()
+        .filter(|id| !out.contains_key(id))
+        .collect();
+    if !missing.is_empty() {
+        let (table, column, source) = NUMBERED[which];
+        for chunk in missing.chunks(CHUNK) {
+            let mut query = q(insert_ignore(
+                pool.backend(),
+                &format!(
+                    "INSERT INTO {table} ({column}) SELECT x.id FROM {source} x \
+                     WHERE x.id IN ({}) \
+                     AND NOT EXISTS (SELECT 1 FROM {table} n WHERE n.{column} = x.id) \
+                     ORDER BY x.created_at, x.id",
+                    marks(1, chunk.len())
+                ),
+            ));
+            for id in chunk {
+                query = query.bind(*id);
+            }
+            pool.run(query).await?;
+        }
+        out.extend(read_numbers(pool, which, &missing).await?);
+    }
+    Ok(out)
+}
+
+/// The numbers these rows have.
+async fn read_numbers(pool: &Db, which: usize, unique: &[Uuid]) -> AppResult<HashMap<Uuid, i64>> {
+    let (table, column, _) = NUMBERED[which];
     let mut out = HashMap::new();
     for chunk in unique.chunks(CHUNK) {
         let mut query = q(format!(
@@ -486,7 +500,10 @@ async fn try_set_tags(
     spool: Uuid,
     uids: &[String],
 ) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
+    // It reads the tags and then writes them: on SQLite it must hold the
+    // write lock from the start, or a write by another request in between
+    // makes it fail at once ("database is locked") instead of waiting.
+    let mut tx = pool.begin_write().await?;
     for uid in uids {
         spool_tags::put(&mut tx, me, owner, spool, uid).await?;
     }

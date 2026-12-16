@@ -62,9 +62,9 @@ The printer has to reach Rollcall at that address. Over the internet, use HTTPS:
 
 - **Spools**: the printer sees your spools and the ones shared with you, with their filament, brand, color, temperatures and weights in Spoolman's shape. Used-up and archived spools count as Spoolman's archived ones, so they're left out unless a client asks for them. An entry of several spools shows as one spool with their totals.
 - **Numbers**: Spoolman numbers its spools, so Rollcall gives each spool, filament and brand a number the first time the API is used, in the order they were added. A number stays with its spool and isn't given again after the spool is deleted, so a printer never ends up with the wrong spool. Backups keep the numbers.
-- **Filament used**: Moonraker's reports, in millimetres, are turned into grams with the filament's diameter and density (1.24 g/cm³, PLA's, when the filament and its material have none) and taken off the spool, never below 0; at 0 the spool is used up. Reports a few minutes apart make one line in the spool's history, noted "Used by a printer, as it reported through the Spoolman API", and they count in your usage stats.
+- **Filament used**: Moonraker's reports, in millimetres, are turned into grams with the filament's diameter and density (1.24 g/cm³, PLA's, when the filament and its material have none) and taken off the spool, never below 0; at 0 the spool is used up. Reports up to 15 minutes apart make one line in the spool's history, noted "Used by a printer, as it reported through the Spoolman API", and they count in your usage stats.
 - **NFC cards**: when the U1 links a card to a spool, the card's serial number becomes one of that spool's [NFC tags](labels-and-tags.md#-nfc-tags), and **Scan tag** in Rollcall finds it too. A card already on another of the owner's spools moves; one on a spool you can't change stays where it is, and the printer is told no. Unlinking it on the U1 takes it off.
-- **Who can do what**: the address acts as the account that made it, with that account's access to shared spools. A spool shared with you to view can't be used or tagged from the printer. A view-only account can't make an address.
+- **Who can do what**: the address acts as the account that made it, with that account's access to shared spools. A spool shared with you to view can't be used or tagged from the printer. A view-only account can't make an address, but can delete the ones it made before (signed in with its password).
 
 ### Counted once
 
@@ -81,5 +81,5 @@ If Rollcall is also [connected to the printer](prints.md#-straight-from-a-klippe
 
 - Each address works only for this API, and Rollcall's API tokens don't work here. Make one address per printer, so you can delete one without the others.
 - **Delete** under **Settings › Spoolman API** stops an address straight away, and changing your password stops them all. An open WebSocket is closed within a minute.
-- After 10 requests with a wrong address in 15 minutes from one place, that place waits, as with signing in.
+- After 10 requests with a wrong address in 15 minutes from one place, more wrong ones from there are refused for a while, as with signing in. Requests with a right address always go through, so a printer left with a deleted address doesn't stop the others beside it.
 - Rollcall leaves the secret part of the address out of its log.

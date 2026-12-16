@@ -50,7 +50,7 @@
 	];
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
-	const FOR_VIEWERS = ['appearance', 'locations', 'account', 'assistants'];
+	const FOR_VIEWERS = ['appearance', 'locations', 'account', 'assistants', 'spoolman'];
 	// Every account can see which Rollcall it is using.
 	const about: Section[] = [{ id: 'about', label: 'About Rollcall', icon: 'info' }];
 	const groups = $derived([

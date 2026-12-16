@@ -111,7 +111,10 @@ pub fn router(state: AppState, site: Site) -> Router {
 
 /// Middleware: lets a request through only with a Spoolman token in the
 /// address, as the token's account. An unknown or deleted token is a 401,
-/// the same either way; too many from one address are a 429.
+/// the same either way. Only wrong tokens count against the address they
+/// come from, and too many get a 429; a right token always goes through,
+/// so a printer left with a deleted token doesn't lock out the printers
+/// beside it.
 async fn authorize(
     State((state, limits)): State<(AppState, Arc<Limiter<IpAddr>>)>,
     mut req: Request,
@@ -126,22 +129,14 @@ async fn authorize(
         .unwrap_or_default()
         .to_string();
     let ip = client_ip(&req);
-    if let Err(wait) = limits.take(ip, Instant::now()) {
-        tracing::warn!(%ip, "too many Spoolman API requests with a wrong token");
-        return too_many(
-            wait,
-            "Too many requests with a wrong Spoolman token. Try again later.",
-        );
-    }
     let hash = hash_secret(&token);
-    let found = if token.starts_with(TOKEN_PREFIX) {
+    let found = if token.starts_with(TOKEN_PREFIX) && token.len() <= 128 {
         store::token_user(&state.pool, &hash).await
     } else {
         Ok(None)
     };
     match found {
         Ok(Some(user)) => {
-            limits.refund(&ip);
             req.extensions_mut().insert(Caller {
                 user,
                 token_hash: hash,
@@ -149,13 +144,17 @@ async fn authorize(
             next.run(req).await
         }
         Ok(None) => {
+            if let Err(wait) = limits.take(ip, Instant::now()) {
+                tracing::warn!(%ip, "too many Spoolman API requests with a wrong token");
+                return too_many(
+                    wait,
+                    "Too many requests with a wrong Spoolman token. Try again later.",
+                );
+            }
             tracing::warn!(%ip, "a Spoolman API request with an unknown token");
             AppError::Unauthorized(UNKNOWN_TOKEN.into()).into_response()
         }
-        Err(e) => {
-            limits.refund(&ip);
-            e.into_response()
-        }
+        Err(e) => e.into_response(),
     }
 }
 
@@ -524,16 +523,29 @@ fn number(body: &Map<String, Value>, key: &str) -> AppResult<Option<f64>> {
     }
 }
 
+/// The most one report may say was used: 100 kg, or 100 km. Far more than
+/// any spool, and small enough that working out the grams can't overflow.
+const MAX_USE_G: Decimal = Decimal::from_parts(100_000, 0, 0, false, 0);
+const MAX_USE_MM: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
+
+/// At most this many NFC cards on one spool, set at once.
+const MAX_CARDS: usize = 20;
+
 /// Grams in `length_mm` of filament: its length times its cross-section,
 /// times its density, as Spoolman works it out.
 pub fn grams_of_length(
     length_mm: Decimal,
     diameter_mm: Decimal,
     density_g_cm3: Decimal,
-) -> Decimal {
+) -> Option<Decimal> {
     let r = diameter_mm / Decimal::TWO;
-    let mm3 = length_mm * Decimal::PI * r * r;
-    density_g_cm3 * mm3 / Decimal::ONE_THOUSAND
+    let mm3 = length_mm
+        .checked_mul(Decimal::PI)?
+        .checked_mul(r)?
+        .checked_mul(r)?;
+    density_g_cm3
+        .checked_mul(mm3)?
+        .checked_div(Decimal::ONE_THOUSAND)
 }
 
 /// `PUT /spool/{id}/use`: the filament a printer used, by weight (g) or by
@@ -550,11 +562,17 @@ async fn use_spool(
     let (weight, length) = (number(&body, "use_weight")?, number(&body, "use_length")?);
     let spool = spool_by_number(&s, &me, &number_text).await?;
     check_write(&me)?;
-    let to_dec = |v: f64, what: &str| {
-        Decimal::try_from(v)
+    let to_dec = |v: f64, what: &str, max: Decimal| {
+        let d = Decimal::try_from(v)
             .ok()
             .filter(|d| *d >= Decimal::ZERO)
-            .ok_or_else(|| AppError::BadRequest(format!("{what} must be 0 or more.")))
+            .ok_or_else(|| AppError::BadRequest(format!("{what} must be 0 or more.")))?;
+        if d > max {
+            return Err(AppError::BadRequest(format!(
+                "{what} can be at most {max}: that's more filament than a spool holds."
+            )));
+        }
+        Ok(d)
     };
     let grams = match (weight, length) {
         (Some(_), Some(_)) => {
@@ -567,15 +585,16 @@ async fn use_spool(
                 "Either use_weight or use_length must be specified.".into(),
             ));
         }
-        (Some(w), None) => to_dec(w, "use_weight")?,
+        (Some(w), None) => to_dec(w, "use_weight", MAX_USE_G)?,
         (None, Some(l)) => grams_of_length(
-            to_dec(l, "use_length")?,
+            to_dec(l, "use_length", MAX_USE_MM)?,
             spool.diameter_mm,
             spool
                 .density_g_cm3
                 .filter(|d| *d > Decimal::ZERO)
                 .unwrap_or(DEFAULT_DENSITY),
-        ),
+        )
+        .ok_or_else(|| AppError::BadRequest("use_length is too large.".into()))?,
     };
     if !grams.is_zero() {
         let used = store::use_filament(&s.pool, me.user.id, spool.id, grams.round_dp(6)).await?;
@@ -631,6 +650,11 @@ pub fn card_uids(value: &Value) -> AppResult<Vec<String>> {
         if !out.contains(&uid) {
             out.push(uid);
         }
+    }
+    if out.len() > MAX_CARDS {
+        return Err(AppError::BadRequest(format!(
+            "A spool can have at most {MAX_CARDS} NFC cards."
+        )));
     }
     Ok(out)
 }
@@ -732,7 +756,7 @@ fn length_mm(grams: Decimal, s: &SpoolView) -> Option<Value> {
         Decimal::ONE,
         s.diameter_mm,
         s.density_g_cm3.filter(|d| *d > Decimal::ZERO)?,
-    );
+    )?;
     (per_mm > Decimal::ZERO).then(|| num((grams.max(Decimal::ZERO) / per_mm).round_dp(1)))
 }
 
@@ -881,7 +905,6 @@ fn spool_json(
 
 /// The spools in Spoolman's shape, numbering what has no number yet.
 async fn shape(s: &AppState, list: &[SpoolView]) -> AppResult<Vec<Value>> {
-    store::number_all(&s.pool).await?;
     let ids: Vec<Uuid> = list.iter().map(|x| x.id).collect();
     let filaments: Vec<Uuid> = list.iter().map(|x| x.filament_id).collect();
     let brands: Vec<Uuid> = list.iter().map(|x| x.brand_id).collect();
@@ -989,9 +1012,14 @@ mod tests {
     #[test]
     fn a_length_is_weighed_as_spoolman_does() {
         // Spoolman: 1000 mm of 1.75 mm filament at 1.24 g/cm³ is 2.98 g.
-        let g = grams_of_length(dec!(1000), dec!(1.75), dec!(1.24));
+        let g = grams_of_length(dec!(1000), dec!(1.75), dec!(1.24)).unwrap();
         assert_eq!(g.round_dp(3), dec!(2.983));
-        assert_eq!(grams_of_length(dec!(0), dec!(1.75), dec!(1.24)), dec!(0));
+        assert_eq!(
+            grams_of_length(dec!(0), dec!(1.75), dec!(1.24)),
+            Some(dec!(0))
+        );
+        // Too large to work out is None, not a panic.
+        assert_eq!(grams_of_length(Decimal::MAX, dec!(1.75), dec!(1.24)), None);
     }
 
     #[test]
