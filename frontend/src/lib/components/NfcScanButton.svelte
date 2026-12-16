@@ -2,14 +2,15 @@
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { BASE_PATH } from '#lib/api/client.ts';
+	import { api, ApiError, BASE_PATH } from '#lib/api/client.ts';
 	import {
 		isForeignOpenSpool,
 		locationIdFromRecords,
 		ndefReader,
 		nfcError,
 		nfcSupported,
-		spoolIdFromRecords
+		spoolIdFromRecords,
+		tagSerial
 	} from '#lib/util/nfc.ts';
 	import NfcToast from './NfcToast.svelte';
 	import { onMount } from 'svelte';
@@ -37,6 +38,18 @@
 		abort = null;
 	}
 
+	/** The spool a tag is linked to by its serial number, if any. */
+	async function linkedSpool(serial: string | undefined): Promise<string | null> {
+		const uid = tagSerial(serial ?? '');
+		if (!uid) return null;
+		try {
+			return (await api.spoolByTag(uid)).id;
+		} catch (e) {
+			if (e instanceof ApiError && e.status === 404) return null;
+			throw e;
+		}
+	}
+
 	async function scan() {
 		const reader = ndefReader();
 		if (!reader) return;
@@ -44,9 +57,9 @@
 		const controller = new AbortController();
 		abort = controller;
 		status = 'Hold a spool’s or location’s NFC tag to the back of your phone…';
-		reader.addEventListener('reading', (e) => {
+		reader.addEventListener('reading', async (e) => {
 			if (controller.signal.aborted) return;
-			const id = spoolIdFromRecords(e.message.records, window.location.origin, BASE_PATH);
+			let id = spoolIdFromRecords(e.message.records, window.location.origin, BASE_PATH);
 			const place = id
 				? null
 				: locationIdFromRecords(e.message.records, window.location.origin, BASE_PATH);
@@ -57,10 +70,20 @@
 				else window.location.assign(`${BASE_PATH}/?location_id=${place}`);
 				return;
 			}
+			// A tag that names neither may be linked to a spool by its serial.
+			if (!id) {
+				try {
+					id = await linkedSpool(e.serialNumber);
+				} catch (err) {
+					status = err instanceof ApiError ? err.message : 'Could not look the tag up.';
+					return;
+				}
+				if (controller.signal.aborted) return;
+			}
 			if (!id) {
 				status = isForeignOpenSpool(e.message.records)
-					? "That OpenSpool tag wasn't written by Rollcall. Write it again from the spool's page."
-					: "That tag doesn't open a spool or location on this Rollcall. Try another.";
+					? "That OpenSpool tag wasn't written by Rollcall. Link it on the spool's page, or write it again there."
+					: "That tag doesn't open a spool or location on this Rollcall. Link it on a spool's page.";
 				return;
 			}
 			stop();

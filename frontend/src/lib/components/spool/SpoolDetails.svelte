@@ -4,6 +4,7 @@
 	import type { Spool } from '#lib/api/types.ts';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
+	import SpoolNfcTags from '#lib/components/spool/SpoolNfcTags.svelte';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import {
 		acquiredLine,
@@ -103,6 +104,7 @@
 					{/if}
 				</dd>
 			{/if}
+			<SpoolNfcTags {spool} canEdit={view.canEdit} onchanged={(s) => (view.spool = s)} />
 			<dt class="text-slate-500 dark:text-slate-400">Opened</dt>
 			<dd>{spool.opened_at ? dateTime(spool.opened_at) : '—'}</dd>
 			<dt class="text-slate-500 dark:text-slate-400">Last dried</dt>

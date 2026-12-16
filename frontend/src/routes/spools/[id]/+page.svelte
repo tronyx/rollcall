@@ -75,7 +75,7 @@
 	</title>
 </svelte:head>
 
-<SpoolToolbar {spool} {filament} />
+<SpoolToolbar {spool} {filament} onchanged={(s) => (view.spool = s)} />
 
 {#if view.notFound}
 	<NotFound title="This spool isn't here">

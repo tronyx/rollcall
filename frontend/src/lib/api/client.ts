@@ -637,6 +637,17 @@ export const api = {
 		request<Spool>('POST', `/spools/${id}/merge`, { spool_ids: from }),
 	/** Forgets the printer RFID tag linked to the spool. */
 	unlinkPrinterTag: (id: string) => request<Spool>('DELETE', `/spools/${id}/printer-tag`),
+	/**
+	 * Links an NFC tag to the spool by its serial number. When it's on
+	 * another spool this fails with `tag_on_other_spool` unless `move`.
+	 */
+	linkSpoolTag: (id: string, uid: string, move = false) =>
+		request<Spool>('POST', `/spools/${id}/tags`, { uid, move }),
+	/** Takes an NFC tag off the spool. */
+	unlinkSpoolTag: (id: string, uid: string) =>
+		request<Spool>('DELETE', `/spools/${id}/tags/${encodeURIComponent(uid)}`),
+	/** The spool an NFC tag is on, by its serial number; 404 if none. */
+	spoolByTag: (uid: string) => request<Spool>('GET', `/spools/by-tag/${encodeURIComponent(uid)}`),
 	/** Adds spools from a CSV file; all or nothing. */
 	importSpools: (file: Blob) => request<{ created: number }>('POST', '/spools/import', file),
 	/** Where the browser downloads your spools as CSV. */

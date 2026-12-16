@@ -1,6 +1,15 @@
 <script lang="ts">
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { Spool } from '#lib/api/types.ts';
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
-	import { ndefReader, nfcError, nfcSupported } from '#lib/util/nfc.ts';
+	import {
+		ndefReader,
+		nfcError,
+		nfcSupported,
+		tagSerial,
+		writeAndReadSerial,
+		type NdefRecordInit
+	} from '#lib/util/nfc.ts';
 	import { OPENSPOOL_MIME, openSpoolBytes, type OpenSpoolTag } from '#lib/util/openspool.ts';
 	import NfcToast from './NfcToast.svelte';
 	import { onMount } from 'svelte';
@@ -8,12 +17,22 @@
 	/**
 	 * What a tag can hold: the spool as an OpenSpool tag, for a printer's
 	 * reader, or `url`, the spool page's address, which any phone opens.
+	 * The tag written is also linked to spool `spoolId` by its serial number,
+	 * and `onlinked` gets the spool with it.
 	 */
 	let {
 		tag,
 		url,
+		spoolId,
+		onlinked,
 		class: className = ''
-	}: { tag: OpenSpoolTag; url: string; class?: string } = $props();
+	}: {
+		tag: OpenSpoolTag;
+		url: string;
+		spoolId: string;
+		onlinked?: (s: Spool) => void;
+		class?: string;
+	} = $props();
 
 	type Kind = 'openspool' | 'link';
 
@@ -61,6 +80,33 @@
 		return () => abort?.abort();
 	});
 
+	/**
+	 * Links the written tag to the spool. The tag now names this spool, so
+	 * a tag that was linked to another one moves here without asking; what
+	 * that was is said. Returns what to add to the message.
+	 */
+	async function link(serial: string | null): Promise<string> {
+		const uid = tagSerial(serial ?? '');
+		if (!uid) return '';
+		try {
+			const linked = await api.linkSpoolTag(spoolId, uid);
+			onlinked?.(linked);
+			return '';
+		} catch (e) {
+			if (!(e instanceof ApiError) || e.code !== 'tag_on_other_spool') {
+				return ' Its serial number could not be linked to this spool.';
+			}
+			const other = (e.data?.spool as { name?: string } | null)?.name ?? 'another spool';
+			try {
+				const moved = await api.linkSpoolTag(spoolId, uid, true);
+				onlinked?.(moved);
+				return ` It no longer opens ${other}.`;
+			} catch {
+				return ' Its serial number could not be linked to this spool.';
+			}
+		}
+	}
+
 	async function write(kind: Kind) {
 		choosing = false;
 		const reader = ndefReader();
@@ -69,22 +115,17 @@
 		abort = new AbortController();
 		waiting = true;
 		status = 'Hold an NFC tag to the back of your phone…';
+		const records: NdefRecordInit[] =
+			kind === 'openspool'
+				? [{ recordType: 'mime', mediaType: OPENSPOOL_MIME, data: openSpoolBytes(tag) }]
+				: [{ recordType: 'url', data: url }];
 		try {
-			if (kind === 'openspool') {
-				await reader.write(
-					{
-						records: [{ recordType: 'mime', mediaType: OPENSPOOL_MIME, data: openSpoolBytes(tag) }]
-					},
-					{ signal: abort.signal }
-				);
-				status = `Written as an OpenSpool tag: ${tag.brand} ${tag.type}, ${tag.min_temp}–${tag.max_temp}°C. Scan it in Rollcall to open this spool.`;
-			} else {
-				await reader.write(
-					{ records: [{ recordType: 'url', data: url }] },
-					{ signal: abort.signal }
-				);
-				status = 'Written as a link. Tapping the tag with any phone now opens this spool.';
-			}
+			const serial = await writeAndReadSerial(reader, { records }, abort.signal);
+			const written =
+				kind === 'openspool'
+					? `Written as an OpenSpool tag: ${tag.brand} ${tag.type}, ${tag.min_temp}–${tag.max_temp}°C. Scan it in Rollcall to open this spool.`
+					: 'Written as a link. Tapping the tag with any phone now opens this spool.';
+			status = written + (await link(serial));
 		} catch (e) {
 			const name = (e as { name?: string })?.name;
 			status =
