@@ -9185,15 +9185,8 @@
             "$ref": "#/components/schemas/ApiErrorDetail"
           },
           "spool": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/TaggedSpool",
-                "description": "The spool the tag is on; null when it isn't one you can see."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/TaggedSpool",
+            "description": "The spool the tag is on."
           }
         },
         "required": [
@@ -20822,6 +20815,26 @@
             },
             "description": "OK."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "`uid` isn't a serial number in hex."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "No spool you can see has the tag."
+          },
           "default": {
             "$ref": "#/components/responses/Error"
           }
@@ -22168,6 +22181,26 @@
             },
             "description": "OK."
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "`uid` isn't a serial number in hex."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The tag is on a spool you can't change, which keeps it."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -22232,6 +22265,16 @@
               }
             },
             "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The tag isn't on this spool."
           },
           "default": {
             "$ref": "#/components/responses/Error"

@@ -8,6 +8,8 @@ CREATE TABLE spool_tags (
     created_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (owner_id, uid),
     KEY spool_tags_spool_idx (spool_id),
+    -- Finding a spool by a tag looks across owners, for spools shared with you.
+    KEY spool_tags_uid_idx (uid),
     CONSTRAINT spool_tags_owner_fk FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT spool_tags_spool_fk FOREIGN KEY (spool_id) REFERENCES spools (id) ON DELETE CASCADE
 ) DEFAULT CHARSET = utf8mb4;

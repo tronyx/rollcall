@@ -6467,7 +6467,8 @@ export interface components {
         /** @description The 409 of `POST /api/spools/{id}/tags`, for the API's description. */
         TagElsewhereAnswer: {
             error: components["schemas"]["ApiErrorDetail"];
-            spool: components["schemas"]["TaggedSpool"] | null;
+            /** @description The spool the tag is on. */
+            spool: components["schemas"]["TaggedSpool"];
         };
         /** @description A spool a tag is on, named for the person. */
         TaggedSpool: {
@@ -12226,6 +12227,24 @@ export interface operations {
                     "application/json": components["schemas"]["SpoolView"];
                 };
             };
+            /** @description `uid` isn't a serial number in hex. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No spool you can see has the tag. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };
@@ -12847,6 +12866,24 @@ export interface operations {
                     "application/json": components["schemas"]["SpoolView"];
                 };
             };
+            /** @description `uid` isn't a serial number in hex. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The tag is on a spool you can't change, which keeps it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description The tag is on another of the owner's spools and `move` isn't true: code `tag_on_other_spool`, and that spool under `spool`. */
             409: {
                 headers: {
@@ -12878,6 +12915,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            /** @description The tag isn't on this spool. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             default: components["responses"]["Error"];

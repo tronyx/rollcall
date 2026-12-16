@@ -6,7 +6,7 @@ use super::{activity::spool_name, spool_access, spools};
 use crate::{
     db::{Db, Tx, q},
     error::{AppError, AppResult},
-    models::SpoolView,
+    models::{Access, SpoolView},
 };
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -48,76 +48,126 @@ pub async fn find(pool: &Db, me: Uuid, uid: &str) -> AppResult<Option<Uuid>> {
     Ok(ids.into_iter().next())
 }
 
-/// Puts the tag on the spool, taking it off any other of the owner's
-/// spools. A tag already on it stays as it was. For callers that have
-/// already checked the spool may be changed.
-pub(crate) async fn put(tx: &mut Tx, owner: Uuid, spool: Uuid, uid: &str) -> AppResult<()> {
-    tx.run(
-        q("DELETE FROM spool_tags WHERE owner_id = $1 AND uid = $2 AND spool_id <> $3")
-            .bind(owner)
-            .bind(uid)
-            .bind(spool),
-    )
-    .await?;
-    let there: Option<(Uuid,)> = tx
+/// The spool of the owner's that has the tag, if any.
+async fn holder(tx: &mut Tx, owner: Uuid, uid: &str) -> AppResult<Option<Uuid>> {
+    let on: Option<(Uuid,)> = tx
         .opt(
             q("SELECT spool_id FROM spool_tags WHERE owner_id = $1 AND uid = $2")
                 .bind(owner)
                 .bind(uid),
         )
         .await?;
-    if there.is_none() {
-        tx.run(
-            q("INSERT INTO spool_tags (owner_id, uid, spool_id) VALUES ($1, $2, $3)")
-                .bind(owner)
-                .bind(uid)
-                .bind(spool),
+    Ok(on.map(|(id,)| id))
+}
+
+/// Whether `me` may change spool `id`.
+async fn can_edit(tx: &mut Tx, me: Uuid, id: Uuid) -> AppResult<bool> {
+    let access: Option<(Option<String>,)> = tx
+        .opt(
+            q(format!(
+                "SELECT {} FROM spools s WHERE s.id = $1",
+                spool_access("s.owner_id", "s.location_id", "$2")
+            ))
+            .bind(id)
+            .bind(me),
         )
         .await?;
+    Ok(access
+        .and_then(|(a,)| Access::parse(a.as_deref()))
+        .is_some_and(|a| a.can_edit()))
+}
+
+/// A tag on a spool `me` can't change stays there: taking it off would
+/// change that spool. Said without naming the spool, which `me` may not see.
+fn not_yours() -> AppError {
+    AppError::Forbidden("That tag is on a spool you can't change.".into())
+}
+
+/// Whether the error is the tag's row written at the same moment by
+/// another request.
+fn written_meanwhile(e: &AppError) -> bool {
+    matches!(e, AppError::Database(sqlx::Error::Database(db))
+        if db.kind() == sqlx::error::ErrorKind::UniqueViolation)
+}
+
+/// Puts the tag on the spool, taking it off any other of the owner's
+/// spools, which `me` must be able to change too. A tag already on it stays
+/// as it was. For callers that have already checked `me` may change `spool`.
+pub(crate) async fn put(
+    tx: &mut Tx,
+    me: Uuid,
+    owner: Uuid,
+    spool: Uuid,
+    uid: &str,
+) -> AppResult<()> {
+    match holder(tx, owner, uid).await? {
+        Some(on) if on == spool => return Ok(()),
+        Some(on) if !can_edit(tx, me, on).await? => return Err(not_yours()),
+        Some(_) => {
+            tx.run(
+                q("DELETE FROM spool_tags WHERE owner_id = $1 AND uid = $2")
+                    .bind(owner)
+                    .bind(uid),
+            )
+            .await?;
+        }
+        None => {}
     }
+    tx.run(
+        q("INSERT INTO spool_tags (owner_id, uid, spool_id) VALUES ($1, $2, $3)")
+            .bind(owner)
+            .bind(uid)
+            .bind(spool),
+    )
+    .await?;
     Ok(())
 }
 
 /// Links the tag to the spool. When it's on another of the owner's spools
 /// it moves only with `move_it`; otherwise the answer is a 409 naming that
-/// spool, so the app can ask first.
+/// spool, so the app can ask first. A tag on a spool `me` can't change is
+/// refused (403) either way.
 pub async fn link(pool: &Db, me: Uuid, id: Uuid, raw: &str, move_it: bool) -> AppResult<SpoolView> {
     let owner = spools::require_edit(pool, me, id).await?;
     let uid = parse(raw)?;
-    let on: Option<(Uuid,)> = pool
-        .opt(
-            q("SELECT spool_id FROM spool_tags WHERE owner_id = $1 AND uid = $2")
-                .bind(owner)
-                .bind(uid.as_str()),
-        )
-        .await?;
-    match on {
-        Some((other,)) if other == id => return spools::get_spool(pool, me, id).await,
-        Some((other,)) if !move_it => {
-            // Named only to someone who can see it: a spool shared to edit
-            // may share its owner's tags with spools that aren't shared.
-            let name = spools::get_spool(pool, me, other)
-                .await
-                .ok()
-                .map(|s| spool_name(&s));
-            let message = match &name {
-                Some(n) => format!("That tag is on {n}."),
-                None => "That tag is on another spool.".into(),
-            };
+    // Linked at the same moment by another request, the row is there on
+    // the second try, which then answers as if it had come after.
+    let first = try_link(pool, me, owner, id, &uid, move_it).await;
+    match first {
+        Err(e) if written_meanwhile(&e) => try_link(pool, me, owner, id, &uid, move_it).await?,
+        other => other?,
+    }
+    spools::get_spool(pool, me, id).await
+}
+
+async fn try_link(
+    pool: &Db,
+    me: Uuid,
+    owner: Uuid,
+    id: Uuid,
+    uid: &str,
+    move_it: bool,
+) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    if let Some(other) = holder(&mut tx, owner, uid).await?
+        && other != id
+    {
+        if !can_edit(&mut tx, me, other).await? {
+            return Err(not_yours());
+        }
+        if !move_it {
+            drop(tx);
+            let name = spool_name(&spools::get_spool(pool, me, other).await?);
             return Err(AppError::Ask {
                 code: "tag_on_other_spool",
-                message,
-                data: serde_json::json!({
-                    "spool": name.map(|name| serde_json::json!({ "id": other, "name": name })),
-                }),
+                message: format!("That tag is on {name}."),
+                data: serde_json::json!({ "spool": { "id": other, "name": name } }),
             });
         }
-        _ => {}
     }
-    let mut tx = pool.begin().await?;
-    put(&mut tx, owner, id, &uid).await?;
+    put(&mut tx, me, owner, id, uid).await?;
     tx.commit().await?;
-    spools::get_spool(pool, me, id).await
+    Ok(())
 }
 
 /// Takes the tag off the spool. Not found if it isn't on it.

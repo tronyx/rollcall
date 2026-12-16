@@ -157,3 +157,86 @@ async fn tags_are_each_accounts_own() {
     let (_, s) = call(&alice, Method::GET, "/spools/by-tag/C0FFEE", None).await;
     assert_eq!(s["id"], json!(hers));
 }
+
+#[tokio::test]
+async fn a_tag_on_a_spool_you_cant_change_stays_there() {
+    let pool = test_db().await;
+    let (alice, _) = as_user(&pool, "alice").await;
+    let (bob, _) = as_user(&pool, "bob").await;
+    let mut locs = Vec::new();
+    for name in ["Shared", "Private"] {
+        let (_, l) = call(
+            &alice,
+            Method::POST,
+            "/locations",
+            Some(json!({ "name": name, "kind": "shelf" })),
+        )
+        .await;
+        locs.push(l["id"].as_str().unwrap().to_string());
+    }
+    let mut ids = Vec::new();
+    for (color, loc) in [("Red", &locs[0]), ("Blue", &locs[1])] {
+        let mut body = new_spool(color, "#123456", 500.0);
+        body["location_id"] = json!(loc);
+        let (_, s) = call(&alice, Method::POST, "/spools", Some(body)).await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{}/shares", locs[0]),
+        Some(json!({ "username": "bob", "access": "edit" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &alice,
+        Method::POST,
+        &format!("/spools/{}/tags", ids[1]),
+        Some(json!({ "uid": "BEEF" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Bob may change the shared spool, not the private one the tag is on:
+    // he can't take it off there, and doesn't learn what that spool is.
+    for body in [
+        json!({ "uid": "BEEF" }),
+        json!({ "uid": "BEEF", "move": true }),
+    ] {
+        let (status, r) = call(
+            &bob,
+            Method::POST,
+            &format!("/spools/{}/tags", ids[0]),
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{r}");
+        assert!(!r.to_string().contains("Blue"), "{r}");
+    }
+    let (status, r) = call(
+        &bob,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": ids[0], "tag_uid": "BEEF", "weight_g": 700 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{r}");
+    assert_eq!(tags(&alice, &ids[1]).await, json!(["BEEF"]));
+    assert_eq!(tags(&alice, &ids[0]).await, json!([]));
+}
+
+#[tokio::test]
+async fn linking_at_once_from_two_places_works() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let id = spool(&app, "Green").await;
+    // Two phones link the same tag at the same moment: both are told it's
+    // linked, and it is, once.
+    let uri = format!("/spools/{id}/tags");
+    let tries = (0..6).map(|_| call(&app, Method::POST, &uri, Some(json!({ "uid": "ABCD" }))));
+    for (status, r) in futures_util::future::join_all(tries).await {
+        assert_eq!(status, StatusCode::OK, "{r}");
+    }
+    assert_eq!(tags(&app, &id).await, json!(["ABCD"]));
+}

@@ -112,7 +112,7 @@ pub async fn weigh(pool: &Db, me: Uuid, r: ScaleReading) -> AppResult<ScaleResul
     if let Some(t) = &tag {
         // A tag is on one spool: moving it to this one takes it off the other.
         let mut tx = pool.begin().await?;
-        spool_tags::put(&mut tx, owner, id, t).await?;
+        spool_tags::put(&mut tx, me, owner, id, t).await?;
         tx.commit().await?;
     }
     let spool = spools::get_spool(pool, me, id).await?;

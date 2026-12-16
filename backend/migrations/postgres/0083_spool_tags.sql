@@ -9,6 +9,8 @@ CREATE TABLE spool_tags (
     PRIMARY KEY (owner_id, uid)
 );
 CREATE INDEX spool_tags_spool_idx ON spool_tags (spool_id);
+-- Finding a spool by a tag looks across owners, for spools shared with you.
+CREATE INDEX spool_tags_uid_idx ON spool_tags (uid);
 
 -- Each spool's tag comes along. Should two spools have had the same one,
 -- the one changed last keeps it.

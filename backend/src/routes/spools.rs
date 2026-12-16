@@ -415,8 +415,8 @@ struct TaggedSpool {
 #[allow(dead_code)]
 struct TagElsewhereAnswer {
     error: crate::openapi::ApiErrorDetail,
-    /// The spool the tag is on; null when it isn't one you can see.
-    spool: Option<TaggedSpool>,
+    /// The spool the tag is on.
+    spool: TaggedSpool,
 }
 
 /// `POST /api/spools/{id}/tags`: links an NFC tag to the spool by its
@@ -427,6 +427,8 @@ struct TagElsewhereAnswer {
     summary = "Link an NFC tag to a spool by its serial number",
     responses(
         (status = 200, body = SpoolView),
+        (status = 400, description = "`uid` isn't a serial number in hex.", body = crate::openapi::ApiError),
+        (status = 403, description = "The tag is on a spool you can't change, which keeps it.", body = crate::openapi::ApiError),
         (status = 409, description = "The tag is on another of the owner's spools and `move` isn't true: code `tag_on_other_spool`, and that spool under `spool`.", body = TagElsewhereAnswer),
     ),
 )]
@@ -446,7 +448,10 @@ async fn link_tag(
     delete,
     path = "/spools/{id}/tags/{uid}",
     summary = "Take an NFC tag off a spool",
-    responses((status = 200, body = SpoolView)),
+    responses(
+        (status = 200, body = SpoolView),
+        (status = 404, description = "The tag isn't on this spool.", body = crate::openapi::ApiError),
+    ),
 )]
 async fn unlink_tag(
     State(s): State<AppState>,
@@ -462,7 +467,11 @@ async fn unlink_tag(
     get,
     path = "/spools/by-tag/{uid}",
     summary = "The spool an NFC tag is on",
-    responses((status = 200, body = SpoolView)),
+    responses(
+        (status = 200, body = SpoolView),
+        (status = 400, description = "`uid` isn't a serial number in hex.", body = crate::openapi::ApiError),
+        (status = 404, description = "No spool you can see has the tag.", body = crate::openapi::ApiError),
+    ),
 )]
 async fn by_tag(
     State(s): State<AppState>,
