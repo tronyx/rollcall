@@ -801,6 +801,7 @@ fn item(t: &Transaction) -> NewOrderLine {
         model_id: None,
         filament_id: None,
         quantity: t.quantity.max(1),
+        plates: None,
         unit_price: t.price.dec(),
         notes: some(&t.sku).map(|s| clip(&format!("SKU {s}"), 2000)),
     }
@@ -818,6 +819,7 @@ async fn add(pool: &Db, me: Uuid, r: &Receipt) -> AppResult<()> {
             model_id: None,
             filament_id: None,
             quantity: 1,
+            plates: None,
             unit_price: wrap,
             notes: None,
         });

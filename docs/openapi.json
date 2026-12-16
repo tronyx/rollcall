@@ -3382,7 +3382,7 @@
         "description": "`POST /api/orders/{id}/items/{item_id}/prints`.",
         "properties": {
           "pieces": {
-            "description": "How many of the item it made: 1 unless given.",
+            "description": "How many of the item it made, or with several plates to a piece, how\nmany plates: 1 unless given.",
             "format": "int32",
             "type": "integer"
           },
@@ -4806,6 +4806,14 @@
               "null"
             ]
           },
+          "plates": {
+            "description": "How many plates one piece is printed on, 1 to 100. Left out, a new\nitem has 1 and one already saved keeps its own.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "type": "integer"
@@ -5636,8 +5644,18 @@
               "null"
             ]
           },
+          "plates": {
+            "description": "How many plates one piece is printed on, for a model sliced into\nseveral plates printed one at a time. Each counted print is a plate.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "plates_printed": {
+            "description": "Plates the linked prints made, leaving out failed ones and ones\nstill waiting to be printed: the sum of their `pieces`.",
+            "format": "int32",
+            "type": "integer"
+          },
           "printed": {
-            "description": "Pieces printed: those the linked prints made (leaving out failed ones\nand ones still waiting to be printed) and those marked by hand.",
+            "description": "Pieces printed: those whose every plate the linked prints made, and\nthose marked by hand.",
             "format": "int32",
             "type": "integer"
           },
@@ -5670,6 +5688,8 @@
           "model_id",
           "model_name",
           "notes",
+          "plates",
+          "plates_printed",
           "printed",
           "printed_by_hand",
           "prints",
@@ -5701,7 +5721,7 @@
             "type": "string"
           },
           "pieces": {
-            "description": "How many of the item it made.",
+            "description": "How many of the item it made, or with several `plates` to a piece,\nhow many plates.",
             "format": "int32",
             "type": "integer"
           },
