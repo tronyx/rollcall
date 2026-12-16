@@ -4,6 +4,7 @@
 	// roughly the filament's color: the light and the camera change it.
 	import { cameraAvailable, cameraError, openRearCamera, stopCamera } from '#lib/util/camera.ts';
 	import { averageHex, centerSquare } from '#lib/util/colorSample.ts';
+	import { onDestroy } from 'svelte';
 
 	let {
 		onpick,
@@ -24,25 +25,35 @@
 	let hex = $state<string | null>(null);
 	let stream: MediaStream | null = null;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// Which opening is current: a camera that arrives for an older one, closed
+	// before it came, is turned off rather than kept.
+	let opening = 0;
 
 	const available = cameraAvailable();
 	// The part of the frame's shorter side the square takes: about the reticle.
 	const PART = 0.08;
 
 	async function start() {
+		const mine = ++opening;
 		open = true;
 		hex = null;
 		status = 'Starting the camera…';
 		dialog?.showModal();
 		try {
-			stream = await openRearCamera();
-			if (!video || !open) return stop();
-			video.srcObject = stream;
+			const got = await openRearCamera();
+			if (mine !== opening || !open || !video) {
+				stopCamera(got);
+				if (mine === opening) stop();
+				return;
+			}
+			stream = got;
+			video.srcObject = got;
 			await video.play();
+			if (mine !== opening) return;
 			status = null;
 			sample();
 		} catch (e) {
-			status = cameraError(e);
+			if (mine === opening) status = cameraError(e);
 		}
 	}
 
@@ -53,7 +64,11 @@
 	function sample() {
 		canvas ??= document.createElement('canvas');
 		ctx ??= canvas.getContext('2d', { willReadFrequently: true });
-		if (!open || !video || !ctx) return;
+		if (!open || !video) return;
+		if (!ctx) {
+			status = "Couldn't read the camera's picture.";
+			return;
+		}
 		const sq = centerSquare(video.videoWidth, video.videoHeight, PART);
 		if (sq) {
 			canvas.width = canvas.height = sq.size;
@@ -64,6 +79,7 @@
 	}
 
 	function stop() {
+		opening++;
 		open = false;
 		clearTimeout(timer);
 		stopCamera(stream);
@@ -71,6 +87,8 @@
 		if (video) video.srcObject = null;
 		if (dialog?.open) dialog.close();
 	}
+
+	onDestroy(stop);
 
 	function use() {
 		if (!hex) return;

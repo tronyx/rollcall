@@ -8,7 +8,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
-- **Scan color** next to a filament's colors picks a color with the camera: the average of a small square in the middle of the view. It's approximate, as the light changes it.
+- **Scan color** next to a filament's colors picks a color with the camera: the average of a small square in the middle of the view replaces the color (the first, when there are several). It's approximate, as the light changes it.
 
 ### Changed
 
