@@ -144,4 +144,19 @@ describe('a new spool from the tag', () => {
 			color_hexes: []
 		});
 	});
+
+	it('tidies temperatures other apps wrote: rounded, low end first, none for zero', () => {
+		const d = openSpoolDraft({
+			...tag,
+			min_temp: 230.4,
+			max_temp: 199.6,
+			bed_min_temp: 0,
+			bed_max_temp: 60
+		});
+		expect([d.nozzle_temp_min_c, d.nozzle_temp_max_c]).toEqual([200, 230]);
+		expect([d.bed_temp_min_c, d.bed_temp_max_c]).toEqual([60, 60]);
+		const none = openSpoolDraft({ ...tag, min_temp: -5, max_temp: 0, bed_min_temp: null });
+		expect([none.nozzle_temp_min_c, none.nozzle_temp_max_c]).toEqual([null, null]);
+		expect([none.bed_temp_min_c, none.bed_temp_max_c]).toEqual([null, null]);
+	});
 });

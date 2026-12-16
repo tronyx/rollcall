@@ -122,8 +122,23 @@ export function openSpoolMatches(spools: Spool[], filaments: Temps[], t: OpenSpo
 		.map((x) => x.s);
 }
 
+/**
+ * A temperature range from another app's tag, as the form takes it: whole
+ * degrees, low end first, one end standing for both when the other is
+ * missing, and nothing at or below zero.
+ */
+function range(lo: number | null, hi: number | null): [number | null, number | null] {
+	const ok = (v: number | null) => (v != null && v > 0 ? Math.round(v) : null);
+	const a = ok(lo) ?? ok(hi);
+	const b = ok(hi) ?? ok(lo);
+	if (a == null || b == null) return [null, null];
+	return a > b ? [b, a] : [a, b];
+}
+
 /** "Add spool" filled in from the tag. The color's name is yours to give. */
 export function openSpoolDraft(t: OpenSpoolRead): ParseDraft & FilamentLook {
+	const [nozzleMin, nozzleMax] = range(t.min_temp, t.max_temp);
+	const [bedMin, bedMax] = range(t.bed_min_temp, t.bed_max_temp);
 	return {
 		brand_name: t.brand,
 		material_code: t.type,
@@ -140,10 +155,10 @@ export function openSpoolDraft(t: OpenSpoolRead): ParseDraft & FilamentLook {
 		price: null,
 		currency: null,
 		lot_number: null,
-		nozzle_temp_min_c: t.min_temp,
-		nozzle_temp_max_c: t.max_temp,
-		bed_temp_min_c: t.bed_min_temp,
-		bed_temp_max_c: t.bed_max_temp,
+		nozzle_temp_min_c: nozzleMin,
+		nozzle_temp_max_c: nozzleMax,
+		bed_temp_min_c: bedMin,
+		bed_temp_max_c: bedMax,
 		print_speed_min_mm_s: null,
 		print_speed_max_mm_s: null,
 		drying_temp_c: null,
