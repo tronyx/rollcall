@@ -16,7 +16,7 @@
 	import LogPrintDialog from '#lib/components/LogPrintDialog.svelte';
 	import RefillDialog from '#lib/components/RefillDialog.svelte';
 	import { canWrite } from '#lib/state/session.svelte.ts';
-	import { addingFor } from '#lib/state/scan.svelte.ts';
+	import { addingFor, addingFromTag } from '#lib/state/scan.svelte.ts';
 	import AddSpoolModal from '#lib/components/AddSpoolModal.svelte';
 	import OrderImportModal from '#lib/components/OrderImportModal.svelte';
 	import SpoolImportModal from '#lib/components/SpoolImportModal.svelte';
@@ -250,11 +250,22 @@
 		matchFor = match;
 		addOpen = true;
 	});
+	// An OpenSpool tag Rollcall didn't write: "Add spool" opens filled in from it.
+	let draftFor = $state<(typeof addingFromTag)['draft']>(null);
+	$effect(() => {
+		const draft = addingFromTag.draft;
+		if (draft == null) return;
+		addingFromTag.draft = null;
+		if (!canWrite()) return;
+		draftFor = draft;
+		addOpen = true;
+	});
 	// Closed without saving: the code stays unknown.
 	$effect(() => {
 		if (!addOpen && !refillOpen && !orderOpen) {
 			barcodeFor = null;
 			matchFor = null;
+			draftFor = null;
 		}
 	});
 	function linkScanned(s: Spool) {
@@ -441,6 +452,7 @@
 	{locations}
 	barcode={barcodeFor}
 	prefill={matchFor}
+	draft={draftFor}
 	onCreated={(s) => {
 		// The save linked the scanned code already.
 		barcodeFor = null;

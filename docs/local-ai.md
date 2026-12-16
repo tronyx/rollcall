@@ -1,6 +1,6 @@
 # 🤖 Running your own AI model
 
-**Read a label** in **Add spool** reads a photo of a spool's label or box with an AI model that can look at pictures. You can use Claude with an API key, or run a free model on your own computer with [Ollama](https://ollama.com/), so the photos never leave your network. This page sets up Ollama on Windows or on Linux with Docker, and connects Rollcall to it. No graphics card at home? A [hosted GPU on RunPod](#-a-hosted-gpu-runpod) works too, billed by the second.
+**Read a label** in **Add spool** reads the text on a spool's label or box without any AI model. An AI model fills in what that text leaves out, and reads the photos itself when the text isn't enough, which takes a model that can look at pictures. You can use Claude with an API key, or run a free model on your own computer with [Ollama](https://ollama.com/), so the photos never leave your network. This page sets up Ollama on Windows or on Linux with Docker, and connects Rollcall to it. No graphics card at home? A [hosted GPU on RunPod](#-a-hosted-gpu-runpod) works too, billed by the second.
 
 The same model also fills the gaps when you paste a link to a product page (see [Link parser](link-parser.md)).
 

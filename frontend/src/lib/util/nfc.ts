@@ -137,12 +137,13 @@ export function locationIdFromRecords(
 	return null;
 }
 
-/** Whether a tag is an OpenSpool tag that Rollcall didn't write, so it has no spool. */
-export function isForeignOpenSpool(records: NdefRecord[]): boolean {
-	return recordTexts(records).some((t) => {
+/** The JSON of an OpenSpool tag that Rollcall didn't write, so it has no spool; else null. */
+export function foreignOpenSpool(records: NdefRecord[]): Record<string, unknown> | null {
+	for (const t of recordTexts(records)) {
 		const tag = parseOpenSpool(t);
-		return tag != null && typeof tag.rollcall_id !== 'string';
-	});
+		if (tag != null && typeof tag.rollcall_id !== 'string') return tag;
+	}
+	return null;
 }
 
 /** A plain message for a Web NFC error. */

@@ -37,7 +37,7 @@ More: [the dashboard](spools.md#-dashboard), [updating the weight](spools.md#-up
 **Add spool** gives you several ways in:
 
 - **Search the community catalog**: the Open Filament Database and SpoolmanDB, over 20,000 colors. Pick one and the form is filled in.
-- **Read a label**: take a photo of the label or the box. The AI step reads it, looks for the filament in the catalog, and fills in the form.
+- **Read a label**: take a photo of the label or the box. Rollcall reads it, looks for the filament in the catalog, and fills in the form.
 - **Paste a product link**: Rollcall reads the store page.
 - **Enter it by hand.**
 

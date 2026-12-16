@@ -27,6 +27,11 @@ export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = 
 		badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
 	},
 	{
+		value: 'assembling',
+		label: 'Assembling',
+		badge: 'bg-lime-100 text-lime-800 dark:bg-lime-950 dark:text-lime-200'
+	},
+	{
 		value: 'ready',
 		label: 'Ready',
 		badge: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200'
@@ -61,7 +66,11 @@ export function statusOf(s: OrderStatus) {
 
 /** The tabs of the Orders page, each a set of statuses. */
 export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
-	{ id: 'open', label: 'Open', statuses: ['confirmed', 'printing', 'ready', 'pickup'] },
+	{
+		id: 'open',
+		label: 'Open',
+		statuses: ['confirmed', 'printing', 'assembling', 'ready', 'pickup']
+	},
 	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
 	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
 	{ id: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
@@ -92,6 +101,7 @@ export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label
 		case 'confirmed':
 			return { status: 'printing', label: 'Start printing' };
 		case 'printing':
+		case 'assembling':
 			return { status: 'ready', label: 'Mark ready' };
 		case 'ready':
 			return { status: 'shipped', label: 'Mark shipped' };
@@ -105,11 +115,19 @@ export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label
 }
 
 /**
- * The other way on from Ready: waiting for the customer to collect it
+ * The other way on: from Printing, putting its printed parts together
+ * before it's ready; from Ready, waiting for the customer to collect it
  * instead of shipping it.
  */
 export function otherStep(o: Pick<Order, 'status'>): { status: OrderStatus; label: string } | null {
-	return o.status === 'ready' ? { status: 'pickup', label: 'Ready for pickup' } : null;
+	switch (o.status) {
+		case 'printing':
+			return { status: 'assembling', label: 'Start assembling' };
+		case 'ready':
+			return { status: 'pickup', label: 'Ready for pickup' };
+		default:
+			return null;
+	}
 }
 
 /** "#12". */
@@ -122,7 +140,8 @@ export function orderName(o: Pick<Order, 'number'>): string {
  * for its customer to pick it up isn't late.
  */
 export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date()): boolean {
-	if (!o.due_date || !['confirmed', 'printing', 'ready'].includes(o.status)) return false;
+	if (!o.due_date || !['confirmed', 'printing', 'assembling', 'ready'].includes(o.status))
+		return false;
 	const t = today.toISOString().slice(0, 10);
 	return o.due_date < t;
 }

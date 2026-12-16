@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-	isForeignOpenSpool,
+	foreignOpenSpool,
 	locationIdFrom,
 	locationTagUrl,
 	recordTexts,
@@ -45,7 +45,10 @@ describe('NFC tags', () => {
 				material_code: 'PLA',
 				color_hex: '#112233',
 				nozzle_temp_min_c: 200,
-				nozzle_temp_max_c: 220
+				nozzle_temp_max_c: 220,
+				bed_temp_min_c: null,
+				bed_temp_max_c: null,
+				finish: null
 			})
 		);
 		const json = {
@@ -54,7 +57,7 @@ describe('NFC tags', () => {
 			data: new DataView(bytes.buffer)
 		};
 		expect(spoolIdFromRecords([json], o, '')).toBe(ID);
-		expect(isForeignOpenSpool([json])).toBe(false);
+		expect(foreignOpenSpool([json])).toBeNull();
 
 		const url = {
 			recordType: 'url',
@@ -71,7 +74,7 @@ describe('NFC tags', () => {
 			data: new DataView(other.buffer)
 		};
 		expect(spoolIdFromRecords([foreign], o, '')).toBeNull();
-		expect(isForeignOpenSpool([foreign])).toBe(true);
+		expect(foreignOpenSpool([foreign])).toMatchObject({ type: 'PLA', color_hex: 'FFAABB' });
 	});
 });
 

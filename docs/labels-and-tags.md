@@ -69,19 +69,20 @@ Choose OpenSpool if you have an OpenSpool reader, and a link if you just want a 
 NFC tags and [QR labels](#-qr-labels) work side by side: put both on a spool, the QR label for any phone's camera and the NFC tag for the printer's reader.
 
 - **Write a tag** on a spool's page with **Write NFC tag**, choose **For the printer (OpenSpool)** or **Tap to open (link)**, then hold the tag to the back of your phone.
-- **Scan a tag** from the dashboard with **Scan tag** to open its spool.
+- **Scan a tag** from the dashboard with **Scan tag** to open its spool. An OpenSpool tag that another app wrote has no spool in it, so Rollcall lists up to 5 of your spools that fit it (same brand and material, closest color first) to open, or **Add as a new spool** opens **Add spool** filled in from the tag.
 - **Tag a location**: **NFC tag** next to a location under **Settings › Locations** writes a link to it. Tapping it with any phone, or scanning it with **Scan tag**, shows the spools there, and **Move with a tag** on a spool's page puts the spool in the location whose tag you scan, such as a dry box.
 - **On the printer**, an [OpenSpool reader](https://openspool.io/) reads an OpenSpool tag when you load the spool and sets its type, color, brand and nozzle temperatures, for example in a Bambu AMS slot.
 
 An OpenSpool tag holds one `application/json` record, as OpenSpool describes:
 
 ```json
-{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB","brand":"Polymaker","min_temp":"190","max_temp":"230","rollcall_id":"0192f0a4-7b1c-7d2e-9f00-123456789abc"}
+{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB","brand":"Polymaker","min_temp":"190","max_temp":"230","bed_min_temp":"55","bed_max_temp":"65","subtype":"Silk","rollcall_id":"0192f0a4-7b1c-7d2e-9f00-123456789abc"}
 ```
 
 - `type` is the slicer's filament type for the spool's material, so Silk PLA and Matte PLA are written as `PLA`.
 - `min_temp` and `max_temp` are the filament's nozzle temperatures. When it has none, they're the usual range for its type.
 - `color_hex` is the filament's color, without the `#`.
+- `bed_min_temp` and `bed_max_temp` are the filament's bed temperatures, left out when it has none. `subtype` is its finish, such as `Silk`, `Matte` or `CF`, and `Basic` when it has none or is glossy. OpenSpool's own readers ignore these three; the community [Snapmaker U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/blob/main/docs/design/openspool.md) reads them.
 - `rollcall_id` is the spool's id, which only Rollcall reads.
 
 Change a spool's filament and write its OpenSpool tag again to update it. A link tag never needs rewriting. Scanning also opens a tag that holds just a spool's id as text.

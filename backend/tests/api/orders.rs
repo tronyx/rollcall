@@ -189,6 +189,21 @@ async fn an_order_from_quote_to_completed() {
     assert!(changed["paid_at"].is_string());
     assert_eq!(changed["events"].as_array().unwrap().len(), 3);
 
+    // Being put together from its printed parts: a status of its own, kept
+    // in the history, and found by the status filter.
+    let (status, assembling) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "assembling" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{assembling}");
+    assert_eq!(assembling["status"], "assembling");
+    assert_eq!(assembling["events"].as_array().unwrap().len(), 4);
+    let (_, l) = call(&app, Method::GET, "/orders?status=assembling", None).await;
+    assert_eq!(l.as_array().unwrap().len(), 1);
+
     // Waiting for the customer to pick it up: a status of its own, kept in
     // the history, without a shipped date.
     let (status, waiting) = call(
@@ -201,7 +216,7 @@ async fn an_order_from_quote_to_completed() {
     assert_eq!(status, StatusCode::OK, "{waiting}");
     assert_eq!(waiting["status"], "pickup");
     assert!(waiting["shipped_at"].is_null());
-    assert_eq!(waiting["events"].as_array().unwrap().len(), 4);
+    assert_eq!(waiting["events"].as_array().unwrap().len(), 5);
     let (_, l) = call(&app, Method::GET, "/orders?status=pickup", None).await;
     assert_eq!(l.as_array().unwrap().len(), 1);
 

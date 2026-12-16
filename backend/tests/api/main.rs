@@ -105,10 +105,28 @@ pub(crate) fn test_catalog() -> Arc<rollcall::catalog::Catalog> {
     )
 }
 
+/// A stand-in for the OCR engine in tests that don't read labels: it finds
+/// no text.
+pub(crate) struct NoText;
+
+impl rollcall::scraper::TextReader for NoText {
+    fn read<'a>(
+        &'a self,
+        _photos: &'a [rollcall::scraper::label::Checked],
+    ) -> futures_util::future::BoxFuture<'a, Result<String, rollcall::scraper::ocr::OcrError>> {
+        Box::pin(async { Ok(String::new()) })
+    }
+}
+
+/// The scraper, with no AI step and [`NoText`] for reading labels.
+pub(crate) fn test_scraper() -> ScraperService {
+    ScraperService::new(&ScraperConfig::default(), None, Arc::new(NoText)).unwrap()
+}
+
 pub(crate) fn state(pool: Db) -> AppState {
     AppState {
         pool: pool.clone(),
-        scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
+        scraper: Arc::new(test_scraper()),
         uploads: Arc::new(test_upload_dir()),
         backups: Arc::new(test_upload_dir()),
         library: Arc::new(test_upload_dir().join("library")),
