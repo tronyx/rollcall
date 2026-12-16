@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { goto } from '$app/navigation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeSpool, makeUser } from '#lib/testing/fixtures.ts';
-import { fakeServer } from '#lib/testing/server.ts';
+import { fakeServer, refusal } from '#lib/testing/server.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { addingFromTag } from '#lib/state/scan.svelte.ts';
 import { readOpenSpool } from '#lib/util/openspoolMatch.ts';
@@ -91,6 +91,25 @@ describe('an OpenSpool tag Rollcall did not write', () => {
 			{ uid: '04A23B', move: false },
 			{ uid: '04A23B', move: true }
 		]);
+	});
+
+	it('says so when the tag can’t be linked, and opens the spool when asked', async () => {
+		session.user = makeUser('member');
+		const black = makeSpool({ color_name: 'Galaxy Black' });
+		fakeServer((a) =>
+			a.method === 'POST'
+				? refusal(403, 'forbidden', "That tag is on a spool you can't change.")
+				: a.path.startsWith('/spools')
+					? [black]
+					: []
+		);
+		render(OpenSpoolMatchDialog, { tag, serial: '04A23B' });
+		await fireEvent.click(await screen.findByRole('link', { name: /Galaxy Black/ }));
+		const said = await screen.findByRole('alert');
+		expect(said.textContent).toMatch(/isn't linked.*spool you can't change/);
+		expect(goto).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', { name: 'Open it anyway' }));
+		expect(goto).toHaveBeenCalledWith(`/spools/${black.id}`);
 	});
 
 	it('offers a new spool filled in from the tag when none fit', async () => {

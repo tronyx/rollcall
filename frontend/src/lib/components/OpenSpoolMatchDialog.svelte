@@ -35,6 +35,8 @@
 	let busy = $state(false);
 	/** A picked spool, waiting for "Move it from …?". */
 	let asking = $state<{ spool: Spool; from: string } | null>(null);
+	/** A picked spool the tag couldn't be linked to, and why. */
+	let unlinked = $state<{ spool: Spool; why: string } | null>(null);
 
 	const what = $derived(
 		tag ? [tag.brand ?? 'Generic', tag.type, tag.subtype].filter(Boolean).join(' ') : ''
@@ -46,6 +48,7 @@
 		matches = null;
 		error = null;
 		asking = null;
+		unlinked = null;
 		Promise.all([api.spools(), api.filaments()])
 			.then(([spools, filaments]) => {
 				if (tag === t) matches = openSpoolMatches(spools, filaments, t);
@@ -67,21 +70,26 @@
 	}
 
 	/**
-	 * Links the tag to the spool picked, then opens it. Linking is a help,
-	 * not the point: a spool it can't be linked to (one shared with you to
-	 * look at) still opens.
+	 * Links the tag to the spool picked, then opens it. When it can't be
+	 * linked, the dialog says why and offers to open the spool anyway, so
+	 * nobody thinks the tag will open it next time.
 	 */
 	async function pick(s: Spool, move = false) {
 		if (!serial || !canWrite()) return open(s);
 		busy = true;
+		unlinked = null;
 		try {
 			await api.linkSpoolTag(s.id, serial, move);
 		} catch (e) {
+			asking = null;
 			if (e instanceof ApiError && e.code === 'tag_on_other_spool' && !move) {
 				const other = e.data?.spool as { name?: string } | null | undefined;
 				asking = { spool: s, from: other?.name ?? 'another spool' };
-				return;
+			} else {
+				const why = e instanceof ApiError ? e.message : "Couldn't reach Rollcall.";
+				unlinked = { spool: s, why };
 			}
+			return;
 		} finally {
 			busy = false;
 		}
@@ -141,7 +149,20 @@
 						</li>
 					{/each}
 				</ul>
-				{#if asking}
+				{#if unlinked}
+					<div class="flex flex-wrap items-center gap-2 text-sm">
+						<p class="text-red-600 dark:text-red-400" role="alert">
+							The tag isn't linked: {unlinked.why}
+						</p>
+						<button
+							type="button"
+							class="btn-outline"
+							onclick={() => unlinked && open(unlinked.spool)}
+						>
+							Open it anyway
+						</button>
+					</div>
+				{:else if asking}
 					<ConfirmInline
 						message="Move it from {asking.from}?"
 						confirm="Move"
