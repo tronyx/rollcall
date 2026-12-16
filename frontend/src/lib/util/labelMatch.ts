@@ -51,17 +51,18 @@ function splitCode(code: string | null | undefined) {
  * keeps the finish apart ("PLA", silk) where a label prints it in the code
  * (PLA-SILK): the base material is the same, and the entry's finish, or the
  * one its names say ("Silk PLA"), is the label's. A label that prints no
- * finish fits an entry of the same material in any.
+ * finish fits an entry of the same material in any look, but not one
+ * filled with carbon fiber or wood: that is another material.
  */
 function sameMaterial(e: CatalogEntry, code: string): boolean {
-	if (same(e.material_code, code)) return true;
 	const label = splitCode(code);
 	const entry = splitCode(e.material_code);
-	if (!same(entry.base, label.base)) return false;
-	if (!label.finish) return true;
 	const finish =
 		entry.finish ?? e.finish ?? guessFinish(e.material_code, [e.product_name, e.color_name]);
-	return finish === label.finish;
+	if (!label.finish && (finish === 'carbon' || finish === 'wood')) return false;
+	if (same(e.material_code, code)) return true;
+	if (!same(entry.base, label.base)) return false;
+	return !label.finish || finish === label.finish;
 }
 
 /**

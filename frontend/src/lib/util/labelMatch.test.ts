@@ -241,6 +241,21 @@ describe('a material code with a finish', () => {
 		expect(labelMatches([{ ...mika3dLime, material_code: 'PLA-SILK' }], label)).toHaveLength(1);
 		expect(labelMatches([{ ...mika3dLime, material_code: 'PLA+' }], label)).toHaveLength(0);
 	});
+
+	it('a label without the finish is not a filled material', () => {
+		const label = { ...mika3dLabel, material_code: 'PLA' };
+		const matte = { ...mika3dLime, finish: 'matte' as const, product_name: 'Matte PLA' };
+		expect(labelMatches([matte], label)).toHaveLength(1);
+		for (const filled of [
+			{ ...mika3dLime, material_code: 'PLA-CF', finish: null },
+			{ ...mika3dLime, material_code: 'PLA-WOOD', finish: null },
+			{ ...mika3dLime, finish: 'carbon' as const },
+			{ ...mika3dLime, finish: 'wood' as const },
+			{ ...mika3dLime, finish: null, product_name: 'Carbon Fiber PLA' }
+		]) {
+			expect(labelMatches([filled], label)).toHaveLength(0);
+		}
+	});
 });
 
 describe('labelSize', () => {
