@@ -518,6 +518,15 @@
 				>
 					Mark it ready
 				</button>
+				or
+				<button
+					type="button"
+					class="link-action font-semibold"
+					disabled={busy}
+					onclick={() => setStatus('assembling')}
+				>
+					start assembling it
+				</button>
 			</Notice>
 		</div>
 	{/if}
