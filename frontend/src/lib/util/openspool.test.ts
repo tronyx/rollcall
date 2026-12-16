@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openSpoolBytes, openSpoolTag, parseOpenSpool } from './openspool.ts';
+import { OPENSPOOL_ROOM, openSpoolBytes, openSpoolTag, parseOpenSpool } from './openspool.ts';
 
 const ID = '0192f0a4-7b1c-7d2e-9f00-123456789abc';
 const base = {
@@ -80,6 +80,30 @@ describe('OpenSpool tags', () => {
 		expect(openSpoolBytes(long).length).toBeLessThanOrEqual(room);
 		expect(long.brand.length).toBeLessThanOrEqual(64);
 		expect(long.brand.startsWith('Ünïcødé Filament')).toBe(true);
+		expect(OPENSPOOL_ROOM).toBe(room);
+	});
+
+	// The worst a brand or material can be: 4 bytes a character, or 6 once
+	// JSON escapes it.
+	const worst = {
+		...base,
+		material_code: 'PETG-CF',
+		finish: 'translucent' as const,
+		bed_temp_min_c: 100,
+		bed_temp_max_c: 110
+	};
+	it.each([
+		['emoji', { brand_name: '🧵'.repeat(100) }],
+		['control characters', { brand_name: '\u0001'.repeat(100) }],
+		['a long material code', { material_code: 'X'.repeat(600) }],
+		['both', { brand_name: '\u0001'.repeat(100), material_code: '\u0001'.repeat(600) }]
+	])('fits an NTAG215 with %s', (_, over) => {
+		const tag = openSpoolTag({ ...worst, ...over });
+		expect(openSpoolBytes(tag).length).toBeLessThanOrEqual(OPENSPOOL_ROOM);
+		// Cut by whole characters: no half emoji.
+		expect(() => encodeURIComponent(tag.brand)).not.toThrow();
+		expect(tag.brand.length).toBeGreaterThan(0);
+		expect(tag.type.length).toBeGreaterThan(0);
 	});
 
 	it('reads OpenSpool JSON only', () => {

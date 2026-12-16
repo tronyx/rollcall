@@ -5,7 +5,7 @@
 // so scanning the tag in Rollcall opens the spool.
 //
 // bed_min_temp, bed_max_temp and subtype aren't in OpenSpool's own page; they
-// are the extension Snapmaker U1 firmware reads (and SpoolPainter writes):
+// are the extension the community Snapmaker U1 Extended Firmware reads (and SpoolPainter writes):
 // https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/blob/main/docs/design/openspool.md
 // Readers that don't know them ignore them.
 
@@ -57,8 +57,33 @@ const SUBTYPES: Record<Finish, string> = {
 	carbon: 'CF'
 };
 
-// Long enough for any real brand, short enough that the tag fits an NTAG215.
+// Long enough for any real brand.
 const MAX_BRAND = 64;
+
+/**
+ * The most JSON an NTAG215 holds: its 504 bytes of NDEF, less the TLV (4)
+ * and its end mark (1), the record header (6) and the type,
+ * application/json (16).
+ */
+export const OPENSPOOL_ROOM = 504 - 4 - 1 - 6 - 16;
+
+const size = (tag: OpenSpoolTag) => openSpoolBytes(tag).length;
+
+/**
+ * The tag cut to fit an NTAG215: whole characters off the end of the brand,
+ * then of the type, which only a very long name, or one JSON must escape,
+ * needs. Each keeps at least one character.
+ */
+function fitted(tag: OpenSpoolTag): OpenSpoolTag {
+	for (const key of ['brand', 'type'] as const) {
+		const chars = Array.from(tag[key]);
+		while (size(tag) > OPENSPOOL_ROOM && chars.length > 1) {
+			chars.pop();
+			tag = { ...tag, [key]: chars.join('').trim() || chars.join('') };
+		}
+	}
+	return tag;
+}
 
 /** A range from two ends either of which may be missing, low end first. */
 function range(lo: number | null, hi: number | null): [number, number] | null {
@@ -93,7 +118,7 @@ export function openSpoolTag(s: OpenSpoolInput): OpenSpoolTag {
 	const bed = range(s.bed_temp_min_c, s.bed_temp_max_c);
 	const hex = (s.color_hex ?? '').replace(/^#/, '').toUpperCase();
 	const brand = Array.from(s.brand_name.trim()).slice(0, MAX_BRAND).join('').trim();
-	return {
+	return fitted({
 		protocol: 'openspool',
 		version: '1.0',
 		type,
@@ -107,7 +132,7 @@ export function openSpoolTag(s: OpenSpoolInput): OpenSpoolTag {
 		}),
 		subtype: s.finish ? SUBTYPES[s.finish] : 'Basic',
 		rollcall_id: s.id
-	};
+	});
 }
 
 /** The tag's bytes, as written: compact JSON. */
