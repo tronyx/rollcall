@@ -130,8 +130,10 @@ pub(crate) async fn put(
 pub async fn link(pool: &Db, me: Uuid, id: Uuid, raw: &str, move_it: bool) -> AppResult<SpoolView> {
     let owner = spools::require_edit(pool, me, id).await?;
     let uid = parse(raw)?;
-    // Linked at the same moment by another request, the row is there on
-    // the second try, which then answers as if it had come after.
+    // Linked at the same moment by another request (PostgreSQL and MySQL,
+    // where two can run at once; SQLite runs them one after the other), the
+    // row is there on the second try, which then answers as if it had come
+    // after.
     let first = try_link(pool, me, owner, id, &uid, move_it).await;
     match first {
         Err(e) if written_meanwhile(&e) => try_link(pool, me, owner, id, &uid, move_it).await?,
@@ -148,7 +150,8 @@ async fn try_link(
     uid: &str,
     move_it: bool,
 ) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
+    // It reads, then writes: on SQLite it must be a writer from the start.
+    let mut tx = pool.begin_write().await?;
     if let Some(other) = holder(&mut tx, owner, uid).await?
         && other != id
     {
