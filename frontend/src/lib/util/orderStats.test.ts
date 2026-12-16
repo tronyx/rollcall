@@ -140,6 +140,17 @@ describe('orderStats', () => {
 		expect(s.orders).toBe(3);
 	});
 
+	it('counts an order being assembled as sold and open', () => {
+		const s = orderStats(
+			[order({ status: 'assembling', items: [line('Dragon', 1, 12)] })],
+			3,
+			today
+		);
+		expect(s.orders).toBe(1);
+		expect(s.sold).toBe(12);
+		expect(s.open).toBe(1);
+	});
+
 	it('has nothing to add up without orders', () => {
 		const s = orderStats([], 6, today);
 		expect(s.orders).toBe(0);
