@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { scanned } from '#lib/state/scan.svelte.ts';
-	import { frameReader } from '#lib/util/camera.ts';
+	import {
+		cameraAvailable,
+		cameraError,
+		frameReader,
+		openRearCamera,
+		stopCamera
+	} from '#lib/util/camera.ts';
 
 	let {
 		class: className = '',
@@ -20,10 +26,7 @@
 	let running = false;
 
 	// Cameras need HTTPS (or localhost).
-	const available =
-		typeof navigator !== 'undefined' &&
-		!!navigator.mediaDevices?.getUserMedia &&
-		(typeof window === 'undefined' || window.isSecureContext);
+	const available = cameraAvailable();
 
 	onMount(() => {
 		if (autostart) start();
@@ -40,10 +43,7 @@
 		}
 		try {
 			const read = frameReader();
-			stream = await navigator.mediaDevices.getUserMedia({
-				video: { facingMode: 'environment', width: { ideal: 1280 } },
-				audio: false
-			});
+			stream = await openRearCamera();
 			if (!video || !open) return stop();
 			video.srcObject = stream;
 			await video.play();
@@ -61,20 +61,14 @@
 				await new Promise((r) => setTimeout(r, 120));
 			}
 		} catch (e) {
-			const name = (e as { name?: string })?.name;
-			status =
-				name === 'NotAllowedError'
-					? 'Rollcall needs permission to use the camera. Allow it for this site and try again.'
-					: name === 'NotFoundError'
-						? 'No camera found.'
-						: "Couldn't start the camera.";
+			status = cameraError(e);
 		}
 	}
 
 	function stop() {
 		running = false;
 		open = false;
-		stream?.getTracks().forEach((t) => t.stop());
+		stopCamera(stream);
 		stream = null;
 		if (video) video.srcObject = null;
 		if (dialog?.open) dialog.close();
