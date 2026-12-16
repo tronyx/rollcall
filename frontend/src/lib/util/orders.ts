@@ -3,6 +3,7 @@ import type {
 	NewAddress,
 	NewOrder,
 	Order,
+	OrderLine,
 	OrderStatus,
 	PaymentMethod
 } from '#lib/api/types.ts';
@@ -143,7 +144,7 @@ export function blankOrder(currency: string): NewOrder {
 		tracking: '',
 		notes: '',
 		invoice_note: '',
-		items: [{ id: null, description: '', quantity: 1, unit_price: 0 }]
+		items: [{ id: null, description: '', quantity: 1, plates: 1, unit_price: 0 }]
 	};
 }
 
@@ -170,6 +171,7 @@ export function toDraft(o: Order): NewOrder {
 			model_id: i.model_id,
 			filament_id: i.filament_id,
 			quantity: i.quantity,
+			plates: i.plates,
 			unit_price: i.unit_price,
 			notes: i.notes ?? ''
 		}))
@@ -280,4 +282,28 @@ export function pastItems(orders: Order[]): { description: string; unit_price: n
 		}
 	}
 	return out;
+}
+
+/**
+ * How many plates a model's sliced 3MF prints it on, to fill in an item's
+ * plates: null without one, or when its 3MFs don't agree.
+ */
+export function slicedPlates(files: { plates: unknown[] }[]): number | null {
+	const counts = new Set(files.map((f) => f.plates.length).filter((n) => n > 0));
+	return counts.size === 1 ? [...counts][0] : null;
+}
+
+/**
+ * For an item printed one plate at a time, how many plates are printed of
+ * the ones its pieces need (leaving out pieces marked printed by hand), as
+ * "4 of 12 plates printed". Null for a piece of one plate, or when no
+ * plates are needed.
+ */
+export function platesDone(
+	item: Pick<OrderLine, 'plates' | 'plates_printed' | 'quantity' | 'printed_by_hand'>
+): string | null {
+	if (item.plates <= 1) return null;
+	const need = item.plates * Math.max(0, item.quantity - item.printed_by_hand);
+	if (need === 0) return null;
+	return `${Math.min(item.plates_printed, need)} of ${need} plates printed`;
 }

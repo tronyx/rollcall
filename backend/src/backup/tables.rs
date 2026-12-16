@@ -838,6 +838,7 @@ pub const TABLES: &[Table] = &[
             ("unit_price", Kind::Dec),
             ("notes", Kind::Text),
             ("printed_by_hand", Kind::I32),
+            ("plates", Kind::I32),
         ],
     },
     Table {

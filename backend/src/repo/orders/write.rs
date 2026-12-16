@@ -9,9 +9,13 @@ struct CleanItem {
     model_id: Option<Uuid>,
     filament_id: Option<Uuid>,
     quantity: i32,
+    plates: Option<i32>,
     unit_price: Decimal,
     notes: Option<String>,
 }
+
+/// The most plates a piece of an item is printed on.
+const MAX_PLATES: i32 = 100;
 
 fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
     let description = text(Some(&i.description), "an item's description", 500)?
@@ -21,12 +25,18 @@ fn clean_item(i: &NewOrderLine) -> AppResult<CleanItem> {
             "an item's quantity is 1 to {MAX_QUANTITY}"
         )));
     }
+    if i.plates.is_some_and(|p| !(1..=MAX_PLATES).contains(&p)) {
+        return Err(AppError::BadRequest(format!(
+            "an item is printed on 1 to {MAX_PLATES} plates"
+        )));
+    }
     Ok(CleanItem {
         id: i.id,
         description,
         model_id: i.model_id,
         filament_id: i.filament_id,
         quantity: i.quantity,
+        plates: i.plates,
         unit_price: money(i.unit_price, "an item's price")?,
         notes: text(i.notes.as_deref(), "an item's notes", 2000)?,
     })
@@ -278,7 +288,7 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
                     q(r#"
                     UPDATE order_items SET sort_order = $2, description = $3, model_id = $4,
                                            filament_id = $5, quantity = $6, unit_price = $7,
-                                           notes = $8
+                                           notes = $8, plates = coalesce($9, plates)
                     WHERE id = $1
                     "#)
                     .bind(item)
@@ -288,7 +298,8 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
                     .bind(i.filament_id)
                     .bind(i.quantity)
                     .bind(i.unit_price)
-                    .bind(i.notes),
+                    .bind(i.notes)
+                    .bind(i.plates),
                 )
                 .await?;
             }
@@ -296,8 +307,8 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
                 tx.run(
                     q(r#"
                     INSERT INTO order_items (id, order_id, sort_order, description, model_id,
-                                             filament_id, quantity, unit_price, notes)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                                             filament_id, quantity, unit_price, notes, plates)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                     "#)
                     .bind(new_id())
                     .bind(id)
@@ -307,7 +318,8 @@ async fn write(tx: &mut Tx, me: Uuid, id: Uuid, input: &NewOrder, created: bool)
                     .bind(i.filament_id)
                     .bind(i.quantity)
                     .bind(i.unit_price)
-                    .bind(i.notes),
+                    .bind(i.notes)
+                    .bind(i.plates.unwrap_or(1)),
                 )
                 .await?;
             }
