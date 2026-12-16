@@ -4278,7 +4278,8 @@ export interface components {
         LinkOrderPrint: {
             /**
              * Format: int32
-             * @description How many of the item it made: 1 unless given.
+             * @description How many of the item it made, or with several plates to a piece, how
+             *     many plates: 1 unless given.
              */
             pieces?: number;
             /** Format: uuid */
@@ -4762,6 +4763,12 @@ export interface components {
             /** Format: uuid */
             model_id?: string | null;
             notes?: string | null;
+            /**
+             * Format: int32
+             * @description How many plates one piece is printed on, 1 to 100. Left out, a new
+             *     item has 1 and one already saved keeps its own.
+             */
+            plates?: number | null;
             /** Format: int32 */
             quantity?: number;
             /** Format: double */
@@ -5080,8 +5087,20 @@ export interface components {
             notes: string | null;
             /**
              * Format: int32
-             * @description Pieces printed: those the linked prints made (leaving out failed ones
-             *     and ones still waiting to be printed) and those marked by hand.
+             * @description How many plates one piece is printed on, for a model sliced into
+             *     several plates printed one at a time. Each counted print is a plate.
+             */
+            plates: number;
+            /**
+             * Format: int32
+             * @description Plates the linked prints made, leaving out failed ones and ones
+             *     still waiting to be printed: the sum of their `pieces`.
+             */
+            plates_printed: number;
+            /**
+             * Format: int32
+             * @description Pieces printed: those whose every plate the linked prints made, and
+             *     those marked by hand.
              */
             printed: number;
             /**
@@ -5112,7 +5131,8 @@ export interface components {
             name: string;
             /**
              * Format: int32
-             * @description How many of the item it made.
+             * @description How many of the item it made, or with several `plates` to a piece,
+             *     how many plates.
              */
             pieces: number;
             /** Format: uuid */

@@ -20,6 +20,8 @@ function line(
 		filament_name: null,
 		color_hex: null,
 		notes: null,
+		plates: 1,
+		plates_printed: 0,
 		printed: 0,
 		printed_by_hand: 0,
 		prints: []
