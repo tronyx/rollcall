@@ -8,9 +8,12 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Added
 
+- **Read a label without AI**: **Read a label** in **Add spool** now reads the text on the photos on your own server, with the [ocrs](https://github.com/robertknight/ocrs) text reader, so it works without an AI step and costs nothing. With an AI step, the model fills in only what the text leaves out, from the text rather than the photos, and reads the photos as before when the text isn't enough. The reader's files (about 12 MB) are downloaded the first time a label is read; `OCR_MODELS_URL` and `OCR_MODELS_DIR` set where from and where they're kept. Fields read from the text are marked **check**, and a photo that can't be opened now gets a plain error.
 - **NFC tags by serial number**: a spool can have several NFC tags, found by each tag's own serial number. Rollcall links a tag it writes to its spool, **Link a tag** on a spool's page links any tag (asking before it moves one from another spool), and **Scan tag** opens the spool a tag is linked to even when the tag holds nothing Rollcall wrote. The scale's `tag_uid` uses the same links. Spools have `tag_uids` in the API, with `POST /api/spools/{id}/tags`, `DELETE /api/spools/{id}/tags/{uid}` and `GET /api/spools/by-tag/{uid}`.
 
 ### Changed
+
+- **OpenSpool tags** also hold the filament's bed temperatures (`bed_min_temp`, `bed_max_temp`) and its finish as `subtype`, which the community Snapmaker U1 Extended Firmware reads. Very long brand names are cut to 64 characters, and shorter still if needed, so the tag still fits an NTAG215.
 
 - **Orders**: an item can say how many **Plates** one piece is printed on, for a model sliced into several plates printed one at a time. Each print counted toward the item is then a plate, and the item counts as printed only once all its plates are, where before the first plate's print marked it printed. Picking a library model with a sliced 3MF fills the plates in. Order items have `plates` and `plates_printed` in the API.
 

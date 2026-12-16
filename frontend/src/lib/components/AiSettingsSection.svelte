@@ -176,7 +176,8 @@
 			</div>
 			<p class="text-xs text-slate-500 dark:text-slate-400">
 				Any chat model reads product pages, such as <code>qwen2.5</code> or <code>llama3.2</code> in
-				Ollama. Reading labels needs one that takes pictures, such as <code>qwen2.5vl</code>,
+				Ollama. Labels are read without AI. For the model to read a label's photos when their text
+				isn't enough, it must take pictures, such as <code>qwen2.5vl</code>,
 				<code>llama3.2-vision</code> or <code>gemma3</code>. The address is as Rollcall's server
 				sees it; for RunPod, <code>https://api.runpod.ai/v2/</code><em>endpoint ID</em><code>
 					/openai/v1

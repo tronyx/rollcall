@@ -69,6 +69,13 @@ pub fn hex_for(name: &str) -> Option<&'static str> {
         .map(|(_, h)| *h)
 }
 
+/// Whether `name` is one of the color names known here ("Jade White"),
+/// in any case.
+pub fn is_known(name: &str) -> bool {
+    let lower = name.trim().to_lowercase();
+    COLORS.iter().any(|(n, _)| *n == lower)
+}
+
 /// Finds a color phrase in a product title, keeping the word before a
 /// basic color (e.g. "Galaxy Black", "Matte Charcoal").
 pub fn find_in_title(title: &str) -> Option<String> {

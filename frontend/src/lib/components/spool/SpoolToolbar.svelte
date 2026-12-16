@@ -61,7 +61,9 @@
 				tag={openSpoolTag({
 					...spool,
 					nozzle_temp_min_c: filament?.nozzle_temp_min_c ?? null,
-					nozzle_temp_max_c: filament?.nozzle_temp_max_c ?? null
+					nozzle_temp_max_c: filament?.nozzle_temp_max_c ?? null,
+					bed_temp_min_c: filament?.bed_temp_min_c ?? null,
+					bed_temp_max_c: filament?.bed_temp_max_c ?? null
 				})}
 				class="btn-outline font-semibold text-slate-700 dark:text-slate-200"
 			/>

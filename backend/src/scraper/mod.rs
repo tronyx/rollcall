@@ -24,8 +24,10 @@ pub mod draft;
 pub mod fetch;
 pub mod heuristics;
 pub mod label;
+pub mod label_text;
 pub mod llm;
 pub mod local;
+pub mod ocr;
 pub mod order;
 pub mod sites;
 pub mod structured;
@@ -68,6 +70,27 @@ pub struct ScraperService {
     ai: RwLock<Option<Arc<Ai>>>,
     /// Claude from `ANTHROPIC_API_KEY`, used unless the admin chose otherwise.
     env_llm: Option<LlmConfig>,
+    /// Reads the text on photos of a label.
+    ocr: Arc<dyn TextReader>,
+}
+
+/// Reads the text on photos of a label: [`ocr::OcrModels`], or a stand-in
+/// in tests.
+pub trait TextReader: Send + Sync {
+    /// The photos' text, line by line; empty when nothing was read.
+    fn read<'a>(
+        &'a self,
+        photos: &'a [label::Checked],
+    ) -> futures_util::future::BoxFuture<'a, Result<String, ocr::OcrError>>;
+}
+
+impl TextReader for ocr::OcrModels {
+    fn read<'a>(
+        &'a self,
+        photos: &'a [label::Checked],
+    ) -> futures_util::future::BoxFuture<'a, Result<String, ocr::OcrError>> {
+        Box::pin(self.read_text(photos))
+    }
 }
 
 /// The model that reads product pages.
@@ -102,6 +125,15 @@ impl Ai {
             Ai::Local(l) => l.read_label(photos, materials).await,
         }
     }
+
+    /// Fills in a filament's details from the text OCR read off its label
+    /// photos.
+    pub async fn read_label_text(&self, text: &str, materials: &[String]) -> anyhow::Result<Draft> {
+        match self {
+            Ai::Claude(c) => c.read_label_text(text, materials).await,
+            Ai::Local(l) => l.read_label_text(text, materials).await,
+        }
+    }
 }
 
 /// Which AI step to use, as the admin set it in Settings.
@@ -130,7 +162,13 @@ struct HtmlLayers {
 }
 
 impl ScraperService {
-    pub fn new(cfg: &ScraperConfig, llm: Option<LlmConfig>) -> anyhow::Result<Self> {
+    /// The service. `ocr` reads the text on label photos: the
+    /// [`ocr::OcrModels`] from the config, or a stand-in in tests.
+    pub fn new(
+        cfg: &ScraperConfig,
+        llm: Option<LlmConfig>,
+        ocr: Arc<dyn TextReader>,
+    ) -> anyhow::Result<Self> {
         Ok(Self {
             client: fetch::build_client(cfg)?,
             cfg: cfg.clone(),
@@ -141,6 +179,7 @@ impl ScraperService {
                     .map(|c| Arc::new(Ai::Claude(c))),
             ),
             env_llm: llm,
+            ocr,
         })
     }
 
@@ -299,43 +338,121 @@ impl ScraperService {
     }
 
     /// Reads a filament's details from photos of its label or box, for the
-    /// same form a product page fills. Needs the AI step, with a model that
-    /// takes pictures. Every field it fills is marked as read by the AI, so
-    /// the form asks to check it.
+    /// same form a product page fills. The text on the photos is read first
+    /// (OCR) and turned into fields. With an AI step, the model then fills
+    /// what the text left out, from the text; when the text gives none of
+    /// brand, material and color, or can't be read at all, the model reads
+    /// the photos instead. Without one, whatever the text gave is kept, with
+    /// a warning naming what's left. Every field the model fills is marked
+    /// as read by the AI, so the form asks to check it. `brands` are the
+    /// names the text's brand is looked for among (`Catalog::brands`).
     pub async fn read_label(
         &self,
         photos: Vec<label::Photo>,
         materials: &[String],
+        brands: &brands::BrandIndex,
     ) -> AppResult<ParseResult> {
         let photos = label::check(photos)?;
-        let Some(ai) = self.ai() else {
-            return Err(AppError::BadRequest(
-                "Reading labels needs an AI model. An admin can choose one under Settings › AI."
-                    .into(),
-            ));
-        };
-        let read = ai.read_label(&photos, materials).await.map_err(|e| {
-            tracing::warn!(error = %format!("{e:#}"), "reading a label failed");
-            AppError::Unavailable(match &*ai {
-                Ai::Claude(_) => format!("Claude couldn't read the photos: {e:#}"),
-                Ai::Local(_) => format!(
-                    "The AI model couldn't read the photos: {e:#}. Reading labels needs a model \
-                     that takes pictures, such as qwen2.5vl, llama3.2-vision or gemma3."
-                ),
-            })
-        })?;
+        let ai = self.ai();
         let mut draft = Draft::default();
         let mut sources = BTreeMap::new();
-        let lot_number = read.lot_number.clone();
-        draft.fill_from(read, FieldSource::Llm, &mut sources);
-        draft.lot_number = lot_number;
-        if draft.lot_number.is_some() {
-            sources.insert("lot_number".into(), FieldSource::Llm);
+        let mut warnings = Vec::new();
+        // Why the text couldn't be read, for the message if the model
+        // can't read the photos either.
+        let mut ocr_failed = None;
+        // The text gave some details but none of brand, material and
+        // color, and there's no model to ask for them.
+        let mut partial = false;
+        let text = match self.ocr.read(&photos).await {
+            Ok(text) => Some(text),
+            Err(e) if ai.is_some() => {
+                tracing::warn!(error = %e, "reading a label's text failed; the AI model reads the photos");
+                ocr_failed = Some(e);
+                None
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "reading a label's text failed");
+                return Err(match e {
+                    // The photo is the sender's to fix.
+                    ocr::OcrError::Photo(_) => AppError::BadRequest(e.to_string()),
+                    _ => AppError::Unavailable(e.to_string()),
+                });
+            }
+        };
+        let read_text = text.map(|text| {
+            let (found, lot_number) = label_text::parse(&text, brands);
+            (text, found, lot_number)
+        });
+        match (read_text, ai) {
+            // The text gave something to go on.
+            (Some((text, found, lot_number)), ai)
+                if found.brand_name.is_some()
+                    || found.material_code.is_some()
+                    || found.color_name.is_some() =>
+            {
+                draft.fill_from(found, FieldSource::Ocr, &mut sources);
+                if let Some(lot) = lot_number {
+                    draft.lot_number = Some(lot);
+                    sources.insert("lot_number".into(), FieldSource::Ocr);
+                }
+                // What can't be right is dropped first, so the model is
+                // asked for it too.
+                normalize(&mut draft, materials);
+                if let Some(ai) = ai.filter(|_| !draft.has_essentials()) {
+                    match ai.read_label_text(&text, materials).await {
+                        Ok(filled) => {
+                            let lot_number = filled.lot_number.clone();
+                            draft.fill_from(filled, FieldSource::Llm, &mut sources);
+                            if draft.lot_number.is_none() && lot_number.is_some() {
+                                draft.lot_number = lot_number;
+                                sources.insert("lot_number".into(), FieldSource::Llm);
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %format!("{e:#}"), "filling in a label's text failed");
+                            warnings.push(format!("The AI model couldn't fill in the rest: {e:#}"));
+                        }
+                    }
+                }
+            }
+            // No text, or none of it useful: the model reads the photos.
+            (_, Some(ai)) => {
+                let read = ai.read_label(&photos, materials).await.map_err(|e| {
+                    tracing::warn!(error = %format!("{e:#}"), "reading a label failed");
+                    let mut msg = match &*ai {
+                        Ai::Claude(_) => format!("Claude couldn't read the photos: {e:#}"),
+                        Ai::Local(_) => format!(
+                            "The AI model couldn't read the photos: {e:#}. Reading labels needs a \
+                             model that takes pictures, such as qwen2.5vl, llama3.2-vision or gemma3."
+                        ),
+                    };
+                    if let Some(ocr) = &ocr_failed {
+                        msg.push_str(&format!(" (Built-in reading also failed: {ocr})"));
+                    }
+                    AppError::Unavailable(msg)
+                })?;
+                let lot_number = read.lot_number.clone();
+                draft.fill_from(read, FieldSource::Llm, &mut sources);
+                draft.lot_number = lot_number;
+                if draft.lot_number.is_some() {
+                    sources.insert("lot_number".into(), FieldSource::Llm);
+                }
+            }
+            // No model to ask: whatever the text gave (temperatures, a lot
+            // number) fills the form, and the warning below says what's
+            // left. Text that gave nothing leaves `sources` empty.
+            (Some((_, found, lot_number)), None) => {
+                draft.fill_from(found, FieldSource::Ocr, &mut sources);
+                if let Some(lot) = lot_number {
+                    draft.lot_number = Some(lot);
+                    sources.insert("lot_number".into(), FieldSource::Ocr);
+                }
+                partial = true;
+            }
+            // Unreachable: without a model, a failed reading returned above.
+            (None, None) => {}
         }
         finalize(&mut draft, &mut sources, materials);
-        if draft.lot_number.is_none() {
-            sources.remove("lot_number");
-        }
         // A label has no picture link, price or store.
         let missing: Vec<_> = draft
             .missing()
@@ -343,10 +460,15 @@ impl ScraperService {
             .filter(|f| !matches!(*f, "title" | "image_url" | "price" | "currency"))
             .collect();
         let complete = draft.has_essentials();
-        let mut warnings = Vec::new();
         if sources.is_empty() {
             warnings.push(
                 "Nothing could be read from the photos. Try a closer, sharper photo of the label."
+                    .into(),
+            );
+        } else if partial {
+            warnings.push(
+                "The brand, material and color couldn't be read from the label. \
+                 Fill them in, and check the other highlighted fields."
                     .into(),
             );
         } else if !complete {
@@ -494,28 +616,17 @@ fn url_layer(url: &Url) -> Draft {
 /// Normalization and derived fields after all extractors ran. `materials`
 /// are the codes on the list.
 fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, materials: &[String]) {
-    d.sanitize();
-    if let Some(b) = d.brand_name.take() {
-        let b = brands::canonicalize(&b);
-        d.brand_name = (!b.is_empty()).then_some(b);
-    }
-    // A code on the list stays. Structured sources sometimes give
-    // "Polylactic Acid (PLA)", which is read for the material it means, and
-    // a short code the list doesn't have ("PEKK") is kept, to be added to
-    // the list when the spool is saved.
-    if let Some(code) = d.material_code.take() {
-        d.material_code = crate::materials::normalize_code(&code)
-            .filter(|c| materials.contains(c))
-            .or_else(|| crate::materials::from_text(&code));
-    }
+    normalize(d, materials);
+    // Several colors ("Red+Yellow+Blue") have no one swatch to derive.
     if d.color_hex.is_none()
-        && let Some(hex) = d.color_name.as_deref().and_then(colors::hex_for)
+        && let Some(hex) = d
+            .color_name
+            .as_deref()
+            .filter(|c| !c.contains('+'))
+            .and_then(colors::hex_for)
     {
-        d.color_hex = Some(hex.to_string());
+        d.color_hex = crate::models::normalize_hex(hex);
         sources.insert("color_hex".into(), FieldSource::Derived);
-    }
-    if let Some(hex) = d.color_hex.take() {
-        d.color_hex = crate::models::normalize_hex(&hex);
     }
     // A short title makes a good product name once the brand is removed;
     // long marketplace titles are left for the user to shorten.
@@ -537,10 +648,6 @@ fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, material
             sources.insert("product_name".into(), FieldSource::Derived);
         }
     }
-    if let Some(c) = d.currency.take() {
-        let c = c.trim().to_ascii_uppercase();
-        d.currency = (c.len() == 3 && c.chars().all(|ch| ch.is_ascii_alphabetic())).then_some(c);
-    }
     // The finish the names give away ("Silk Gold"), for the person to check.
     d.finish = crate::models::Finish::guess(
         d.material_code.as_deref().unwrap_or_default(),
@@ -552,6 +659,45 @@ fn finalize(d: &mut Draft, sources: &mut BTreeMap<String, FieldSource>, material
     );
     if d.finish.is_some() {
         sources.insert("finish".into(), FieldSource::Derived);
+    }
+    // A value dropped above (a nozzle at 100 °C, a blank brand) has no
+    // source: the form would ask to check an empty field.
+    let missing = d.missing();
+    sources.retain(|field, _| {
+        !missing.contains(&field.as_str())
+            && match field.as_str() {
+                "lot_number" => d.lot_number.is_some(),
+                "finish" => d.finish.is_some(),
+                _ => true,
+            }
+    });
+}
+
+/// The part of [`finalize`] that only cleans up the values there: it drops
+/// what can't be right (a nozzle at 100 °C, a blank brand, a material that
+/// isn't one) and fills nothing. Doing it twice changes nothing, so it can
+/// run before deciding what is still missing.
+fn normalize(d: &mut Draft, materials: &[String]) {
+    d.sanitize();
+    if let Some(b) = d.brand_name.take() {
+        let b = brands::canonicalize(&b);
+        d.brand_name = (!b.is_empty()).then_some(b);
+    }
+    // A code on the list stays. Structured sources sometimes give
+    // "Polylactic Acid (PLA)", which is read for the material it means, and
+    // a short code the list doesn't have ("PEKK") is kept, to be added to
+    // the list when the spool is saved.
+    if let Some(code) = d.material_code.take() {
+        d.material_code = crate::materials::normalize_code(&code)
+            .filter(|c| materials.contains(c))
+            .or_else(|| crate::materials::from_text(&code));
+    }
+    if let Some(hex) = d.color_hex.take() {
+        d.color_hex = crate::models::normalize_hex(&hex);
+    }
+    if let Some(c) = d.currency.take() {
+        let c = c.trim().to_ascii_uppercase();
+        d.currency = (c.len() == 3 && c.chars().all(|ch| ch.is_ascii_alphabetic())).then_some(c);
     }
 }
 
@@ -649,6 +795,25 @@ mod tests {
     }
 
     /// A material and a finish, as the extractors might have left them.
+    /// A filament of several colors has no one swatch to derive.
+    #[test]
+    fn several_colors_derive_no_swatch() {
+        let mut d = Draft {
+            color_name: Some("Red+Yellow+Blue".into()),
+            ..Default::default()
+        };
+        let mut src = BTreeMap::new();
+        finalize(&mut d, &mut src, &[]);
+        assert_eq!(d.color_hex, None);
+        assert!(!src.contains_key("color_hex"));
+        let mut d = Draft {
+            color_name: Some("Red".into()),
+            ..Default::default()
+        };
+        finalize(&mut d, &mut src, &[]);
+        assert_eq!(d.color_hex.as_deref(), Some("#D32F2F"));
+    }
+
     fn finalized(material: &str, title: &str, known: &[&str]) -> Draft {
         let mut d = Draft {
             material_code: Some(material.into()),
@@ -678,6 +843,34 @@ mod tests {
             let d = finalized(text, "A spool", known);
             assert_eq!(d.material_code.as_deref(), code, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_dropped_value_has_no_source() {
+        let mut d = Draft {
+            brand_name: Some("  ".into()),
+            nozzle_temp_min_c: Some(100),
+            nozzle_temp_max_c: Some(120),
+            bed_temp_min_c: Some(60),
+            lot_number: Some(" ".into()),
+            ..Default::default()
+        };
+        let mut sources: BTreeMap<String, FieldSource> = [
+            "brand_name",
+            "nozzle_temp_min_c",
+            "nozzle_temp_max_c",
+            "bed_temp_min_c",
+            "lot_number",
+        ]
+        .into_iter()
+        .map(|f| (f.to_string(), FieldSource::Ocr))
+        .collect();
+        finalize(&mut d, &mut sources, &[]);
+        assert_eq!(
+            sources.keys().collect::<Vec<_>>(),
+            ["bed_temp_min_c"],
+            "{d:?}"
+        );
     }
 
     #[test]
