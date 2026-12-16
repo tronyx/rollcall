@@ -209,6 +209,36 @@ describe('box barcodes', () => {
 	});
 });
 
+describe('a tag Rollcall did not write', () => {
+	it('opens filled in from what the tag says', async () => {
+		fakeServer(() => []);
+		render(AddSpoolModal, {
+			open: true,
+			materials: [],
+			locations: [],
+			onCreated: () => {},
+			onMerged: () => {},
+			draft: {
+				...read.draft,
+				brand_name: 'Overture',
+				product_name: null,
+				color_name: null,
+				color_hex: '#FF0000',
+				color_hexes: ['#FF0000'],
+				multi_color: null,
+				finish: 'silk',
+				nozzle_temp_min_c: 200,
+				nozzle_temp_max_c: 220,
+				lot_number: null
+			}
+		});
+		expect(((await screen.findByLabelText('Brand *')) as HTMLInputElement).value).toBe('Overture');
+		expect((screen.getByLabelText('Nozzle temp minimum') as HTMLInputElement).value).toBe('200');
+		expect((screen.getByLabelText('Bed temp maximum') as HTMLInputElement).value).toBe('80');
+		expect((screen.getByLabelText(/^Color name/) as HTMLInputElement).value).toBe('');
+	});
+});
+
 describe('reading a label', () => {
 	it('fills the form from photos of the label, lot number included', async () => {
 		const asked = open((a) =>
