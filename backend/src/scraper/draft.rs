@@ -22,6 +22,8 @@ pub enum FieldSource {
     Title,
     /// Regex over visible page text.
     PageText,
+    /// Text read off a photo of the label (OCR).
+    Ocr,
     /// LLM-assisted extraction (only when configured).
     Llm,
     /// Inferred from the URL or domain only.

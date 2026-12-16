@@ -75,7 +75,9 @@ static SPEED_SINGLE: LazyLock<Regex> =
 static DRY_COND: LazyLock<Regex> = re!(
     r"(?i)(\d{2,3})\s*(?:°|º|℃|deg)?\s*C?\s*(?:,|/|x|\*|-|–)?\s*(?:for\s*)?(\d{1,2}(?:\.\d)?)\s*(?:-\s*\d{1,2}\s*)?(?:h\b|hr|hrs|hours?)"
 );
-static DIAMETER: LazyLock<Regex> = re!(r"(?i)\b(1\.75|2\.85|3\.00?)\s*mm\b");
+/// With a tolerance between too ("1.75 ±0.03 mm"; OCR reads "±" as "+").
+static DIAMETER: LazyLock<Regex> =
+    re!(r"(?i)\b(1\.75|2\.85|3\.00?)\s*(?:(?:±|\+/?-?)\s*0?\.\d{1,3}\s*)?mm\b");
 static WEIGHT_KG: LazyLock<Regex> = re!(r"(?i)\b(\d{1,2}(?:\.\d{1,2})?)\s*kg\b");
 static WEIGHT_G: LazyLock<Regex> = re!(r"(?i)\b(\d{3,4})\s*g\b");
 

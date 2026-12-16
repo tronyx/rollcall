@@ -35,6 +35,8 @@ Any variable can instead be read from a file: set `NAME_FILE` to the file's path
 | `SPOOLMANDB_CACHE` | `spoolmandb.json`, next to `CATALOG_CACHE` | Where the last copy of SpoolmanDB is kept |
 | `ROLLCALLDB_URLS` | the Rollcall Filament Database's site | Where the Rollcall Filament Database, the catalog's third source, is downloaded from, or `off`. See [the filament catalog](#-the-filament-catalog) |
 | `ROLLCALLDB_CACHE` | `rollcalldb.json`, next to `CATALOG_CACHE` | Where the last copy of the Rollcall Filament Database is kept |
+| `OCR_MODELS_URL` | the Rollcall Filament Database's site | Where the two files Rollcall reads label text with are downloaded from, the first time a label is read: an address ending in a folder, or a folder on the server. Rollcall checks each file against the copy it was built for, and refuses one that doesn't match. See [reading a label](spools.md#-reading-a-label) |
+| `OCR_MODELS_DIR` | `ocr-models`, next to `CATALOG_CACHE` | Where those files are kept. On a server without internet access, copy `text-detection.onnx` and `text-recognition.onnx` from the address above into this folder |
 | `ROLLCALLDB_SHARE_REPO` | `tronyx/rollcalldb` | The GitHub repository, as `owner/name`, whose forms **Share this filament** and **Suggest a correction** open, or `off` to hide them. See [the filament catalog](#-the-filament-catalog) |
 | `ANTHROPIC_API_KEY` | unset | Turns on Claude for the AI step, until an admin picks something else in **Settings › AI**. See [the AI step](#-the-ai-step) |
 | `LLM_MODEL` | `claude-opus-5-5` | Claude's model for that step |
@@ -193,7 +195,7 @@ The search works as long as one source loads. With all three set to `off`, the s
 An optional AI model helps in two places, and you check the form before saving either way:
 
 - **Links**: when a product page still leaves important fields empty, it reads the page text and fills only those gaps (it never overwrites a value the parser found; see [Link parser](link-parser.md)).
-- **Labels**: **Read a label** in **Add spool** sends photos of a spool's label or box, and the model reads the filament's details and lot number from them (see [reading a label](spools.md#-reading-a-label)). Without an AI step the button doesn't show.
+- **Labels**: **Read a label** in **Add spool** reads the text on the photos without AI. The model fills in the brand, material, color or temperatures the text leaves out, from that text, and reads the photos itself when the text gives none of the brand, material and color (see [reading a label](spools.md#-reading-a-label)).
 
 An admin picks the model in **Settings › AI**:
 

@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- **Read a label without AI**: **Read a label** in **Add spool** now reads the text on the photos on your own server, with the [ocrs](https://github.com/robertknight/ocrs) text reader, so it works without an AI step and costs nothing. With an AI step, the model fills in only what the text leaves out, from the text rather than the photos, and reads the photos as before when the text isn't enough. The reader's files (about 12 MB) are downloaded the first time a label is read; `OCR_MODELS_URL` and `OCR_MODELS_DIR` set where from and where they're kept. Fields read from the text are marked **check**, and a photo that can't be opened now gets a plain error.
+
 ### Changed
 
 - **OpenSpool tags** also hold the filament's bed temperatures (`bed_min_temp`, `bed_max_temp`) and its finish as `subtype`, which the community Snapmaker U1 Extended Firmware reads. Very long brand names are cut to 64 characters, and shorter still if needed, so the tag still fits an NTAG215.
