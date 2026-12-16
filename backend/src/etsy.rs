@@ -664,7 +664,10 @@ async fn moved_on(
         }
         Cancelled
     } else if r.is_shipped {
-        if !matches!(status, Quote | Confirmed | Printing | Ready | Pickup) {
+        if !matches!(
+            status,
+            Quote | Confirmed | Printing | Assembling | Ready | Pickup
+        ) {
             return Ok(Applied::Nothing);
         }
         if let Some(s) = r.shipment() {

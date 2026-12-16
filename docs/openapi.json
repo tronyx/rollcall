@@ -5776,6 +5776,7 @@
           "quote",
           "confirmed",
           "printing",
+          "assembling",
           "ready",
           "pickup",
           "shipped",

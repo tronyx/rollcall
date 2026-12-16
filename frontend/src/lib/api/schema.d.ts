@@ -5210,7 +5210,7 @@ export interface components {
          * @description Where an order is up to.
          * @enum {string}
          */
-        OrderStatus: "quote" | "confirmed" | "printing" | "ready" | "pickup" | "shipped" | "completed" | "cancelled";
+        OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "shipped" | "completed" | "cancelled";
         OrderText: {
             text: string;
         };

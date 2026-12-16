@@ -337,8 +337,17 @@ async fn etsy_orders_come_in_once_and_move_on() {
     let since: i64 = second["min_last_modified"].parse().unwrap();
     assert_eq!(since, 1_765_000_000 + 9001 - 300);
 
-    // Shipped on Etsy: the order moves on with its tracking. The buyer's
-    // next order finds them, at the same address.
+    // Shipped on Etsy: the order moves on with its tracking, even while it
+    // is being assembled here. The buyer's next order finds them, at the
+    // same address.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{order_id}/status"),
+        Some(json!({ "status": "assembling" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
     fake.lock().unwrap().receipts = vec![receipt(9001, 42, true), receipt(9002, 42, false)];
     let (_, r) = call(&app, Method::POST, "/orders/etsy/sync", None).await;
     assert_eq!(
