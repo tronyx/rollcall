@@ -1,3 +1,35 @@
+/** Whether a camera can be asked for here: it needs HTTPS (or localhost). */
+export function cameraAvailable(): boolean {
+	return (
+		typeof navigator !== 'undefined' &&
+		!!navigator.mediaDevices?.getUserMedia &&
+		(typeof window === 'undefined' || window.isSecureContext)
+	);
+}
+
+/** The phone's back camera, or the only one there is. */
+export function openRearCamera(): Promise<MediaStream> {
+	return navigator.mediaDevices.getUserMedia({
+		video: { facingMode: 'environment', width: { ideal: 1280 } },
+		audio: false
+	});
+}
+
+/** Turns the camera off. */
+export function stopCamera(stream: MediaStream | null): void {
+	stream?.getTracks().forEach((t) => t.stop());
+}
+
+/** A plain message for a camera that wouldn't start. */
+export function cameraError(e: unknown): string {
+	const name = (e as { name?: string })?.name;
+	return name === 'NotAllowedError'
+		? 'Rollcall needs permission to use the camera. Allow it for this site and try again.'
+		: name === 'NotFoundError'
+			? 'No camera found.'
+			: "Couldn't start the camera.";
+}
+
 /** Reads barcodes and QR codes from video frames: the browser's own
  * BarcodeDetector where there is one (Chrome on Android), else ZXing,
  * loaded only when the camera opens. */

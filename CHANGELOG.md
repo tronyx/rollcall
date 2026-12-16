@@ -9,9 +9,9 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Added
 
 - **Orders**: an **Assembling** status, between Printing and Ready, for an order printed in parts that you put together. A printing order has a **Start assembling** button beside **Mark ready**, and once everything is printed the page offers both. An assembling order counts as open, can be late, and moves on to Shipped when Etsy says it shipped. The API's order `status` can be `assembling`.
-
 - **Read a label without AI**: **Read a label** in **Add spool** now reads the text on the photos on your own server, with the [ocrs](https://github.com/robertknight/ocrs) text reader, so it works without an AI step and costs nothing. With an AI step, the model fills in only what the text leaves out, from the text rather than the photos, and reads the photos as before when the text isn't enough. The reader's files (about 12 MB) are downloaded the first time a label is read; `OCR_MODELS_URL` and `OCR_MODELS_DIR` set where from and where they're kept. Fields read from the text are marked **check**, and a photo that can't be opened now gets a plain error.
 - **Scan tag** on an OpenSpool tag another app wrote lists your spools that fit it, closest color first, or adds it as a new spool filled in from the tag. Before, it only said Rollcall didn't write the tag.
+- **Scan color** next to a filament's colors picks a color with the camera: the average of a small square in the middle of the view replaces the color (the first, when there are several). It's approximate, as the light changes it.
 
 ### Changed
 
