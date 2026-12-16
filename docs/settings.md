@@ -15,6 +15,7 @@ Select **Settings** in the bar at the top (on a phone or tablet, under **More**)
 - **Your account**: change your password, sign out, and manage [API tokens](accounts.md#-api-tokens). It also shows the room your photos and uploaded model files take, and how much of the admin's limit that is when there is one.
 - **Notifications**: where to hear about low stock, prints, printers, humidity and more, and the [sensors read over MQTT](notifications.md#-sensors-over-mqtt). See [notifications](notifications.md#-notifications).
 - **AI assistants**: connect an AI assistant over MCP, and whether it may change things. See [AI assistants](notifications.md#-ai-assistants).
+- **Spoolman API**: addresses for Klipper printers and the Snapmaker U1 to use Rollcall as their Spoolman server. See [Spoolman API](printers.md#-spoolman-api).
 - **Custom fields**: your own fields on every spool. See [custom fields](#-custom-fields).
 - **Export spools**: download your spools as a CSV file, or your filaments for HueForge. See [exporting spools](#-export-spools). Adding spools from a file is under **+ Add spool**: see [from another app](spools.md#-from-another-app).
 - **Accounts** (admins only): turn registration on or off, set the [storage for each account](accounts.md#-accounts-and-signing-in), and manage accounts and their [roles](accounts.md#-accounts-and-signing-in).

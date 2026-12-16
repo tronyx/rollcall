@@ -111,6 +111,7 @@ Things to know:
   This needs the WebSocket, and a Moonraker that lets Rollcall register as an agent; when another agent already holds the place Rollcall would take, it follows the printer as a plain client and the macro does nothing.
 - The API key isn't in backups. Enter it again after restoring on a new server, and when you change the printer's address.
 - With the slicer script set up too, leave `--printed` out of its line, as with Bambu Lab, or the print is logged twice.
+- Moonraker can also report to Rollcall as if Rollcall were Spoolman, which the U1's Extended Firmware uses for its NFC cards: see the [Spoolman API](printers.md#-spoolman-api). With both, a spool in this printer's slots is charged from the print log only.
 
 #### Snapmaker U1
 
