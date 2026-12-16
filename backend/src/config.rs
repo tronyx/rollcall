@@ -34,6 +34,31 @@ pub struct Config {
     pub scraper: ScraperConfig,
     pub llm: Option<LlmConfig>,
     pub catalog: CatalogConfig,
+    pub ocr: OcrConfig,
+}
+
+/// Where the text-reading (OCR) model files come from and are kept.
+#[derive(Debug, Clone)]
+pub struct OcrConfig {
+    /// The folder the two model files are downloaded from: an address
+    /// (`OCR_MODELS_URL`) or a local folder.
+    pub models_url: String,
+    /// Where the downloaded files are kept (`OCR_MODELS_DIR`, `ocr-models`
+    /// next to `CATALOG_CACHE` unless set).
+    pub models_dir: PathBuf,
+}
+
+/// The dated folder of model files on the Rollcall Filament Database's
+/// GitHub Pages site that this release reads.
+pub const OCR_MODELS_URL: &str = "https://tronyx.github.io/rollcalldb/ocr/2026-12-15/";
+
+impl Default for OcrConfig {
+    fn default() -> Self {
+        Self {
+            models_url: OCR_MODELS_URL.into(),
+            models_dir: CatalogConfig::default().cache.with_file_name("ocr-models"),
+        }
+    }
 }
 
 /// Where the community filament catalog comes from.
@@ -189,6 +214,9 @@ impl Config {
             }),
             None => None,
         };
+        let catalog_cache = var("CATALOG_CACHE")?
+            .map(PathBuf::from)
+            .unwrap_or_else(|| CatalogConfig::default().cache);
 
         Ok(Self {
             database_url,
@@ -220,10 +248,18 @@ impl Config {
             frame_ancestors: frame_ancestors(var("FRAME_ANCESTORS")?.as_deref())?,
             scraper,
             llm,
-            catalog: {
-                let cache = var("CATALOG_CACHE")?
+            ocr: OcrConfig {
+                models_url: var("OCR_MODELS_URL")?
+                    .map(|u| u.trim().to_string())
+                    .filter(|u| !u.is_empty())
+                    .unwrap_or_else(|| OCR_MODELS_URL.into()),
+                // Next to the catalog unless set.
+                models_dir: var("OCR_MODELS_DIR")?
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| CatalogConfig::default().cache);
+                    .unwrap_or_else(|| catalog_cache.with_file_name("ocr-models")),
+            },
+            catalog: {
+                let cache = catalog_cache;
                 CatalogConfig {
                     urls: catalog_urls(var("CATALOG_URLS")?.as_deref()),
                     spoolmandb_urls: url_list(var("SPOOLMANDB_URLS")?.as_deref(), SPOOLMANDB_URLS),

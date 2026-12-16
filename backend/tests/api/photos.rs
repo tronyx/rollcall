@@ -8,7 +8,7 @@ async fn photos() {
     let dir = test_upload_dir();
     let app = signed_in(AppState {
         pool: pool.clone(),
-        scraper: Arc::new(ScraperService::new(&ScraperConfig::default(), None).unwrap()),
+        scraper: Arc::new(test_scraper()),
         uploads: Arc::new(dir.clone()),
         backups: Arc::new(test_upload_dir()),
         library: Arc::new(test_upload_dir().join("library")),

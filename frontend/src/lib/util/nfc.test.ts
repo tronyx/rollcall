@@ -45,7 +45,10 @@ describe('NFC tags', () => {
 				material_code: 'PLA',
 				color_hex: '#112233',
 				nozzle_temp_min_c: 200,
-				nozzle_temp_max_c: 220
+				nozzle_temp_max_c: 220,
+				bed_temp_min_c: null,
+				bed_temp_max_c: null,
+				finish: null
 			})
 		);
 		const json = {

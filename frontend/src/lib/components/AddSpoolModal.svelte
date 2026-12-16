@@ -159,7 +159,7 @@
 	let duplicates = $state<Spool[]>([]);
 	let url = $state('');
 	let parsing = $state(false);
-	// Read a label: offered when there is an AI step.
+	// Read a label: offered when the server says it reads labels, with or without an AI step.
 	let readsLabels = $state(false);
 	let readingLabel = $state(false);
 	let labelError = $state<Problem | null>(null);
@@ -268,7 +268,7 @@
 	 * the spool can't be saved without it; the rest get a quiet "not found".
 	 */
 	type Hint = 'missing' | 'optional' | 'check' | null;
-	const GUESSY: FieldSource[] = ['url', 'derived', 'page_text', 'llm', 'title'];
+	const GUESSY: FieldSource[] = ['url', 'derived', 'page_text', 'ocr', 'llm', 'title'];
 	const REQUIRED: (keyof ParseDraft)[] = ['brand_name', 'material_code', 'color_name'];
 	function hint(field: keyof ParseDraft): Hint {
 		if (!parsed) return null;
@@ -626,9 +626,9 @@
 					onchange={(e) => readLabel(e.currentTarget.files)}
 				/>
 				<p class="text-xs text-slate-500 dark:text-slate-400">
-					Take or pick a photo of the spool's label or its box, up to {MAX_LABEL_PHOTOS}. The AI
-					model reads the brand, material, color, temperatures and lot number, and you check them
-					before saving.
+					Take or pick a photo of the spool's label or its box, up to {MAX_LABEL_PHOTOS}. The text
+					on it gives the brand, material, color, temperatures and lot number, and you check them
+					before saving. If an AI step is set up, it fills in what the text doesn't show.
 				</p>
 				{#if labelError}{@render problem(labelError)}{/if}
 			</div>

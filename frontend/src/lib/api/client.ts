@@ -525,6 +525,12 @@ const AI: RequestOptions = {
 	waitingFor:
 		'The AI model is still working. One that was asleep can take a minute or two to start.'
 };
+/** For reading a label, which the server does itself, with the AI step if set up. */
+const LABEL: RequestOptions = {
+	timeout: SLOW_TIMEOUT_MS,
+	waitingFor:
+		'Still reading the label. The first read can take longer while the server downloads its text-reading files.'
+};
 
 /** A protected backup's password, as the header a restore carries it in. */
 function backupPassword(password: string | undefined): Record<string, string> | undefined {
@@ -692,9 +698,9 @@ export const api = {
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }, SLOW),
-	/** Reads photos of a label or box with the AI step; saves nothing. */
+	/** Reads the text on photos of a label or box, with the AI step if set up; saves nothing. */
 	readLabel: (photos: LabelPhoto[]) =>
-		request<ParseResult>('POST', '/filaments/read-label', { photos }, AI),
+		request<ParseResult>('POST', '/filaments/read-label', { photos }, LABEL),
 	/** Whether there is an AI step, for every account. */
 	aiStatus: () => request<AiStatus>('GET', '/ai'),
 	/** The filament in a pasted order email; saves nothing. */
