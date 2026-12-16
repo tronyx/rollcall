@@ -76,12 +76,13 @@ NFC tags and [QR labels](#-qr-labels) work side by side: put both on a spool, th
 An OpenSpool tag holds one `application/json` record, as OpenSpool describes:
 
 ```json
-{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB","brand":"Polymaker","min_temp":"190","max_temp":"230","rollcall_id":"0192f0a4-7b1c-7d2e-9f00-123456789abc"}
+{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB","brand":"Polymaker","min_temp":"190","max_temp":"230","bed_min_temp":"55","bed_max_temp":"65","subtype":"Silk","rollcall_id":"0192f0a4-7b1c-7d2e-9f00-123456789abc"}
 ```
 
 - `type` is the slicer's filament type for the spool's material, so Silk PLA and Matte PLA are written as `PLA`.
 - `min_temp` and `max_temp` are the filament's nozzle temperatures. When it has none, they're the usual range for its type.
 - `color_hex` is the filament's color, without the `#`.
+- `bed_min_temp` and `bed_max_temp` are the filament's bed temperatures, left out when it has none. `subtype` is its finish, such as `Silk`, `Matte` or `CF`, and `Basic` when it has none or is glossy. OpenSpool's own readers ignore these three; the community [Snapmaker U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/blob/main/docs/design/openspool.md) reads them.
 - `rollcall_id` is the spool's id, which only Rollcall reads.
 
 Change a spool's filament and write its OpenSpool tag again to update it. A link tag never needs rewriting. Scanning also opens a tag that holds just a spool's id as text.
