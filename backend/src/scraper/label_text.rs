@@ -728,6 +728,8 @@ mod tests {
         pub const MARSWORK_BOX_WHOLE_COLUMNS: &str = "G\nn\nA\nF\nS\nA\nS\nC\nDN OT\n1.75 +0.03 mm\n190-230?C\n1 kg\n10303\n55?C8 H\nMade in China\nDiameter\nPrinting Temp\nNet Weight\nFilament Code\nDrying Conditions\nPLA\nMARSWORK Basic\nRed";
         pub const MIKA3D: &str = "0\nC\nOMiKA3D | T | D\nSilk Lime Green\nPLA Filament\nA\nT\nDiameter: 1.75mm\nNet Weight: 1KG/Spool\nSuggest Print Temp: 200-235?C\nE\nL | CAY";
         pub const MIKA3D_WHOLE: &str = "SOMiKA31 | U | L | 3\n#n\nSilk Lime Green\nPLA Filament\nDiameter: 1.75mm\nNet Weight: 1KG/Spool\nSuggest Print Temp: 200-235?C";
+        /// The same photo as the reader rebuilds its rows now.
+        pub const MIKA3D_WHOLE_ROWS: &str = "SOMiKA31 | U\nL | 3\n#n\nSilk Lime Green\nPLA Filament\nDiameter: 1.75mm\nNet Weight: 1KG/Spool\nSuggest Print Temp: 200-235?C";
     }
 
     /// The catalog's spelling of the brands on the recorded labels.
@@ -863,15 +865,10 @@ mod tests {
     #[test]
     fn reads_the_recorded_mika3d_label() {
         check("crop", recorded::MIKA3D, &MIKA3D_WANT);
-        // The whole photo's logo reads "SOMiKA31": too far from the name.
-        check(
-            "whole",
-            recorded::MIKA3D_WHOLE,
-            &Want {
-                brand: None,
-                ..MIKA3D_WANT
-            },
-        );
+        // The whole photo's logo reads "SOMiKA31": the cube before the
+        // name read as "SO", the D as a 1.
+        check("whole", recorded::MIKA3D_WHOLE, &MIKA3D_WANT);
+        check("whole by rows", recorded::MIKA3D_WHOLE_ROWS, &MIKA3D_WANT);
     }
 
     /// `image` turned `degrees` clockwise on a white page big enough for

@@ -245,8 +245,9 @@ impl BrandIndex {
     /// on a part of a line, one edit away from exactly one brand of at
     /// least [`FUZZY_MIN_CHARS`]. A word of letters only may only have a
     /// letter changed, as one added or lost makes too many ordinary words
-    /// a brand ("Twinkle", "Reality"). Words a label prints for something
-    /// else are never one.
+    /// a brand ("Twinkle", "Reality"). A word with a digit may also hold
+    /// the brand with a mark or two around it ([`inside_logo`]). Words a
+    /// label prints for something else are never one.
     fn near_logo(&self, text: &str) -> Option<&str> {
         let mut found: Option<&str> = None;
         for part in text.lines().flat_map(|l| l.split('|')) {
@@ -261,18 +262,26 @@ impl BrandIndex {
                     continue;
                 }
                 let letters_only = k.chars().all(char::is_alphabetic);
-                let mut near = self.by_key.iter().filter(|(b, _)| {
-                    b.chars().count() >= FUZZY_MIN_CHARS
-                        && (!letters_only || b.chars().count() == k.chars().count())
-                        && within_one_edit(&k, b)
-                });
-                match (near.next(), near.next()) {
-                    (Some((_, name)), None) => match found {
+                let mut near: Vec<&str> = self
+                    .by_key
+                    .iter()
+                    .filter(|(b, _)| {
+                        b.chars().count() >= FUZZY_MIN_CHARS
+                            && ((!letters_only || b.chars().count() == k.chars().count())
+                                && within_one_edit(&k, b)
+                                || inside_logo(&k, b))
+                    })
+                    .map(|(_, name)| name.as_str())
+                    .collect();
+                near.sort_unstable();
+                near.dedup();
+                match near[..] {
+                    [name] => match found {
                         Some(f) if f != name => return None,
                         _ => found = Some(name),
                     },
-                    (Some(_), Some(_)) => return None,
-                    _ => {}
+                    [_, _, ..] => return None,
+                    [] => {}
                 }
             }
         }
@@ -295,6 +304,66 @@ const FUZZY_MIN_CHARS: usize = 5;
 
 /// The shortest word read as a logo a letter off.
 const LOGO_MIN_CHARS: usize = 6;
+
+/// The most characters a word holding a logo has besides it: the marks
+/// of the logo's graphic ("SO" for MIKA3D's cube).
+const LOGO_EXTRA_CHARS: usize = 2;
+
+/// The fewest letters of a brand found inside a word: one of mostly
+/// digits ("123-3D") turns up in lot numbers and codes.
+const LOGO_INSIDE_MIN_LETTERS: usize = 4;
+
+/// Characters the OCR model takes for one another, in lowercase: "1"
+/// for "I", "0" for "O", and the D of a logo for a 1. "rn" for "m" is
+/// handled apart.
+const CONFUSABLE: &[&str] = &["1il", "0odq", "5s", "8b", "2z", "6g", "d1"];
+
+fn confusable(a: char, b: char) -> bool {
+    CONFUSABLE.iter().any(|g| g.contains(a) && g.contains(b))
+}
+
+/// Whether a logo `word` (a [`key`]) holds `brand` (a key) with a mark or
+/// two around it, and at most one character of it misread as one the
+/// OCR model confuses it with ("somika31": "so", then "mika3d" with its
+/// D read as a 1). Only a brand with a digit, like the logos the model
+/// misreads so, and [`LOGO_INSIDE_MIN_LETTERS`]; and only in a word with
+/// a digit, every one of them inside the brand: a word of letters only
+/// holds names by chance ("Twinkle" holds "Winkle", "MACH1NE" "Machi"),
+/// and a digit beside the brand makes it part of a code.
+fn inside_logo(word: &str, brand: &str) -> bool {
+    let brand: Vec<char> = brand.chars().collect();
+    if brand.iter().filter(|c| c.is_alphabetic()).count() < LOGO_INSIDE_MIN_LETTERS
+        || !brand.iter().any(char::is_ascii_digit)
+        || !word.chars().any(|c| c.is_ascii_digit())
+    {
+        return false;
+    }
+    // The word as read, then with each "rn" read back as the "m" it was
+    // (that is its one misread character).
+    let mut readings = vec![(word.chars().collect::<Vec<char>>(), false)];
+    for (i, _) in word.match_indices("rn") {
+        let fixed = format!("{}m{}", &word[..i], &word[i + 2..]);
+        readings.push((fixed.chars().collect(), true));
+    }
+    readings.iter().any(|(w, fixed)| {
+        let extra = w.len().saturating_sub(brand.len());
+        if w.len() <= brand.len() || extra > LOGO_EXTRA_CHARS {
+            return false;
+        }
+        (0..=extra).any(|start| {
+            let end = start + brand.len();
+            if w[..start].iter().chain(&w[end..]).any(char::is_ascii_digit) {
+                return false;
+            }
+            let mut misread = w[start..end].iter().zip(&brand).filter(|(a, b)| a != b);
+            match (misread.next(), misread.next()) {
+                (None, _) => true,
+                (Some((&a, &b)), None) => !fixed && confusable(a, b),
+                _ => false,
+            }
+        })
+    })
+}
 
 /// Whether `a` becomes `b` by changing, adding or removing one character
 /// (or none).
@@ -545,7 +614,7 @@ mod tests {
             // Too short to tell.
             "MIKA PLA",
             // Two letters off.
-            "SOMiKA31",
+            "SOMLKA3I",
             // A word on a long line is prose or specs, not a logo.
             "Store your Elegoa spool somewhere dry",
             // Words a label prints for something else.
@@ -564,5 +633,71 @@ mod tests {
         ] {
             assert_eq!(i.find_in_text(text), None, "{text}");
         }
+    }
+
+    /// A logo read with a stray mark before it and a letter taken for a
+    /// digit ("SOMiKA31": the cube read as "SO", the D as a 1) still holds
+    /// the brand, when only one brand fits it that way.
+    #[test]
+    fn a_logo_inside_a_longer_misread_word() {
+        let i = BrandIndex::new([
+            "Mika3D",
+            "MIKA3D",
+            "Polymaker",
+            "SUNLU",
+            "eSUN 3D",
+            "123-3D",
+            "Winkle",
+            "Inland",
+            "Creality",
+            "GIANTARM",
+            "Machi",
+        ]);
+        for text in [
+            "SOMiKA31 | U\nL | 3\n#n\nSilk Lime Green",
+            "SOMiKA31 | U | L | 3",
+            "CMIKA3O",
+            "SOMIKA3D",
+            // "m" read as "rn".
+            "SORNIKA3D",
+        ] {
+            assert_eq!(i.find_in_text(text), Some("Mika3D"), "{text}");
+        }
+        for text in [
+            // A word of letters only: a brand inside it is by chance.
+            "Twinkle",
+            "SuperMarsWork",
+            "Glossy",
+            // A brand without a digit is a word of its own ("MACHINE"
+            // with its I read as a 1 holds the brand Machi).
+            "MACH1NE",
+            "P0LYMAKERS",
+            // A digit outside the brand: the brand is part of a code.
+            "TWINKLE3",
+            "12SUNLU",
+            "SUNLU88",
+            "B2SUNLU",
+            // Too much else in the word.
+            "ESUN3DPRO",
+            "MIKA3D2024",
+            // A letter changed that OCR doesn't confuse, or two.
+            "SOMiKA32",
+            "SOMLKA31",
+            "ISLAND3",
+            // A brand of mostly digits turns up in codes.
+            "B1233D7",
+            "AB1233D",
+            // Lot numbers and barcodes off the real labels.
+            "BTBG048BJ",
+            "850069227661",
+            "700-001-1587",
+            // Not alone on its part of the line.
+            "Keep SOMiKA31 dry",
+        ] {
+            assert_eq!(i.find_in_text(text), None, "{text}");
+        }
+        // Two brands that fit are neither.
+        let i = BrandIndex::new(["Mika3D", "Mika31"]);
+        assert_eq!(i.find_in_text("SOMiKA31"), None);
     }
 }
