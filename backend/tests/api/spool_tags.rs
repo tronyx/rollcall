@@ -235,7 +235,14 @@ async fn linking_at_once_from_two_places_works() {
     // linked, and it is, once.
     let uri = format!("/spools/{id}/tags");
     let tries = (0..6).map(|_| call(&app, Method::POST, &uri, Some(json!({ "uid": "ABCD" }))));
-    for (status, r) in futures_util::future::join_all(tries).await {
+    // Links that wait on each other would hang here: fail instead.
+    let answers = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        futures_util::future::join_all(tries),
+    )
+    .await
+    .expect("linking at once took over a minute: the links wait on each other");
+    for (status, r) in answers {
         assert_eq!(status, StatusCode::OK, "{r}");
     }
     assert_eq!(tags(&app, &id).await, json!(["ABCD"]));
