@@ -32,6 +32,9 @@ export class SpoolList {
 	// Counts the loads from the top, so a "more" page that was asked for
 	// before one of them is not added to the list that replaced its own.
 	#loads = 0;
+	// Spools added since the list was last loaded: the load that brings
+	// them in keeps room for all of them, so none that was shown drops off.
+	#added = 0;
 	#query: () => SpoolQuery;
 
 	/** `query` gives the filters and sort as the server takes them, as they are now. */
@@ -56,6 +59,7 @@ export class SpoolList {
 			// A newer load is on its way and finishes the job.
 			if (r === SUPERSEDED) return;
 			this.#loads += 1;
+			this.#added = 0;
 			this.spools = r[0].items;
 			this.next = r[0].next;
 			this.total = r[0].total;
@@ -114,10 +118,12 @@ export class SpoolList {
 		this.refreshSummary();
 	}
 
-	/** Puts a new spool at the top. */
-	add(spool: Spool) {
-		this.spools = [spool, ...this.spools.filter((s) => s.id !== spool.id)];
-		if (this.total !== null) this.total += 1;
-		this.refreshSummary();
+	/**
+	 * Brings in a spool just added, where the sort and filters put it: the
+	 * server decides, so it may land anywhere in the list, or outside it.
+	 */
+	add() {
+		this.#added += 1;
+		return this.load(this.#query(), this.spools.length + this.#added);
 	}
 }
