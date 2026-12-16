@@ -123,7 +123,7 @@
 		{#if !onLogin && !wall}<WhatsNew />{/if}
 		{#if !onLogin}<ShortcutHelp />{/if}
 		{#if !onLogin && !wall}<ScanListener /><ScanDialog />{/if}
-		<main id="main" tabindex="-1" class="outline-none">
+		<main id="main" tabindex="-1">
 			{@render children()}
 		</main>
 	{/if}

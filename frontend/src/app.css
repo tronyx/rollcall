@@ -83,6 +83,12 @@
 	outline-color: var(--color-orange-400);
 }
 
+/* The page's main panel takes focus only so the skip link can move there:
+   it isn't a control, so no ring goes round the whole page. */
+#main:focus-visible {
+	outline: none;
+}
+
 /* Fields: an outline you can see against the field and the card around it
    (3:1), whichever grey the field's own classes ask for. Focused, the ring
    turns the accent color and the focus outline sits right on it, so there is
