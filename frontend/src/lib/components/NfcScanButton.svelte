@@ -30,6 +30,8 @@
 	let status = $state<string | null>(null);
 	// An OpenSpool tag Rollcall didn't write, for picking its spool.
 	let foreign = $state<OpenSpoolRead | null>(null);
+	/** That tag's serial number, to link to the spool picked for it. */
+	let foreignSerial = $state<string | null>(null);
 	let abort: AbortController | null = null;
 
 	onMount(() => {
@@ -90,11 +92,13 @@
 				}
 				if (controller.signal.aborted) return;
 			}
-			// Another app's OpenSpool tag, not linked yet: pick its spool.
+			// Another app's OpenSpool tag, not linked yet: pick its spool,
+			// which links the tag to it.
 			const tag = id ? null : foreignOpenSpool(e.message.records);
 			if (tag) {
 				stop();
 				status = null;
+				foreignSerial = tagSerial(e.serialNumber ?? '');
 				foreign = readOpenSpool(tag);
 				return;
 			}
@@ -132,4 +136,4 @@
 	</button>
 {/if}
 {#if supported}<NfcToast text={status} onclose={close} />{/if}
-<OpenSpoolMatchDialog bind:tag={foreign} />
+<OpenSpoolMatchDialog bind:tag={foreign} serial={foreignSerial} />

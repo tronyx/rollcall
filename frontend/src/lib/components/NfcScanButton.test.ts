@@ -30,10 +30,26 @@ function nfc() {
 		}
 	);
 	return {
-		tap: (serialNumber: string) =>
-			on.reading?.forEach((fn) => fn({ serialNumber, message: { records: [] } }))
+		tap: (serialNumber: string, records: unknown[] = []) =>
+			on.reading?.forEach((fn) => fn({ serialNumber, message: { records } }))
 	};
 }
+
+// jsdom has no modal dialogs: opening one just sets `open`.
+HTMLDialogElement.prototype.showModal = function () {
+	this.open = true;
+};
+
+/** What another app's OpenSpool tag holds. */
+const foreignRecord = {
+	recordType: 'mime',
+	mediaType: 'application/json',
+	data: new DataView(
+		new TextEncoder().encode(
+			JSON.stringify({ protocol: 'openspool', type: 'PLA', color_hex: 'FFAABB', brand: 'Sunlu' })
+		).buffer
+	)
+};
 
 describe('scanning a tag', () => {
 	it('opens the spool a tag is linked to by its serial number', async () => {
@@ -78,6 +94,27 @@ describe('scanning a tag', () => {
 		tag.tap('04:a2:3b');
 		await screen.findByText(/doesn’t open a spool|doesn't open a spool/);
 		tag.tap('aa:bb');
+		await waitFor(() => expect(goto).toHaveBeenCalledWith(`/spools/${spool.id}`));
+	});
+
+	it('opens a linked OpenSpool tag from another app, and offers its spools when not linked', async () => {
+		const tag = nfc();
+		const spool = makeSpool();
+		const asked = fakeServer((a) =>
+			a.path === '/spools/by-tag/0102'
+				? { status: 200, body: spool }
+				: a.path.startsWith('/spools/by-tag/')
+					? refusal(404, 'not_found', 'spool not found')
+					: []
+		);
+		render(NfcScanButton);
+		await fireEvent.click(await screen.findByRole('button', { name: /scan tag/i }));
+		tag.tap('04:a2:3b', [foreignRecord]);
+		await screen.findByText(/doesn’t say which spool|doesn't say which spool/);
+		expect(asked[0].path).toBe('/spools/by-tag/04A23B');
+		expect(goto).not.toHaveBeenCalled();
+		await fireEvent.click(await screen.findByRole('button', { name: /scan tag/i }));
+		tag.tap('01:02', [foreignRecord]);
 		await waitFor(() => expect(goto).toHaveBeenCalledWith(`/spools/${spool.id}`));
 	});
 

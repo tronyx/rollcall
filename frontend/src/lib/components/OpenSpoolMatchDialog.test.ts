@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { goto } from '$app/navigation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeSpool, makeUser } from '#lib/testing/fixtures.ts';
 import { fakeServer } from '#lib/testing/server.ts';
@@ -29,6 +30,7 @@ const tag = readOpenSpool({
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.mocked(goto).mockClear();
 	session.user = null;
 	addingFromTag.draft = null;
 });
@@ -43,6 +45,52 @@ describe('an OpenSpool tag Rollcall did not write', () => {
 		const link = await screen.findByRole('link', { name: /Galaxy Black/ });
 		expect(link.getAttribute('href')).toContain(`/spools/${black.id}`);
 		expect(screen.queryByRole('link', { name: /White/ })).toBeNull();
+	});
+
+	it('links the tag to the spool you pick', async () => {
+		session.user = makeUser('member');
+		const black = makeSpool({ color_name: 'Galaxy Black' });
+		const asked = fakeServer((a) =>
+			a.method === 'POST'
+				? { status: 200, body: black }
+				: a.path.startsWith('/spools')
+					? [black]
+					: []
+		);
+		render(OpenSpoolMatchDialog, { tag, serial: '04A23B' });
+		await fireEvent.click(await screen.findByRole('link', { name: /Galaxy Black/ }));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith(`/spools/${black.id}`));
+		expect(asked.find((a) => a.method === 'POST')).toMatchObject({
+			path: `/spools/${black.id}/tags`,
+			body: { uid: '04A23B', move: false }
+		});
+	});
+
+	it('asks before moving the tag from another spool', async () => {
+		session.user = makeUser('member');
+		const black = makeSpool({ color_name: 'Galaxy Black' });
+		const asked = fakeServer((a) => {
+			if (a.method !== 'POST') return a.path.startsWith('/spools') ? [black] : [];
+			return (a.body as { move: boolean }).move
+				? { status: 200, body: black }
+				: {
+						status: 409,
+						body: {
+							error: { code: 'tag_on_other_spool', message: 'That tag is on Red.' },
+							spool: { id: 'other', name: 'Sunlu PLA · Red' }
+						}
+					};
+		});
+		render(OpenSpoolMatchDialog, { tag, serial: '04A23B' });
+		await fireEvent.click(await screen.findByRole('link', { name: /Galaxy Black/ }));
+		await screen.findByText('Move it from Sunlu PLA · Red?');
+		expect(goto).not.toHaveBeenCalled();
+		await fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith(`/spools/${black.id}`));
+		expect(asked.filter((a) => a.method === 'POST').map((a) => a.body)).toEqual([
+			{ uid: '04A23B', move: false },
+			{ uid: '04A23B', move: true }
+		]);
 	});
 
 	it('offers a new spool filled in from the tag when none fit', async () => {
