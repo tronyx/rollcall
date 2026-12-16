@@ -53,7 +53,8 @@
 		onImportFile,
 		onBuyAgain,
 		barcode = null,
-		prefill = null
+		prefill = null,
+		draft = null
 	}: {
 		open: boolean;
 		materials: Material[];
@@ -71,6 +72,8 @@
 		barcode?: string | null;
 		/** The catalog filament and size a scanned box is: the form opens filled in from it. */
 		prefill?: CatalogMatch | null;
+		/** A filament read from a tag Rollcall didn't write: the form opens filled in from it. */
+		draft?: (ParseDraft & FilamentLook) | null;
 	} = $props();
 
 	type Form = {
@@ -215,6 +218,12 @@
 		if (prefill && !prefilled) {
 			prefilled = true;
 			applyCatalog(prefill.entry, prefill.size);
+		} else if (draft && !prefilled) {
+			prefilled = true;
+			parsed = null;
+			fromCatalog = null;
+			applyDraft(draft, null);
+			step = 'review';
 		}
 	});
 

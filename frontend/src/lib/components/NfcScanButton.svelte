@@ -4,14 +4,16 @@
 	import { resolve } from '$app/paths';
 	import { BASE_PATH } from '#lib/api/client.ts';
 	import {
-		isForeignOpenSpool,
+		foreignOpenSpool,
 		locationIdFromRecords,
 		ndefReader,
 		nfcError,
 		nfcSupported,
 		spoolIdFromRecords
 	} from '#lib/util/nfc.ts';
+	import { readOpenSpool, type OpenSpoolRead } from '#lib/util/openspoolMatch.ts';
 	import NfcToast from './NfcToast.svelte';
+	import OpenSpoolMatchDialog from './OpenSpoolMatchDialog.svelte';
 	import { onMount } from 'svelte';
 
 	let {
@@ -25,6 +27,8 @@
 
 	let supported = $state(false);
 	let status = $state<string | null>(null);
+	// An OpenSpool tag Rollcall didn't write, for picking its spool.
+	let foreign = $state<OpenSpoolRead | null>(null);
 	let abort: AbortController | null = null;
 
 	onMount(() => {
@@ -57,10 +61,15 @@
 				else window.location.assign(`${BASE_PATH}/?location_id=${place}`);
 				return;
 			}
+			const tag = id ? null : foreignOpenSpool(e.message.records);
+			if (tag) {
+				stop();
+				status = null;
+				foreign = readOpenSpool(tag);
+				return;
+			}
 			if (!id) {
-				status = isForeignOpenSpool(e.message.records)
-					? "That OpenSpool tag wasn't written by Rollcall. Write it again from the spool's page."
-					: "That tag doesn't open a spool or location on this Rollcall. Try another.";
+				status = "That tag doesn't open a spool or location on this Rollcall. Try another.";
 				return;
 			}
 			stop();
@@ -92,3 +101,4 @@
 	</button>
 {/if}
 {#if supported}<NfcToast text={status} onclose={close} />{/if}
+<OpenSpoolMatchDialog bind:tag={foreign} />

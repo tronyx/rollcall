@@ -6,6 +6,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- **Scan tag** on an OpenSpool tag another app wrote lists your spools that fit it, closest color first, or adds it as a new spool filled in from the tag. Before, it only said Rollcall didn't write the tag.
+
 ### Changed
 
 - **Orders**: an item can say how many **Plates** one piece is printed on, for a model sliced into several plates printed one at a time. Each print counted toward the item is then a plate, and the item counts as printed only once all its plates are, where before the first plate's print marked it printed. Picking a library model with a sliced 3MF fills the plates in. Order items have `plates` and `plates_printed` in the API.
