@@ -262,6 +262,7 @@ impl BrandIndex {
                     continue;
                 }
                 let letters_only = k.chars().all(char::is_alphabetic);
+                let has_digit = k.chars().any(|c| c.is_ascii_digit());
                 let mut near: Vec<&str> = self
                     .by_key
                     .iter()
@@ -269,7 +270,7 @@ impl BrandIndex {
                         b.chars().count() >= FUZZY_MIN_CHARS
                             && ((!letters_only || b.chars().count() == k.chars().count())
                                 && within_one_edit(&k, b)
-                                || inside_logo(&k, b))
+                                || has_digit && inside_logo(&k, b))
                     })
                     .map(|(_, name)| name.as_str())
                     .collect();
@@ -331,10 +332,12 @@ fn confusable(a: char, b: char) -> bool {
 /// holds names by chance ("Twinkle" holds "Winkle", "MACH1NE" "Machi"),
 /// and a digit beside the brand makes it part of a code.
 fn inside_logo(word: &str, brand: &str) -> bool {
+    if !word.chars().any(|c| c.is_ascii_digit()) {
+        return false;
+    }
     let brand: Vec<char> = brand.chars().collect();
     if brand.iter().filter(|c| c.is_alphabetic()).count() < LOGO_INSIDE_MIN_LETTERS
         || !brand.iter().any(char::is_ascii_digit)
-        || !word.chars().any(|c| c.is_ascii_digit())
     {
         return false;
     }
