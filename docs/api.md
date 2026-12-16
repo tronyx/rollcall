@@ -73,6 +73,9 @@ The main endpoints are:
 | `GET /api/spools/summary` | Counts over every spool the same filters match, for showing beside a partly loaded list: `total`, `mine`, `shared`, `needs_drying` and `hues` (the color families that have a spool). `hue`, `needs_drying` and `owner` narrow `total` only |
 | `GET`, `POST /api/label-templates`; `PUT`, `DELETE /api/label-templates/{id}` | Your saved label designs: `{ "name", "design" }`, where `design` is the JSON the labels page writes |
 | `DELETE /api/spools/{id}/printer-tag` | Forget the Bambu Lab RFID tag linked to a spool. Spools have `printer_tag` with the tag, or null |
+| `POST /api/spools/{id}/tags` | Link an NFC tag to a spool by its serial number: `{ "uid": "04:a2:3b:4c" }`. A spool can have several; spools have `tag_uids`, each in upper-case hex with no separators (`04A23B4C`). A tag is on one spool at a time: when it's on another of the owner's spools the answer is `409` with `{"error": {"code": "tag_on_other_spool", ...}, "spool": {"id", "name"}}`, and `"move": true` moves it. A tag on a spool you can't change stays there: `403` |
+| `DELETE /api/spools/{id}/tags/{uid}` | Take an NFC tag off a spool |
+| `GET /api/spools/by-tag/{uid}` | The spool an NFC tag is on, by its serial number in any form; `404` if none |
 | `GET /api/events` | Live updates as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events): a `change` event with `{"topic": "spools", "client": "..."}` after any change you can see, where `topic` is the first part of the changed path and `client` is the `X-Rollcall-Client` header the change was sent with. Topic `*` means some were missed |
 | `GET`, `POST /api/custom-fields`; `PUT`, `DELETE /api/custom-fields/{id}` | Your custom fields |
 | `PUT /api/spools/{id}/custom` | Set a spool's custom values: `{ "<field id>": "value" or null }`. Filter the spool list with `field.<field id>=value` |

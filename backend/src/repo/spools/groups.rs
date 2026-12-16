@@ -202,6 +202,7 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             "humidity_readings",
             "print_slots",
             "drying_sessions",
+            "spool_tags",
         ] {
             tx.run(
                 q(format!(

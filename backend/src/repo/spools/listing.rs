@@ -302,6 +302,7 @@ async fn query_spools_among(
     });
     crate::repo::custom::attach(pool, &mut rows).await?;
     attach_printers(pool, &mut rows).await?;
+    crate::repo::spool_tags::attach(pool, &mut rows).await?;
     Ok(rows
         .into_iter()
         .map(|mut s| {

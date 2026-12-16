@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	foreignOpenSpool,
 	locationIdFrom,
 	locationTagUrl,
 	recordTexts,
+	shortSerial,
 	spoolIdFrom,
-	spoolIdFromRecords
+	spoolIdFromRecords,
+	tagSerial,
+	writeAndReadSerial
 } from './nfc.ts';
 import { openSpoolBytes, openSpoolTag } from './openspool.ts';
 
@@ -75,6 +78,112 @@ describe('NFC tags', () => {
 		};
 		expect(spoolIdFromRecords([foreign], o, '')).toBeNull();
 		expect(foreignOpenSpool([foreign])).toMatchObject({ type: 'PLA', color_hex: 'FFAABB' });
+	});
+});
+
+describe('tag serial numbers', () => {
+	it('keeps a serial in one form', () => {
+		expect(tagSerial('04:a2:3b:4c')).toBe('04A23B4C');
+		expect(tagSerial(' 04-A2 3b ')).toBe('04A23B');
+		expect(tagSerial('')).toBeNull();
+		expect(tagSerial('not hex')).toBeNull();
+	});
+
+	it('shortens a long serial for showing', () => {
+		expect(shortSerial('04A23B4C5D6E70')).toBe('04:A2…6E:70');
+		expect(shortSerial('04A23B4C')).toBe('04:A2:3B:4C');
+	});
+
+	/** A Web NFC reader that a test drives: `tap` brings a tag near. */
+	function fakeReader() {
+		const on: Record<string, ((e: never) => void)[]> = {};
+		const reader = {
+			written: [] as unknown[],
+			scanning: null as AbortSignal | null,
+			addEventListener: (type: string, fn: (e: never) => void) => {
+				(on[type] ??= []).push(fn);
+			},
+			scan: vi.fn(async (o?: { signal?: AbortSignal }) => {
+				reader.scanning = o?.signal ?? null;
+			}),
+			write: vi.fn(async (message: unknown) => {
+				reader.written.push(message);
+			}),
+			tap: (serialNumber: string) =>
+				on.reading?.forEach((fn) => fn({ serialNumber, message: { records: [] } } as never)),
+			unreadable: () => on.readingerror?.forEach((fn) => fn({} as never))
+		};
+		return reader;
+	}
+
+	it('reads the serial of the tag it writes', async () => {
+		const reader = fakeReader();
+		const message = { records: [{ recordType: 'url', data: 'https://a.example/' }] };
+		const done = writeAndReadSerial(reader, message, new AbortController().signal);
+		await Promise.resolve();
+		expect(reader.written).toEqual([]);
+		reader.tap('04:a2:3b');
+		await expect(done).resolves.toBe('04:a2:3b');
+		expect(reader.written).toEqual([message]);
+		// The scan stops once the tag is written.
+		expect(reader.scanning?.aborted).toBe(true);
+	});
+
+	it('stops when stopped before a tag comes near', async () => {
+		const reader = fakeReader();
+		const stop = new AbortController();
+		const done = writeAndReadSerial(reader, { records: [] }, stop.signal);
+		await Promise.resolve();
+		stop.abort();
+		await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+		expect(reader.scanning?.aborted).toBe(true);
+		// A tag held there afterwards isn't written.
+		reader.tap('01');
+		expect(reader.write).not.toHaveBeenCalled();
+	});
+
+	it('stops at once when stopped already', async () => {
+		const reader = fakeReader();
+		const stop = new AbortController();
+		stop.abort();
+		await expect(writeAndReadSerial(reader, { records: [] }, stop.signal)).rejects.toMatchObject({
+			name: 'AbortError'
+		});
+		expect(reader.scan).not.toHaveBeenCalled();
+	});
+
+	it('says when the tag has been read and is being written', async () => {
+		const reader = fakeReader();
+		const read = vi.fn();
+		let release = () => {};
+		reader.write.mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+		const done = writeAndReadSerial(reader, { records: [] }, new AbortController().signal, read);
+		await Promise.resolve();
+		expect(read).not.toHaveBeenCalled();
+		reader.tap('01');
+		expect(read).toHaveBeenCalledTimes(1);
+		release();
+		await expect(done).resolves.toBe('01');
+	});
+
+	it('still writes a tag whose serial it cannot read', async () => {
+		const reader = fakeReader();
+		const done = writeAndReadSerial(reader, { records: [] }, new AbortController().signal);
+		await Promise.resolve();
+		reader.unreadable();
+		await expect(done).resolves.toBeNull();
+		expect(reader.write).toHaveBeenCalledTimes(1);
+	});
+
+	it('fails when the write fails, and writes once', async () => {
+		const reader = fakeReader();
+		reader.write.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'NetworkError' }));
+		const done = writeAndReadSerial(reader, { records: [] }, new AbortController().signal);
+		await Promise.resolve();
+		reader.tap('01');
+		reader.tap('01');
+		await expect(done).rejects.toMatchObject({ name: 'NetworkError' });
+		expect(reader.write).toHaveBeenCalledTimes(1);
 	});
 });
 

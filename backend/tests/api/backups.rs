@@ -171,6 +171,14 @@ async fn backup_and_restore() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{photo}");
+    let (status, tagged) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/tags"),
+        Some(json!({ "uid": "04A23B4C" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{tagged}");
 
     let before = snapshot(&app).await;
 
@@ -282,6 +290,60 @@ async fn backup_and_restore() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     std::fs::remove_dir_all(uploads).ok();
+    std::fs::remove_dir_all(backups).ok();
+}
+
+/// A backup from before spools could have several NFC tags kept one in
+/// the spool's `nfc_uid`; restoring it brings that tag back.
+#[tokio::test]
+async fn an_older_backup_brings_its_nfc_tag() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let (_, s) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let id = s["id"].as_str().unwrap().to_string();
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Made the way an older version made it: no spool_tags, the tag in
+    // the spool's row, and no manifest.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            data["tables"].as_object_mut().unwrap().remove("spool_tags");
+            for s in data["tables"]["spools"].as_array_mut().unwrap() {
+                s["nfc_uid"] = json!("04:a2:3b");
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(s["tag_uids"], json!(["04A23B"]), "{s}");
     std::fs::remove_dir_all(backups).ok();
 }
 

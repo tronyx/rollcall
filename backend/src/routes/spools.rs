@@ -12,6 +12,7 @@ use crate::{
         activity::{self, Action},
         photos, prints, spool_csv,
         spool_page::{self, SpoolPaging, SpoolSummary},
+        spool_tags,
         spools::{self, WeightChange},
     },
 };
@@ -45,6 +46,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(split))
             .routes(routes!(shelve))
             .routes(routes!(unlink_printer_tag))
+            .routes(routes!(link_tag))
+            .routes(routes!(unlink_tag))
+            .routes(routes!(by_tag))
             .routes(routes!(export_csv))
             .routes(routes!(scale_reading))
             .routes(routes!(import_csv).layer(DefaultBodyLimit::max(10 * 1024 * 1024))),
@@ -382,6 +386,102 @@ async fn unlink_printer_tag(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<SpoolView>> {
     spools::unlink_printer_tag(&s.pool, me.id, id).await?;
+    Ok(Json(spools::get_spool(&s.pool, me.id, id).await?))
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = LinkSpoolTag)]
+struct LinkTagBody {
+    /// The tag's serial number in hex, with or without separators
+    /// (`04:a2:3b:4c` and `04A23B4C` are the same tag).
+    uid: String,
+    /// Move the tag here when it's on another of the owner's spools.
+    /// Without it, that is a 409.
+    #[serde(default, rename = "move")]
+    move_it: bool,
+}
+
+/// A spool a tag is on, named for the person.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct TaggedSpool {
+    id: Uuid,
+    /// Brand, product, color and label code: "Bambu Lab PLA Basic · Black (A12)".
+    name: String,
+}
+
+/// The 409 of `POST /api/spools/{id}/tags`, for the API's description.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct TagElsewhereAnswer {
+    error: crate::openapi::ApiErrorDetail,
+    /// The spool the tag is on.
+    spool: TaggedSpool,
+}
+
+/// `POST /api/spools/{id}/tags`: links an NFC tag to the spool by its
+/// serial number, so scanning the tag finds the spool.
+#[utoipa::path(
+    post,
+    path = "/spools/{id}/tags",
+    summary = "Link an NFC tag to a spool by its serial number",
+    responses(
+        (status = 200, body = SpoolView),
+        (status = 400, description = "`uid` isn't a serial number in hex.", body = crate::openapi::ApiError),
+        (status = 403, description = "The tag is on a spool you can't change, which keeps it.", body = crate::openapi::ApiError),
+        (status = 409, description = "The tag is on another of the owner's spools and `move` isn't true: code `tag_on_other_spool`, and that spool under `spool`.", body = TagElsewhereAnswer),
+    ),
+)]
+async fn link_tag(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<LinkTagBody>,
+) -> AppResult<Json<SpoolView>> {
+    Ok(Json(
+        spool_tags::link(&s.pool, me.id, id, &body.uid, body.move_it).await?,
+    ))
+}
+
+/// `DELETE /api/spools/{id}/tags/{uid}`: takes an NFC tag off the spool.
+#[utoipa::path(
+    delete,
+    path = "/spools/{id}/tags/{uid}",
+    summary = "Take an NFC tag off a spool",
+    responses(
+        (status = 200, body = SpoolView),
+        (status = 404, description = "The tag isn't on this spool.", body = crate::openapi::ApiError),
+    ),
+)]
+async fn unlink_tag(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path((id, uid)): Path<(Uuid, String)>,
+) -> AppResult<Json<SpoolView>> {
+    Ok(Json(spool_tags::unlink(&s.pool, me.id, id, &uid).await?))
+}
+
+/// `GET /api/spools/by-tag/{uid}`: the spool an NFC tag is on, by the
+/// tag's serial number. Your own first, then one shared with you.
+#[utoipa::path(
+    get,
+    path = "/spools/by-tag/{uid}",
+    summary = "The spool an NFC tag is on",
+    responses(
+        (status = 200, body = SpoolView),
+        (status = 400, description = "`uid` isn't a serial number in hex.", body = crate::openapi::ApiError),
+        (status = 404, description = "No spool you can see has the tag.", body = crate::openapi::ApiError),
+    ),
+)]
+async fn by_tag(
+    State(s): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(uid): Path<String>,
+) -> AppResult<Json<SpoolView>> {
+    let uid = spool_tags::parse(&uid)?;
+    let id = spool_tags::find(&s.pool, me.id, &uid)
+        .await?
+        .ok_or(AppError::NotFound("spool"))?;
     Ok(Json(spools::get_spool(&s.pool, me.id, id).await?))
 }
 

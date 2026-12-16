@@ -42,6 +42,7 @@ mod queue;
 mod security;
 mod sharing;
 mod shelf;
+mod spool_tags;
 mod spools;
 mod stats;
 
