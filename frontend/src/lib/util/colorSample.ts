@@ -31,6 +31,14 @@ export function averageHex(rgba: ArrayLike<number>): string | null {
 	return '#' + sum.map((s) => hex2(toByte(s / n))).join('');
 }
 
+/**
+ * The colors with a scanned one in: it becomes the color, or the first of
+ * several. It never adds one, so a scan can't make a filament two-colored.
+ */
+export function withScanned(colors: string[], hex: string): string[] {
+	return [hex, ...colors.slice(1)];
+}
+
 /** A square in the middle of a frame, `part` of its shorter side across (at least 2 pixels). */
 export function centerSquare(
 	width: number,

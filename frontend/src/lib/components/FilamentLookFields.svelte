@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Finish, MultiColor } from '#lib/api/types.ts';
+	import { withScanned } from '#lib/util/colorSample.ts';
 	import { FINISHES, MAX_COLORS, MULTI_COLORS } from '#lib/util/finish.ts';
 	import { parseHexList } from '#lib/util/swatch.ts';
 	import { untrack, type Snippet } from 'svelte';
@@ -118,11 +119,12 @@
 					aria-label={colors.length ? 'Add another color' : 'Pick the color'}
 				/>
 			</label>
-			<ColorScanButton
-				onpick={(hex) => (colors = [...colors, hex])}
-				class="h-11 rounded-lg border border-dashed border-slate-400 px-3 text-sm font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200"
-			/>
 		{/if}
+		<ColorScanButton
+			label={colors.length > 1 ? 'Scan color 1' : 'Scan color'}
+			onpick={(hex) => (colors = withScanned(colors, hex))}
+			class="h-11 rounded-lg border border-dashed border-slate-400 px-3 text-sm font-medium text-slate-700 dark:border-slate-600 dark:text-slate-200"
+		/>
 	</div>
 	<input
 		type="text"

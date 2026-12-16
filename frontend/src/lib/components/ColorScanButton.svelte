@@ -5,8 +5,17 @@
 	import { cameraAvailable, cameraError, openRearCamera, stopCamera } from '#lib/util/camera.ts';
 	import { averageHex, centerSquare } from '#lib/util/colorSample.ts';
 
-	let { onpick, class: className = '' }: { onpick: (hex: string) => void; class?: string } =
-		$props();
+	let {
+		onpick,
+		label = 'Scan color',
+		class: className = ''
+	}: {
+		/** The color picked. It replaces the field's color (the first, with several). */
+		onpick: (hex: string) => void;
+		/** The button's text, such as "Scan color 1" when it replaces the first of several. */
+		label?: string;
+		class?: string;
+	} = $props();
 
 	let dialog = $state<HTMLDialogElement>();
 	let video = $state<HTMLVideoElement>();
@@ -72,7 +81,7 @@
 </script>
 
 {#if available}
-	<button type="button" class={className} onclick={start}>Scan color</button>
+	<button type="button" class={className} onclick={start}>{label}</button>
 {/if}
 
 <dialog
