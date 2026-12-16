@@ -2,6 +2,7 @@
 // read label fills in the catalog's record instead of a new filament when
 // there is one.
 import type { CatalogEntry, CatalogSize, ParseDraft } from '#lib/api/types.ts';
+import { guessFinish } from './finish.ts';
 
 type Read = Pick<
 	ParseDraft,
@@ -37,6 +38,33 @@ function sameBrand(a: string | null | undefined, b: string | null | undefined) {
 	return x.length > 0 && x.every((w) => y.includes(w));
 }
 
+// A material code and the finish it names, if any: "PLA-SILK" is PLA with
+// a silk finish, "PETG-CF" PETG with carbon fiber.
+function splitCode(code: string | null | undefined) {
+	const finish = guessFinish(code, []);
+	const base = finish ? (code ?? '').split('-')[0] : code;
+	return { base, finish };
+}
+
+/**
+ * Whether an entry is the label's material. The Rollcall Filament Database
+ * keeps the finish apart ("PLA", silk) where a label prints it in the code
+ * (PLA-SILK): the base material is the same, and the entry's finish, or the
+ * one its names say ("Silk PLA"), is the label's. A label that prints no
+ * finish fits an entry of the same material in any look, but not one
+ * filled with carbon fiber or wood: that is another material.
+ */
+function sameMaterial(e: CatalogEntry, code: string): boolean {
+	const label = splitCode(code);
+	const entry = splitCode(e.material_code);
+	const finish =
+		entry.finish ?? e.finish ?? guessFinish(e.material_code, [e.product_name, e.color_name]);
+	if (!label.finish && (finish === 'carbon' || finish === 'wood')) return false;
+	if (same(e.material_code, code)) return true;
+	if (!same(entry.base, label.base)) return false;
+	return !label.finish || finish === label.finish;
+}
+
 /**
  * The searches to try, most exact first. The catalog finds entries with every
  * word, so a word the label adds that the catalog doesn't have ("Galaxy Blue
@@ -61,7 +89,7 @@ export function labelQueries(d: Read): string[] {
 /** How well a catalog entry fits what the label says; 0 is not at all. */
 export function labelScore(e: CatalogEntry, d: Read): number {
 	if (!sameBrand(e.brand_name, d.brand_name)) return 0;
-	if (d.material_code && !same(e.material_code, d.material_code)) return 0;
+	if (d.material_code && !sameMaterial(e, d.material_code)) return 0;
 	const read = words(d.color_name);
 	const theirs = words(e.color_name);
 	const shared = read.filter((w) => theirs.includes(w)).length;
