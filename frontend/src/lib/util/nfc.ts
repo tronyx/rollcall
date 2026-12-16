@@ -169,21 +169,37 @@ export function shortSerial(uid: string): string {
  * Writes `message` to the next tag held to the phone and resolves with the
  * tag's serial number. Web NFC's `write` doesn't say which tag it wrote, so
  * this scans first: the tag is read (with its serial) as it comes near,
- * then written while it's still there. A tag that can't be read is still
- * written, and resolves with null. Rejects as the write does.
+ * then written while it's still there; `onread` is called in between, to
+ * say to keep holding it. A tag that can't be read is still written, and
+ * resolves with null. Rejects as the write does, and with an `AbortError`
+ * when `signal` stops it before a tag comes near.
  */
 export function writeAndReadSerial(
 	reader: Pick<NdefReader, 'scan' | 'write' | 'addEventListener'>,
 	message: { records: NdefRecordInit[] },
-	signal: AbortSignal
+	signal: AbortSignal,
+	onread?: () => void
 ): Promise<string | null> {
+	const stopped = () => new DOMException('Stopped', 'AbortError');
+	if (signal.aborted) return Promise.reject(stopped());
 	const scanning = new AbortController();
-	signal.addEventListener('abort', () => scanning.abort(), { once: true });
 	return new Promise((resolve, reject) => {
 		let started = false;
+		signal.addEventListener(
+			'abort',
+			() => {
+				scanning.abort();
+				// Once writing, the write itself fails with the abort.
+				if (started) return;
+				started = true;
+				reject(stopped());
+			},
+			{ once: true }
+		);
 		const write = async (serial: string | null) => {
 			if (started) return;
 			started = true;
+			onread?.();
 			try {
 				await reader.write(message, { signal });
 				resolve(serial);

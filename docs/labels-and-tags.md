@@ -68,7 +68,7 @@ Choose OpenSpool if you have an OpenSpool reader, and a link if you just want a 
 
 NFC tags and [QR labels](#-qr-labels) work side by side: put both on a spool, the QR label for any phone's camera and the NFC tag for the printer's reader.
 
-- **Write a tag** on a spool's page with **Write NFC tag**, choose **For the printer (OpenSpool)** or **Tap to open (link)**, then hold the tag to the back of your phone.
+- **Write a tag** on a spool's page with **Write NFC tag**, choose **For the printer (OpenSpool)** or **Tap to open (link)**, then hold the tag to the back of your phone. Rollcall reads the tag first, then writes it: keep holding it until it says it's written. Lift it too soon and it isn't written; hold it there again.
 - **Scan a tag** from the dashboard with **Scan tag** to open its spool.
 - **Link a tag**: every NFC tag has a serial number of its own. Rollcall links the serial of a tag it writes to the spool, so **Scan tag** finds the spool by it too. On a spool's page, **NFC tags** under **This spool** lists the tags linked to it, and **Link a tag** links one more: scan any tag, even one written by another app or one you can't write. A spool can have several tags. A tag is on one spool at a time: when the tag you scan is on another spool, Rollcall asks before moving it. **Remove** unlinks a tag.
 - **Tag a location**: **NFC tag** next to a location under **Settings › Locations** writes a link to it. Tapping it with any phone, or scanning it with **Scan tag**, shows the spools there, and **Move with a tag** on a spool's page puts the spool in the location whose tag you scan, such as a dry box.

@@ -89,6 +89,20 @@ describe('a spool’s NFC tags', () => {
 		expect(asked[1].body).toEqual({ uid: '04A23B', move: true });
 	});
 
+	it('leaves its messages to the page, outside the list it is a row of', async () => {
+		nfc();
+		const said = vi.fn();
+		const { container } = render(SpoolNfcTags, {
+			spool: makeSpool(),
+			canEdit: true,
+			onchanged: vi.fn(),
+			onstatus: said
+		});
+		await fireEvent.click(screen.getByRole('button', { name: /link a tag/i }));
+		expect(said).toHaveBeenLastCalledWith(expect.stringMatching(/hold the nfc tag/i));
+		expect(container.querySelector('[role="status"]')).toBeNull();
+	});
+
 	it('shows no NFC button without Web NFC, or to someone who may only look', () => {
 		show(makeSpool({ tag_uids: ['AABB'] }));
 		expect(screen.queryByRole('button', { name: /link a tag/i })).toBeNull();

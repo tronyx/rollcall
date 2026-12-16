@@ -5,6 +5,7 @@
 	import MenuIcon from '#lib/components/MenuIcon.svelte';
 	import SpoolEditForm from '#lib/components/SpoolEditForm.svelte';
 	import SpoolNfcTags from '#lib/components/spool/SpoolNfcTags.svelte';
+	import NfcToast from '#lib/components/NfcToast.svelte';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import {
 		acquiredLine,
@@ -17,6 +18,10 @@
 	} from '#lib/util/format.ts';
 
 	let { view, spool }: { view: SpoolView; spool: Spool } = $props();
+
+	// What linking an NFC tag has to say, shown below the list it's a row of.
+	let tags = $state<SpoolNfcTags | null>(null);
+	let tagStatus = $state<string | null>(null);
 
 	/** "Take one out": one spool of this entry gets an entry of its own. */
 	const takeOneOut = () =>
@@ -104,7 +109,13 @@
 					{/if}
 				</dd>
 			{/if}
-			<SpoolNfcTags {spool} canEdit={view.canEdit} onchanged={(s) => (view.spool = s)} />
+			<SpoolNfcTags
+				bind:this={tags}
+				{spool}
+				canEdit={view.canEdit}
+				onchanged={(s) => (view.spool = s)}
+				onstatus={(t) => (tagStatus = t)}
+			/>
 			<dt class="text-slate-500 dark:text-slate-400">Opened</dt>
 			<dd>{spool.opened_at ? dateTime(spool.opened_at) : '—'}</dd>
 			<dt class="text-slate-500 dark:text-slate-400">Last dried</dt>
@@ -133,6 +144,13 @@
 			<dt class="text-slate-500 dark:text-slate-400">Added</dt>
 			<dd>{dateTime(spool.created_at)}</dd>
 		</dl>
+		<NfcToast
+			text={tagStatus}
+			onclose={() => {
+				tags?.stop();
+				tagStatus = null;
+			}}
+		/>
 		{#if spool.notes}
 			<p class="mt-3 text-sm whitespace-pre-line text-slate-700 dark:text-slate-300">
 				{spool.notes}

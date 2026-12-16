@@ -5,19 +5,28 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { Spool } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
-	import NfcToast from '#lib/components/NfcToast.svelte';
 	import { ndefReader, nfcError, nfcSupported, shortSerial, tagSerial } from '#lib/util/nfc.ts';
 	import { onMount } from 'svelte';
 
 	let {
 		spool,
 		canEdit,
-		onchanged
-	}: { spool: Spool; canEdit: boolean; onchanged: (s: Spool) => void } = $props();
+		onchanged,
+		onstatus
+	}: {
+		spool: Spool;
+		canEdit: boolean;
+		onchanged: (s: Spool) => void;
+		/**
+		 * What to say while scanning, or null: for the page to show in its
+		 * NfcToast, which can't go in the list this row is part of. Its Close
+		 * calls `stop`.
+		 */
+		onstatus?: (text: string | null) => void;
+	} = $props();
 
 	let supported = $state(false);
 	let busy = $state(false);
-	let status = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	/** A scanned tag that's on another spool, waiting for "Move it?". */
 	let asking = $state<{ uid: string; from: string } | null>(null);
@@ -28,7 +37,10 @@
 		return stop;
 	});
 
-	function stop() {
+	const say = (text: string | null) => onstatus?.(text);
+
+	/** Stops scanning, as the message's Close does. */
+	export function stop() {
 		abort?.abort();
 		abort = null;
 	}
@@ -39,14 +51,14 @@
 		try {
 			onchanged(await api.linkSpoolTag(spool.id, uid, move));
 			asking = null;
-			status = move ? 'Moved the tag to this spool.' : 'Linked. Scanning the tag opens this spool.';
+			say(move ? 'Moved the tag to this spool.' : 'Linked. Scanning the tag opens this spool.');
 		} catch (e) {
 			if (e instanceof ApiError && e.code === 'tag_on_other_spool') {
 				const other = e.data?.spool as { name?: string } | null | undefined;
 				asking = { uid, from: other?.name ?? 'another spool' };
-				status = null;
+				say(null);
 			} else {
-				status = null;
+				say(null);
 				error = e instanceof ApiError ? e.message : 'Could not link the tag.';
 			}
 		} finally {
@@ -62,24 +74,24 @@
 		error = null;
 		const controller = new AbortController();
 		abort = controller;
-		status = 'Hold the NFC tag to the back of your phone…';
+		say('Hold the NFC tag to the back of your phone…');
 		reader.addEventListener('reading', (e) => {
 			if (controller.signal.aborted) return;
 			const uid = tagSerial(e.serialNumber ?? '');
 			if (!uid) {
-				status = "Couldn't read that tag's serial number. Try another tag.";
+				say("Couldn't read that tag's serial number. Try another tag.");
 				return;
 			}
 			stop();
 			link(uid, false);
 		});
 		reader.addEventListener('readingerror', () => {
-			status = "Couldn't read that tag. Hold it still and try again.";
+			say("Couldn't read that tag. Hold it still and try again.");
 		});
 		try {
 			await reader.scan({ signal: controller.signal });
 		} catch (e) {
-			status = nfcError(e);
+			say(nfcError(e));
 			abort = null;
 		}
 	}
@@ -94,11 +106,6 @@
 		} finally {
 			busy = false;
 		}
-	}
-
-	function close() {
-		stop();
-		status = null;
 	}
 </script>
 
@@ -140,4 +147,3 @@
 		{#if error}<p class="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
 	</dd>
 {/if}
-{#if supported}<NfcToast text={status} onclose={close} />{/if}

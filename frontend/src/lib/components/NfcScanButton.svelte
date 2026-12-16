@@ -57,8 +57,10 @@
 		const controller = new AbortController();
 		abort = controller;
 		status = 'Hold a spool’s or location’s NFC tag to the back of your phone…';
+		// A tag held still is read again and again: one look-up at a time.
+		let looking = false;
 		reader.addEventListener('reading', async (e) => {
-			if (controller.signal.aborted) return;
+			if (controller.signal.aborted || looking) return;
 			let id = spoolIdFromRecords(e.message.records, window.location.origin, BASE_PATH);
 			const place = id
 				? null
@@ -71,12 +73,16 @@
 				return;
 			}
 			// A tag that names neither may be linked to a spool by its serial.
+			// The scan goes on while it looks, so another tag can be tried after.
 			if (!id) {
+				looking = true;
 				try {
 					id = await linkedSpool(e.serialNumber);
 				} catch (err) {
 					status = err instanceof ApiError ? err.message : 'Could not look the tag up.';
 					return;
+				} finally {
+					looking = false;
 				}
 				if (controller.signal.aborted) return;
 			}

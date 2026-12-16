@@ -120,7 +120,9 @@
 				? [{ recordType: 'mime', mediaType: OPENSPOOL_MIME, data: openSpoolBytes(tag) }]
 				: [{ recordType: 'url', data: url }];
 		try {
-			const serial = await writeAndReadSerial(reader, { records }, abort.signal);
+			const serial = await writeAndReadSerial(reader, { records }, abort.signal, () => {
+				status = 'Keep holding the tag to your phone…';
+			});
 			const written =
 				kind === 'openspool'
 					? `Written as an OpenSpool tag: ${tag.brand} ${tag.type}, ${tag.min_temp}–${tag.max_temp}°C. Scan it in Rollcall to open this spool.`

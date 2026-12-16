@@ -7,7 +7,7 @@ import { fakeServer } from '#lib/testing/server.ts';
 import NfcWriteButton from './NfcWriteButton.svelte';
 
 /** Web NFC with one reader a test can tap a tag on; it keeps what's written. */
-function nfc() {
+function nfc(writing: () => Promise<void> = async () => {}) {
 	const on: Record<string, ((e: unknown) => void)[]> = {};
 	const written: unknown[] = [];
 	vi.stubGlobal(
@@ -18,6 +18,7 @@ function nfc() {
 			}
 			async scan() {}
 			async write(message: unknown) {
+				await writing();
 				written.push(message);
 			}
 		}
@@ -78,6 +79,30 @@ describe('NfcWriteButton', () => {
 			{ method: 'POST', path: '/spools/s1/tags', body: { uid: '04A23B', move: false } }
 		]);
 		await screen.findByText(/written as a link/i);
+	});
+
+	it('says to keep holding the tag while it writes', async () => {
+		let release = () => {};
+		const reader = nfc(() => new Promise<void>((r) => (release = r)));
+		fakeServer(() => ({ status: 200, body: makeSpool({ id: 's1' }) }));
+		render(NfcWriteButton, { tag, url: 'https://example.com/spools/s1', spoolId: 's1' });
+		await fireEvent.click(await screen.findByRole('button', { name: /write nfc tag/i }));
+		await fireEvent.click(screen.getAllByRole('menuitem')[1]);
+		reader.tap('04:a2:3b');
+		await screen.findByText(/keep holding/i);
+		release();
+		await screen.findByText(/written as a link/i);
+	});
+
+	it('can be stopped before a tag comes near', async () => {
+		nfc();
+		render(NfcWriteButton, { tag, url: 'https://example.com/spools/s1', spoolId: 's1' });
+		const opener = await screen.findByRole('button', { name: /write nfc tag/i });
+		await fireEvent.click(opener);
+		await fireEvent.click(screen.getAllByRole('menuitem')[1]);
+		expect((opener as HTMLButtonElement).disabled).toBe(true);
+		await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+		await waitFor(() => expect((opener as HTMLButtonElement).disabled).toBe(false));
 	});
 
 	it('moves a tag it writes from the spool it was on', async () => {
