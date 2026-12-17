@@ -566,3 +566,33 @@ async fn hueforge_leaves_out_filaments_of_several_colors() {
     assert_eq!(lines.len(), 2, "{csv}");
     assert!(lines[1].contains(",#C8102E,Red,1.2,"), "{csv}");
 }
+
+/// A row with the status `drying` starts a drying run for its spool, in no
+/// dryer, for as long and as hot as its filament says (PLA: 8 h at 50°C),
+/// as adding a drying spool does.
+#[tokio::test]
+async fn a_drying_row_starts_a_run() {
+    let app = app(test_db().await).await;
+    let csv = "brand,material,color,initial_weight_g,status\n\
+        Polymaker,PLA,Black,1000,drying\n\
+        Polymaker,PLA,White,1000,sealed\n";
+    let (status, body) = post_text(&app, "/spools/import", csv).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, list) = call(&app, Method::GET, "/spools", None).await;
+    for s in list.as_array().unwrap() {
+        let id = s["id"].as_str().unwrap();
+        let (_, d) = call(&app, Method::GET, &format!("/spools/{id}/drying"), None).await;
+        let runs = d["sessions"].as_array().unwrap();
+        if s["status"] == "drying" {
+            assert_eq!(runs.len(), 1, "{d}");
+            assert!(runs[0]["ended_at"].is_null(), "{d}");
+            assert!(runs[0]["dryer_id"].is_null(), "{d}");
+            assert_eq!(runs[0]["planned_min"], 480, "{d}");
+            assert_eq!(runs[0]["temperature_c"], 50, "{d}");
+        } else {
+            assert!(runs.is_empty(), "{d}");
+        }
+    }
+    let (_, running) = call(&app, Method::GET, "/spools/drying", None).await;
+    assert_eq!(running.as_array().unwrap().len(), 1, "{running}");
+}

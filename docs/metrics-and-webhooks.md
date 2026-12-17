@@ -60,7 +60,7 @@ More fields may be added later, so ignore the ones you don't know.
 | `printer_error` | A printer reports an error, or waits for you. A Bambu Lab printer's problems are told once for each code | `printer` | `Voron`, `It reports an error, on benchy.gcode` |
 | `humidity_high` | A spool's or a location's humidity reading is over your limit | `spool`, or `location` for a reading that belongs to a place | `eSUN PLA+ · Fire Engine Red (R-0003)`, `52% in Dry Box 1`; `Dry Box 1`, `52%, with 3 spools` |
 | `spool_emptied` | A spool is used up | `spool` | `SUNLU TPU · Black`, `null` |
-| `drying_finished` | A drying run reached its planned time, or a spool set to **Drying** by hand has been in for its drying time | `spool` | `Prusament ASA · Prusa Orange`, `4 h are up` |
+| `drying_finished` | A drying run reached its planned time (a spool set to **Drying** without the Dry dialog gets a run of its filament's drying time) | `spool` | `Prusament ASA · Prusa Orange`, `4 h at 80°C are up` |
 | `maintenance_due` | An item on a printer reached a replace-after limit | `equipment` | `Hardened steel nozzle`, `262 of 250 h` |
 | `backup_failed` | A backup couldn't be made, didn't pass its check, or couldn't be copied to the remote storage (admins) | `backup` | `Automatic backup`, the error |
 | `backup_ok` | A backup was made, and passed its check and was copied where those are on (admins) | `backup` | `Backup`, `2026-12-05 03:00 UTC` |

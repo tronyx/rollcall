@@ -458,36 +458,6 @@ pub async fn remember(pool: &Db, owner: Uuid, keys: &[String]) -> AppResult<()> 
     Ok(())
 }
 
-/// The marks kept for an account under `prefix`, with when each was made:
-/// not something told, but when something began (a spool went to dry).
-pub async fn marks(
-    pool: &Db,
-    owner: Uuid,
-    prefix: &str,
-) -> AppResult<Vec<(String, DateTime<Utc>)>> {
-    let all: Vec<(String, DateTime<Utc>)> = pool
-        .all(
-            q("SELECT event_key, created_at FROM notification_state WHERE owner_id = $1")
-                .bind(owner),
-        )
-        .await?;
-    Ok(all
-        .into_iter()
-        .filter(|(k, _)| k.starts_with(prefix))
-        .collect())
-}
-
-pub async fn mark(pool: &Db, owner: Uuid, key: &str, at: DateTime<Utc>) -> AppResult<()> {
-    pool.run(
-        q("INSERT INTO notification_state (owner_id, event_key, created_at) VALUES ($1, $2, $3)")
-            .bind(owner)
-            .bind(key)
-            .bind(at),
-    )
-    .await?;
-    Ok(())
-}
-
 pub async fn forget(pool: &Db, owner: Uuid, keys: &[String]) -> AppResult<()> {
     for k in keys {
         pool.run(
@@ -805,31 +775,6 @@ pub async fn latest_humidity(
         .await?;
     // In time order, so the last of each spool stays.
     Ok(rows.into_iter().map(|(id, pct)| (id, pct.0)).collect())
-}
-
-/// How long each of an account's spools that are drying takes to dry, in
-/// minutes, from its filament or else its material; the ones without a
-/// time are left out.
-pub async fn drying_minutes(
-    pool: &Db,
-    owner: Uuid,
-) -> AppResult<std::collections::HashMap<Uuid, i64>> {
-    let rows: Vec<(Uuid, Option<i32>)> = pool
-        .all(
-            q(r#"
-            SELECT s.id, coalesce(f.drying_time_min, m.default_drying_time_min)
-            FROM spools s
-            JOIN filaments f ON f.id = s.filament_id
-            JOIN materials m ON m.id = f.material_id
-            WHERE s.owner_id = $1 AND s.status = 'drying'
-            "#)
-            .bind(owner),
-        )
-        .await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(id, min)| Some((id, i64::from(min?))))
-        .collect())
 }
 
 /// How the backups stand, for telling admins.

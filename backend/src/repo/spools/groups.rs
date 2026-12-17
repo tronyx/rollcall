@@ -197,6 +197,26 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             t.label_code = s.label_code;
         }
 
+        // A spool dries in one session at a time: when both entries have
+        // one running, the one merged in ends, as `other`.
+        let both: bool = tx
+            .scalar(
+                q("SELECT EXISTS (SELECT 1 FROM drying_sessions \
+                   WHERE spool_id = $1 AND ended_at IS NULL)")
+                .bind(id),
+            )
+            .await?;
+        if both {
+            tx.run(
+                q(
+                    "UPDATE drying_sessions SET ended_at = $2, ended_by = 'other' \
+                   WHERE spool_id = $1 AND ended_at IS NULL",
+                )
+                .bind(sid)
+                .bind(at),
+            )
+            .await?;
+        }
         for table in [
             "photos",
             "humidity_readings",
@@ -255,6 +275,9 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
         .bind(at),
     )
     .await?;
+    // Drying with no session running (an entry was drying without one):
+    // it starts one.
+    crate::repo::drying::start_by_status(&mut tx, id, at).await?;
     log_event(
         &mut tx,
         id,
@@ -453,6 +476,20 @@ pub(crate) async fn split_off(
         .bind(at),
     )
     .await?;
+    // The spool taken out drying takes the entry's drying session along,
+    // when the entry stops drying; else it starts one of its own.
+    if new_status == SpoolStatus::Drying {
+        if kept_status != SpoolStatus::Drying {
+            tx.run(
+                q("UPDATE drying_sessions SET spool_id = $2 \
+                   WHERE spool_id = $1 AND ended_at IS NULL")
+                .bind(id)
+                .bind(new),
+            )
+            .await?;
+        }
+        crate::repo::drying::start_by_status(tx, new, at).await?;
+    }
     Ok(Some(new))
 }
 

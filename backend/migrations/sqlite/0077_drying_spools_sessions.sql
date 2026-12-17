@@ -1,0 +1,72 @@
+-- A spool could be set to Drying through the API, a spreadsheet or a
+-- backup without a drying session, and then dried with no run, no history
+-- and no end. Every way into Drying starts a session now. Each spool that
+-- is drying without one running gets one: in no dryer or slot, at the
+-- temperature and for the time its filament (or else its material) says,
+-- as the Dry dialog starts from. It starts when the activity feed last says
+-- its status went to Drying, else when the notifications first saw it
+-- drying, else at its last change.
+CREATE TABLE drying_runs_to_start AS
+SELECT randomblob(16) AS id, r.spool_id, r.owner_id, r.started_at, r.temperature_c,
+       r.planned_min,
+       CASE WHEN r.planned_min IS NOT NULL
+            THEN strftime('%Y-%m-%dT%H:%M:%f+00:00', r.started_at,
+                          '+' || r.planned_min || ' minutes') END AS ends_at
+FROM (
+    SELECT s.id AS spool_id, s.owner_id,
+           coalesce((SELECT max(a.created_at) FROM activity a
+                     WHERE a.spool_id = s.id AND a.action = 'changed'
+                       AND (', ' || a.detail || ',' LIKE '%, sealed → drying,%'
+                            OR ', ' || a.detail || ',' LIKE '%, active → drying,%'
+                            OR ', ' || a.detail || ',' LIKE '%, empty → drying,%'
+                            OR ', ' || a.detail || ',' LIKE '%, archived → drying,%')),
+                    (SELECT n.created_at FROM notification_state n
+                     WHERE n.owner_id = s.owner_id
+                       AND n.event_key = 'drying:' || lower(
+                           substr(hex(s.id), 1, 8) || '-' || substr(hex(s.id), 9, 4) || '-' ||
+                           substr(hex(s.id), 13, 4) || '-' || substr(hex(s.id), 17, 4) || '-' ||
+                           substr(hex(s.id), 21))),
+                    s.updated_at) AS started_at,
+           CASE WHEN coalesce(f.drying_temp_c, m.default_drying_temp_c) BETWEEN 20 AND 150
+                THEN coalesce(f.drying_temp_c, m.default_drying_temp_c) END AS temperature_c,
+           CASE WHEN coalesce(f.drying_time_min, m.default_drying_time_min) BETWEEN 1 AND 10080
+                THEN coalesce(f.drying_time_min, m.default_drying_time_min) END AS planned_min
+    FROM spools s
+    JOIN filaments f ON f.id = s.filament_id
+    JOIN materials m ON m.id = f.material_id
+    WHERE s.status = 'drying'
+      AND NOT EXISTS (SELECT 1 FROM drying_sessions d
+                      WHERE d.spool_id = s.id AND d.ended_at IS NULL)
+) r;
+
+-- A run whose time was up before now ended then, by the timer, as it would
+-- have: the spool is back to Active, dried at that time.
+INSERT INTO drying_sessions
+    (id, spool_id, batch_id, temperature_c, planned_min, started_at, ended_at, ended_by,
+     created_at)
+SELECT id, spool_id, randomblob(16), temperature_c, planned_min, started_at,
+       CASE WHEN julianday(ends_at) <= julianday('now') THEN ends_at END,
+       CASE WHEN julianday(ends_at) <= julianday('now') THEN 'timer' END,
+       strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
+FROM drying_runs_to_start;
+UPDATE spools
+SET status = 'active',
+    last_dried_at = (SELECT r.ends_at FROM drying_runs_to_start r WHERE r.spool_id = spools.id),
+    updated_at = strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
+WHERE id IN (SELECT spool_id FROM drying_runs_to_start
+             WHERE julianday(ends_at) <= julianday('now'));
+
+-- Those count as told, so upgrading sends no burst of "Drying finished".
+-- The notifications' marks for when a spool went to dry go: every drying
+-- spool's time is its run's now.
+INSERT INTO notification_state (owner_id, event_key, created_at)
+SELECT owner_id,
+       'dried:' || lower(substr(hex(id), 1, 8) || '-' || substr(hex(id), 9, 4) || '-' ||
+                         substr(hex(id), 13, 4) || '-' || substr(hex(id), 17, 4) || '-' ||
+                         substr(hex(id), 21)),
+       strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
+FROM drying_runs_to_start
+WHERE julianday(ends_at) <= julianday('now');
+DELETE FROM notification_state WHERE event_key LIKE 'drying:%';
+
+DROP TABLE drying_runs_to_start;
