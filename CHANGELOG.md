@@ -6,6 +6,8 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+## 0.6.0 (beta), 2026-12-16
+
 ### Added
 
 - **Orders**: an **Assembling** status, between Printing and Ready, for an order printed in parts that you put together. A printing order has a **Start assembling** button beside **Mark ready**, and once everything is printed the page offers both. An assembling order counts as open, can be late, and moves on to Shipped when Etsy says it shipped. The API's order `status` can be `assembling`.
@@ -18,7 +20,6 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Changed
 
 - **OpenSpool tags** also hold the filament's bed temperatures (`bed_min_temp`, `bed_max_temp`) and its finish as `subtype`, which the community Snapmaker U1 Extended Firmware reads. Very long brand names are cut to 64 characters, and shorter still if needed, so the tag still fits an NTAG215.
-
 - **Orders**: an item can say how many **Plates** one piece is printed on, for a model sliced into several plates printed one at a time. Each print counted toward the item is then a plate, and the item counts as printed only once all its plates are, where before the first plate's print marked it printed. Picking a library model with a sliced 3MF fills the plates in. Order items have `plates` and `plates_printed` in the API.
 
 ### Fixed
