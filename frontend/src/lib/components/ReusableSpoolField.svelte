@@ -17,6 +17,8 @@
 	import { resolve } from '$app/paths';
 	import { session } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	// For a refill: which reusable spool it goes on. Picking one fills in the
 	// spool weight from the list in Settings › Reusable spools.
@@ -44,9 +46,13 @@
 	}
 </script>
 
-<label class="col-span-2">
-	<span class="field-label">Reusable spool it goes on</span>
+<div class="col-span-2">
+	<span class="flex items-center gap-1">
+		<label for="{uid}-spool-reusable" class="field-label">Reusable spool it goes on</label>
+		<Help id="spool.reusable" label="Reusable spool" />
+	</span>
 	<select
+		id="{uid}-spool-reusable"
 		class="field mt-1 w-full"
 		value={picked}
 		onchange={(e) => pick(e.currentTarget.value)}
@@ -73,4 +79,4 @@
 			An admin adds reusable spools under Settings › Reusable spools.
 		{/if}
 	</span>
-</label>
+</div>

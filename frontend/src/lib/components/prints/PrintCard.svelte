@@ -15,6 +15,8 @@
 	import { printCost, printTotal, skippedText, tempName } from '#lib/util/prints.ts';
 	import { orderName, statusOf } from '#lib/util/orders.ts';
 	import { FAILURE_REASONS, failureLabel } from '#lib/util/failure.ts';
+	import Help from '#lib/components/Help.svelte';
+	const uid = $props.id();
 
 	let { view, print: p }: { view: PrintsView; print: Print } = $props();
 
@@ -276,9 +278,15 @@
 			     already counts. -->
 			{#if prefs.orders || counted}
 				<div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
-					<label class="flex items-center gap-2">
-						<span class="font-medium text-slate-600 dark:text-slate-300">Pieces on the plate</span>
+					<span class="flex items-center gap-2">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-pieces" class="font-medium text-slate-600 dark:text-slate-300">
+								Pieces on the plate
+							</label>
+							<Help id="print.pieces" label="Pieces on the plate" />
+						</span>
 						<input
+							id="{uid}-pieces"
 							type="number"
 							inputmode="numeric"
 							min="1"
@@ -287,11 +295,10 @@
 							placeholder="Not set"
 							value={p.pieces ?? ''}
 							disabled={view.busy === p.id}
-							title="How many pieces this print made. An order counted for some of them is charged its share of the plate."
 							class="field w-24 py-1"
 							onchange={(e) => savePieces(e.currentTarget)}
 						/>
-					</label>
+					</span>
 					{#if p.pieces == null && p.objects != null}
 						<span class="text-slate-500 dark:text-slate-400">
 							{p.objects}
@@ -488,11 +495,18 @@
 			{#if p.outcome === 'failed' && !p.awaiting_print}
 				<!-- Nothing is picked for you: a reason is only what you say. -->
 				<div class="mt-2 flex flex-wrap items-end gap-2">
-					<label class="min-w-0 flex-1 basis-full sm:max-w-64 sm:basis-0">
-						<span class="text-xs font-medium text-slate-600 dark:text-slate-300">
-							Why it failed
+					<div class="min-w-0 flex-1 basis-full sm:max-w-64 sm:basis-0">
+						<span class="flex items-center gap-1">
+							<label
+								for="{uid}-failure"
+								class="text-xs font-medium text-slate-600 dark:text-slate-300"
+							>
+								Why it failed
+							</label>
+							<Help id="print.failure" label="Why it failed" />
 						</span>
 						<select
+							id="{uid}-failure"
 							class="field mt-1 w-full"
 							value={p.failure_reason ?? ''}
 							disabled={view.busy === p.id}
@@ -506,7 +520,7 @@
 								<option value={r.id}>{r.label}</option>
 							{/each}
 						</select>
-					</label>
+					</div>
 					<label class="min-w-0 flex-[2] basis-full sm:basis-0">
 						<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Note</span>
 						<input

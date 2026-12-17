@@ -11,6 +11,8 @@
 	import { sortByName } from '#lib/util/prints.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let { locations }: { locations: Location[] } = $props();
 
@@ -168,9 +170,13 @@
 					: 'The message is the weight in grams with the spool on it, or JSON with weight_g. The spool’s empty weight is taken off, as on the Scale page.'}
 			</p>
 		</fieldset>
-		<label class="block">
-			<span class="field-label">Topic</span>
+		<div class="block">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-sensors-topic" class="field-label">Topic</label>
+				<Help id="sensors.topic" label="Topic" />
+			</span>
 			<input
+				id="{uid}-sensors-topic"
 				class="field mt-1 w-full"
 				required
 				maxlength="500"
@@ -182,7 +188,7 @@
 			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
 				The exact topic, without # or +.
 			</span>
-		</label>
+		</div>
 		{#if kind === 'humidity'}
 			<fieldset>
 				<legend class="field-label">It sits</legend>

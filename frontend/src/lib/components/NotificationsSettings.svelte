@@ -13,6 +13,8 @@
 		toggleEvent
 	} from '#lib/util/notifyEvents.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let channels = $state<NotificationChannel[]>([]);
 	let loading = $state(true);
@@ -351,8 +353,13 @@
 				</label>
 			{/if}
 		</div>
-		<fieldset class="text-sm">
-			<legend class="field-label mb-1">Tell me about</legend>
+		<fieldset aria-labelledby="{uid}-notify-events" class="text-sm">
+			<legend class="field-label mb-1">
+				<span class="inline-flex items-center gap-1">
+					<span id="{uid}-notify-events">Tell me about</span>
+					<Help id="notify.events" label="Tell me about" />
+				</span>
+			</legend>
 			<div class="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
 				<label class="flex items-center gap-2">
 					<input

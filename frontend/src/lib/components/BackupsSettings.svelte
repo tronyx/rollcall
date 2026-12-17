@@ -20,6 +20,8 @@
 	import { dateTime } from '#lib/util/format.ts';
 	import { isRunning, jobProblem } from '#lib/util/jobs.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let settings = $state<BackupSettings | null>(null);
 	let folder = $state('');
@@ -314,9 +316,13 @@
 					class={input}
 				/>
 			</label>
-			<label class="w-32">
-				<span class={label}>Keep the last</span>
+			<div class="w-32">
+				<span class="flex items-center gap-1">
+					<label for="{uid}-backups-keep" class={label}>Keep the last</label>
+					<Help id="backups.keep" label="Keep the last" />
+				</span>
 				<input
+					id="{uid}-backups-keep"
 					type="number"
 					inputmode="numeric"
 					min="1"
@@ -326,7 +332,7 @@
 					bind:value={settings.keep}
 					class={input}
 				/>
-			</label>
+			</div>
 		</div>
 		<label class="flex items-start gap-2 text-sm">
 			<input

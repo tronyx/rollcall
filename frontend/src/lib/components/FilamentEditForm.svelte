@@ -6,6 +6,8 @@
 	import { untrack } from 'svelte';
 	import FilamentLookFields from './FilamentLookFields.svelte';
 	import MaterialPicker from './MaterialPicker.svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		filament,
@@ -149,8 +151,13 @@
 	{@render pair('Nozzle', '°C', 'nozzle_temp_min_c', 'nozzle_temp_max_c')}
 	{@render pair('Bed', '°C', 'bed_temp_min_c', 'bed_temp_max_c')}
 	{@render pair('Speed', 'mm/s', 'print_speed_min_mm_s', 'print_speed_max_mm_s')}
-	<fieldset class="col-span-2 sm:col-span-1">
-		<legend class="field-label">Drying (°C, minutes)</legend>
+	<fieldset aria-labelledby="{uid}-filament-drying" class="col-span-2 sm:col-span-1">
+		<legend class="field-label">
+			<span class="inline-flex items-center gap-1">
+				<span id="{uid}-filament-drying">Drying (°C, minutes)</span>
+				<Help id="filament.drying" label="Drying" />
+			</span>
+		</legend>
 		<div class="flex items-center gap-2">
 			<input
 				type="number"
@@ -170,9 +177,13 @@
 			/>
 		</div>
 	</fieldset>
-	<label>
-		<span class="field-label">TD value (HueForge)</span>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-filament-td" class="field-label">TD value (HueForge)</label>
+			<Help id="filament.td" label="TD value" />
+		</span>
 		<input
+			id="{uid}-filament-td"
 			type="number"
 			inputmode="decimal"
 			step="0.1"
@@ -181,10 +192,14 @@
 			bind:value={form.td_value}
 			class="field mt-1 w-full"
 		/>
-	</label>
-	<label>
-		<span class="field-label">Abrasive</span>
+	</div>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-filament-abrasive" class="field-label">Abrasive</label>
+			<Help id="filament.abrasive" label="Abrasive" />
+		</span>
 		<select
+			id="{uid}-filament-abrasive"
 			class="field mt-1 w-full"
 			value={form.is_abrasive == null ? '' : String(form.is_abrasive)}
 			onchange={(e) => {
@@ -196,10 +211,14 @@
 			<option value="true">Yes, needs a hardened nozzle</option>
 			<option value="false">No</option>
 		</select>
-	</label>
-	<label>
-		<span class="field-label">Density (g/cm³)</span>
+	</div>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-filament-density" class="field-label">Density (g/cm³)</label>
+			<Help id="filament.density" label="Density" />
+		</span>
 		<input
+			id="{uid}-filament-density"
 			type="number"
 			inputmode="decimal"
 			step="0.01"
@@ -207,7 +226,7 @@
 			bind:value={form.density_g_cm3}
 			class="field mt-1 w-full"
 		/>
-	</label>
+	</div>
 	<label class="col-span-2">
 		<span class="field-label">Product page</span>
 		<input type="url" bind:value={form.source_url} class="field mt-1 w-full" />

@@ -24,6 +24,8 @@
 		type FilamentLine,
 		type Rates
 	} from '#lib/util/priceCalc.ts';
+	import Help from '#lib/components/Help.svelte';
+	const uid = $props.id();
 
 	const RATES_KEY = 'rollcall.priceRates';
 
@@ -383,10 +385,19 @@
 					<span class="field-label">Minutes</span>
 					<input class="field mt-1 w-full" type="number" min="0" max="59" bind:value={minutes} />
 				</label>
-				<label>
-					<span class="field-label">Pieces a plate</span>
-					<input class="field mt-1 w-full" type="number" min="1" bind:value={pieces} />
-				</label>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-pricing-pieces" class="field-label">Pieces a plate</label>
+						<Help id="pricing.pieces" label="Pieces a plate" />
+					</span>
+					<input
+						id="{uid}-pricing-pieces"
+						class="field mt-1 w-full"
+						type="number"
+						min="1"
+						bind:value={pieces}
+					/>
+				</div>
 				<label>
 					<span class="field-label">Plates</span>
 					<input class="field mt-1 w-full" type="number" min="1" bind:value={plates} />
@@ -427,10 +438,19 @@
 					<span class="field-label">Printer price ({currency})</span>
 					<input class="field mt-1 w-full" type="number" min="0" bind:value={rates.printerPrice} />
 				</label>
-				<label>
-					<span class="field-label">It lasts (hours)</span>
-					<input class="field mt-1 w-full" type="number" min="0" bind:value={rates.lifespanHours} />
-				</label>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-pricing-lifespan" class="field-label">It lasts (hours)</label>
+						<Help id="pricing.lifespan" label="It lasts" />
+					</span>
+					<input
+						id="{uid}-pricing-lifespan"
+						class="field mt-1 w-full"
+						type="number"
+						min="0"
+						bind:value={rates.lifespanHours}
+					/>
+				</div>
 				<label>
 					<span class="field-label">Upkeep ({currency}/hour)</span>
 					<input
@@ -463,16 +483,20 @@
 					<span class="field-label">Hourly rate</span>
 					<input class="field mt-1 w-full" type="number" min="0" bind:value={rates.laborPerHour} />
 				</label>
-				<label>
-					<span class="field-label">Prints that fail (%)</span>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-pricing-failRate" class="field-label">Prints that fail (%)</label>
+						<Help id="pricing.failRate" label="Prints that fail" />
+					</span>
 					<input
+						id="{uid}-pricing-failRate"
 						class="field mt-1 w-full"
 						type="number"
 						min="0"
 						max="90"
 						bind:value={rates.failurePct}
 					/>
-				</label>
+				</div>
 			</div>
 			<p class="text-xs text-slate-500 dark:text-slate-400">
 				Preparing and finishing are for each plate: slicing, starting it, removing supports,
@@ -515,14 +539,32 @@
 				+ Add an extra
 			</button>
 			<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-				<label>
-					<span class="field-label">Marketplace fees (%)</span>
-					<input class="field mt-1 w-full" type="number" min="0" bind:value={rates.feePct} />
-				</label>
-				<label>
-					<span class="field-label">Profit (%)</span>
-					<input class="field mt-1 w-full" type="number" min="0" bind:value={rates.marginPct} />
-				</label>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-pricing-fees" class="field-label">Marketplace fees (%)</label>
+						<Help id="pricing.fees" label="Marketplace fees" />
+					</span>
+					<input
+						id="{uid}-pricing-fees"
+						class="field mt-1 w-full"
+						type="number"
+						min="0"
+						bind:value={rates.feePct}
+					/>
+				</div>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-pricing-profit" class="field-label">Profit (%)</label>
+						<Help id="pricing.profit" label="Profit" />
+					</span>
+					<input
+						id="{uid}-pricing-profit"
+						class="field mt-1 w-full"
+						type="number"
+						min="0"
+						bind:value={rates.marginPct}
+					/>
+				</div>
 				<label>
 					<span class="field-label">Sales tax or VAT (%)</span>
 					<input class="field mt-1 w-full" type="number" min="0" bind:value={rates.taxPct} />

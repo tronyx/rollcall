@@ -3,6 +3,8 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { AiProvider, AiSettings } from '#lib/api/types.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let saved = $state<AiSettings | null>(null);
 	let provider = $state<AiProvider>('none');
@@ -159,16 +161,20 @@
 
 		{#if provider === 'local'}
 			<div class="grid gap-3 sm:grid-cols-2">
-				<label>
-					<span class="field-label">Server address</span>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-ai-url" class="field-label">Server address</label>
+						<Help id="ai.url" label="Server address" />
+					</span>
 					<input
+						id="{uid}-ai-url"
 						bind:value={url}
 						required
 						inputmode="url"
 						placeholder="http://ollama:11434"
 						class="field mt-1 w-full"
 					/>
-				</label>
+				</div>
 				<label>
 					<span class="field-label">Model</span>
 					<input bind:value={model} required placeholder="qwen2.5:7b" class="field mt-1 w-full" />
@@ -192,11 +198,15 @@
 
 		{#if provider !== 'none'}
 			<div class="sm:w-1/2">
-				<label>
-					<span class="field-label">
-						{provider === 'claude' ? 'Anthropic API key' : 'API key (if the server wants one)'}
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-ai-key" class="field-label">
+							{provider === 'claude' ? 'Anthropic API key' : 'API key (if the server wants one)'}
+						</label>
+						<Help id="ai.key" label="API key" />
 					</span>
 					<input
+						id="{uid}-ai-key"
 						type="password"
 						autocomplete="off"
 						bind:value={key}
@@ -210,7 +220,7 @@
 									: 'optional'}
 						class="field mt-1 w-full"
 					/>
-				</label>
+				</div>
 				{#if keySaved}
 					<label class="mt-1 flex items-center gap-2 text-xs">
 						<input type="checkbox" bind:checked={removeKey} class="accent-orange-600" />

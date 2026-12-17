@@ -5,6 +5,8 @@
 	import ToolNozzles from '#lib/components/ToolNozzles.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { NewPrinter, Printer, ToolNozzle } from '#lib/api/types.ts';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		printers = $bindable(),
@@ -181,11 +183,15 @@
 				class="field w-full mt-1"
 			/>
 		</label>
-		<label>
-			<span class="field-label">
-				{nozzles.length > 0 ? 'Nozzle of tool T0 (mm)' : 'Nozzle (mm)'}
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-printer-nozzle" class="field-label">
+					{nozzles.length > 0 ? 'Nozzle of tool T0 (mm)' : 'Nozzle (mm)'}
+				</label>
+				<Help id="printer.nozzle" label="Nozzle" />
 			</span>
 			<input
+				id="{uid}-printer-nozzle"
 				type="number"
 				inputmode="decimal"
 				step="0.05"
@@ -193,10 +199,14 @@
 				bind:value={form.nozzle_diameter_mm}
 				class="field w-full mt-1"
 			/>
-		</label>
-		<label>
-			<span class="field-label">Power while printing (W)</span>
+		</div>
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-printer-power" class="field-label">Power while printing (W)</label>
+				<Help id="printer.power" label="Power while printing" />
+			</span>
 			<input
+				id="{uid}-printer-power"
 				type="number"
 				inputmode="numeric"
 				step="1"
@@ -205,10 +215,14 @@
 				placeholder="Bambu X1C: about 200"
 				class="field w-full mt-1"
 			/>
-		</label>
-		<label>
-			<span class="field-label">Filament slots</span>
+		</div>
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-printer-slots" class="field-label">Filament slots</label>
+				<Help id="printer.slots" label="Filament slots" />
+			</span>
 			<input
+				id="{uid}-printer-slots"
 				type="number"
 				inputmode="numeric"
 				step="1"
@@ -221,9 +235,14 @@
 			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
 				For loading spools by hand. A connected printer reports its own.
 			</span>
-		</label>
-		<fieldset class="col-span-2">
-			<legend class="field-label">Build volume (mm)</legend>
+		</div>
+		<fieldset aria-labelledby="{uid}-printer-buildVolume" class="col-span-2">
+			<legend class="field-label">
+				<span class="inline-flex items-center gap-1">
+					<span id="{uid}-printer-buildVolume">Build volume (mm)</span>
+					<Help id="printer.buildVolume" label="Build volume" />
+				</span>
+			</legend>
 			<div class="mt-1 grid grid-cols-3 gap-2">
 				{#each [['build_x_mm', 'Width'], ['build_y_mm', 'Depth'], ['build_z_mm', 'Height']] as const as [key, label] (key)}
 					<label>

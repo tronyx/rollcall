@@ -11,6 +11,8 @@
 	import { duration } from '#lib/util/format.ts';
 	import { orderName } from '#lib/util/orders.ts';
 	import { moved, needLine, orderLinesToQueue, timeLeft } from '#lib/util/queue.ts';
+	import Help from '#lib/components/Help.svelte';
+	const uid = $props.id();
 
 	let queue = $state<QueueEntry[]>([]);
 	let models = $state<LibraryModel[]>([]);
@@ -363,9 +365,13 @@
 								{/each}
 							</select>
 						</label>
-						<label class="sm:col-span-2">
-							<span class="field-label">Done by hand</span>
+						<div class="sm:col-span-2">
+							<span class="flex items-center gap-1">
+								<label for="{uid}-queue-doneByHand" class="field-label">Done by hand</label>
+								<Help id="queue.doneByHand" label="Done by hand" />
+							</span>
 							<input
+								id="{uid}-queue-doneByHand"
 								type="number"
 								min="0"
 								max={form.copies}
@@ -373,7 +379,7 @@
 								bind:value={form.byHand}
 								title="Copies printed before you queued it, or without Rollcall seeing it."
 							/>
-						</label>
+						</div>
 						<label class="sm:col-span-4">
 							<span class="field-label">Note</span>
 							<input class="field mt-1 w-full" maxlength="500" bind:value={form.note} />

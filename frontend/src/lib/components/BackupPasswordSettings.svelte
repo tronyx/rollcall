@@ -6,6 +6,7 @@
 	import Notice from '#lib/components/Notice.svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { BackupSettings } from '#lib/api/types.ts';
+	import Help from './Help.svelte';
 
 	let {
 		settings = $bindable()
@@ -113,9 +114,15 @@
 			There is no way to get this password back. A backup made with a password you no longer have
 			can't be restored. Keep it somewhere safe that isn't this server, like a password manager.
 		</Notice>
-		<label class="block">
-			<span class={label}>Password (at least {MIN} characters)</span>
+		<div class="block">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-backups-password" class={label}>
+					Password (at least {MIN} characters)
+				</label>
+				<Help id="backups.password" label="Backup password" />
+			</span>
 			<input
+				id="{uid}-backups-password"
 				class={input}
 				type="password"
 				autocomplete="new-password"
@@ -123,7 +130,7 @@
 				required
 				bind:value={password}
 			/>
-		</label>
+		</div>
 		<label class="block">
 			<span class={label}>The same password again</span>
 			<input

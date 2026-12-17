@@ -7,6 +7,8 @@
 	import { forecastWords } from '#lib/util/care.ts';
 	import ColorSwatch from './ColorSwatch.svelte';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let outlook = $state<ReorderOutlook | null>(null);
 	let days = $state<number | null>(14);
@@ -60,9 +62,13 @@
 
 <h2 class="mb-2 font-semibold">Reorder suggestions</h2>
 <form onsubmit={save} class="flex flex-wrap items-end gap-3">
-	<label class="w-56">
-		<span class="field-label">Warn me this many days ahead</span>
+	<div class="w-56">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-reorder-days" class="field-label">Warn me this many days ahead</label>
+			<Help id="reorder.days" label="Days ahead" />
+		</span>
 		<input
+			id="{uid}-reorder-days"
 			type="number"
 			inputmode="numeric"
 			min="0"
@@ -72,7 +78,7 @@
 			bind:value={days}
 			class="field mt-1 w-full"
 		/>
-	</label>
+	</div>
 	<button type="submit" disabled={busy} class="btn-primary"> Save </button>
 	{#if saved}
 		<span class="py-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">Saved.</span>
