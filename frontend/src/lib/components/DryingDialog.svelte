@@ -3,18 +3,23 @@
 	// which dryer. The spools are set to drying, and come back to active when
 	// the time is up or you end it.
 	import { api, ApiError } from '#lib/api/client.ts';
-	import type { DryingSession, Equipment } from '#lib/api/types.ts';
-	import { isDryer } from '#lib/util/care.ts';
+	import type { Dryer, DryingSession } from '#lib/api/types.ts';
 	import Modal from './Modal.svelte';
 
 	let {
 		open = $bindable(false),
 		spools,
+		dryerId: startDryer = undefined,
+		slot = undefined,
 		onstarted
 	}: {
 		open: boolean;
 		/** The spools going in. */
 		spools: { id: string; name: string }[];
+		/** The dryer to start with, when it's already known. */
+		dryerId?: string;
+		/** For one spool going into `dryerId`: which slot it goes in. */
+		slot?: number;
 		onstarted: (sessions: DryingSession[]) => void;
 	} = $props();
 
@@ -22,7 +27,7 @@
 	let hours = $state<number | null>(null);
 	let dryerId = $state('');
 	let note = $state('');
-	let dryers = $state<Equipment[]>([]);
+	let dryers = $state<Dryer[]>([]);
 	let suggested = $state<{ temperature_c: number | null; planned_min: number | null } | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -32,16 +37,16 @@
 		const ids = spools.map((s) => s.id);
 		temperature = null;
 		hours = null;
-		dryerId = '';
+		dryerId = startDryer ?? '';
 		note = '';
 		error = null;
 		suggested = null;
 		api
-			.equipment()
+			.dryers()
 			.then((all) => {
-				dryers = all.filter(isDryer);
+				dryers = all;
 				// With one dryer there is nothing to choose.
-				if (dryers.length === 1) dryerId = dryers[0].id;
+				if (!dryerId && dryers.length === 1) dryerId = dryers[0].id;
 			})
 			.catch(() => (dryers = []));
 		// For one spool, start from what its filament says.
@@ -70,6 +75,8 @@
 				temperature_c: temperature == null || String(temperature) === '' ? null : temperature,
 				planned_min: hours == null || !(h > 0) ? null : Math.round(h * 60),
 				dryer_id: dryerId || null,
+				// The slot asked for, while still in the dryer it is a slot of.
+				slots: inSlot ? [{ spool_id: spools[0].id, slot: inSlot }] : undefined,
 				note: note.trim() || null
 			});
 			open = false;
@@ -80,6 +87,11 @@
 			busy = false;
 		}
 	}
+
+	/** The slot the one spool goes in, while the dryer it was asked for is picked. */
+	const inSlot = $derived(
+		slot != null && spools.length === 1 && dryerId && dryerId === startDryer ? slot : null
+	);
 
 	const hint = 'text-xs text-slate-500 dark:text-slate-400';
 </script>
@@ -142,10 +154,9 @@
 					{#each dryers as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
 				</select>
 			</label>
+			{#if inSlot}<p class={hint}>It goes in slot {inSlot}.</p>{/if}
 		{:else}
-			<p class={hint}>
-				Add your dryer on the Equipment page, with "dryer" in its name or kind, to pick it here.
-			</p>
+			<p class={hint}>Add your dryer on the Equipment page (+ Add dryer) to pick it here.</p>
 		{/if}
 		<label class="block">
 			<span class="field-label">Note</span>

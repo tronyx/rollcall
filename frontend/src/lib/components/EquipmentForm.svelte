@@ -11,6 +11,7 @@
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
 	import { KIND_SUGGESTIONS, partKind } from '#lib/util/equipment.ts';
+	import { isDryer } from '#lib/util/care.ts';
 	import { untrack } from 'svelte';
 
 	let {
@@ -174,6 +175,11 @@
 			required
 		/>
 	</label>
+	{#if isDryer({ kind: form.kind, name: form.name })}
+		<p class="col-span-2 -mt-1 text-xs text-slate-600 dark:text-slate-400">
+			Dryers have their own list: use + Add dryer above, to give it slots.
+		</p>
+	{/if}
 	<label>
 		<span class="field-label">Brand</span>
 		<input

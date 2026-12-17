@@ -127,8 +127,10 @@ import type {
 	DuplicateFiles,
 	ModelBatch,
 	LibraryScan,
+	Dryer,
 	DryingSession,
 	LocationHumidity,
+	NewDryer,
 	ReorderOutlook,
 	SaveWear,
 	SpoolDrying,
@@ -804,6 +806,11 @@ export const api = {
 	startDrying: (body: StartDrying) => request<DryingSession[]>('POST', '/spools/drying', body),
 	endDrying: (id: string) => request<DryingSession>('POST', `/spools/drying/${id}/end`),
 	deleteDrying: (id: string) => request<void>('DELETE', `/spools/drying/${id}`),
+	/** Your dryers, each with what is drying in it now. */
+	dryers: () => request<Dryer[]>('GET', '/dryers'),
+	createDryer: (body: NewDryer) => request<Dryer>('POST', '/dryers', body),
+	updateDryer: (id: string, body: NewDryer) => request<Dryer>('PUT', `/dryers/${id}`, body),
+	deleteDryer: (id: string) => request<void>('DELETE', `/dryers/${id}`),
 	/** How long the filaments and materials in use last at the pace they're used. */
 	reorderOutlook: () => request<ReorderOutlook>('GET', '/reorder/outlook'),
 	setReorderDaysAhead: (days: number) =>

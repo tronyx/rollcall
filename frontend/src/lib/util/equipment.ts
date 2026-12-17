@@ -4,16 +4,7 @@ import type { Equipment, EquipmentCategory, EquipmentFilter } from '../api/types
 
 /** Kinds offered while typing; anything else can be typed too. */
 export const KIND_SUGGESTIONS: Record<EquipmentCategory, string[]> = {
-	equipment: [
-		'Nozzle',
-		'Hotend',
-		'AMS',
-		'Filament dryer',
-		'Dry box',
-		'Enclosure',
-		'Camera',
-		'Upgrade'
-	],
+	equipment: ['Nozzle', 'Hotend', 'AMS', 'Dry box', 'Enclosure', 'Camera', 'Upgrade'],
 	accessory: ['Build plate', 'Tool', 'Spare part', 'Lubricant', 'Glue', 'Cleaning', 'Storage']
 };
 
