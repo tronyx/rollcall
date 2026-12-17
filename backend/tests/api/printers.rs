@@ -24,6 +24,8 @@ mod sim_moonraker {
         pub down: Arc<Mutex<u32>>,
         /// Klipper's `exclude_object` status, when it has one.
         pub exclude: Arc<Mutex<Value>>,
+        /// How many times the status was asked for.
+        pub queries: Arc<Mutex<u32>>,
     }
 
     fn denied(h: &HeaderMap) -> Option<Response> {
@@ -52,6 +54,7 @@ mod sim_moonraker {
                             "print_stats": {"state": state, "filename": "Gear.gcode"},
                             "virtual_sdcard": {"progress": 0.5}});
                         let exclude = p.exclude.lock().unwrap().clone();
+                        *p.queries.lock().unwrap() += 1;
                         if !exclude.is_null() {
                             status["exclude_object"] = exclude;
                         }
@@ -318,6 +321,15 @@ async fn prints_from_a_klipper_printer() {
     *sim.exclude.lock().unwrap() = json!({
         "objects": [{"name": "GEAR_1"}, {"name": "GEAR_2"}, {"name": "GEAR_3"}],
         "excluded_objects": ["GEAR_3"]});
+    // Rollcall asks for the status, then the history: wait for a status
+    // asked after this one, so the look that finds the job has the objects.
+    let asked = *sim.queries.lock().unwrap();
+    for _ in 0..200 {
+        if *sim.queries.lock().unwrap() >= asked + 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     sim.jobs.lock().unwrap().insert(
         0,
         json!({"job_id": "000006", "filename": "Gear.gcode", "exists": true,
