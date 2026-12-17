@@ -4,6 +4,13 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are listed under **Unreleased**.
 
+## Unreleased
+
+### Fixed
+
+- **Drying**: a spool set to **Drying** without the Dry dialog (adding or changing a spool through the API, setting the status of selected spools through the API, a CSV import, or a restored backup) now gets a drying run in no dryer, with the temperature and time its filament (or its material) says, as the Dry dialog starts from. The timer ends it and **Drying finished** tells you, as for any run; with no drying time it goes on until you end it. Before, it was counted as drying with no run, no history and no end, and only a notification said when its time was up. Upgrading gives each spool drying without a run one, started when the activity feed says it went to Drying (else when notifications first saw it drying, else at its last change). A run whose time was already up ends then, the spool goes back to **Active**, and nothing is sent for it.
+- **Spools**: merging two entries that were both drying no longer fails. The run of the entry merged in ends and stays in the history.
+
 ## 0.7.0 (beta), 2026-12-17
 
 ### Added
@@ -21,8 +28,6 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ### Fixed
 
-- **Drying**: a spool set to **Drying** without the Dry dialog (adding or changing a spool through the API, setting the status of selected spools through the API, a CSV import, or a restored backup) now gets a drying run in no dryer, with the temperature and time its filament (or its material) says, as the Dry dialog starts from. The timer ends it and **Drying finished** tells you, as for any run; with no drying time it goes on until you end it. Before, it was counted as drying with no run, no history and no end, and only a notification said when its time was up. Upgrading gives each spool drying without a run one, started when the activity feed says it went to Drying (else when notifications first saw it drying, else at its last change). A run whose time was already up ends then, the spool goes back to **Active**, and nothing is sent for it.
-- **Spools**: merging two entries that were both drying no longer fails. The run of the entry merged in ends and stays in the history.
 - **Spoolman API**: once an address is made, the address has its own **Copy address** button, with the Snapmaker U1's steps right under it. The Klipper lines for `moonraker.conf` come after, with **Copy the lines**. Before, the U1's steps came after the Klipper lines and both buttons said **Copy**, so the U1 could be given the Klipper lines instead of the address.
 
 ## 0.6.0 (beta), 2026-12-16
