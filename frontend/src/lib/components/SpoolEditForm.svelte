@@ -11,6 +11,8 @@
 	import { STATUSES } from '#lib/util/spoolList.ts';
 	import { fromLocalInput, toLocalInput } from '#lib/util/format.ts';
 	import { untrack } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		spool,
@@ -26,6 +28,8 @@
 
 	// A copy of the editable fields; the spool prop only seeds it.
 	const start = untrack(() => $state.snapshot(spool) as Spool);
+	// Drying starts where it asks how long and in which dryer; here it can only be kept.
+	const statuses = STATUSES.filter((s) => s.value !== 'drying' || start.status === 'drying');
 	let form = $state({
 		label_code: start.label_code ?? '',
 		location_id: start.location_id ?? '',
@@ -104,7 +108,7 @@
 	<label class="col-span-2 sm:col-span-1">
 		<span class="field-label">Status</span>
 		<select bind:value={form.status} class="field mt-1 w-full" use:autofocus>
-			{#each STATUSES as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
+			{#each statuses as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
 		</select>
 	</label>
 	<label class="col-span-2 sm:col-span-1">
@@ -118,9 +122,13 @@
 				</option>{/each}
 		</select>
 	</label>
-	<label>
-		<span class="field-label">Spools</span>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-spool-count" class="field-label">Spools</label>
+			<Help id="spool.count" label="Spools" />
+		</span>
 		<input
+			id="{uid}-spool-count"
 			type="number"
 			inputmode="numeric"
 			min="1"
@@ -129,12 +137,16 @@
 			bind:value={form.spool_count}
 			class="field mt-1 w-full"
 		/>
-	</label>
-	<label>
-		<span class="field-label">
-			{countNow > 1 ? 'Net weight per spool (g) *' : 'Net weight (g) *'}
+	</div>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-spool-netWeight" class="field-label">
+				{countNow > 1 ? 'Net weight per spool (g) *' : 'Net weight (g) *'}
+			</label>
+			<Help id="spool.netWeight" label="Net weight" />
 		</span>
 		<input
+			id="{uid}-spool-netWeight"
 			type="number"
 			inputmode="decimal"
 			min="1"
@@ -142,7 +154,7 @@
 			bind:value={form.spool_weight_g}
 			class="field mt-1 w-full"
 		/>
-	</label>
+	</div>
 	{#if countChange !== 0}
 		<p class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
 			{countChange > 0 ? 'Adds' : 'Takes off'}
@@ -154,11 +166,18 @@
 	{#if form.is_refill}
 		<ReusableSpoolField bind:weight={form.tare_weight_g} />
 	{/if}
-	<label>
-		<span class="field-label">
-			{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-spool-emptyWeight" class="field-label">
+				{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
+			</label>
+			<Help
+				id="spool.emptyWeight"
+				label={form.is_refill ? 'Reusable spool weight' : 'Empty spool weight'}
+			/>
 		</span>
 		<input
+			id="{uid}-spool-emptyWeight"
 			type="number"
 			inputmode="decimal"
 			min="0"
@@ -166,7 +185,7 @@
 			bind:value={form.tare_weight_g}
 			class="field mt-1 w-full"
 		/>
-	</label>
+	</div>
 	{#if !form.is_refill}
 		<SpoolWeightSuggestions
 			bind:weight={form.tare_weight_g}
@@ -192,14 +211,30 @@
 			class="field mt-1 w-full uppercase"
 		/>
 	</label>
-	<label>
-		<span class="field-label">Label code</span>
-		<input type="text" bind:value={form.label_code} class="field mt-1 w-full font-mono" />
-	</label>
-	<label>
-		<span class="field-label">Lot number</span>
-		<input type="text" bind:value={form.lot_number} class="field mt-1 w-full" />
-	</label>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-spool-labelCode" class="field-label">Label code</label>
+			<Help id="spool.labelCode" label="Label code" />
+		</span>
+		<input
+			id="{uid}-spool-labelCode"
+			type="text"
+			bind:value={form.label_code}
+			class="field mt-1 w-full font-mono"
+		/>
+	</div>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-spool-lot" class="field-label">Lot number</label>
+			<Help id="spool.lot" label="Lot number" />
+		</span>
+		<input
+			id="{uid}-spool-lot"
+			type="text"
+			bind:value={form.lot_number}
+			class="field mt-1 w-full"
+		/>
+	</div>
 	<label class="col-span-2 sm:col-span-1">
 		<span class="field-label">Last dried</span>
 		<input type="datetime-local" bind:value={form.last_dried_at} class="field mt-1 w-full" />

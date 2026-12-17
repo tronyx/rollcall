@@ -10,6 +10,8 @@
 	import { dateTime } from '#lib/util/format.ts';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let status = $state<EtsyStatus | null>(null);
 	let keystring = $state('');
@@ -193,9 +195,13 @@
 			<li>Copy the app's keystring and shared secret here.</li>
 		</ol>
 		<form onsubmit={save} class="grid gap-3 sm:grid-cols-2">
-			<label class="block">
-				<span class="field-label">Keystring</span>
+			<div class="block">
+				<span class="flex items-center gap-1">
+					<label for="{uid}-etsy-keystring" class="field-label">Keystring</label>
+					<Help id="etsy.keystring" label="Keystring" />
+				</span>
 				<input
+					id="{uid}-etsy-keystring"
 					bind:value={keystring}
 					required
 					maxlength="100"
@@ -203,7 +209,7 @@
 					spellcheck="false"
 					class="field mt-1 w-full font-mono"
 				/>
-			</label>
+			</div>
 			<label class="block">
 				<span class="field-label">Shared secret</span>
 				<input

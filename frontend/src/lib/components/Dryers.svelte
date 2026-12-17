@@ -1,0 +1,388 @@
+<script lang="ts">
+	// Your filament dryers, built like the printers list: add, edit and delete
+	// them, and pick one to see what's drying in each of its slots.
+	import { changed, unsaved } from '#lib/state/unsaved.svelte.ts';
+	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
+	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
+	import DryingDialog from '#lib/components/DryingDialog.svelte';
+	import SpoolPicker from '#lib/components/SpoolPicker.svelte';
+	import { resolve } from '$app/paths';
+	import { api, ApiError } from '#lib/api/client.ts';
+	import type { Dryer, NewDryer, Spool } from '#lib/api/types.ts';
+	import { inUseLine, timeLeft } from '#lib/util/dryers.ts';
+	import { spoolLabel } from '#lib/util/prints.ts';
+	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
+
+	let {
+		dryers = $bindable(),
+		selected = $bindable(''),
+		spools,
+		onchange
+	}: {
+		dryers: Dryer[];
+		/** The dryer whose slots are shown, or '' for none. */
+		selected?: string;
+		/** For picking what goes in an empty slot, and the colors of what's in one. */
+		spools: Spool[];
+		/** After spools go in or come out, so the page can show their new status. */
+		onchange?: () => void;
+	} = $props();
+
+	const empty = (): NewDryer => ({ name: '', model: '', slots: 1, notes: '' });
+	let editingId = $state<string | null>(null);
+	let form = $state<NewDryer>(empty());
+	let confirmId = $state<string | null>(null);
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+	// The dryer form as it opened, to tell whether anything's changed.
+	let opened: unknown = null;
+	unsaved(() => editingId !== null && changed(form, opened), 'the dryer');
+
+	// One clock for every countdown in the list.
+	let now = $state(new Date());
+	onMount(() => {
+		const timer = setInterval(() => (now = new Date()), 1000);
+		return () => clearInterval(timer);
+	});
+
+	const shown = $derived(dryers.find((d) => d.id === selected) ?? null);
+	/** The slots of the shown dryer, 1 up, with what's drying in each. */
+	const slotRows = $derived(
+		shown
+			? Array.from({ length: shown.slots }, (_, i) => ({
+					slot: i + 1,
+					session: shown.drying.find((s) => s.slot === i + 1) ?? null
+				}))
+			: []
+	);
+	const byId = $derived(new Map(spools.map((s) => [s.id, s])));
+	// Spools that can go in: not already drying, used up or put away.
+	const dryable = $derived(spools.filter((s) => s.status === 'active' || s.status === 'sealed'));
+
+	// The empty slot a spool is being picked for, then the spool going in it.
+	let picking = $state<number | null>(null);
+	let going = $state<{ id: string; name: string } | null>(null);
+	let dialog = $state(false);
+
+	function startAdd() {
+		form = empty();
+		editingId = 'new';
+		error = null;
+		opened = $state.snapshot(form);
+	}
+
+	function startEdit(d: Dryer) {
+		form = { name: d.name, model: d.model ?? '', slots: d.slots, notes: d.notes ?? '' };
+		editingId = d.id;
+		error = null;
+		opened = $state.snapshot(form);
+	}
+
+	async function reload() {
+		try {
+			dryers = await api.dryers();
+		} catch {
+			// The list shows the change once the page loads again.
+		}
+	}
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		if (!form.name.trim()) return;
+		busy = true;
+		error = null;
+		const body: NewDryer = {
+			name: form.name.trim(),
+			model: form.model?.trim() || null,
+			slots: Math.min(32, Math.max(1, Math.round(Number(form.slots) || 1))),
+			notes: form.notes?.trim() || null
+		};
+		try {
+			const added = editingId === 'new' ? await api.createDryer(body) : null;
+			if (editingId && editingId !== 'new') await api.updateDryer(editingId, body);
+			dryers = await api.dryers();
+			// Show the new dryer, so a spool can go in right away.
+			if (added) selected = added.id;
+			editingId = null;
+		} catch (err) {
+			error =
+				err instanceof ApiError && err.status === 409 && err.message === 'That already exists.'
+					? `There's already a dryer called "${body.name}".`
+					: err instanceof ApiError
+						? err.message
+						: 'Could not save the dryer.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function remove(id: string) {
+		busy = true;
+		error = null;
+		try {
+			await api.deleteDryer(id);
+			dryers = dryers.filter((d) => d.id !== id);
+			if (selected === id) selected = '';
+			confirmId = null;
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not delete the dryer.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function endNow(sessionId: string) {
+		busy = true;
+		error = null;
+		try {
+			await api.endDrying(sessionId);
+			await reload();
+			onchange?.();
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : "Couldn't end the drying.";
+		} finally {
+			busy = false;
+		}
+	}
+
+	function picked(id: string | null) {
+		const s = id ? byId.get(id) : null;
+		if (!s) return;
+		going = { id: s.id, name: spoolLabel(s) };
+		dialog = true;
+	}
+
+	async function started() {
+		picking = null;
+		going = null;
+		await reload();
+		onchange?.();
+	}
+</script>
+
+{#snippet editor()}
+	<form onsubmit={save} class="grid grid-cols-2 gap-3 py-3">
+		<label>
+			<span class="field-label">Name *</span>
+			<input
+				type="text"
+				bind:value={form.name}
+				placeholder="Sunlu S4"
+				class="field w-full mt-1"
+				required
+			/>
+		</label>
+		<label>
+			<span class="field-label">Model</span>
+			<input
+				type="text"
+				bind:value={form.model}
+				placeholder="Sunlu FilaDryer S4"
+				class="field w-full mt-1"
+			/>
+		</label>
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-dryer-slots" class="field-label">Slots *</label>
+				<Help id="dryer.slots" label="Slots" />
+			</span>
+			<input
+				id="{uid}-dryer-slots"
+				type="number"
+				inputmode="numeric"
+				step="1"
+				min="1"
+				max="32"
+				bind:value={form.slots}
+				class="field w-full mt-1"
+				required
+			/>
+			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+				How many spools it takes at once.
+			</span>
+		</div>
+		<label>
+			<span class="field-label">Notes</span>
+			<input type="text" bind:value={form.notes} class="field w-full mt-1" />
+		</label>
+		<div class="col-span-2 flex justify-end gap-2">
+			<button
+				type="button"
+				onclick={() => (editingId = null)}
+				class="rounded-lg px-4 py-2 text-sm font-semibold ring-1 ring-slate-300 dark:ring-slate-700"
+			>
+				Cancel
+			</button>
+			<button type="submit" disabled={busy} class="btn-primary">
+				{editingId === 'new' ? 'Add' : 'Save'}
+			</button>
+		</div>
+	</form>
+{/snippet}
+
+<div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+	<h2 class="text-lg font-semibold">Dryers</h2>
+	{#if editingId !== 'new'}
+		<button type="button" data-write class="btn-add pointer-coarse:min-h-11" onclick={startAdd}>
+			+ Add dryer
+		</button>
+	{/if}
+</div>
+<p class="mb-3 text-sm text-slate-500 dark:text-slate-400">
+	Select a dryer to see what's drying in each slot, and to put a spool in.
+</p>
+
+{#if editingId === 'new'}{@render editor()}{/if}
+
+{#if dryers.length === 0 && editingId !== 'new'}
+	<p class="py-2 text-sm text-slate-500 dark:text-slate-400">No dryers yet.</p>
+{/if}
+<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+	{#each dryers as d (d.id)}
+		<li class={editingId === d.id ? 'col-span-full' : 'min-w-0'}>
+			{#if editingId === d.id}
+				{@render editor()}
+			{:else}
+				<div
+					class="flex h-full flex-col rounded-2xl bg-card text-sm shadow-sm transition motion-safe:hover:-translate-y-0.5 hover:shadow-md {selected ===
+					d.id
+						? 'ring-2 ring-orange-500'
+						: 'ring-1 ring-line'}"
+				>
+					<button
+						type="button"
+						class="min-w-0 flex-1 rounded-t-2xl p-4 text-left {selected === d.id
+							? 'bg-orange-50 dark:bg-orange-950/40'
+							: 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}"
+						aria-pressed={selected === d.id}
+						onclick={() => {
+							selected = selected === d.id ? '' : d.id;
+							picking = null;
+						}}
+					>
+						<span class="block truncate text-lg leading-snug font-semibold">{d.name}</span>
+						{#if d.model}
+							<span class="block truncate text-sm text-slate-600 dark:text-slate-300">
+								{d.model}
+							</span>
+						{/if}
+						<span class="mt-2 block text-xs text-slate-600 dark:text-slate-400">
+							{inUseLine(d)}{d.notes ? ` · ${d.notes}` : ''}
+						</span>
+					</button>
+					<div
+						class="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1 dark:border-slate-800"
+					>
+						{#if confirmId === d.id}
+							<ConfirmInline
+								message="Delete {d.name}? Its past drying keeps its name."
+								{busy}
+								onconfirm={() => remove(d.id)}
+								oncancel={() => (confirmId = null)}
+							/>
+						{:else}
+							<button
+								type="button"
+								data-write
+								class="link-action rounded px-3 py-2 pointer-coarse:min-h-11"
+								aria-label="Edit {d.name}"
+								onclick={() => startEdit(d)}
+							>
+								Edit
+							</button>
+							<button
+								type="button"
+								data-write
+								class="rounded px-3 py-2 text-sm text-slate-600 hover:text-red-600 pointer-coarse:min-h-11 dark:text-slate-400 dark:hover:text-red-400"
+								aria-label="Delete {d.name}"
+								onclick={() => (confirmId = d.id)}
+							>
+								Delete
+							</button>
+						{/if}
+					</div>
+				</div>
+			{/if}
+		</li>
+	{/each}
+</ul>
+{#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}
+
+{#if shown}
+	<div class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+		<h3 class="mb-2 font-semibold">What's drying in {shown.name}</h3>
+		<ul class="divide-y divide-slate-100 dark:divide-slate-800">
+			{#each slotRows as { slot, session } (slot)}
+				{@const spool = session ? byId.get(session.spool_id) : undefined}
+				<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+					<span class="w-14 shrink-0 text-xs text-slate-500 dark:text-slate-400">Slot {slot}</span>
+					{#if session}
+						{#if spool}<ColorSwatch of={spool} size="sm" />{/if}
+						<span class="min-w-0 flex-1">
+							<a
+								href={resolve('/spools/[id]', { id: session.spool_id })}
+								class="block truncate font-medium hover:underline"
+							>
+								{session.spool_name}
+							</a>
+							<span class="block text-xs text-slate-600 dark:text-slate-400">
+								{session.temperature_c != null ? `${session.temperature_c}°C · ` : ''}{timeLeft(
+									session.ends_at,
+									now
+								)}
+							</span>
+						</span>
+						<button
+							type="button"
+							data-write
+							disabled={busy}
+							class="link-action rounded px-3 py-2 pointer-coarse:min-h-11"
+							aria-label="End now: {session.spool_name}"
+							onclick={() => endNow(session.id)}
+						>
+							End now
+						</button>
+					{:else if picking === slot}
+						<SpoolPicker
+							spools={dryable}
+							value={null}
+							onpick={picked}
+							label="Spool for slot {slot}"
+							class="min-w-0 flex-1"
+						/>
+						<button
+							type="button"
+							class="rounded px-3 py-2 text-sm text-slate-600 pointer-coarse:min-h-11 dark:text-slate-400"
+							onclick={() => (picking = null)}
+						>
+							Cancel
+						</button>
+					{:else}
+						<span class="flex-1 text-slate-500 dark:text-slate-400">Empty</span>
+						<button
+							type="button"
+							data-write
+							class="link-action rounded px-3 py-2 pointer-coarse:min-h-11"
+							aria-label="Dry a spool here, in slot {slot}"
+							onclick={() => (picking = slot)}
+						>
+							Dry a spool here
+						</button>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	</div>
+{/if}
+
+{#if going && shown && picking != null}
+	<DryingDialog
+		bind:open={dialog}
+		spools={[going]}
+		dryerId={shown.id}
+		slot={picking}
+		onstarted={started}
+	/>
+{/if}

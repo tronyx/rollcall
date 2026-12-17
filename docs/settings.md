@@ -8,6 +8,10 @@ Select **Settings** in the bar at the top (on a phone or tablet, under **More**)
 
 ![The settings page](images/settings.png)
 
+A **?** beside a field that needs explaining, here and on other pages, opens a short explanation, with **More in the docs** for the section that says more. Point at it to read it, or click or tap it to keep it open. Escape or a click elsewhere closes it.
+
+![A ? beside a field, open, with a short explanation and More in the docs](images/help-icon.png)
+
 - **General**: the weight under which a spool counts as low stock (200 g by default; it goes by all you have left of that filament, so a spool taken out of a group, or with other spools of the same filament, isn't low while they make up the weight), the currency for new spools that don't name one, the humidity over which you're told about a spool or a location, the two **Quick deduct buttons** on each spool (10 g and 50 g to start with; each account has its own), how many days ahead you're [warned that a filament runs out](spools.md#-time-to-reorder), and whether a filament's page offers to [share it with the Rollcall Filament Database](spools.md#-sharing-a-filament) (on to start with; each account has its own).
 - **Appearance**: the color [theme](#-themes), light or dark, [workshop mode](#-workshop-mode), the [page width](#-page-width), and how to [install Rollcall as an app](#-install-as-an-app). These are kept in the browser, not in your account.
 - **Locations**: add, rename, reorder, and delete the places where your spools live, put one **Inside** another, and say how many spools it **Holds**. Each shows its newest [humidity reading](filament-care.md#-humidity). To change the order they appear in, drag one by its handle (the dots on its left) up or down among the ones beside it, and what's inside it comes along; on a keyboard, focus the handle and press the up and down arrow keys. A new location goes at the end of the ones beside it. When you delete a location, its spools keep everything else and just lose the location, and the locations inside it move up a level.

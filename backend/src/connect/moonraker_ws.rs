@@ -175,10 +175,15 @@ impl Feed {
 
     /// Asks to be told when the print's state changes, and returns the
     /// state as it is now. Klipper forgets this when it restarts.
-    /// Asks for the print's state as it changes, and on a Snapmaker U1
-    /// (`snapmaker`) for its toolheads' filament too.
+    /// Asks for the print's state as it changes, with the objects in its
+    /// file and those excluded, and on a Snapmaker U1 (`snapmaker`) for its
+    /// toolheads' filament too.
     pub async fn subscribe(&mut self, snapmaker: bool) -> Result<Value, String> {
-        let mut objects = json!({ "objects": { "print_stats": null, "virtual_sdcard": null } });
+        let mut objects = json!({ "objects": {
+            "print_stats": null,
+            "virtual_sdcard": null,
+            "exclude_object": ["objects", "excluded_objects"],
+        } });
         if snapmaker {
             objects["objects"]["print_task_config"] = json!([
                 "filament_type",

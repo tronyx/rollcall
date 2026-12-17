@@ -4,6 +4,8 @@
 	import type { NewReusableSpool, ReusableSpool } from '#lib/api/types.ts';
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	// Admins keep the list of reusable spools a refill can go on, with what
 	// each weighs empty.
@@ -105,9 +107,13 @@
 							class="field mt-1 w-full"
 						/>
 					</label>
-					<label class="w-32">
-						<span class="field-label">Empty weight (g)</span>
+					<div class="w-32">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-reusable-weight" class="field-label">Empty weight (g)</label>
+							<Help id="reusable.weight" label="Empty weight" />
+						</span>
 						<input
+							id="{uid}-reusable-weight"
 							type="number"
 							inputmode="decimal"
 							required
@@ -117,7 +123,7 @@
 							bind:value={form.weight_g}
 							class="field mt-1 w-full"
 						/>
-					</label>
+					</div>
 					<button type="submit" disabled={busy} class="btn-primary">Save</button>
 					<button type="button" class="link-action" onclick={() => (editing = null)}>Cancel</button>
 				</form>
@@ -172,9 +178,13 @@
 			class="field mt-1 w-full"
 		/>
 	</label>
-	<label class="w-32">
-		<span class="field-label">Empty weight (g)</span>
+	<div class="w-32">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-reusable-weight-2" class="field-label">Empty weight (g)</label>
+			<Help id="reusable.weight" label="Empty weight" />
+		</span>
 		<input
+			id="{uid}-reusable-weight-2"
 			type="number"
 			inputmode="decimal"
 			required
@@ -184,7 +194,7 @@
 			bind:value={adding.weight_g}
 			class="field mt-1 w-full"
 		/>
-	</label>
+	</div>
 	<button type="submit" disabled={busy} class="btn-primary">Add</button>
 </form>
 {#if error}<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>{/if}

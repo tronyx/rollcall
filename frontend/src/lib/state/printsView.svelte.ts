@@ -401,6 +401,7 @@ export class PrintsView {
 			failure_reason?: PrintFailureReason | null;
 			failure_note?: string | null;
 			duration_s?: number | null;
+			pieces?: number | null;
 		}
 	): Promise<boolean> {
 		return this.act(p.id, async () => {
@@ -409,7 +410,8 @@ export class PrintsView {
 				outcome: change.failed !== undefined ? (change.failed ? 'failed' : 'success') : p.outcome,
 				...('failure_reason' in change ? { failure_reason: change.failure_reason } : {}),
 				...('failure_note' in change ? { failure_note: change.failure_note } : {}),
-				...('duration_s' in change ? { duration_s: change.duration_s } : {})
+				...('duration_s' in change ? { duration_s: change.duration_s } : {}),
+				...('pieces' in change ? { pieces: change.pieces } : {})
 			});
 			this.projects = await api.projects();
 			return updated;

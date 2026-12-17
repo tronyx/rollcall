@@ -638,6 +638,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dryers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your dryers, with what is drying in each */
+        get: operations["dryers_list"];
+        put?: never;
+        /** Add a dryer */
+        post: operations["dryers_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dryers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a dryer */
+        put: operations["dryers_update"];
+        post?: never;
+        /** Delete a dryer */
+        delete: operations["dryers_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/equipment": {
         parameters: {
             query?: never;
@@ -2165,7 +2201,7 @@ export interface paths {
         };
         /** One print */
         get: operations["prints_show"];
-        /** Set a print's project, and whether it failed */
+        /** Set a print's project, whether it failed, its time and pieces */
         put: operations["prints_update"];
         post?: never;
         /** Delete a print and put its filament back */
@@ -3809,6 +3845,21 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** @description A dryer, with what is drying in it. */
+        Dryer: {
+            /** @description The sessions running in it, by slot. */
+            drying: components["schemas"]["DryingSession"][];
+            /** Format: uuid */
+            id: string;
+            model: string | null;
+            name: string;
+            notes: string | null;
+            /**
+             * Format: int32
+             * @description How many spools it takes at once, 1 to 32.
+             */
+            slots: number;
+        };
         /** @description One spool's stay in the dryer. */
         DryingSession: {
             /**
@@ -3824,7 +3875,10 @@ export interface components {
              * @description None while it's drying.
              */
             ended_at: string | null;
-            /** @description `timer` when the planned time ran out, `hand` when someone ended it. */
+            /**
+             * @description `timer` when the planned time ran out, `hand` when someone ended it,
+             *     `other` when the spool's status was changed some other way.
+             */
             ended_by: string | null;
             /**
              * Format: date-time
@@ -3839,6 +3893,11 @@ export interface components {
              * @description How long it was meant to dry; None for until someone ends it.
              */
             planned_min: number | null;
+            /**
+             * Format: int32
+             * @description Which slot of the dryer it is in, when it has one.
+             */
+            slot: number | null;
             /** Format: uuid */
             spool_id: string;
             /** @description "Bambu Lab PETG HF · Black (A-12)". */
@@ -4721,6 +4780,14 @@ export interface components {
             notes?: string | null;
             phone?: string | null;
         };
+        /** @description `POST /api/dryers` and `PUT /api/dryers/{id}`. */
+        NewDryer: {
+            model?: string | null;
+            name: string;
+            notes?: string | null;
+            /** Format: int32 */
+            slots: number;
+        };
         /**
          * @description Inline filament definition used when adding a spool of a product that is
          *     not in the catalog yet. Brand and material are matched case-insensitively
@@ -5253,8 +5320,25 @@ export interface components {
              *     how many plates.
              */
             pieces: number;
+            /**
+             * Format: int32
+             * @description The objects Rollcall found on the print's plate, while its pieces
+             *     aren't set: a hint to set them, which doesn't change the share.
+             */
+            plate_objects: number | null;
+            /**
+             * Format: int32
+             * @description The pieces the whole print made, when you set the print's pieces:
+             *     those, or the pieces linked to orders if more.
+             */
+            plate_pieces: number | null;
             /** Format: uuid */
             print_id: string;
+            /**
+             * Format: double
+             * @description This link's share of `grams`: its pieces out of all the print made.
+             */
+            share_grams: number;
         };
         /** @description `GET`, `PUT /api/orders/settings`. */
         OrderSettings: {
@@ -5466,6 +5550,18 @@ export interface components {
             model_name: string | null;
             name: string;
             /**
+             * Format: int32
+             * @description The objects on its plate that Rollcall found (the print's 3MF,
+             *     Klipper's objects, a library model's one sliced plate), less any
+             *     skipped: a suggestion for `pieces`, which it doesn't set.
+             */
+            objects: number | null;
+            /**
+             * Format: int32
+             * @description How many objects were skipped while it printed.
+             */
+            objects_skipped: number;
+            /**
              * @description The order items it counts toward, whatever the order's status. Only
              *     your own orders are listed.
              */
@@ -5476,6 +5572,13 @@ export interface components {
              * @description How many photos it has of how it came out.
              */
             photo_count: number;
+            /**
+             * Format: int32
+             * @description How many pieces it made, as you set it. An order's share of the
+             *     print is its linked pieces out of these; None charges the order the
+             *     whole print.
+             */
+            pieces: number | null;
             /**
              * Format: double
              * @description What that time cost in electricity, in `power_currency`; None
@@ -5502,6 +5605,20 @@ export interface components {
              */
             project_id: string | null;
             project_name: string | null;
+            /**
+             * Format: int32
+             * @description The percent the first object was skipped at, when the printer said
+             *     (Bambu Lab). `skipped_grams` is then an estimate from it.
+             */
+            skipped_at: number | null;
+            /**
+             * Format: double
+             * @description With objects skipped, the grams it used less than sliced, if known:
+             *     for Bambu Lab an estimate of what the skipped objects didn't use
+             *     (see `skipped_at`), for Klipper what the whole print really used
+             *     less than the slicer said.
+             */
+            skipped_grams: number | null;
             slicer: string | null;
             slots: components["schemas"]["PrintSlot"][];
             /**
@@ -6260,6 +6377,11 @@ export interface components {
             /** Format: double */
             grams: number;
             /**
+             * Format: int32
+             * @description How many objects the plate prints, when slicing says.
+             */
+            objects: number | null;
+            /**
              * @description Whether the 3MF has a picture of this plate, at
              *     `/api/model-files/{id}/plates/{plate}/picture`.
              */
@@ -6308,6 +6430,13 @@ export interface components {
             printer_name: string;
             /** Format: int32 */
             slot: number;
+        };
+        /** @description A spool and the dryer slot it goes in, 1 up. */
+        SpoolSlot: {
+            /** Format: int32 */
+            slot: number;
+            /** Format: uuid */
+            spool_id: string;
         };
         /** @enum {string} */
         SpoolStatus: "sealed" | "active" | "drying" | "empty" | "archived";
@@ -6488,7 +6617,7 @@ export interface components {
         StartDrying: {
             /**
              * Format: uuid
-             * @description A dryer from your equipment.
+             * @description One of your dryers.
              */
             dryer_id?: string | null;
             note?: string | null;
@@ -6498,6 +6627,11 @@ export interface components {
              *     whose filament has no drying time dries until someone ends it.
              */
             planned_min?: number | null;
+            /**
+             * @description Which slot of the dryer a spool goes in. Spools left out get the
+             *     lowest free slots, in the order of `spool_ids`.
+             */
+            slots?: components["schemas"]["SpoolSlot"][];
             spool_ids: string[];
             /**
              * Format: int32
@@ -6684,6 +6818,12 @@ export interface components {
             failure_note?: string | null;
             failure_reason?: components["schemas"]["PrintFailureReason"] | null;
             outcome: components["schemas"]["PrintOutcome"];
+            /**
+             * Format: int32
+             * @description How many pieces it made, 1 to 100000. Left out, it stays; null
+             *     clears it.
+             */
+            pieces?: number | null;
             /** Format: uuid */
             project_id?: string | null;
         };
@@ -8268,6 +8408,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Customer"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    dryers_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dryer"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    dryers_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDryer"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dryer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    dryers_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDryer"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dryer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    dryers_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

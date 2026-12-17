@@ -1800,6 +1800,51 @@
         ],
         "type": "object"
       },
+      "Dryer": {
+        "description": "A dryer, with what is drying in it.",
+        "properties": {
+          "drying": {
+            "description": "The sessions running in it, by slot.",
+            "items": {
+              "$ref": "#/components/schemas/DryingSession"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slots": {
+            "description": "How many spools it takes at once, 1 to 32.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "drying",
+          "id",
+          "model",
+          "name",
+          "notes",
+          "slots"
+        ],
+        "type": "object"
+      },
       "DryingSession": {
         "description": "One spool's stay in the dryer.",
         "properties": {
@@ -1830,7 +1875,7 @@
             ]
           },
           "ended_by": {
-            "description": "`timer` when the planned time ran out, `hand` when someone ended it.",
+            "description": "`timer` when the planned time ran out, `hand` when someone ended it,\n`other` when the spool's status was changed some other way.",
             "type": [
               "string",
               "null"
@@ -1856,6 +1901,14 @@
           },
           "planned_min": {
             "description": "How long it was meant to dry; None for until someone ends it.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "slot": {
+            "description": "Which slot of the dryer it is in, when it has one.",
             "format": "int32",
             "type": [
               "integer",
@@ -1892,6 +1945,7 @@
           "id",
           "note",
           "planned_min",
+          "slot",
           "spool_id",
           "spool_name",
           "started_at",
@@ -4385,6 +4439,35 @@
         ],
         "type": "object"
       },
+      "NewDryer": {
+        "description": "`POST /api/dryers` and `PUT /api/dryers/{id}`.",
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slots": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "slots"
+        ],
+        "type": "object"
+      },
       "NewFilament": {
         "allOf": [
           {
@@ -5773,9 +5856,30 @@
             "format": "int32",
             "type": "integer"
           },
+          "plate_objects": {
+            "description": "The objects Rollcall found on the print's plate, while its pieces\naren't set: a hint to set them, which doesn't change the share.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "plate_pieces": {
+            "description": "The pieces the whole print made, when you set the print's pieces:\nthose, or the pieces linked to orders if more.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "print_id": {
             "format": "uuid",
             "type": "string"
+          },
+          "share_grams": {
+            "description": "This link's share of `grams`: its pieces out of all the print made.",
+            "format": "double",
+            "type": "number"
           }
         },
         "required": [
@@ -5784,7 +5888,10 @@
           "grams",
           "name",
           "pieces",
-          "print_id"
+          "plate_objects",
+          "plate_pieces",
+          "print_id",
+          "share_grams"
         ],
         "type": "object"
       },
@@ -6396,6 +6503,19 @@
           "name": {
             "type": "string"
           },
+          "objects": {
+            "description": "The objects on its plate that Rollcall found (the print's 3MF,\nKlipper's objects, a library model's one sliced plate), less any\nskipped: a suggestion for `pieces`, which it doesn't set.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "objects_skipped": {
+            "description": "How many objects were skipped while it printed.",
+            "format": "int32",
+            "type": "integer"
+          },
           "orders": {
             "description": "The order items it counts toward, whatever the order's status. Only\nyour own orders are listed.",
             "items": {
@@ -6410,6 +6530,14 @@
             "description": "How many photos it has of how it came out.",
             "format": "int64",
             "type": "integer"
+          },
+          "pieces": {
+            "description": "How many pieces it made, as you set it. An order's share of the\nprint is its linked pieces out of these; None charges the order the\nwhole print.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "power_cost": {
             "description": "What that time cost in electricity, in `power_currency`; None\nwithout a time, the printer's watts, or a rate in Settings.",
@@ -6467,6 +6595,22 @@
               "null"
             ]
           },
+          "skipped_at": {
+            "description": "The percent the first object was skipped at, when the printer said\n(Bambu Lab). `skipped_grams` is then an estimate from it.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "skipped_grams": {
+            "description": "With objects skipped, the grams it used less than sliced, if known:\nfor Bambu Lab an estimate of what the skipped objects didn't use\n(see `skipped_at`), for Klipper what the whole print really used\nless than the slicer said.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "slicer": {
             "type": [
               "string",
@@ -6499,9 +6643,12 @@
           "model_id",
           "model_name",
           "name",
+          "objects",
+          "objects_skipped",
           "orders",
           "outcome",
           "photo_count",
+          "pieces",
           "power_cost",
           "power_currency",
           "power_wh",
@@ -6510,6 +6657,8 @@
           "printer_preset",
           "project_id",
           "project_name",
+          "skipped_at",
+          "skipped_grams",
           "slicer",
           "slots",
           "started_at"
@@ -8507,6 +8656,14 @@
             "format": "double",
             "type": "number"
           },
+          "objects": {
+            "description": "How many objects the plate prints, when slicing says.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "picture": {
             "description": "Whether the 3MF has a picture of this plate, at\n`/api/model-files/{id}/plates/{plate}/picture`.",
             "type": "boolean"
@@ -8532,6 +8689,7 @@
         "required": [
           "filaments",
           "grams",
+          "objects",
           "picture",
           "plate",
           "seconds",
@@ -8629,6 +8787,24 @@
         "required": [
           "printer_id",
           "printer_name",
+          "slot"
+        ],
+        "type": "object"
+      },
+      "SpoolSlot": {
+        "description": "A spool and the dryer slot it goes in, 1 up.",
+        "properties": {
+          "slot": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id",
           "slot"
         ],
         "type": "object"
@@ -9100,7 +9276,7 @@
         "description": "`POST /api/drying`.",
         "properties": {
           "dryer_id": {
-            "description": "A dryer from your equipment.",
+            "description": "One of your dryers.",
             "format": "uuid",
             "type": [
               "string",
@@ -9120,6 +9296,13 @@
               "integer",
               "null"
             ]
+          },
+          "slots": {
+            "description": "Which slot of the dryer a spool goes in. Spools left out get the\nlowest free slots, in the order of `spool_ids`.",
+            "items": {
+              "$ref": "#/components/schemas/SpoolSlot"
+            },
+            "type": "array"
           },
           "spool_ids": {
             "items": {
@@ -9610,6 +9793,14 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/PrintOutcome"
+          },
+          "pieces": {
+            "description": "How many pieces it made, 1 to 100000. Left out, it stays; null\nclears it.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "project_id": {
             "format": "uuid",
@@ -10584,7 +10775,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -12817,6 +13008,184 @@
         "summary": "Change one of a customer's addresses",
         "tags": [
           "Orders"
+        ]
+      }
+    },
+    "/api/dryers": {
+      "get": {
+        "operationId": "dryers_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Dryer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your dryers, with what is drying in each",
+        "tags": [
+          "Dryers"
+        ]
+      },
+      "post": {
+        "operationId": "dryers_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDryer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dryer"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a dryer",
+        "tags": [
+          "Dryers"
+        ]
+      }
+    },
+    "/api/dryers/{id}": {
+      "delete": {
+        "operationId": "dryers_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a dryer",
+        "tags": [
+          "Dryers"
+        ]
+      },
+      "put": {
+        "operationId": "dryers_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDryer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dryer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a dryer",
+        "tags": [
+          "Dryers"
         ]
       }
     },
@@ -19118,7 +19487,7 @@
             ]
           }
         ],
-        "summary": "Set a print's project, and whether it failed",
+        "summary": "Set a print's project, whether it failed, its time and pieces",
         "tags": [
           "Prints"
         ]
@@ -23145,6 +23514,9 @@
     },
     {
       "name": "Custom fields"
+    },
+    {
+      "name": "Dryers"
     },
     {
       "name": "Drying"

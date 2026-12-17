@@ -19,6 +19,8 @@
 		tokenExpired
 	} from '#lib/util/auth.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let tokens = $state<ApiToken[]>([]);
 	// What this account's photos and model files take, when it could be read.
@@ -282,9 +284,13 @@
 				/>
 			</label>
 			<div class="grid grid-cols-2 gap-2">
-				<label class="block">
-					<span class="field-label">It can</span>
+				<div class="block">
+					<span class="flex items-center gap-1">
+						<label for="{uid}-tokens-scope" class="field-label">It can</label>
+						<Help id="tokens.scope" label="What the token can do" />
+					</span>
 					<select
+						id="{uid}-tokens-scope"
 						value={scope.value}
 						disabled={scopes.length < 2}
 						onchange={(e) => (tokenScope = e.currentTarget.value as TokenScope)}
@@ -292,7 +298,7 @@
 					>
 						{#each scopes as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
 					</select>
-				</label>
+				</div>
 				<label class="block">
 					<span class="field-label">It lasts</span>
 					<select bind:value={tokenDays} class="field mt-1 w-full">

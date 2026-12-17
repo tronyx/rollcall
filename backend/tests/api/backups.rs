@@ -347,6 +347,97 @@ async fn an_older_backup_brings_its_nfc_tag() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup from before dryers had their own list used an equipment item as
+/// the dryer; restoring it moves that item into the dryers.
+#[tokio::test]
+async fn restoring_an_older_backup_moves_its_dryers() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let mut ids = Vec::new();
+    for color in ["#00ff00", "#ff0000"] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool("Green", color, 800.0)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    let (status, item) = call(
+        &app,
+        Method::POST,
+        "/equipment",
+        Some(json!({ "category": "accessory", "kind": "Dryer", "name": "Sunlu S4" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{item}");
+    let item = item["id"].as_str().unwrap().to_string();
+    let (status, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Other", "slots": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dryer}");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({ "spool_ids": ids, "dryer_id": dryer["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // Made the way an older version made it: no dryers, the sessions in an
+    // equipment item, no slots or dryer names, and no manifest.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            data["tables"].as_object_mut().unwrap().remove("dryers");
+            for s in data["tables"]["drying_sessions"].as_array_mut().unwrap() {
+                let s = s.as_object_mut().unwrap();
+                s.remove("slot");
+                s.remove("dryer_name");
+                s.insert("dryer_id".into(), json!(item));
+            }
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+
+    let (_, list) = call(&app, Method::GET, "/dryers", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["id"], item.as_str());
+    assert_eq!(list[0]["name"], "Sunlu S4");
+    assert_eq!(list[0]["slots"], 2);
+    let (_, equipment) = call(&app, Method::GET, "/equipment", None).await;
+    assert!(!equipment.to_string().contains(&item), "{equipment}");
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup reads every table as of one moment: what's written while it
 /// reads isn't in one table and missing from another.
 #[tokio::test]

@@ -70,6 +70,9 @@ NFC tags and [QR labels](#-qr-labels) work side by side: put both on a spool, th
 
 - **Write a tag** from a spool's page: see [Writing a tag](#-writing-a-tag) below.
 - **Scan a tag** from the dashboard with **Scan tag** to open its spool. An OpenSpool tag that another app wrote has no spool in it, so Rollcall lists up to 5 of your spools that fit it (same brand and material, closest color first) to open, or **Add as a new spool** opens **Add spool** filled in from the tag.
+
+  ![Scan tag on an OpenSpool tag another app wrote: your spools that fit it, closest color first, and Add as a new spool](images/scan-tag-other-app.png)
+
 - **Link a tag** you already have, such as one another app wrote, so **Scan tag** finds its spool: see [Linking a tag](#-linking-a-tag) below.
 - **Tag a location**: **NFC tag** next to a location under **Settings › Locations** writes a link to it. Tapping it with any phone, or scanning it with **Scan tag**, shows the spools there, and **Move with a tag** on a spool's page puts the spool in the location whose tag you scan, such as a dry box.
 - **On the printer**, an [OpenSpool reader](https://openspool.io/) reads an OpenSpool tag when you load the spool and sets its type, color, brand and nozzle temperatures, for example in a Bambu AMS slot.

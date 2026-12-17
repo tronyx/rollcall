@@ -34,7 +34,8 @@ export interface Version {
 }
 
 const REPOSITORY = 'https://github.com/tronyx/rollcall/blob/main/';
-const DOCS_SITE = 'https://docs.rollcallapp.dev/';
+/** The documentation site, which docs/ is built into. */
+export const DOCS_SITE = 'https://docs.rollcallapp.dev/';
 
 /** The changelog built into this build, fetched only when it's needed. */
 export async function loadChangelog(): Promise<string> {

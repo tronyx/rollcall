@@ -9,6 +9,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type {
+		Dryer,
 		Equipment,
 		EquipmentCategory,
 		EquipmentFilter,
@@ -23,8 +24,10 @@
 	import Modal from '#lib/components/Modal.svelte';
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import Printers from '#lib/components/Printers.svelte';
+	import Dryers from '#lib/components/Dryers.svelte';
 	import WearSection from '#lib/components/WearSection.svelte';
 	import { lookups } from '#lib/state/lookups.svelte.ts';
+	import { onLiveChange } from '#lib/state/live.ts';
 	import { activity } from '#lib/util/printerSlots.ts';
 	import { filterEquipment, fittedByPrinter, nozzleSetters, usedIds } from '#lib/util/equipment.ts';
 	import { onMount } from 'svelte';
@@ -33,6 +36,9 @@
 	// The shared list: a new brand saved here shows up in it by itself.
 	const brands = $derived(lookups.brands.items);
 	let printers = $state<Printer[]>([]);
+	let dryers = $state<Dryer[]>([]);
+	/** The dryer whose slots are shown, or ''. */
+	let selectedDryer = $state('');
 	let connections = $state<Connection[]>([]);
 	let spools = $state<Spool[]>([]);
 	let currency = $state('USD');
@@ -69,13 +75,15 @@
 
 	onMount(async () => {
 		try {
-			const [all, p, s] = await Promise.all([
+			const [all, p, d, s] = await Promise.all([
 				api.equipment({ include_retired: true }),
 				api.printers(),
+				api.dryers(),
 				api.settings()
 			]);
 			items = all;
 			printers = p;
+			dryers = d;
 			currency = s.default_currency;
 			loadWear();
 			await loadConnections();
@@ -94,11 +102,11 @@
 		}
 	}
 
-	// The spools are for picking what is in a printer's slots, so they are
-	// read when a printer is picked, not for every visit to the page.
+	// The spools are for picking what is in a printer's or dryer's slots, so
+	// they are read when one is picked, not for every visit to the page.
 	let spoolsAsked = false;
 	$effect(() => {
-		if (!selectedPrinter || spoolsAsked) return;
+		if (!(selectedPrinter || selectedDryer) || spoolsAsked) return;
 		spoolsAsked = true;
 		api
 			.spools()
@@ -118,6 +126,28 @@
 		}, 10_000);
 		return () => clearInterval(timer);
 	});
+
+	// Spools going in and out of a dryer elsewhere, or a dryer changed in another tab.
+	onMount(() =>
+		onLiveChange(['spools', 'dryers'], async () => {
+			try {
+				dryers = await api.dryers();
+				if (spoolsAsked) spools = await api.spools();
+			} catch {
+				// The list shows the change once the page loads again.
+			}
+		})
+	);
+
+	// A spool went in or came out of a dryer here: its status changed.
+	async function dryingChanged() {
+		if (!spoolsAsked) return;
+		try {
+			spools = await api.spools();
+		} catch {
+			// The picker still offers it until the page loads again.
+		}
+	}
 
 	const linked = $derived(
 		Object.fromEntries(
@@ -249,6 +279,9 @@
 			{printing}
 			onchange={reloadItems}
 		/>
+	</section>
+	<section class="card mb-6">
+		<Dryers bind:dryers bind:selected={selectedDryer} {spools} onchange={dryingChanged} />
 	</section>
 	{#if selectedPrinter}
 		<section class="card mb-6" data-write-all>

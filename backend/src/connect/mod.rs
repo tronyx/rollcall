@@ -48,7 +48,7 @@ pub use follow_moonraker::follow as follow_moonraker;
 pub use follow_octoprint::follow as follow_octoprint;
 #[doc(hidden)]
 pub use follow_prusalink::follow as follow_prusalink;
-pub use log::part_of;
+pub use log::{part_of, without_skipped};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::{
     sync::{Mutex, RwLock},

@@ -38,6 +38,8 @@
 		totals
 	} from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
+	import Help from '#lib/components/Help.svelte';
+	const uid = $props.id();
 
 	const id = $derived(page.params.id ?? 'new');
 	const isNew = $derived(id === 'new');
@@ -745,9 +747,15 @@
 										</select>
 									</label>
 								{/if}
-								<label class="block" title="How many plates one piece is printed on">
-									<span class="field-label">Plates<span class="sr-only"> per piece</span></span>
+								<div class="block">
+									<span class="flex items-center gap-1">
+										<label for="{uid}-order-plates-{i}" class="field-label">
+											Plates<span class="sr-only"> per piece</span>
+										</label>
+										<Help id="order.plates" label="Plates per piece" />
+									</span>
 									<input
+										id="{uid}-order-plates-{i}"
 										type="number"
 										min="1"
 										max="100"
@@ -755,7 +763,7 @@
 										bind:value={item.plates}
 										class="field mt-1 w-full"
 									/>
-								</label>
+								</div>
 							</div>
 							{#if saved}
 								<label class="mt-2 flex w-fit items-center gap-2 text-sm">
@@ -786,9 +794,13 @@
 			<fieldset class="card space-y-3" disabled={!write}>
 				<legend class="sr-only">Money and shipping</legend>
 				<div class="grid gap-3 sm:grid-cols-4">
-					<label class="block">
-						<span class="field-label">Discount</span>
+					<div class="block">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-order-discount" class="field-label">Discount</label>
+							<Help id="order.discount" label="Discount" />
+						</span>
 						<input
+							id="{uid}-order-discount"
 							type="number"
 							min="0"
 							step="0.01"
@@ -802,7 +814,7 @@
 								More than the order comes to.
 							</span>
 						{/if}
-					</label>
+					</div>
 					<label class="block">
 						<span class="field-label">Shipping charged</span>
 						<input
@@ -854,14 +866,18 @@
 						<textarea bind:value={draft.notes} rows="2" class="field mt-1 w-full"></textarea>
 						<span class="block {hint}">Just for you: they stay off the invoice.</span>
 					</label>
-					<label class="block">
-						<span class="field-label">Note on the invoice</span>
+					<div class="block">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-order-invoiceNote" class="field-label">Note on the invoice</label>
+							<Help id="order.invoiceNote" label="Note on the invoice" />
+						</span>
 						<textarea
+							id="{uid}-order-invoiceNote"
 							bind:value={draft.invoice_note}
 							rows="2"
 							placeholder="Your usual note, from Settings"
 							class="field mt-1 w-full"></textarea>
-					</label>
+					</div>
 				</div>
 			</fieldset>
 
@@ -1087,12 +1103,33 @@
 								{#each item.prints as p (p.print_id)}
 									<li class="flex flex-wrap items-center gap-2">
 										<span class={p.failed ? 'line-through' : ''}>{p.name}</span>
-										<span class={hint}>
-											{p.pieces}
-											{p.pieces === 1 ? unit : `${unit}s`} · {grams(p.grams)}{p.finished_at
-												? ` · ${dayOf(p.finished_at)}`
-												: ''}{p.failed ? ' · failed' : ''}
+										<!-- Its pieces of all the plate made, and its share of the
+										     plate's grams. -->
+										<span
+											class={hint}
+											title={p.share_grams !== p.grams
+												? `This order's share of the print's ${grams(p.grams)}`
+												: undefined}
+										>
+											{p.pieces}{p.plate_pieces != null ? ` of ${p.plate_pieces}` : ''}
+											{(p.plate_pieces ?? p.pieces) === 1 ? unit : `${unit}s`} · {grams(
+												p.share_grams
+											)}{p.finished_at ? ` · ${dayOf(p.finished_at)}` : ''}{p.failed
+												? ' · failed'
+												: ''}
 										</span>
+										{#if p.plate_objects != null && item.plates <= 1}
+											<!-- Found, not set: the order is charged the whole plate
+											     until the print's pieces are. -->
+											<a
+												href={resolve('/prints')}
+												class="text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
+											>
+												{p.plate_objects}
+												{p.plate_objects === 1 ? 'object' : 'objects'} on the plate: set its pieces to
+												share the plate
+											</a>
+										{/if}
 										{#if write}
 											<button
 												type="button"

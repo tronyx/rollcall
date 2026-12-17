@@ -6,7 +6,7 @@ use crate::{
     db::{Db, q},
     error::{AppError, AppResult},
     model_files,
-    models::LibraryModelDetail,
+    models::{LibraryModelDetail, SlicedPlate},
 };
 use std::path::Path;
 use uuid::Uuid;
@@ -31,7 +31,12 @@ pub async fn with_plates(
         else {
             continue;
         };
-        let plates = match info.print_info.as_deref().map(serde_json::from_str) {
+        let plates = match info
+            .print_info
+            .as_deref()
+            .filter(|j| counts_objects(j))
+            .map(serde_json::from_str)
+        {
             Some(Ok(p)) => p,
             _ => {
                 let Some(path) = file_path(uploads, library, f, &info.file_name) else {
@@ -53,6 +58,63 @@ pub async fn with_plates(
         f.plates = plates;
     }
     Ok(d)
+}
+
+/// Whether what was read from a 3MF before says how many objects its
+/// sliced plates print: read before Rollcall counted them, it is read again.
+fn counts_objects(json: &str) -> bool {
+    let Ok(serde_json::Value::Array(plates)) = serde_json::from_str(json) else {
+        return false;
+    };
+    plates
+        .iter()
+        .all(|p| p["sliced"] == serde_json::Value::Bool(false) || p.get("objects").is_some())
+}
+
+/// Fills in a print's count of objects from its model, when it has none:
+/// the objects on the plate, less any skipped while it printed, when the
+/// model's 3MFs have just one sliced plate between them that says.
+/// Otherwise there's no telling which plate it printed. Only a suggestion:
+/// the print's pieces are yours to set.
+pub async fn fill_objects(pool: &Db, me: Uuid, print_id: Uuid) -> AppResult<()> {
+    let row: Option<(Option<Uuid>, i32)> = pool
+        .opt(
+            q("SELECT model_id, objects_skipped FROM prints \
+               WHERE id = $1 AND owner_id = $2 AND objects IS NULL")
+            .bind(print_id)
+            .bind(me),
+        )
+        .await?;
+    let Some((Some(model), skipped)) = row else {
+        return Ok(());
+    };
+    let infos: Vec<Option<String>> = pool
+        .column(
+            q("SELECT print_info FROM model_files WHERE model_id = $1 AND print_info IS NOT NULL")
+                .bind(model),
+        )
+        .await?;
+    let plates: Vec<SlicedPlate> = infos
+        .iter()
+        .flatten()
+        .filter_map(|j| serde_json::from_str::<Vec<SlicedPlate>>(j).ok())
+        .flatten()
+        .filter(|p| p.sliced)
+        .collect();
+    if let [plate] = plates.as_slice()
+        && let Some(n) = plate
+            .objects
+            .map(|n| n - skipped.max(0))
+            .filter(|n| (1..=crate::repo::orders::MAX_QUANTITY).contains(n))
+    {
+        pool.run(
+            q("UPDATE prints SET objects = $2 WHERE id = $1 AND objects IS NULL")
+                .bind(print_id)
+                .bind(n),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// A file or print name boiled down for matching: `3D_Benchy_plate_1.gcode.3mf`
@@ -112,6 +174,7 @@ pub async fn link_print(pool: &Db, me: Uuid, print_id: Uuid, name: &str) -> AppR
                 .bind(me),
         )
         .await?;
+        fill_objects(pool, me, print_id).await?;
     }
     Ok(())
 }
@@ -137,5 +200,5 @@ pub async fn set_print_model(
     if n == 0 {
         return Err(AppError::NotFound("print"));
     }
-    Ok(())
+    fill_objects(pool, me, print_id).await
 }

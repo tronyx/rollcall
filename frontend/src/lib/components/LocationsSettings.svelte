@@ -15,6 +15,8 @@
 	import { canWrite, session } from '#lib/state/session.svelte.ts';
 	import ShareAllLocations from '#lib/components/ShareAllLocations.svelte';
 	import { inTreeOrder, withInsides } from '#lib/util/locations.ts';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let { locations = $bindable() }: { locations: Location[] } = $props();
 
@@ -343,12 +345,15 @@
 			<span class="field-label">Name *</span>
 			<input type="text" bind:value={form.name} class="field w-full mt-1" required />
 		</label>
-		<label>
-			<span class="field-label">Kind</span>
-			<select bind:value={form.kind} class="field w-full mt-1">
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-locations-kind" class="field-label">Kind</label>
+				<Help id="locations.kind" label="Kind" />
+			</span>
+			<select id="{uid}-locations-kind" bind:value={form.kind} class="field w-full mt-1">
 				{#each kinds as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
 			</select>
-		</label>
+		</div>
 		<label class="col-span-2 sm:col-span-2">
 			<span class="field-label">Inside</span>
 			<select bind:value={form.parent_id} class="field w-full mt-1">
@@ -358,9 +363,13 @@
 				{/each}
 			</select>
 		</label>
-		<label class="col-span-2 sm:col-span-1">
-			<span class="field-label">Holds</span>
+		<div class="col-span-2 sm:col-span-1">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-locations-holds" class="field-label">Holds</label>
+				<Help id="locations.holds" label="Holds" />
+			</span>
 			<input
+				id="{uid}-locations-holds"
 				type="number"
 				inputmode="numeric"
 				min="1"
@@ -369,11 +378,15 @@
 				bind:value={form.capacity}
 				class="field w-full mt-1"
 			/>
-		</label>
+		</div>
 		{#if editingId === 'new'}
-			<label>
-				<span class="field-label">How many</span>
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-locations-howMany" class="field-label">How many</label>
+					<Help id="locations.howMany" label="How many" />
+				</span>
 				<input
+					id="{uid}-locations-howMany"
 					type="number"
 					inputmode="numeric"
 					min="1"
@@ -382,7 +395,7 @@
 					bind:value={count}
 					class="field w-full mt-1"
 				/>
-			</label>
+			</div>
 			{#if many}
 				<label>
 					<span class="field-label">Start at</span>

@@ -2,6 +2,7 @@
 //! payments and what printing them cost.
 
 use super::*;
+use rust_decimal::prelude::ToPrimitive;
 
 #[derive(sqlx::FromRow)]
 struct OrderRow {
@@ -62,6 +63,10 @@ struct LinkRow {
     outcome: String,
     #[sqlx(try_from = "Dec")]
     grams: Decimal,
+    /// The pieces the whole print made, if you set them.
+    plate_pieces: Option<i32>,
+    /// The objects Rollcall found on its plate.
+    plate_objects: Option<i32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -125,6 +130,23 @@ fn statuses(raw: Option<&str>) -> AppResult<Option<Vec<OrderStatus>>> {
         .map(Some)
 }
 
+/// The pieces a print made in all: the most of the pieces on its plate, the
+/// pieces linked to any order (`linked`) and those made for this one
+/// (`here`).
+fn plate_total(linked: Option<Decimal>, plate: Option<i32>, here: Decimal) -> Decimal {
+    let plate = plate.map(Decimal::from).unwrap_or_default();
+    linked.unwrap_or(here).max(here).max(plate)
+}
+
+/// `amount` in the share of `here` pieces out of `all`.
+fn share_of(amount: Decimal, here: Decimal, all: Decimal) -> Decimal {
+    if all > Decimal::ZERO {
+        amount * here / all
+    } else {
+        amount
+    }
+}
+
 /// Your orders, newest first; `only` one of them.
 pub(super) async fn load(
     pool: &Db,
@@ -183,6 +205,7 @@ pub(super) async fn load(
         .all(
             q(r#"
         SELECT l.item_id, l.print_id, l.pieces, p.name, p.finished_at, p.awaiting_print, p.outcome,
+               p.pieces AS plate_pieces, p.objects AS plate_objects,
                coalesce((SELECT sum(ps.grams) FROM print_slots ps
                          WHERE ps.print_id = p.id AND ps.status = 'logged'), 0) AS grams
         FROM order_item_prints l
@@ -214,7 +237,9 @@ pub(super) async fn load(
         .await?;
     // How many pieces each print made, over every item it's counted toward
     // (in any order), so an order is charged only its share of a plate
-    // that made pieces for several.
+    // that made pieces for several. The pieces you set on the print raise
+    // this, so a plate of 14 that made 1 for an order charges it 1/14. The
+    // objects Rollcall found don't: they're a suggestion until you set them.
     #[derive(sqlx::FromRow)]
     struct Share {
         print_id: Uuid,
@@ -319,8 +344,9 @@ pub(super) async fn load(
         let mut subtotal = Decimal::ZERO;
         let mut pieces = 0;
         let mut printed_all = 0;
-        // The pieces each print made for this order, and its grams.
-        let mut made_here: BTreeMap<Uuid, (Decimal, Decimal)> = BTreeMap::new();
+        // The pieces each print made for this order, its grams, and the
+        // pieces on its plate.
+        let mut made_here: BTreeMap<Uuid, (Decimal, Decimal, Option<i32>)> = BTreeMap::new();
         let mut order_items = Vec::new();
         for i in items_by_order.remove(&r.id).unwrap_or_default() {
             let mut prints = Vec::new();
@@ -332,10 +358,13 @@ pub(super) async fn load(
                 if !failed && !l.awaiting_print {
                     plates_printed += l.pieces;
                 }
-                let here = made_here
-                    .entry(l.print_id)
-                    .or_insert((Decimal::ZERO, l.grams));
+                let here =
+                    made_here
+                        .entry(l.print_id)
+                        .or_insert((Decimal::ZERO, l.grams, l.plate_pieces));
                 here.0 += Decimal::from(l.pieces);
+                let linked = Decimal::from(l.pieces);
+                let all = plate_total(all_pieces.get(&l.print_id).copied(), l.plate_pieces, linked);
                 prints.push(OrderPrint {
                     print_id: l.print_id,
                     name: l.name,
@@ -343,6 +372,9 @@ pub(super) async fn load(
                     failed,
                     pieces: l.pieces,
                     grams: l.grams.round_dp(1),
+                    plate_pieces: l.plate_pieces.map(|_| all.to_i32().unwrap_or(i32::MAX)),
+                    share_grams: share_of(l.grams, linked, all).round_dp(1),
+                    plate_objects: l.plate_objects.filter(|_| l.plate_pieces.is_none()),
                 });
             }
             let plates = i.plates.max(1);
@@ -378,17 +410,9 @@ pub(super) async fn load(
         let mut grams = Decimal::ZERO;
         let mut cost: Option<Decimal> = None;
         let mut cost_known = true;
-        for (print_id, (here, print_grams)) in &made_here {
-            let all = all_pieces
-                .get(print_id)
-                .copied()
-                .unwrap_or(*here)
-                .max(*here);
-            let share = if all > Decimal::ZERO {
-                *here / all
-            } else {
-                Decimal::ONE
-            };
+        for (print_id, (here, print_grams, plate_pieces)) in &made_here {
+            let all = plate_total(all_pieces.get(print_id).copied(), *plate_pieces, *here);
+            let share = share_of(Decimal::ONE, *here, all);
             grams += print_grams * share;
             let costs = print_cost.get(print_id);
             match costs.and_then(|c| c.get(r.currency.trim())) {

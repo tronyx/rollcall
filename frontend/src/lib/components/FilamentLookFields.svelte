@@ -6,6 +6,8 @@
 	import { untrack, type Snippet } from 'svelte';
 	import ColorScanButton from './ColorScanButton.svelte';
 	import ColorSwatch from './ColorSwatch.svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		colors = $bindable(),
@@ -148,9 +150,13 @@
 	{/if}
 </fieldset>
 {#if colors.length > 1}
-	<label class="col-span-2 sm:col-span-1">
-		<span class="field-label">The colors are</span>
+	<div class="col-span-2 sm:col-span-1">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-filament-colorsAre" class="field-label">The colors are</label>
+			<Help id="filament.colorsAre" label="The colors are" />
+		</span>
 		<select
+			id="{uid}-filament-colorsAre"
 			class="field mt-1 w-full"
 			value={multi ?? 'coextruded'}
 			onchange={(e) => (multi = e.currentTarget.value as MultiColor)}
@@ -159,11 +165,15 @@
 				<option value={m.value}>{m.label}</option>
 			{/each}
 		</select>
-	</label>
+	</div>
 {/if}
-<label class="col-span-2 sm:col-span-1">
-	<span class="field-label">Finish</span>
+<div class="col-span-2 sm:col-span-1">
+	<span class="flex items-center gap-1">
+		<label for="{uid}-filament-finish" class="field-label">Finish</label>
+		<Help id="filament.finish" label="Finish" />
+	</span>
 	<select
+		id="{uid}-filament-finish"
 		class="field mt-1 w-full"
 		value={finish ?? ''}
 		onchange={(e) => (finish = (e.currentTarget.value || null) as Finish | null)}
@@ -174,4 +184,4 @@
 	{#if finishNote}
 		<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">{finishNote}</span>
 	{/if}
-</label>
+</div>

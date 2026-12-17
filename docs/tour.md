@@ -75,19 +75,21 @@ More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-car
 
 ## 🧰 Printers and equipment
 
-Your printers, and for each one its nozzles, AMS units, dryers, build plates, tools and spares. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
+Your printers, and for each one its nozzles, AMS units, build plates, tools and spares. Your dryers have their own section after the printers, with what's drying in each slot and how long is left. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
 
 ![The printers and equipment page, showing one printer's items](images/equipment.png)
 
+Klipper printers and the Snapmaker U1 can also use Rollcall as their Spoolman server, with an address you make under **Settings › Spoolman API**.
+
 The **wall view** shows your connected printers and the spool in each slot, full screen, for a tablet on the workshop wall.
 
-More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [a Klipper printer or Snapmaker U1](prints.md#-straight-from-a-klipper-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#-wall-view).
+More: [printers and equipment](printers.md#-printers-and-equipment), [connecting a Bambu Lab printer](prints.md#-straight-from-a-bambu-lab-printer), [a Klipper printer or Snapmaker U1](prints.md#-straight-from-a-klipper-printer), [wear](printers.md#-wear-and-when-to-replace), [wall view](printers.md#-wall-view), [dryers](printers.md#-dryers), [Spoolman API](printers.md#-spoolman-api).
 
 ## 🧾 Prints
 
 Every print, newest first: where it came from, which spools it took from and how much, and what it cost in filament and power. Prints from a connected printer show up by themselves, with their grams from the printer or the slicer script. Prints from the slicer script wait as **sliced, not printed yet** until a printer reports them. A print that needs you, to pick a spool or enter its grams, is under **Needs a spool**.
 
-On each print you can pick or change a spool, add a filament, mark it failed, **Print again**, link it to a model, put it in a project, keep photos of how it came out, or undo it.
+On each print you can pick or change a spool, add a filament, set how many pieces it made, mark it failed, **Print again**, link it to a model, put it in a project, keep photos of how it came out, or undo it.
 
 **Queue** at the top lists what to print next, in your order. Prints tick off its copies as they finish, and each entry says whether your spools have the filament for it.
 
@@ -111,7 +113,7 @@ More: [model library](models.md#-model-library).
 
 ## 🛒 Shop
 
-Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed, counts prints toward it and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
+Off until you turn it on in Settings. Its menu on the left has Orders, Customers, the Sales report and the Price calculator. The orders you sell, with what is printed for each, when it is due, its status and its total. An order's page holds its customer, items and prices, moves it from quote to completed (through **Assembling**, for one printed in parts), counts prints toward it, charges it only its pieces of a plate, and shows what you made. **Invoice** gives a page to print or save as a PDF. **Sales report** shows what you sold and made by month, your best sellers, top customers and where it sold.
 
 ![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
@@ -147,7 +149,7 @@ More: [QR labels](labels-and-tags.md#-qr-labels), [designing labels](labels-and-
 
 ## 🔧 Settings
 
-Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant.
+Your own settings come first: general, appearance, locations, your account, notifications, AI assistants, the Spoolman API, custom fields and exporting spools. Under them are the server's, for admins: accounts, materials, reusable spools, backups, AI, and email and Home Assistant. A **?** beside a field opens a short explanation of it.
 
 ![The settings page](images/settings.png)
 

@@ -352,6 +352,7 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
                     })
                     .collect(),
                 picture: pictures.contains(&p.unwrap_or(1)),
+                objects: sliced.objects,
             })
         })
         .collect();
@@ -375,6 +376,7 @@ pub fn sliced_plates(path: &Path) -> Vec<crate::models::SlicedPlate> {
                 })
                 .collect(),
             picture: pictures.contains(&plate),
+            objects: None,
         })
         .collect()
 }

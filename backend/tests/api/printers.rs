@@ -22,6 +22,10 @@ mod sim_moonraker {
         pub gcode: Arc<Mutex<String>>,
         /// How many of the next downloads fail.
         pub down: Arc<Mutex<u32>>,
+        /// Klipper's `exclude_object` status, when it has one.
+        pub exclude: Arc<Mutex<Value>>,
+        /// How many times the status was asked for.
+        pub queries: Arc<Mutex<u32>>,
     }
 
     fn denied(h: &HeaderMap) -> Option<Response> {
@@ -46,10 +50,16 @@ mod sim_moonraker {
                 get(|State(p): State<Printer>, h: HeaderMap| async move {
                     denied(&h).unwrap_or_else(|| {
                         let state = p.state.lock().unwrap().clone();
-                        Json(json!({"result": {"eventtime": 1.0, "status": {
+                        let mut status = json!({
                             "print_stats": {"state": state, "filename": "Gear.gcode"},
-                            "virtual_sdcard": {"progress": 0.5}}}}))
-                        .into_response()
+                            "virtual_sdcard": {"progress": 0.5}});
+                        let exclude = p.exclude.lock().unwrap().clone();
+                        *p.queries.lock().unwrap() += 1;
+                        if !exclude.is_null() {
+                            status["exclude_object"] = exclude;
+                        }
+                        Json(json!({"result": {"eventtime": 1.0, "status": status}}))
+                            .into_response()
                     })
                 }),
             )
@@ -307,6 +317,19 @@ async fn prints_from_a_klipper_printer() {
     assert!(message.contains("Couldn't download"), "{message}");
     assert_eq!(prints().await.as_array().unwrap().len(), 3);
     *sim.down.lock().unwrap() = 0;
+    // The file Klipper has loaded has three objects, one excluded.
+    *sim.exclude.lock().unwrap() = json!({
+        "objects": [{"name": "GEAR_1"}, {"name": "GEAR_2"}, {"name": "GEAR_3"}],
+        "excluded_objects": ["GEAR_3"]});
+    // Rollcall asks for the status, then the history: wait for a status
+    // asked after this one, so the look that finds the job has the objects.
+    let asked = *sim.queries.lock().unwrap();
+    for _ in 0..200 {
+        if *sim.queries.lock().unwrap() >= asked + 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     sim.jobs.lock().unwrap().insert(
         0,
         json!({"job_id": "000006", "filename": "Gear.gcode", "exists": true,
@@ -329,6 +352,12 @@ async fn prints_from_a_klipper_printer() {
     let list = prints().await;
     assert_eq!(list.as_array().unwrap().len(), 4, "{list}");
     assert_eq!(list[0]["name"], "Gear");
+    // Asked over HTTP, the objects come too: two left, one skipped.
+    assert_eq!(list[0]["objects"], 2, "{list}");
+    assert_eq!(list[0]["pieces"], Value::Null, "{list}");
+    assert_eq!(list[0]["objects_skipped"], 1, "{list}");
+    // The slicer's total went through, so no grams less to tell.
+    assert_eq!(list[0]["skipped_grams"], Value::Null, "{list}");
     let (_, red) = call(&app, Method::GET, &format!("/spools/{}", ids[0]), None).await;
     assert_eq!(red["remaining_weight_g"].as_f64(), Some(877.0));
     assert!(live.read().await.message.is_none());
@@ -1479,6 +1508,16 @@ async fn klipper_over_the_websocket() {
         assert_eq!(l.print_state.as_deref(), Some("printing"));
         assert_eq!(l.job.as_deref(), Some("Gear.gcode"));
     }
+    // Its file has four objects; one is excluded part way.
+    notify(
+        "notify_status_update",
+        json!([{"exclude_object": {"objects": [{"name": "GEAR_1"}, {"name": "GEAR_2"},
+            {"name": "GEAR_3"}, {"name": "GEAR_4"}], "excluded_objects": []}}, 102.0]),
+    );
+    notify(
+        "notify_status_update",
+        json!([{"exclude_object": {"excluded_objects": ["GEAR_2"]}}, 103.0]),
+    );
     // It ends: Moonraker says the history changed, and the print is logged.
     sim.jobs.lock().unwrap()[0]["status"] = json!("completed");
     notify(
@@ -1501,6 +1540,12 @@ async fn klipper_over_the_websocket() {
         }
     }
     assert_eq!(list[0]["name"], "Gear", "{list}");
+    // Three objects left. Moonraker counted nothing pushed through, so the
+    // grams stay the slicer's and what the excluded one saved isn't known.
+    assert_eq!(list[0]["objects"], 3, "{list}");
+    assert_eq!(list[0]["pieces"], Value::Null, "{list}");
+    assert_eq!(list[0]["objects_skipped"], 1, "{list}");
+    assert_eq!(list[0]["skipped_grams"], Value::Null, "{list}");
     assert_eq!(list[0]["slots"][0]["grams"].as_f64(), Some(12.5));
     assert_eq!(list[0]["slots"][0]["status"], "logged");
     assert_eq!(list[0]["slots"][0]["spool_id"], red_id.as_str());

@@ -4,7 +4,24 @@ The notable changes to Rollcall, newest first.
 
 Rollcall uses [semantic versioning](https://semver.org). Each release is a merge of `develop` into `main`, with its own [GitHub release](https://github.com/tronyx/rollcall/releases) and Docker image tag (such as `:0.1.0`). Versions before 1.0 are betas: things can still change between them. Changes waiting on `develop` are listed under **Unreleased**.
 
-## Unreleased
+## 0.7.0 (beta), 2026-12-17
+
+### Added
+
+- **Dryers**: a **Dryers** section on the Printers page, after the printers. **+ Add dryer** takes a name, a model, a number of slots (1 to 32) and notes. Select a dryer there to see **What's drying**, slot by slot, with the spool, the temperature, a live countdown and **End now**, and **Dry a spool here** on an empty slot. The Dry dialog gives each spool the next free slot of the dryer you pick, which you can change. A dryer's slots can't go below a slot in use, and a dryer can't be deleted while spools are drying in it. The history names the dryer and slot, and says when a run was ended early or stopped when the status changed. `GET`, `POST /api/dryers` and `PUT`, `DELETE /api/dryers/{id}` are new, `POST /api/spools/drying` takes `slots`, drying runs have `slot`, and `ended_by` can be `other`. Not in the wall view, Home Assistant or the MCP tools yet.
+- **Pieces on the plate**: a print says how many pieces it made, and an order counted toward some of them is charged only its share of the print's filament and electricity. Two earrings from a plate of 28 are 1/14 of it, where before the order was charged the whole plate. You set the pieces under the print. Rollcall offers the objects it finds on the plate (from the 3MF of a Bambu Lab printer that shares the print's file, from Klipper's objects, or a library model with one sliced plate), with **Use as pieces**; they count only once you set them, as a pair of earrings is two objects. A G-code upload has no count. An order's linked print shows its pieces of the plate and the grams charged, as in **2 of 28 pieces · 3.1 g**, or the objects found when the pieces aren't set. Prints have `pieces` (set it with `PUT /api/prints/{id}`) and `objects` in the API, and an order's linked prints have `plate_pieces`, `plate_objects` and `share_grams`.
+- **Skipped objects**: an object skipped on a Bambu Lab printer, or excluded on a Klipper printer, lowers the objects Rollcall found on its plate (not pieces you set). Bambu Lab printers don't say what a skipped object would have used, so Rollcall estimates it from the percent it was skipped at, when it knows the objects on the plate (from the printer's file, or a library model's one plate); the print says so, as in **1 object skipped at 12%, about 0.4 g less**. On Klipper, a finished print says how much less it used than sliced. Prints have `objects_skipped`, `skipped_grams` and `skipped_at` in the API.
+- **Help in the app**: a **?** beside settings (locations, materials, backups and more), printer, connection, equipment and dryer, spool, print, queue, order and price calculator fields that need explaining opens a short explanation, with a link to the docs section. Point at it to read it, or click or tap it to keep it open; Escape or a click elsewhere closes it.
+
+### Changed
+
+- **Drying**: every equipment item that a drying run used becomes a dryer on upgrade, with the same name, model and notes and as many slots as spools drying in it (at least 1), and the equipment item is deleted: its price, purchase details and photos aren't kept. Restoring a backup made before this version does the same. "Filament dryer" is no longer a suggested kind of equipment.
+- **Drying**: choosing **Drying** in a spool's status list, or in the list for selected spools, opens the Dry dialog instead of only changing the status. The form for a new spool no longer offers **Drying**, and the edit form offers it only for a spool that is drying.
+- **Klipper**: a finished print now takes the slicer's grams in the share Moonraker says was really pushed through, as a cancelled one did already (never more than 125% of the slicer's).
+
+### Fixed
+
+- **Spoolman API**: once an address is made, the address has its own **Copy address** button, with the Snapmaker U1's steps right under it. The Klipper lines for `moonraker.conf` come after, with **Copy the lines**. Before, the U1's steps came after the Klipper lines and both buttons said **Copy**, so the U1 could be given the Klipper lines instead of the address.
 
 ## 0.6.0 (beta), 2026-12-16
 

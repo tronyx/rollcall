@@ -11,7 +11,10 @@
 	} from '#lib/api/types.ts';
 	import AcquisitionFields from '#lib/components/AcquisitionFields.svelte';
 	import { KIND_SUGGESTIONS, partKind } from '#lib/util/equipment.ts';
+	import { isDryer } from '#lib/util/care.ts';
 	import { untrack } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		item = null,
@@ -174,6 +177,11 @@
 			required
 		/>
 	</label>
+	{#if isDryer({ kind: form.kind, name: form.name })}
+		<p class="col-span-2 -mt-1 text-xs text-slate-600 dark:text-slate-400">
+			Dryers have their own list: use + Add dryer above, to give it slots.
+		</p>
+	{/if}
 	<label>
 		<span class="field-label">Brand</span>
 		<input
@@ -209,8 +217,13 @@
 		/>
 	</label>
 	{#if onPrinter}
-		<fieldset class="col-span-2">
-			<legend class="field-label">Where is it?</legend>
+		<fieldset aria-labelledby="{uid}-equipment-where" class="col-span-2">
+			<legend class="field-label">
+				<span class="inline-flex items-center gap-1">
+					<span id="{uid}-equipment-where">Where is it?</span>
+					<Help id="equipment.where" label="Where is it" />
+				</span>
+			</legend>
 			<div class="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
 				<label class="tap-pad flex items-center gap-2">
 					<input
@@ -253,14 +266,21 @@
 				{#each [0.2, 0.4, 0.6, 0.8] as d (d)}<option value={d}></option>{/each}
 			</datalist>
 		</label>
-		<label class="col-span-2 sm:col-span-1">
-			<span class="field-label">Hardened?</span>
-			<select bind:value={form.nozzle_hardened} class="field mt-1 w-full">
+		<div class="col-span-2 sm:col-span-1">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-equipment-hardened" class="field-label">Hardened?</label>
+				<Help id="equipment.hardened" label="Hardened" />
+			</span>
+			<select
+				id="{uid}-equipment-hardened"
+				bind:value={form.nozzle_hardened}
+				class="field mt-1 w-full"
+			>
 				<option value="">Not set</option>
 				<option value="yes">Hardened (fit for CF and GF)</option>
 				<option value="no">Brass or other soft metal</option>
 			</select>
-		</label>
+		</div>
 		{#if form.nozzle_hardened && form.printer_id && form.installed}
 			<p class="col-span-2 text-xs text-slate-600 dark:text-slate-400">
 				On the printer, it sets the printer's nozzle size and <b>Hardened nozzle</b>, so the

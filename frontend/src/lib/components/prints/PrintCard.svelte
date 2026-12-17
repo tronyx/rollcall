@@ -10,10 +10,13 @@
 	import PhotosSection from '#lib/components/PhotosSection.svelte';
 	import PrintSlotRow from '#lib/components/prints/PrintSlotRow.svelte';
 	import type { PrintsView } from '#lib/state/printsView.svelte.ts';
+	import { prefs } from '#lib/state/prefs.svelte.ts';
 	import { dateTime, duration, grams, money, printedAt } from '#lib/util/format.ts';
-	import { printCost, printTotal, tempName } from '#lib/util/prints.ts';
+	import { printCost, printTotal, skippedText, tempName } from '#lib/util/prints.ts';
 	import { orderName, statusOf } from '#lib/util/orders.ts';
 	import { FAILURE_REASONS, failureLabel } from '#lib/util/failure.ts';
+	import Help from '#lib/components/Help.svelte';
+	const uid = $props.id();
 
 	let { view, print: p }: { view: PrintsView; print: Print } = $props();
 
@@ -66,6 +69,21 @@
 				? null
 				: Math.round((Number(hours) || 0) * 3600 + (Number(minutes) || 0) * 60);
 		if (await view.setPrint(p, { duration_s: s })) timing = false;
+	}
+
+	/**
+	 * Saves how many pieces the print made; empty clears it. Something that
+	 * isn't a count, or a save that fails, puts back what's saved.
+	 */
+	async function savePieces(input: HTMLInputElement) {
+		const restore = () => (input.value = p.pieces == null ? '' : String(p.pieces));
+		// Text that isn't a number reads as empty: it mustn't clear the count.
+		if (input.validity.badInput) return restore();
+		const raw = input.value.trim();
+		const n = raw === '' ? null : Number(raw);
+		if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 100000)) return restore();
+		if (n === p.pieces) return;
+		if (!(await view.setPrint(p, { pieces: n }))) restore();
 	}
 
 	async function addProject() {
@@ -156,6 +174,7 @@
 					{#if p.slicer}· {p.slicer}{/if}
 					{#if p.printer_preset}· {p.printer_preset}{/if}
 					{#if p.duration_s != null}· {duration(p.duration_s)}{/if}
+					{#if skippedText(p)}· {skippedText(p)}{/if}
 
 					{#if printCost(p)}
 						{@const c = printCost(p)!}
@@ -251,6 +270,52 @@
 					<PrintSlotRow {view} print={p} slot={s} />
 				{/each}
 			</ul>
+
+			<!-- How many pieces the plate made, as you set them: an order linked
+			     to some of them is charged only its share of the print. The
+			     objects Rollcall found are only offered, never used by
+			     themselves. Only for someone who sells, or a print an order
+			     already counts. -->
+			{#if prefs.orders || counted}
+				<div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+					<span class="flex items-center gap-2">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-pieces" class="font-medium text-slate-600 dark:text-slate-300">
+								Pieces on the plate
+							</label>
+							<Help id="print.pieces" label="Pieces on the plate" />
+						</span>
+						<input
+							id="{uid}-pieces"
+							type="number"
+							inputmode="numeric"
+							min="1"
+							max="100000"
+							step="1"
+							placeholder="Not set"
+							value={p.pieces ?? ''}
+							disabled={view.busy === p.id}
+							class="field w-24 py-1"
+							onchange={(e) => savePieces(e.currentTarget)}
+						/>
+					</span>
+					{#if p.pieces == null && p.objects != null}
+						<span class="text-slate-500 dark:text-slate-400">
+							{p.objects}
+							{p.objects === 1 ? 'object' : 'objects'} on the plate
+						</span>
+						<button
+							type="button"
+							class="rounded-lg px-3 py-1 font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
+							disabled={view.busy === p.id}
+							title="Count each object as a piece. For pairs, type half instead."
+							onclick={() => view.setPrint(p, { pieces: p.objects })}
+						>
+							Use as pieces
+						</button>
+					{/if}
+				</div>
+			{/if}
 
 			<div
 				class="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-800"
@@ -430,11 +495,18 @@
 			{#if p.outcome === 'failed' && !p.awaiting_print}
 				<!-- Nothing is picked for you: a reason is only what you say. -->
 				<div class="mt-2 flex flex-wrap items-end gap-2">
-					<label class="min-w-0 flex-1 basis-full sm:max-w-64 sm:basis-0">
-						<span class="text-xs font-medium text-slate-600 dark:text-slate-300">
-							Why it failed
+					<div class="min-w-0 flex-1 basis-full sm:max-w-64 sm:basis-0">
+						<span class="flex items-center gap-1">
+							<label
+								for="{uid}-failure"
+								class="text-xs font-medium text-slate-600 dark:text-slate-300"
+							>
+								Why it failed
+							</label>
+							<Help id="print.failure" label="Why it failed" />
 						</span>
 						<select
+							id="{uid}-failure"
 							class="field mt-1 w-full"
 							value={p.failure_reason ?? ''}
 							disabled={view.busy === p.id}
@@ -448,7 +520,7 @@
 								<option value={r.id}>{r.label}</option>
 							{/each}
 						</select>
-					</label>
+					</div>
 					<label class="min-w-0 flex-[2] basis-full sm:basis-0">
 						<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Note</span>
 						<input

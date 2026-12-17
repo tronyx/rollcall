@@ -54,13 +54,6 @@ export function dryingPlan(s: Pick<DryingSession, 'planned_min' | 'temperature_c
 	return time ?? (temp ? `at ${temp}` : '');
 }
 
-/** How long a running session has left: "1 h 20 min left", "time is up", or "until you end it". */
-export function dryingLeft(s: Pick<DryingSession, 'ends_at'>, now: Date): string {
-	if (!s.ends_at) return 'until you end it';
-	const min = Math.ceil((new Date(s.ends_at).getTime() - now.getTime()) / 60_000);
-	return min <= 0 ? 'time is up' : `${minutesWords(min)} left`;
-}
-
 /** How long a finished session ran, in minutes; null while it runs. */
 export function dryingRan(s: Pick<DryingSession, 'started_at' | 'ended_at'>): number | null {
 	if (!s.ended_at) return null;

@@ -10,8 +10,12 @@ use crate::{
     error::{AppError, AppResult},
 };
 use anyhow::{Context, Result, anyhow, bail};
-use serde_json::Value;
-use std::{collections::HashSet, io::Read, path::Path};
+use serde_json::{Map, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+    path::Path,
+};
 
 /// Replaces everything in the database, and the photos, with the backup at
 /// `path`. Everyone is signed out. The backup is checked in full first, and
@@ -298,12 +302,146 @@ fn older_tags(data: &Data) -> Result<Vec<Vec<Arg>>> {
     Ok(rows)
 }
 
+/// Makes a backup from before dryers had their own list restore the way the
+/// database migration changes them: each equipment item a drying session
+/// used becomes a dryer with the same id, with a slot for each spool drying
+/// in it (at least one, at most 32), and leaves the equipment list, with
+/// its photos and installs. A name that two of an owner's dryers share gets
+/// " (2)", " (3)" on the later ones (cut to 190 characters first). A spool
+/// with two sessions running keeps only the newest running; the others are
+/// over now, as `other`. Running sessions get slots 1, 2, 3 in the order
+/// they started. An item with no owner stays equipment; its sessions keep
+/// only its name.
+fn older_dryers(data: &mut Data) {
+    let text = |row: &Map<String, Value>, key: &str| {
+        row.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let running = |s: &Map<String, Value>| s.get("ended_at").is_none_or(Value::is_null);
+    if let Some(sessions) = data.tables.get_mut("drying_sessions") {
+        let started = |s: &Map<String, Value>| (text(s, "started_at"), text(s, "id"));
+        let mut newest: HashMap<String, (String, String)> = HashMap::new();
+        for s in sessions.iter().filter(|s| running(s)) {
+            let spool = text(s, "spool_id");
+            if !spool.is_empty() && newest.get(&spool).is_none_or(|n| started(s) > *n) {
+                newest.insert(spool, started(s));
+            }
+        }
+        let at = Value::String(chrono::Utc::now().to_rfc3339());
+        for s in sessions.iter_mut().filter(|s| running(s)) {
+            if newest
+                .get(&text(s, "spool_id"))
+                .is_some_and(|n| *n != started(s))
+            {
+                s.insert("ended_at".into(), at.clone());
+                s.insert("ended_by".into(), "other".into());
+            }
+        }
+    }
+    let used: HashSet<String> = data.tables["drying_sessions"]
+        .iter()
+        .map(|s| text(s, "dryer_id"))
+        .collect();
+    let equipment = data.tables.remove("equipment").unwrap_or_default();
+    let (mut moved, kept): (Vec<_>, Vec<_>) = equipment.into_iter().partition(|e| {
+        used.contains(&text(e, "id")) && e.get("owner_id").is_some_and(|o| !o.is_null())
+    });
+    let names: HashMap<String, Value> = moved
+        .iter()
+        .chain(&kept)
+        .map(|e| (text(e, "id"), e.get("name").cloned().unwrap_or(Value::Null)))
+        .collect();
+    let sessions = data.tables.get_mut("drying_sessions").expect("sessions");
+    let mut open: HashMap<String, i64> = HashMap::new();
+    for s in sessions.iter().filter(|s| running(s)) {
+        *open.entry(text(s, "dryer_id")).or_default() += 1;
+    }
+
+    // Name clashes are settled in the order the dryers were made.
+    moved.sort_by_key(|e| (text(e, "created_at"), text(e, "id")));
+    let mut seen: HashMap<(String, String), i64> = HashMap::new();
+    let mut dryers = Vec::new();
+    for e in &moved {
+        let id = text(e, "id");
+        let name = text(e, "name");
+        let n = seen
+            .entry((text(e, "owner_id"), name.to_lowercase()))
+            .or_default();
+        *n += 1;
+        let name = if *n == 1 {
+            name
+        } else {
+            format!("{} ({n})", name.chars().take(190).collect::<String>())
+        };
+        let mut row = Map::new();
+        for key in [
+            "id",
+            "owner_id",
+            "model",
+            "notes",
+            "created_at",
+            "updated_at",
+        ] {
+            row.insert(key.into(), e.get(key).cloned().unwrap_or(Value::Null));
+        }
+        row.insert("name".into(), name.into());
+        let slots = open.get(&id).copied().unwrap_or(0).clamp(1, 32);
+        row.insert("slots".into(), slots.into());
+        dryers.push(row);
+    }
+    let moved_ids: HashSet<String> = moved.iter().map(|e| text(e, "id")).collect();
+
+    // Slots count up in start order, separately for running and finished.
+    let mut order: Vec<usize> = (0..sessions.len()).collect();
+    order.sort_by_key(|&i| (text(&sessions[i], "started_at"), text(&sessions[i], "id")));
+    let mut next: HashMap<(String, bool), i64> = HashMap::new();
+    for i in order {
+        let s = &mut sessions[i];
+        let dryer = text(s, "dryer_id");
+        let is_running = running(s);
+        let n = next.entry((dryer.clone(), is_running)).or_default();
+        *n += 1;
+        let slot = (moved_ids.contains(&dryer) && is_running && *n <= 32).then_some(*n);
+        s.insert("slot".into(), slot.map_or(Value::Null, Into::into));
+        s.insert(
+            "dryer_name".into(),
+            names.get(&dryer).cloned().unwrap_or(Value::Null),
+        );
+        if !moved_ids.contains(&dryer) {
+            s.insert("dryer_id".into(), Value::Null);
+        }
+    }
+
+    for table in ["photos", "equipment_installs"] {
+        if let Some(rows) = data.tables.get_mut(table) {
+            rows.retain(|r| !moved_ids.contains(&text(r, "equipment_id")));
+        }
+    }
+    data.tables.insert("equipment".into(), kept);
+    data.tables.insert("dryers".into(), dryers);
+}
+
 /// Each table's columns and rows, as values ready to insert.
 pub(super) type Rows = Vec<(&'static Table, Vec<&'static str>, Vec<Vec<Arg>>)>;
 
 /// Turns the backup into values, refusing tables or columns this version
 /// doesn't know. Columns the backup lacks get their defaults.
 pub(super) fn check(data: &Data) -> Result<Rows> {
+    // A backup from before dryers had their own list is converted first.
+    let converted;
+    let data = if data.tables.contains_key("drying_sessions") && !data.tables.contains_key("dryers")
+    {
+        converted = {
+            let mut d = data.clone();
+            older_dryers(&mut d);
+            d
+        };
+        &converted
+    } else {
+        data
+    };
     for name in data.tables.keys() {
         if !TABLES.iter().any(|t| t.name == name) && !RETIRED.contains(&name.as_str()) {
             bail!(
@@ -596,5 +734,196 @@ mod tests {
         assert_eq!(tags.len(), 1);
         assert!(matches!(&tags[0][1], Arg::Text(Some(t)) if t == "04A2"));
         assert!(matches!(&tags[0][2], Arg::Uuid(Some(id)) if id.to_string() == b));
+    }
+
+    fn rows(items: Vec<Value>) -> Vec<serde_json::Map<String, Value>> {
+        items
+            .into_iter()
+            .map(|v| v.as_object().unwrap().clone())
+            .collect()
+    }
+
+    #[test]
+    fn an_older_equipment_dryer_becomes_a_dryer() {
+        let (owner, dryer, loose) = (
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        );
+        let (s1, s2, s3) = (
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        );
+        let session = |id: &str, started: &str, ended: Option<&str>| {
+            serde_json::json!({
+                "id": id, "dryer_id": dryer, "started_at": started, "ended_at": ended,
+            })
+        };
+        let mut d = data(&[]);
+        d.tables.insert(
+            "equipment".into(),
+            rows(vec![
+                serde_json::json!({"id": dryer, "owner_id": owner, "name": "Sunlu S4",
+                    "model": "S4", "notes": "n", "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-02T00:00:00Z"}),
+                serde_json::json!({"id": loose, "owner_id": owner, "name": "Hotend"}),
+            ]),
+        );
+        d.tables.insert(
+            "drying_sessions".into(),
+            rows(vec![
+                // Listed out of order: slots follow the start time.
+                session(&s2, "2026-03-02T00:00:00Z", None),
+                session(&s1, "2026-03-01T00:00:00Z", None),
+                session(&s3, "2026-02-01T00:00:00Z", Some("2026-02-02T00:00:00Z")),
+            ]),
+        );
+        d.tables.insert(
+            "photos".into(),
+            rows(vec![
+                serde_json::json!({"id": "p1", "equipment_id": dryer}),
+                serde_json::json!({"id": "p2", "equipment_id": loose}),
+            ]),
+        );
+        d.tables.insert(
+            "equipment_installs".into(),
+            rows(vec![
+                serde_json::json!({"id": "i1", "equipment_id": dryer}),
+                serde_json::json!({"id": "i2", "equipment_id": loose}),
+            ]),
+        );
+
+        older_dryers(&mut d);
+
+        let dryers = &d.tables["dryers"];
+        assert_eq!(dryers.len(), 1);
+        assert_eq!(dryers[0]["id"], dryer);
+        assert_eq!(dryers[0]["name"], "Sunlu S4");
+        assert_eq!(dryers[0]["model"], "S4");
+        assert_eq!(dryers[0]["slots"], 2);
+        let slot = |id: &str| {
+            let s = d.tables["drying_sessions"]
+                .iter()
+                .find(|s| s["id"] == id)
+                .unwrap();
+            assert_eq!(s["dryer_id"], dryer);
+            assert_eq!(s["dryer_name"], "Sunlu S4");
+            s["slot"].clone()
+        };
+        assert_eq!(slot(&s1), 1);
+        assert_eq!(slot(&s2), 2);
+        assert!(slot(&s3).is_null());
+        let left = |t: &str| d.tables[t].len();
+        assert_eq!(left("equipment"), 1);
+        assert_eq!(d.tables["equipment"][0]["id"], loose);
+        assert_eq!(left("photos"), 1);
+        assert_eq!(left("equipment_installs"), 1);
+    }
+
+    #[test]
+    fn older_dryers_that_clash_or_have_no_owner() {
+        let owner = uuid::Uuid::new_v4().to_string();
+        let (a, b, orphan) = (
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        );
+        let s = uuid::Uuid::new_v4().to_string();
+        let mut d = data(&[]);
+        d.tables.insert(
+            "equipment".into(),
+            rows(vec![
+                serde_json::json!({"id": b, "owner_id": owner, "name": "DRYER",
+                    "created_at": "2026-02-01T00:00:00Z"}),
+                serde_json::json!({"id": a, "owner_id": owner, "name": "dryer",
+                    "created_at": "2026-01-01T00:00:00Z"}),
+                serde_json::json!({"id": orphan, "owner_id": null, "name": "Old"}),
+            ]),
+        );
+        d.tables.insert(
+            "drying_sessions".into(),
+            rows(vec![
+                serde_json::json!({"id": s, "dryer_id": orphan,
+                    "started_at": "2026-03-01T00:00:00Z", "ended_at": null}),
+                serde_json::json!({"id": "x", "dryer_id": a,
+                    "started_at": "2026-03-01T00:00:00Z", "ended_at": null}),
+                serde_json::json!({"id": "y", "dryer_id": b,
+                    "started_at": "2026-03-01T00:00:00Z", "ended_at": null}),
+            ]),
+        );
+
+        older_dryers(&mut d);
+
+        let name = |id: &str| {
+            d.tables["dryers"]
+                .iter()
+                .find(|r| r["id"] == id)
+                .map(|r| r["name"].clone())
+        };
+        assert_eq!(name(&a), Some("dryer".into()));
+        assert_eq!(name(&b), Some("DRYER (2)".into()));
+        assert_eq!(name(&orphan), None);
+        // The ownerless one stays equipment; its session keeps the name only.
+        assert_eq!(d.tables["equipment"].len(), 1);
+        let kept = &d.tables["drying_sessions"][0];
+        assert!(kept["dryer_id"].is_null() && kept["slot"].is_null());
+        assert_eq!(kept["dryer_name"], "Old");
+    }
+
+    /// A long name that clashes is cut before its " (2)"; a spool with two
+    /// sessions running keeps only the newest running.
+    #[test]
+    fn older_dryers_long_names_and_spools_drying_twice() {
+        let owner = uuid::Uuid::new_v4().to_string();
+        let (a, b) = (
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        );
+        let long = "é".repeat(200);
+        let mut d = data(&[]);
+        d.tables.insert(
+            "equipment".into(),
+            rows(vec![
+                serde_json::json!({"id": a, "owner_id": owner, "name": long,
+                    "created_at": "2026-01-01T00:00:00Z"}),
+                serde_json::json!({"id": b, "owner_id": owner, "name": long,
+                    "created_at": "2026-02-01T00:00:00Z"}),
+            ]),
+        );
+        let session = |id: &str, dryer: &str, started: &str| {
+            serde_json::json!({"id": id, "spool_id": "s1", "dryer_id": dryer,
+                "started_at": started, "ended_at": null})
+        };
+        d.tables.insert(
+            "drying_sessions".into(),
+            rows(vec![
+                session("old", &a, "2026-03-01T00:00:00Z"),
+                session("new", &b, "2026-03-02T00:00:00Z"),
+            ]),
+        );
+
+        older_dryers(&mut d);
+
+        let name = |id: &str| {
+            d.tables["dryers"].iter().find(|r| r["id"] == id).unwrap()["name"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(name(&a), long);
+        assert_eq!(name(&b), format!("{} (2)", "é".repeat(190)));
+        let session = |id: &str| {
+            d.tables["drying_sessions"]
+                .iter()
+                .find(|s| s["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        let (old, new) = (session("old"), session("new"));
+        assert_eq!(old["ended_by"], "other");
+        assert!(old["ended_at"].is_string() && old["slot"].is_null());
+        assert!(new["ended_at"].is_null());
+        assert_eq!(new["slot"], 1);
     }
 }

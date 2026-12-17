@@ -23,6 +23,13 @@ export const STATUSES = [
 	{ value: 'archived', label: 'Archived' }
 ] as const;
 
+/** The statuses a spool can be set to from `current`: a used-up or archived one has nothing to dry. */
+export function statusChoices(current: string) {
+	return current === 'empty' || current === 'archived'
+		? STATUSES.filter((s) => s.value !== 'drying')
+		: STATUSES;
+}
+
 /** The known values of a comma-separated list, in the list's own order; undefined for none. */
 function known(raw: string | null, allowed: readonly { value: string }[]): string | undefined {
 	const got = new Set((raw ?? '').split(',').map((v) => v.trim()));

@@ -89,6 +89,7 @@ describe('model library helpers', () => {
 			grams: 13.5,
 			seconds: 4800,
 			picture: false,
+			objects: null,
 			filaments: [
 				{ filament_type: 'PETG', color_hex: null, grams: 10 },
 				{ filament_type: 'PLA', color_hex: null, grams: 3.5 },

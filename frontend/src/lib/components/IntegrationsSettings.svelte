@@ -5,6 +5,8 @@
 	import type { Integrations, SaveIntegrations } from '#lib/api/types.ts';
 	import { onLiveChange } from '#lib/state/live.ts';
 	import { onMount, untrack } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	/** Which part of the server's settings: the mail server or Home Assistant. */
 	let { part }: { part: 'email' | 'home-assistant' } = $props();
@@ -191,14 +193,21 @@
 								: '587'}
 					/>
 				</label>
-				<label>
-					<span class="field-label">Security</span>
-					<select class="field mt-1 w-full" bind:value={form.smtp_security}>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-email-security" class="field-label">Security</label>
+						<Help id="email.security" label="Security" />
+					</span>
+					<select
+						id="{uid}-email-security"
+						class="field mt-1 w-full"
+						bind:value={form.smtp_security}
+					>
 						<option value="starttls">STARTTLS</option>
 						<option value="tls">TLS</option>
 						<option value="none">None (not encrypted)</option>
 					</select>
-				</label>
+				</div>
 				<label>
 					<span class="field-label">Username</span>
 					<input class="field mt-1 w-full" bind:value={form.smtp_username} autocomplete="off" />
@@ -213,14 +222,18 @@
 						placeholder={saved.smtp_password_set ? 'Saved; type to replace' : ''}
 					/>
 				</label>
-				<label class="sm:col-span-3">
-					<span class="field-label">Send from</span>
+				<div class="sm:col-span-3">
+					<span class="flex items-center gap-1">
+						<label for="{uid}-email-from" class="field-label">Send from</label>
+						<Help id="email.from" label="Send from" />
+					</span>
 					<input
+						id="{uid}-email-from"
 						class="field mt-1 w-full"
 						bind:value={form.smtp_from}
 						placeholder="Rollcall <rollcall@example.com>"
 					/>
-				</label>
+				</div>
 				{#if form.smtp_security === 'none'}
 					<Notice kind="warning" class="sm:col-span-3">
 						With no security, mail and the password above cross the network as plain text that
@@ -262,16 +275,19 @@
 							placeholder={form.mqtt_tls === 'off' ? '1883' : '8883'}
 						/>
 					</label>
-					<label class="sm:col-span-3">
-						<span class="field-label">Encryption (TLS)</span>
-						<select class="field mt-1 w-full" bind:value={form.mqtt_tls}>
+					<div class="sm:col-span-3">
+						<span class="flex items-center gap-1">
+							<label for="{uid}-mqtt-tls" class="field-label">Encryption (TLS)</label>
+							<Help id="mqtt.tls" label="Encryption (TLS)" />
+						</span>
+						<select id="{uid}-mqtt-tls" class="field mt-1 w-full" bind:value={form.mqtt_tls}>
 							<option value="off">Off</option>
 							<option value="on">On</option>
 							<option value="insecure">
 								On, without checking the broker's certificate (not safe)
 							</option>
 						</select>
-					</label>
+					</div>
 					{#if form.mqtt_tls === 'off'}
 						<p class="text-xs text-slate-500 dark:text-slate-400 sm:col-span-3">
 							Without encryption the username, password and everything published cross the network
@@ -312,14 +328,18 @@
 							placeholder={saved.mqtt_password_set ? 'Saved; type to replace' : ''}
 						/>
 					</label>
-					<label>
-						<span class="field-label">Discovery prefix</span>
+					<div>
+						<span class="flex items-center gap-1">
+							<label for="{uid}-mqtt-prefix" class="field-label">Discovery prefix</label>
+							<Help id="mqtt.prefix" label="Discovery prefix" />
+						</span>
 						<input
+							id="{uid}-mqtt-prefix"
 							class="field mt-1 w-full"
 							bind:value={form.mqtt_prefix}
 							placeholder="homeassistant"
 						/>
-					</label>
+					</div>
 					<p class="text-xs text-slate-500 dark:text-slate-400 sm:col-span-3">
 						With the Mosquitto add-on, use your Home Assistant's address, port 1883, and a Home
 						Assistant user. The sensors show up under Settings › Devices › MQTT as “Rollcall” and

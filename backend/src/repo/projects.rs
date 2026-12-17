@@ -232,8 +232,8 @@ pub async fn delete(pool: &Db, me: Uuid, id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-/// Sets a print's project, outcome, why it failed and time. The project
-/// must be yours.
+/// Sets a print's project, outcome, why it failed, time and pieces. The
+/// project must be yours.
 #[allow(clippy::too_many_arguments)]
 pub async fn set_print(
     pool: &Db,
@@ -244,7 +244,14 @@ pub async fn set_print(
     failure_reason: Option<Option<PrintFailureReason>>,
     failure_note: Option<Option<String>>,
     duration_s: Option<Option<i32>>,
+    pieces: Option<Option<i32>>,
 ) -> AppResult<()> {
+    let max = super::orders::MAX_QUANTITY;
+    if pieces.flatten().is_some_and(|n| !(1..=max).contains(&n)) {
+        return Err(AppError::BadRequest(format!(
+            "a print makes 1 to {max} pieces"
+        )));
+    }
     let failure_note =
         failure_note.map(|n| n.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()));
     if failure_note
@@ -329,6 +336,14 @@ pub async fn set_print(
         if before != d {
             super::snapshots::reprice_power(pool, print_id).await?;
         }
+    }
+    if let Some(n) = pieces {
+        pool.run(
+            q("UPDATE prints SET pieces = $1 WHERE id = $2")
+                .bind(n)
+                .bind(print_id),
+        )
+        .await?;
     }
     Ok(())
 }

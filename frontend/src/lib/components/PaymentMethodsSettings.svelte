@@ -7,6 +7,8 @@
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { surchargeText } from '#lib/util/orders.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let { currency = 'USD' }: { currency?: string } = $props();
 
@@ -123,9 +125,13 @@
 				class="field mt-1 w-full"
 			/>
 		</label>
-		<label class="block">
-			<span class="field-label">Surcharge (%)</span>
+		<div class="block">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-payments-surcharge" class="field-label">Surcharge (%)</label>
+				<Help id="payments.surcharge" label="Surcharge" />
+			</span>
 			<input
+				id="{uid}-payments-surcharge"
 				type="number"
 				min="0"
 				max="100"
@@ -133,7 +139,7 @@
 				bind:value={form.surcharge_pct}
 				class="field mt-1 w-full"
 			/>
-		</label>
+		</div>
 		<label class="block">
 			<span class="field-label">Plus a fixed surcharge ({currency})</span>
 			<input

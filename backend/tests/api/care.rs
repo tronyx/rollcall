@@ -1193,13 +1193,14 @@ async fn drying_sessions() {
     two["spool_count"] = json!(2);
     let (_, two) = call(&app, Method::POST, "/spools", Some(two)).await;
     let two_id = two["id"].as_str().unwrap().to_string();
-    let (_, dryer) = call(
+    let (status, dryer) = call(
         &app,
         Method::POST,
-        "/equipment",
-        Some(json!({ "category": "equipment", "kind": "dryer", "name": "Sunlu S4" })),
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": 4 })),
     )
     .await;
+    assert_eq!(status, StatusCode::CREATED, "{dryer}");
     let dryer = dryer["id"].as_str().unwrap().to_string();
 
     // What the filament says: PETG dries at 65°C for 8 hours.
@@ -1418,7 +1419,7 @@ async fn drying_sessions() {
     )
     .await;
     assert_eq!(d["sessions"].as_array().unwrap().len(), 2);
-    assert_eq!(d["sessions"][0]["ended_by"], "hand", "{d}");
+    assert_eq!(d["sessions"][0]["ended_by"], "other", "{d}");
     // A finished session can be taken out of the history.
     let (status, _) = call(
         &app,

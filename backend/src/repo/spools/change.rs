@@ -283,14 +283,36 @@ pub async fn update_spool(
     pool: &Db,
     me: Uuid,
     id: Uuid,
-    mut input: UpdateSpool,
+    input: UpdateSpool,
 ) -> AppResult<SpoolView> {
+    check_update(pool, me, id, &input).await?;
+    let mut tx = pool.begin().await?;
+    let changed = update_spool_in(&mut tx, id, input).await?;
+    tx.commit().await?;
+    after_update(pool, me, changed).await
+}
+
+/// What [`update_spool`] checks before it changes anything.
+pub(crate) async fn check_update(
+    pool: &Db,
+    me: Uuid,
+    id: Uuid,
+    input: &UpdateSpool,
+) -> AppResult<()> {
     let owner = require_edit(pool, me, id).await?;
     check_filament_owner(pool, input.filament_id, owner).await?;
     check_place(pool, me, owner, input.location_id).await?;
-    check_spool_count(input.spool_count)?;
+    check_spool_count(input.spool_count)
+}
 
-    let mut tx = pool.begin().await?;
+/// [`update_spool`]'s changes inside the caller's transaction, after
+/// [`check_update`]. Returns the id of the entry that got them, and
+/// whether it has a price.
+pub(crate) async fn update_spool_in(
+    tx: &mut Tx,
+    id: Uuid,
+    mut input: UpdateSpool,
+) -> AppResult<(Uuid, bool)> {
     let mut target = id;
     // Opening (or drying) a spool of a sealed entry of several takes that
     // spool out into its own entry, which gets the changes; the rest stay
@@ -298,14 +320,14 @@ pub async fn update_spool(
     // it out and changing it are one transaction: if the changes are
     // refused, the entry is left whole.
     if matches!(input.status, SpoolStatus::Active | SpoolStatus::Drying) {
-        lock(&mut tx, id).await?;
+        lock(tx, id).await?;
         let cur: (SpoolStatus, i32) = tx
             .one(q("SELECT status, spool_count FROM spools WHERE id = $1").bind(id))
             .await?;
         if cur.0 == SpoolStatus::Sealed
             && cur.1 > 1
             && input.spool_count == cur.1 as u32
-            && let Some(new) = split_off(&mut tx, id, Take::Unopened, None).await?
+            && let Some(new) = split_off(tx, id, Take::Unopened, None).await?
         {
             let made: (Dec, OptDec) = tx
                 .one(
@@ -321,15 +343,23 @@ pub async fn update_spool(
         }
     }
     let priced = input.purchase_price.is_some();
-    apply_update(&mut tx, target, input).await?;
-    tx.commit().await?;
+    apply_update(tx, target, input).await?;
+    Ok((target, priced))
+}
+
+/// The spool after [`update_spool_in`] is committed.
+pub(crate) async fn after_update(
+    pool: &Db,
+    me: Uuid,
+    (id, priced): (Uuid, bool),
+) -> AppResult<SpoolView> {
     if priced {
         // Prints logged while the spool had no price get their cost now
         // that it has one. Ones that have a cost keep it, whatever the
         // price is changed to.
-        crate::repo::snapshots::fill_slots(pool, Some(target)).await?;
+        crate::repo::snapshots::fill_slots(pool, Some(id)).await?;
     }
-    get_spool(pool, me, target).await
+    get_spool(pool, me, id).await
 }
 
 /// Writes an update inside the caller's transaction. The caller has checked

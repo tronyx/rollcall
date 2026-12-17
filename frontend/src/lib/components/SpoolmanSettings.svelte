@@ -94,6 +94,7 @@
 				Copy the address for <strong>{created.name}</strong> now. It won't be shown again.
 			</span>
 		</p>
+		<p class="text-xs font-semibold">Address</p>
 		<div class="flex gap-2">
 			<code class={code}>{server}</code>
 			<button
@@ -101,11 +102,20 @@
 				class="btn-outline shrink-0 self-start"
 				onclick={() => copy('url', server)}
 			>
-				{copied === 'url' ? 'Copied' : copied === 'url-failed' ? 'Select it to copy' : 'Copy'}
+				{copied === 'url'
+					? 'Copied'
+					: copied === 'url-failed'
+						? 'Select it to copy'
+						: 'Copy address'}
 			</button>
 		</div>
 		<p class="text-xs">
-			<strong>Klipper:</strong> add this to <code>moonraker.conf</code>, then restart Moonraker.
+			<strong>Snapmaker U1 (Extended Firmware):</strong> in the firmware's settings, under Integrations,
+			set Spoolman Integration to Enabled and paste the address above as the Spoolman URL.
+		</p>
+		<p class="pt-2 text-xs">
+			<strong>Klipper (Moonraker):</strong> add these lines to <code>moonraker.conf</code>, then
+			restart Moonraker. They hold the same address.
 		</p>
 		<div class="flex gap-2">
 			<code class={code}>{moonraker}</code>
@@ -114,13 +124,13 @@
 				class="btn-outline shrink-0 self-start"
 				onclick={() => copy('conf', moonraker)}
 			>
-				{copied === 'conf' ? 'Copied' : copied === 'conf-failed' ? 'Select it to copy' : 'Copy'}
+				{copied === 'conf'
+					? 'Copied'
+					: copied === 'conf-failed'
+						? 'Select it to copy'
+						: 'Copy the lines'}
 			</button>
 		</div>
-		<p class="text-xs">
-			<strong>Snapmaker U1 (Extended Firmware):</strong> in the firmware's settings, under Integrations,
-			set Spoolman Integration to Enabled and paste the address as the Spoolman URL.
-		</p>
 	</div>
 {/if}
 
@@ -157,12 +167,13 @@
 {:else}
 	<form onsubmit={create} class="space-y-2">
 		<label class="block">
-			<span class="field-label">Printer</span>
+			<span class="field-label">Name (for your list)</span>
 			<input type="text" bind:value={name} placeholder="Voron 2.4" class="field mt-1 w-full" />
 		</label>
 		<p class="text-xs text-slate-500 dark:text-slate-400">
-			It works until you delete it or change your password. Delete one and that printer stops
-			reporting to Rollcall.
+			Just a label, not the printer's address: Rollcall never connects to the printer for this. You
+			paste the address Rollcall makes into the printer. It works until you delete it or change your
+			password. Delete one and that printer stops reporting to Rollcall.
 		</p>
 		<button type="submit" disabled={busy || !name.trim()} class="btn-primary">
 			Make an address
