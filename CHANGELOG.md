@@ -13,6 +13,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - **Scan tag** on an OpenSpool tag another app wrote lists your spools that fit it, closest color first, or adds it as a new spool filled in from the tag. Before, it only said Rollcall didn't write the tag.
 - **Scan color** next to a filament's colors picks a color with the camera: the average of a small square in the middle of the view replaces the color (the first, when there are several). It's approximate, as the light changes it.
 - **NFC tags by serial number**: a spool can have several NFC tags, found by each tag's own serial number. Rollcall links a tag it writes to its spool, **Link a tag** on a spool's page links any tag (asking before it moves one from another spool), and **Scan tag** opens the spool a tag is linked to even when the tag holds nothing Rollcall wrote. The scale's `tag_uid` uses the same links. Spools have `tag_uids` in the API, with `POST /api/spools/{id}/tags`, `DELETE /api/spools/{id}/tags/{uid}` and `GET /api/spools/by-tag/{uid}`.
+- **Spoolman API**: Klipper printers (through Moonraker) and the Snapmaker U1 Extended Firmware can use Rollcall as their Spoolman server, at an address made under **Settings › Spoolman API**. The filament a print uses comes off the spool picked in Mainsail or Fluidd, and the U1 links its NFC cards to your spools. A spool in a printer Rollcall is connected to is charged from Rollcall's own print log only. See [Spoolman API](docs/printers.md#-spoolman-api).
 
 ### Changed
 

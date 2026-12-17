@@ -250,7 +250,8 @@ impl Rights {
     /// Every MCP call is a POST, so those go through and the MCP server
     /// refuses the tools that write. A view-only account that is signed in
     /// (not one using a token) also looks after its own sign-in: its
-    /// password and its API tokens, which only read. Signing in and out
+    /// password, its API tokens, which only read, and deleting the Spoolman
+    /// addresses it made before it became view only. Signing in and out
     /// need no account at all, so they never get here.
     fn may_still(self, method: &Method, path: &str) -> bool {
         if method == Method::POST && path == "/mcp" {
@@ -262,6 +263,7 @@ impl Rights {
         (method == Method::PUT && path == "/account/password")
             || (method == Method::POST && path == "/account/tokens")
             || (method == Method::DELETE && path.starts_with("/account/tokens/"))
+            || (method == Method::DELETE && path.starts_with("/account/spoolman-tokens/"))
     }
 
     /// Refuses a request that changes something from a caller that may

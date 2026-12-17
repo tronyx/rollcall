@@ -41,6 +41,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/spoolman-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your Spoolman tokens
+         * @description Tokens for the Spoolman-compatible API that Moonraker (Klipper) and the Snapmaker U1 Extended Firmware call, at `/spoolman/<secret>/api/v1`.
+         */
+        get: operations["accounts_spoolman_tokens"];
+        put?: never;
+        /**
+         * Make a Spoolman token
+         * @description The printer is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, the printer reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. A view-only account can't make one.
+         */
+        post: operations["accounts_create_spoolman_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/spoolman-tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a Spoolman token
+         * @description A printer using it is refused from then on, and its open connection is closed within a minute.
+         */
+        delete: operations["accounts_delete_spoolman_token"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/tokens": {
         parameters: {
             query?: never;
@@ -3712,6 +3756,10 @@ export interface components {
             tare_weight_g?: number | null;
             vendor?: string | null;
         };
+        /** @description `POST /api/account/spoolman-tokens`. */
+        CreateSpoolmanToken: {
+            name: string;
+        };
         Credentials: {
             password: string;
             username: string;
@@ -4919,6 +4967,13 @@ export interface components {
             name: string;
             /** Format: double */
             weight_g: number;
+        };
+        /**
+         * @description A new Spoolman token, with its secret, which is part of the address
+         *     the printer is given. The secret is only ever returned here.
+         */
+        NewSpoolmanToken: components["schemas"]["SpoolmanToken"] & {
+            secret: string;
         };
         /**
          * @description `POST /api/users`: an account an admin adds. A member unless `role`
@@ -6408,6 +6463,24 @@ export interface components {
             updated_at: string;
             vendor: string | null;
         };
+        /**
+         * @description A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),
+         *     which Moonraker and the Snapmaker U1 Extended Firmware call. It reads the
+         *     account's spools, reports the filament they use and links NFC tags, and
+         *     works nowhere else.
+         */
+        SpoolmanToken: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description To the nearest few minutes.
+             */
+            last_used_at: string | null;
+            name: string;
+        };
         SpoolsImported: {
             created: number;
         };
@@ -7042,6 +7115,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_spoolman_tokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolmanToken"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_create_spoolman_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSpoolmanToken"];
+            };
+        };
+        responses: {
+            /** @description The token. Its secret is shown this once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewSpoolmanToken"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_delete_spoolman_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

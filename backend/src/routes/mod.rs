@@ -95,6 +95,12 @@ pub fn api(state: AppState) -> Router {
     api_at(state, Site::default())
 }
 
+/// The Spoolman-compatible API only (see [`crate::spoolman`]), for
+/// integration tests: what `router` serves under `/spoolman`.
+pub fn spoolman(state: AppState) -> Router {
+    crate::spoolman::router(state, Site::default())
+}
+
 /// Every route under `/api`, each registered together with its description
 /// (see `openapi`): the ones anyone can call, and the ones for a signed-in
 /// account. This is all of them, so the document can't miss one.
@@ -275,9 +281,25 @@ fn request_span(req: &Request) -> tracing::Span {
         uri = tracing::field::Empty,
     );
     if tracing::enabled!(target: "tower_http::trace", tracing::Level::DEBUG) {
-        span.record("uri", tracing::field::display(req.uri()));
+        span.record("uri", tracing::field::display(logged_uri(req.uri())));
     }
     span
+}
+
+/// An address as it goes in the log: a Spoolman token in it (which lasts
+/// until it's deleted) is left out.
+fn logged_uri(uri: &Uri) -> String {
+    let text = uri.to_string();
+    match text.find("/spoolman/") {
+        Some(at) => {
+            let start = at + "/spoolman/".len();
+            let end = text[start..]
+                .find(['/', '?'])
+                .map_or(text.len(), |n| start + n);
+            format!("{}…{}", &text[..start], &text[end..])
+        }
+        None => text,
+    }
 }
 
 /// `/api/...` paths that don't exist get the API's 404, not the web app.
@@ -394,7 +416,12 @@ fn panicked(panic: Box<dyn Any + Send + 'static>) -> Response {
 pub fn router(state: AppState, config: &Config, web: Option<WebApp>) -> Router {
     let metrics = state.clone();
     let mut app = Router::new()
-        .nest("/api", api_at(state, Site::from_config(config)))
+        .nest("/api", api_at(state.clone(), Site::from_config(config)))
+        // For Moonraker and the U1 firmware, which speak Spoolman's API.
+        .nest(
+            "/spoolman",
+            crate::spoolman::router(state, Site::from_config(config)),
+        )
         // For Prometheus; 404 unless `METRICS_TOKEN` is set.
         .route(
             "/metrics",
@@ -560,6 +587,19 @@ mod tests {
         );
         // The server is still there for the next request.
         assert_eq!(get("/fine").await, (StatusCode::OK, "fine".to_string()));
+    }
+
+    #[test]
+    fn a_spoolman_token_stays_out_of_the_log() {
+        let uri: Uri = "/rollcall/spoolman/rcsm_abc123/api/v1/spool?limit=1"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            logged_uri(&uri),
+            "/rollcall/spoolman/…/api/v1/spool?limit=1"
+        );
+        let uri: Uri = "/api/spools?q=1".parse().unwrap();
+        assert_eq!(logged_uri(&uri), "/api/spools?q=1");
     }
 
     #[tokio::test]

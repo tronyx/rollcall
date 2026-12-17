@@ -93,6 +93,17 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "spoolman_tokens",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("user_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("token_hash", Kind::Bytes),
+            ("created_at", Kind::Time),
+            ("last_used_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "brands",
         columns: &[
             ("id", Kind::Uuid),
@@ -356,6 +367,20 @@ pub const TABLES: &[Table] = &[
             ("spool_id", Kind::Uuid),
             ("created_at", Kind::Time),
         ],
+    },
+    // The numbers the Spoolman-compatible API shows for spools, filaments
+    // and brands, so a printer's spool ids still hold after a restore.
+    Table {
+        name: "spoolman_spool_ids",
+        columns: &[("id", Kind::I64), ("spool_id", Kind::Uuid)],
+    },
+    Table {
+        name: "spoolman_filament_ids",
+        columns: &[("id", Kind::I64), ("filament_id", Kind::Uuid)],
+    },
+    Table {
+        name: "spoolman_vendor_ids",
+        columns: &[("id", Kind::I64), ("brand_id", Kind::Uuid)],
     },
     Table {
         name: "custom_fields",

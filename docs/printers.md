@@ -36,3 +36,49 @@ For an item that is **on the printer now**, Rollcall counts what it has been thr
 ### 💻 Wall view
 
 **Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.
+
+## 🔌 Spoolman API
+
+Klipper printers and the Snapmaker U1 with the community [Extended Firmware](https://github.com/paxx12/SnapmakerU1) can track filament with [Spoolman](https://github.com/Donkie/Spoolman). Rollcall answers the part of Spoolman's API they use, so they can use Rollcall in its place: Moonraker takes the filament each print uses off the spool you picked in Mainsail or Fluidd, and the U1 links its NFC cards to your spools.
+
+### Setting it up
+
+1. Under **Settings › Spoolman API**, give the printer a name and choose **Make an address**. Copy the address it shows: it has a secret in it and isn't shown again. It looks like `https://rollcall.example.com/spoolman/rcsm_…`, with your base path in it if Rollcall has one.
+2. **Klipper (Moonraker)**: add this to `moonraker.conf` and restart Moonraker:
+
+   ```ini
+   [spoolman]
+   server: https://rollcall.example.com/spoolman/rcsm_…
+   sync_rate: 5
+   ```
+
+   Mainsail and Fluidd then show a Spoolman panel with your Rollcall spools. Pick the spool that's loaded, and Moonraker reports what the printer pushes through every few seconds while it prints.
+3. **Snapmaker U1 (Extended Firmware)**: in the firmware's settings, under **Integrations**, set **Spoolman Integration** to **Enabled** and paste the address as the **Spoolman URL**. The firmware checks the address and restarts Klipper and Moonraker. Leave its tag store on the default (`card_uids`): Rollcall says it's Spoolman 0.26, which has no native tags.
+
+The printer has to reach Rollcall at that address. Over the internet, use HTTPS: the address is all the printer needs to act as your account here.
+
+### What it does
+
+- **Spools**: the printer sees your spools and the ones shared with you, with their filament, brand, color, temperatures and weights in Spoolman's shape. Used-up and archived spools count as Spoolman's archived ones, so they're left out unless a client asks for them. An entry of several spools shows as one spool with their totals.
+- **Numbers**: Spoolman numbers its spools, so Rollcall gives each spool, filament and brand a number the first time the API is used, in the order they were added. A number stays with its spool and isn't given again after the spool is deleted, so a printer never ends up with the wrong spool. Backups keep the numbers.
+- **Filament used**: Moonraker's reports, in millimetres, are turned into grams with the filament's diameter and density (1.24 g/cm³, PLA's, when the filament and its material have none) and taken off the spool, never below 0; at 0 the spool is used up. Reports up to 15 minutes apart make one line in the spool's history, noted "Used by a printer, as it reported through the Spoolman API", and they count in your usage stats.
+- **NFC cards**: when the U1 links a card to a spool, the card's serial number becomes one of that spool's [NFC tags](labels-and-tags.md#-nfc-tags), and **Scan tag** in Rollcall finds it too. A card already on another of the owner's spools moves; one on a spool you can't change stays where it is, and the printer is told no. Unlinking it on the U1 takes it off.
+- **Who can do what**: the address acts as the account that made it, with that account's access to shared spools. A spool shared with you to view can't be used or tagged from the printer. A view-only account can't make an address, but can delete the ones it made before (signed in with its password).
+
+### Counted once
+
+If Rollcall is also [connected to the printer](prints.md#-straight-from-a-klipper-printer) (Printers › Connection, turned on), Rollcall logs that printer's prints itself. Then the Spoolman reports for a spool loaded in one of that printer's slots are left out, so the filament isn't taken twice: **Rollcall's own print log wins**. A spool that's not in a slot of a printer Rollcall is connected to is charged from the reports. If you want Moonraker's reports to count instead, turn off Rollcall's connection to the printer.
+
+### Not supported
+
+- Adding or changing filaments, brands and spools from the printer, Mainsail or Fluidd (Spoolman's `POST` and `PATCH` on `/filament`, `/vendor` and `/spool`, apart from a spool's `card_uids`). Do that in Rollcall. The U1's filament app can't create spools here.
+- Spoolman's native NFC tags (0.27's `tag_store: native`), locations, exports, backups and other settings than the currency.
+- Live updates: the WebSocket stays open, as Moonraker needs, but sends no events, so Mainsail and Fluidd see a change made in Rollcall when they next load the list.
+- Spoolman's Home Assistant integration. Use Rollcall's own [Home Assistant sensors](notifications.md#-home-assistant-sensors) instead.
+
+### Keeping it safe
+
+- Each address works only for this API, and Rollcall's API tokens don't work here. Make one address per printer, so you can delete one without the others.
+- **Delete** under **Settings › Spoolman API** stops an address straight away, and changing your password stops them all. An open WebSocket is closed within a minute.
+- After 10 requests with a wrong address in 15 minutes from one place, more wrong ones from there are refused for a while, as with signing in. Requests with a right address always go through, so a printer left with a deleted address doesn't stop the others beside it.
+- Rollcall leaves the secret part of the address out of its log.

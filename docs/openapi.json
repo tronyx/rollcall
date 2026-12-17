@@ -1635,6 +1635,18 @@
         ],
         "type": "object"
       },
+      "CreateSpoolmanToken": {
+        "description": "`POST /api/account/spoolman-tokens`.",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Credentials": {
         "properties": {
           "password": {
@@ -5070,6 +5082,25 @@
           "weight_g"
         ],
         "type": "object"
+      },
+      "NewSpoolmanToken": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SpoolmanToken"
+          },
+          {
+            "properties": {
+              "secret": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "secret"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "A new Spoolman token, with its secret, which is part of the address\nthe printer is given. The secret is only ever returned here."
       },
       "NewUser": {
         "description": "`POST /api/users`: an account an admin adds. A member unless `role`\nsays otherwise.",
@@ -9022,6 +9053,37 @@
         ],
         "type": "object"
       },
+      "SpoolmanToken": {
+        "description": "A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),\nwhich Moonraker and the Snapmaker U1 Extended Firmware call. It reads the\naccount's spools, reports the filament they use and links NFC tags, and\nworks nowhere else.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_used_at": {
+            "description": "To the nearest few minutes.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "id",
+          "last_used_at",
+          "name"
+        ],
+        "type": "object"
+      },
       "SpoolsImported": {
         "properties": {
           "created": {
@@ -10607,6 +10669,132 @@
           }
         ],
         "summary": "Change your own password",
+        "tags": [
+          "Accounts"
+        ]
+      }
+    },
+    "/api/account/spoolman-tokens": {
+      "get": {
+        "description": "Tokens for the Spoolman-compatible API that Moonraker (Klipper) and the Snapmaker U1 Extended Firmware call, at `/spoolman/<secret>/api/v1`.",
+        "operationId": "accounts_spoolman_tokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SpoolmanToken"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your Spoolman tokens",
+        "tags": [
+          "Accounts"
+        ]
+      },
+      "post": {
+        "description": "The printer is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, the printer reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. A view-only account can't make one.",
+        "operationId": "accounts_create_spoolman_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSpoolmanToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewSpoolmanToken"
+                }
+              }
+            },
+            "description": "The token. Its secret is shown this once."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Make a Spoolman token",
+        "tags": [
+          "Accounts"
+        ]
+      }
+    },
+    "/api/account/spoolman-tokens/{id}": {
+      "delete": {
+        "description": "A printer using it is refused from then on, and its open connection is closed within a minute.",
+        "operationId": "accounts_delete_spoolman_token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a Spoolman token",
         "tags": [
           "Accounts"
         ]

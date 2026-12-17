@@ -289,7 +289,8 @@ pub async fn reach(pool: &Db, user_id: Uuid) -> AppResult<crate::net::Reach> {
 }
 
 /// Replaces the password, signs out every session except `keep`, and
-/// revokes every API token, so a leaked session or token stops working.
+/// revokes every API token and Spoolman token, so a leaked session or token
+/// stops working.
 pub async fn set_password(
     pool: &Db,
     id: Uuid,
@@ -315,6 +316,8 @@ pub async fn set_password(
     )
     .await?;
     tx.run(q("DELETE FROM api_tokens WHERE user_id = $1").bind(id))
+        .await?;
+    tx.run(q("DELETE FROM spoolman_tokens WHERE user_id = $1").bind(id))
         .await?;
     tx.commit().await?;
     Ok(())

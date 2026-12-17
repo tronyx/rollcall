@@ -4,12 +4,13 @@ use crate::{
     auth::{self, Admin, CurrentUser, Rights},
     error::{AppError, AppResult},
     models::{
-        AdminSettings, ApiToken, AuthStatus, ChangePassword, CreateApiToken, Credentials,
-        NewApiToken, NewUser, Role, SetPassword, TokenScope, UpdateAdminSettings, UpdateUser, User,
+        AdminSettings, ApiToken, AuthStatus, ChangePassword, CreateApiToken, CreateSpoolmanToken,
+        Credentials, NewApiToken, NewSpoolmanToken, NewUser, Role, SetPassword, SpoolmanToken,
+        TokenScope, UpdateAdminSettings, UpdateUser, User,
     },
     repo::{
         accounts::{self, RoleChange},
-        storage,
+        spoolman, storage,
     },
     site::Caller,
 };
@@ -61,6 +62,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
             .routes(routes!(change_password))
             .routes(routes!(tokens, create_token))
             .routes(routes!(delete_token))
+            .routes(routes!(spoolman_tokens, create_spoolman_token))
+            .routes(routes!(delete_spoolman_token))
             .routes(routes!(users, add_user))
             .routes(routes!(update_user, delete_user))
             .routes(routes!(reset_password))
@@ -323,6 +326,62 @@ async fn create_token(
     )
     .await?;
     Ok((StatusCode::CREATED, Json(NewApiToken { token, secret })))
+}
+
+#[utoipa::path(
+    get,
+    path = "/account/spoolman-tokens",
+    summary = "Your Spoolman tokens",
+    description = "Tokens for the Spoolman-compatible API that Moonraker (Klipper) and the Snapmaker U1 Extended Firmware call, at `/spoolman/<secret>/api/v1`.",
+    responses((status = 200, body = [SpoolmanToken])),
+)]
+async fn spoolman_tokens(
+    State(s): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> AppResult<Json<Vec<SpoolmanToken>>> {
+    Ok(Json(spoolman::list_tokens(&s.pool, user.id).await?))
+}
+
+/// A Spoolman token's secret goes in an address, so it's plain letters and
+/// digits: the prefix, then 32 random bytes in hex.
+#[utoipa::path(
+    post,
+    path = "/account/spoolman-tokens",
+    summary = "Make a Spoolman token",
+    description = "The printer is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, the printer reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. A view-only account can't make one.",
+    responses((status = 201, description = "The token. Its secret is shown this once.", body = NewSpoolmanToken)),
+)]
+async fn create_spoolman_token(
+    State(s): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<CreateSpoolmanToken>,
+) -> AppResult<(StatusCode, Json<NewSpoolmanToken>)> {
+    let name = body.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("Give the token a name.".into()));
+    }
+    let secret = format!("{}{}", crate::spoolman::TOKEN_PREFIX, auth::new_secret());
+    let token = spoolman::create_token(&s.pool, user.id, name, &auth::hash_secret(&secret)).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(NewSpoolmanToken { token, secret }),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/account/spoolman-tokens/{id}",
+    summary = "Delete a Spoolman token",
+    description = "A printer using it is refused from then on, and its open connection is closed within a minute.",
+    responses((status = 204)),
+)]
+async fn delete_spoolman_token(
+    State(s): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    spoolman::delete_token(&s.pool, user.id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
