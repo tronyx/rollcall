@@ -141,6 +141,11 @@ pub async fn merge_spools(pool: &Db, me: Uuid, id: Uuid, from: &[Uuid]) -> AppRe
             .bind(at),
     )
     .await?;
+    // A session left running on an entry that isn't drying (from before a
+    // status change ended its session at once) is over first.
+    for sid in std::iter::once(&id).chain(from) {
+        crate::repo::drying::end_left(&mut tx, *sid, at).await?;
+    }
     let mut t: MergeRow = tx.one(load(id)).await?;
     let mut merged_in = 0u32;
     let mut added = Decimal::ZERO;

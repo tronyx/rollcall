@@ -491,6 +491,9 @@ async fn apply_update(tx: &mut Tx, id: Uuid, input: UpdateSpool) -> AppResult<()
     )
     .await?;
 
+    if cur.status == SpoolStatus::Drying && status != SpoolStatus::Drying {
+        drying::end_left(tx, id, at).await?;
+    }
     if !delta.is_zero() {
         let mut note = notes.join(", ");
         if let Some(first) = note.get_mut(0..1) {

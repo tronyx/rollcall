@@ -340,15 +340,36 @@ pub(crate) async fn start_by_status(
     Ok(true)
 }
 
+/// Ends, as `other`, the session running for a spool that isn't drying:
+/// its status was just changed some other way, in `tx`. Done at once, so a
+/// spool set back to Drying straight after gets a session of its own rather
+/// than the old one ([`close_stale`] would only catch it later).
+pub(crate) async fn end_left(tx: &mut Tx, spool_id: Uuid, at: DateTime<Utc>) -> AppResult<()> {
+    tx.run(
+        q(r#"
+        UPDATE drying_sessions SET ended_at = $2, ended_by = 'other'
+        WHERE spool_id = $1 AND ended_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM spools WHERE id = $1 AND status = 'drying')
+        "#)
+        .bind(spool_id)
+        .bind(at),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Starts a session, as [`start_by_status`] does, for every spool that is
-/// drying without one, from when the activity feed says it went to Drying,
-/// else from its last change. For a restored backup, which may come from a
-/// version where a spool could dry without a session. One whose time is up
-/// already is ended by the timer, as any other. Returns how many.
+/// drying without one. It starts at the later of when the activity feed
+/// says it went to Drying and when the notifications of an older version
+/// first saw it drying (the feed can name an earlier time it dried), else
+/// at its last change, as the database migration does. For a restored
+/// backup, which may come from a version where a spool could dry without a
+/// session. One whose time is up already is ended by the timer, as any
+/// other. Returns how many.
 pub(crate) async fn start_missing(tx: &mut Tx) -> AppResult<usize> {
-    let spools: Vec<(Uuid, DateTime<Utc>)> = tx
+    let spools: Vec<(Uuid, Uuid, DateTime<Utc>)> = tx
         .all(q(r#"
-        SELECT s.id, s.updated_at FROM spools s
+        SELECT s.id, s.owner_id, s.updated_at FROM spools s
         WHERE s.status = 'drying'
           AND NOT EXISTS (SELECT 1 FROM drying_sessions d
                           WHERE d.spool_id = s.id AND d.ended_at IS NULL)
@@ -356,9 +377,18 @@ pub(crate) async fn start_missing(tx: &mut Tx) -> AppResult<usize> {
         "#))
         .await?;
     let mut started = 0;
-    for (id, updated) in spools {
-        let since = super::activity::status_since(tx, id, SpoolStatus::Drying).await?;
-        if start_by_status(tx, id, since.unwrap_or(updated)).await? {
+    for (id, owner, updated) in spools {
+        let feed = super::activity::status_since(tx, id, SpoolStatus::Drying).await?;
+        let mark: Option<DateTime<Utc>> = tx
+            .scalar_opt(
+                q("SELECT created_at FROM notification_state \
+                   WHERE owner_id = $1 AND event_key = $2")
+                .bind(owner)
+                .bind(format!("drying:{id}")),
+            )
+            .await?;
+        let since = feed.max(mark).unwrap_or(updated);
+        if start_by_status(tx, id, since).await? {
             started += 1;
         }
     }

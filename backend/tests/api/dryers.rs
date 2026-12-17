@@ -933,6 +933,8 @@ async fn migration_starts_runs_for_drying_spools() {
         (0, "Shelf → Box", 4),
         (0, "drying → active", 8),
         (4, "Shelf → Box, active → drying", 10),
+        // An earlier time it dried: the mark, later, wins.
+        (5, "sealed → drying", 20),
     ] {
         pool.run(
             q("INSERT INTO activity \
@@ -1119,4 +1121,101 @@ async fn the_timer_ends_a_run_from_a_status_change() {
     let (_, s) = call(&app, Method::GET, &uri, None).await;
     assert_eq!(s["status"], "active", "{s}");
     assert_eq!(s["last_dried_at"], got[0]["ended_at"], "{s}");
+}
+
+/// The open runs of a spool, read straight from the table: reading them
+/// through the API would close a stale one first.
+async fn open_runs(pool: &Db, spool: &str) -> Vec<Uuid> {
+    let spool: Uuid = spool.parse().unwrap();
+    pool.column(
+        q("SELECT id FROM drying_sessions WHERE spool_id = $1 AND ended_at IS NULL").bind(spool),
+    )
+    .await
+    .unwrap()
+}
+
+/// Leaving Drying ends the run in the same step, so going back to Drying
+/// at once starts a fresh run, not the old one with its old start.
+#[tokio::test]
+async fn drying_again_at_once_starts_a_fresh_run() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let spool = add_spool(&app, "Green").await;
+    let uri = format!("/spools/{spool}");
+    let (_, mut update) = call(&app, Method::GET, &uri, None).await;
+    update["status"] = json!("drying");
+    let (status, got) = call(&app, Method::PUT, &uri, Some(update.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    let first = open_runs(&pool, &spool).await;
+    assert_eq!(first.len(), 1);
+
+    update["status"] = json!("active");
+    let (status, got) = call(&app, Method::PUT, &uri, Some(update.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert!(open_runs(&pool, &spool).await.is_empty());
+
+    let (status, got) = call(
+        &app,
+        Method::POST,
+        "/spools/batch",
+        Some(json!({ "ids": [spool], "action": "status", "status": "drying" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    let second = open_runs(&pool, &spool).await;
+    assert_eq!(second.len(), 1);
+    assert_ne!(second, first);
+    let got = runs(&app, &spool).await;
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(got[1]["ended_by"], "other", "{got:?}");
+}
+
+/// A drying spool used up by its weight ends its run then.
+#[tokio::test]
+async fn using_up_a_drying_spool_ends_its_run() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let spool = add_spool(&app, "Green").await;
+    let (status, got) = dry(&app, json!({ "spool_ids": [spool] })).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    let (status, got) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{spool}/weight"),
+        Some(json!({ "kind": "weigh_in", "gross_reading_g": 250 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(got["spool"]["status"], "empty", "{got}");
+    assert!(open_runs(&pool, &spool).await.is_empty());
+}
+
+/// Merging into an entry that left Drying with its run still open keeps
+/// the run of the drying entry merged in, not the stale one.
+#[tokio::test]
+async fn merging_keeps_the_live_run_not_a_stale_one() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let (a, b) = (
+        add_spool(&app, "Green").await,
+        add_spool(&app, "Green").await,
+    );
+    let (status, got) = dry(&app, json!({ "spool_ids": [a, b] })).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    let live = open_runs(&pool, &b).await;
+    // `a` leaves Drying the way an older version did: its run stays open.
+    let a_id: Uuid = a.parse().unwrap();
+    pool.run(q("UPDATE spools SET status = 'sealed' WHERE id = $1").bind(a_id))
+        .await
+        .unwrap();
+    let (status, merged) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/{a}/merge"),
+        Some(json!({ "spool_ids": [b] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{merged}");
+    assert_eq!(merged["status"], "drying", "{merged}");
+    assert_eq!(open_runs(&pool, &a).await, live);
 }
