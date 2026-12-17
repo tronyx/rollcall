@@ -75,7 +75,7 @@ More: [the spool page](spools.md#-the-spool-page), [tuned settings](filament-car
 
 ## 🧰 Printers and equipment
 
-Your printers, and for each one its nozzles, AMS units, dryers, build plates, tools and spares. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
+Your printers, and for each one its nozzles, AMS units, build plates, tools and spares. Your dryers have their own section after the printers. Connect a Bambu Lab, Klipper (a Snapmaker U1 among them), Prusa or OctoPrint printer here, and Rollcall logs its prints by itself. Print hours and grams are counted for what's on a printer, and a badge says when something is due for replacement.
 
 ![The printers and equipment page, showing one printer's items](images/equipment.png)
 
