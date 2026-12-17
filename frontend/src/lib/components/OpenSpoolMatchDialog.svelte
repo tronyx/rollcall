@@ -143,8 +143,15 @@
 								class="flex items-center gap-2 py-2 text-sm hover:text-orange-700"
 							>
 								<ColorSwatch of={s} size="sm" />
-								<span class="min-w-0 flex-1 truncate">{spoolLabel(s)}</span>
-								<span class="tabular-nums">{grams(s.remaining_weight_g)} →</span>
+								<!-- The label code is what tells two alike spools apart, so
+								     the name gives way on a phone and the code doesn't. -->
+								<span class="min-w-0 flex-1 truncate">
+									{spoolLabel({ ...s, label_code: null })}
+								</span>
+								{#if s.label_code}
+									<span class="shrink-0 font-mono">#{s.label_code}</span>
+								{/if}
+								<span class="shrink-0 tabular-nums">{grams(s.remaining_weight_g)} →</span>
 							</a>
 						</li>
 					{/each}

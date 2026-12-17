@@ -11,6 +11,9 @@
 	import { moonrakerConfig, spoolmanServer } from '#lib/util/spoolman.ts';
 	import { viewOnly } from '#lib/state/session.svelte.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+
+	const uid = $props.id();
 
 	let tokens = $state<SpoolmanToken[]>([]);
 	let name = $state('');
@@ -166,14 +169,22 @@
 	</p>
 {:else}
 	<form onsubmit={create} class="space-y-2">
-		<label class="block">
-			<span class="field-label">Name (for your list)</span>
-			<input type="text" bind:value={name} placeholder="Voron 2.4" class="field mt-1 w-full" />
-		</label>
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-spoolman-name" class="field-label">Name (for your list)</label>
+				<Help id="spoolman.name" label="Name" />
+			</span>
+			<input
+				id="{uid}-spoolman-name"
+				type="text"
+				bind:value={name}
+				placeholder="Voron 2.4"
+				class="field mt-1 w-full"
+			/>
+		</div>
 		<p class="text-xs text-slate-500 dark:text-slate-400">
-			Just a label, not the printer's address: Rollcall never connects to the printer for this. You
-			paste the address Rollcall makes into the printer. It works until you delete it or change your
-			password. Delete one and that printer stops reporting to Rollcall.
+			You paste the address Rollcall makes into the printer. It works until you delete it or change
+			your password. Delete one and that printer stops reporting to Rollcall.
 		</p>
 		<button type="submit" disabled={busy || !name.trim()} class="btn-primary">
 			Make an address
