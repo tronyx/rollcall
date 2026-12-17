@@ -22,6 +22,7 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - **Spoolman API**: once an address is made, the address has its own **Copy address** button, with the Snapmaker U1's steps right under it. The Klipper lines for `moonraker.conf` come after, with **Copy the lines**. Before, the U1's steps came after the Klipper lines and both buttons said **Copy**, so the U1 could be given the Klipper lines instead of the address.
+- **Layout**: on a phone, the spools an OpenSpool tag could be on show each spool's whole label code, and the name is shortened instead. On the Prints page, a print's project, model and order lists are wide enough to read a longer name before the row wraps, and the **sliced, not printed yet** and **failed** badges stay on one line. **Settings › Spoolman API** has a **?** beside the name of a new address.
 
 ## 0.6.0 (beta), 2026-12-16
 
