@@ -37,7 +37,6 @@ For an item that is **on the printer now**, Rollcall counts what it has been thr
 
 **Wall view** on the Printers page (or `g` then `w`) is a dark, full-screen page for a tablet or screen by your printers. Each connected printer shows whether it's connected and what it's printing, with a progress bar, and each of its filament slots shows the spool in it: its color, name, grams left, and **low**, **needs drying** and **abrasive · no hardened nozzle** tags. It refreshes by itself every 15 seconds and right after a change, keeps the screen awake where the browser allows it, and **Full screen** hides the browser's bars. Select a spool to open it.
 
-
 ## 🔌 Spoolman API
 
 Klipper printers and the Snapmaker U1 with the community [Extended Firmware](https://github.com/paxx12/SnapmakerU1) can track filament with [Spoolman](https://github.com/Donkie/Spoolman). Rollcall answers the part of Spoolman's API they use, so they can use Rollcall in its place: Moonraker takes the filament each print uses off the spool you picked in Mainsail or Fluidd, and the U1 links its NFC cards to your spools.
