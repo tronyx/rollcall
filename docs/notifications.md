@@ -17,7 +17,7 @@ Under **Settings › Notifications**, add where Rollcall should tell you things,
 | **Printer error** | A Klipper printer reports an error, a Prusa printer reports one or waits for you, a printer behind OctoPrint reports one (also when OctoPrint has dropped the printer for it, which it calls "Offline after error"), or a Bambu Lab printer reports a problem (once for each of its codes) | Yes |
 | **Humidity over your limit** | A spool's or a location's humidity reading is over the limit you set under **Settings › General** (see [humidity](filament-care.md#-humidity)) | Yes |
 | **Spool used up** | A spool becomes empty | No |
-| **Drying finished** | A [drying run](filament-care.md#-drying) reached its planned time, or a spool set to **Drying** by hand has been in for its filament's drying time (or its material's) | No |
+| **Drying finished** | A [drying run](filament-care.md#-drying) reached its planned time. A spool set to **Drying** without the Dry dialog gets a run of its filament's drying time (or its material's), so it is told too | No |
 | **Nozzle, plate or other item due for replacement** | An item on a printer reached a limit you set for it (see [wear](printers.md#-wear-and-when-to-replace)). Told once, until you reset its counters | Yes |
 | **Automatic backup failed** | A backup couldn't be made, didn't pass its [check](docker.md#-checking-that-a-backup-restores), or couldn't be copied to the [other storage](docker.md#-a-copy-somewhere-else). Told once, until a backup works again (admins only) | Yes |
 | **Backup made** | A backup was made, and passed its check and was copied where those are on (admins only) | No |

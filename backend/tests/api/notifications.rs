@@ -617,7 +617,8 @@ async fn more_events_are_told_to_the_channels_that_want_them() {
     st.notify.scan(me).await.unwrap();
     assert_eq!(got.lock().unwrap().len(), 5, "over it again is told again");
 
-    // A spool that has dried for as long as its filament takes.
+    // A spool set to Drying by hand dries for as long as its filament
+    // takes: the timer ends its run, and that is told.
     let wet_uuid: uuid::Uuid = wet_id.parse().unwrap();
     pool.run(
         q("UPDATE filaments SET drying_time_min = 240 \
@@ -626,24 +627,46 @@ async fn more_events_are_told_to_the_channels_that_want_them() {
     )
     .await
     .unwrap();
+    let (_, mut update) = call(&app, Method::GET, &format!("/spools/{wet_id}"), None).await;
+    update["status"] = json!("drying");
+    let (status, changed) = call(
+        &app,
+        Method::PUT,
+        &format!("/spools/{wet_id}"),
+        Some(update),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
     pool.run(
-        q("UPDATE spools SET status = 'drying', updated_at = $1 WHERE id = $2")
+        q("UPDATE drying_sessions SET started_at = $1 WHERE spool_id = $2")
             .bind(rollcall::db::now() - chrono::Duration::hours(3))
             .bind(wet_uuid),
     )
     .await
     .unwrap();
+    assert!(
+        rollcall::repo::drying::finish_due(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     st.notify.scan(me).await.unwrap();
     assert_eq!(got.lock().unwrap().len(), 5, "an hour to go");
-    // The time it went to dry is kept, whatever changes on the spool after.
     pool.run(
-        q("UPDATE notification_state SET created_at = $1 WHERE owner_id = $2 AND event_key = $3")
-            .bind(rollcall::db::now() - chrono::Duration::hours(5))
-            .bind(me)
-            .bind(format!("drying:{wet_uuid}")),
+        q("UPDATE drying_sessions SET started_at = $1 WHERE spool_id = $2")
+            // Up just now, after the channel was made.
+            .bind(rollcall::db::now() - chrono::Duration::hours(4))
+            .bind(wet_uuid),
     )
     .await
     .unwrap();
+    assert_eq!(
+        rollcall::repo::drying::finish_due(&pool)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
     st.notify.scan(me).await.unwrap();
     st.notify.scan(me).await.unwrap();
     {
@@ -660,22 +683,11 @@ async fn more_events_are_told_to_the_channels_that_want_them() {
             got[5].1["message"]
                 .as_str()
                 .unwrap()
-                .ends_with(": 4 h are up")
+                .ends_with(": 4 h at 65°C are up"),
+            "{}",
+            got[5].1
         );
     }
-    // Out of the dryer, the mark goes.
-    pool.run(q("UPDATE spools SET status = 'active' WHERE id = $1").bind(wet_uuid))
-        .await
-        .unwrap();
-    st.notify.scan(me).await.unwrap();
-    let marks: i64 = pool
-        .scalar(
-            q("SELECT count(*) FROM notification_state WHERE owner_id = $1 AND event_key LIKE 'dr%'")
-                .bind(me),
-        )
-        .await
-        .unwrap();
-    assert_eq!(marks, 0);
     assert_eq!(
         titles(&quiet),
         [

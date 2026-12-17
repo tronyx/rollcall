@@ -183,6 +183,10 @@ pub(crate) async fn adjust_weight_in(
         .bind(at),
     )
     .await?;
+    // Used up while drying: the drying session ends with it.
+    if cur.status == SpoolStatus::Drying && new_status != SpoolStatus::Drying {
+        crate::repo::drying::end_left(tx, spool_id, at).await?;
+    }
 
     let event_id = log_event(
         tx,

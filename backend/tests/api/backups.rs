@@ -438,6 +438,81 @@ async fn restoring_an_older_backup_moves_its_dryers() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A backup with a spool drying and no drying run (one set to Drying
+/// through the API before every way into Drying started a run) gets a run
+/// for it on restore, in no dryer. A spool with a
+/// run keeps just that one. The new run dries as long as the filament says.
+#[tokio::test]
+async fn restoring_a_drying_spool_without_a_run_starts_one() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let backups = test_upload_dir();
+    st.backups = Arc::new(backups.clone());
+    st.uploads = Arc::new(test_upload_dir());
+    let app = signed_in(st).await;
+    let mut ids = Vec::new();
+    for color in ["#00ff00", "#ff0000"] {
+        let (_, s) = call(
+            &app,
+            Method::POST,
+            "/spools",
+            Some(new_spool("Green", color, 800.0)),
+        )
+        .await;
+        ids.push(s["id"].as_str().unwrap().to_string());
+    }
+    for id in &ids {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/spools/drying",
+            Some(json!({ "spool_ids": [id], "planned_min": 240 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let (status, file) = call(&app, Method::POST, "/admin/backups", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let zip = std::fs::read(backups.join(file["name"].as_str().unwrap())).unwrap();
+
+    // The first spool's run is left out, as an older version had none.
+    let files: Vec<_> = unzip(&zip)
+        .into_iter()
+        .filter(|(n, _)| n != "manifest.json")
+        .map(|(n, d)| {
+            if n != "rollcall.json" {
+                return (n, d);
+            }
+            let mut data: Value = serde_json::from_slice(&d).unwrap();
+            data["tables"]["drying_sessions"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|s| s["spool_id"] != ids[0].as_str());
+            (n, data.to_string().into_bytes())
+        })
+        .collect();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin/restore")
+        .header("content-type", "application/zip")
+        .body(Body::from(rezip(&files)))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+
+    for (id, planned) in ids.iter().zip([json!(480), json!(240)]) {
+        let (_, d) = call(&app, Method::GET, &format!("/spools/{id}/drying"), None).await;
+        let runs = d["sessions"].as_array().unwrap();
+        assert_eq!(runs.len(), 1, "{d}");
+        assert!(runs[0]["ended_at"].is_null(), "{d}");
+        assert!(runs[0]["dryer_id"].is_null(), "{d}");
+        assert_eq!(runs[0]["planned_min"], planned, "{d}");
+    }
+    std::fs::remove_dir_all(backups).ok();
+}
+
 /// A backup reads every table as of one moment: what's written while it
 /// reads isn't in one table and missing from another.
 #[tokio::test]

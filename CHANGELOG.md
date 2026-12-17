@@ -9,6 +9,8 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 ### Fixed
 
 - **Layout**: on a phone, the spools an OpenSpool tag could be on show each spool's whole label code, and the name is shortened instead. On the Prints page, a print's project, model and order lists are wide enough to read a longer name before the row wraps, and the **sliced, not printed yet** and **failed** badges stay on one line. **Settings › Spoolman API** has a **?** beside the name of a new address.
+- **Drying**: a spool set to **Drying** without the Dry dialog (adding or changing a spool through the API, setting the status of selected spools through the API, a CSV import, or a restored backup) now gets a drying run in no dryer, with the temperature and time its filament (or its material) says, as the Dry dialog starts from. The timer ends it and **Drying finished** tells you, as for any run; with no drying time it goes on until you end it. Before, it was counted as drying with no run, no history and no end, and only a notification said when its time was up. Upgrading gives each spool drying without a run one, started when the activity feed says it went to Drying (else when notifications first saw it drying, else at its last change). A run whose time was already up ends then, the spool goes back to **Active**, and nothing is sent for it.
+- **Spools**: merging two entries that were both drying no longer fails. The run of the entry merged in ends and stays in the history. Taking a spool out of a drying entry now takes its drying run along, where before the run ended and the new entry dried with none.
 
 ## 0.7.0 (beta), 2026-12-17
 
