@@ -100,6 +100,12 @@ export const HELP = {
 		doc: 'docker/#-a-copy-somewhere-else'
 	},
 
+	// Settings › Spoolman API
+	'spoolman.name': {
+		text: 'Only a label for your list, such as the printer’s name. It isn’t the printer’s address: Rollcall never connects to the printer for this.',
+		doc: 'printers/#setting-it-up'
+	},
+
 	// Settings › Your account and Accounts
 	'tokens.scope': {
 		text: 'Read and write suits the slicer script and a scale. Read only suits a dashboard. Full access can do whatever your account can, which for an admin includes downloading backups. It can’t be changed later.',
