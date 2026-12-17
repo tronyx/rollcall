@@ -50,6 +50,10 @@ pub struct SpoolView {
     /// The RFID tag a printer reads on the spool, linked by itself the
     /// first time it's in a slot (a Bambu Lab spool's tray UUID).
     pub printer_tag: Option<String>,
+    /// The serial numbers (UIDs) of the NFC tags on it, in upper-case hex
+    /// with no separators, oldest first. Computed.
+    #[sqlx(skip)]
+    pub tag_uids: Vec<String>,
     pub opened_at: Option<DateTime<Utc>>,
     pub last_dried_at: Option<DateTime<Utc>>,
     pub emptied_at: Option<DateTime<Utc>>,

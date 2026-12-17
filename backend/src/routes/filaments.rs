@@ -140,21 +140,33 @@ struct ReadLabelRequest {
     photos: Vec<label::Photo>,
 }
 
-/// Reads a filament's details from photos of its label or box with the AI
-/// step, for the Add spool form. Never saves anything, and the photos are
-/// not kept.
+/// Reads a filament's details from photos of its label or box, for the Add
+/// spool form. The server reads the text on the photos itself. If an AI
+/// step is set up, it fills what the text left out, from the text, or reads
+/// the photos when the text isn't enough. Fields read from the text are
+/// marked `ocr`, those from the AI step `llm`. Never saves anything, and the
+/// photos are not kept.
 #[utoipa::path(
     post,
     path = "/filaments/read-label",
     summary = "Read a filament's details from photos of its label",
-    responses((status = 200, body = ParseResult)),
+    responses(
+        (status = 200, body = ParseResult),
+        (status = 400, description = "A photo couldn't be opened as a picture, or is too big.", body = crate::openapi::ApiError),
+        (status = 503, description = "The files for reading text couldn't be had and there's no AI step, or the AI step couldn't read the photos.", body = crate::openapi::ApiError),
+    ),
 )]
 async fn read_label(
     State(s): State<AppState>,
     Json(body): Json<ReadLabelRequest>,
 ) -> AppResult<Json<ParseResult>> {
     let materials = lookups::material_codes(&s.pool).await?;
-    Ok(Json(s.scraper.read_label(body.photos, &materials).await?))
+    let brands = s.catalog.brands().await;
+    Ok(Json(
+        s.scraper
+            .read_label(body.photos, &materials, &brands)
+            .await?,
+    ))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

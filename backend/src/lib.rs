@@ -28,6 +28,7 @@ pub mod routes;
 pub mod scraper;
 pub mod secrets;
 pub mod site;
+pub mod spoolman;
 pub mod update;
 pub mod web;
 

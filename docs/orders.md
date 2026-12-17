@@ -8,7 +8,7 @@ If you sell what you print, Rollcall can keep your orders and customers next to 
 
 ![The Orders page: open orders with what is printed, their status and total, among them a shipped order marked Unpaid](images/orders.png)
 
-**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, ready or pending pickup, and any shipped or completed order still owed money, until it's paid: it shows **Unpaid**, or **Part paid** once some has been paid), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
+**Orders**, the first page in the Shop, lists your orders, newest first. The tabs pick which ones: **Open** (confirmed, printing, assembling, ready or pending pickup, and any shipped or completed order still owed money, until it's paid: it shows **Unpaid**, or **Part paid** once some has been paid), **Quotes**, **Shipped and done**, **Cancelled** or **All**, each with how many it holds. The tiles above them count your open orders, the pieces still to print, the orders past their due date and your quotes. Search by customer, item, where it was sold, its order number there, notes or tracking number; `#12` finds order 12.
 
 ## 📝 An order
 
@@ -37,13 +37,14 @@ An order goes through these steps:
 | Quote | A price you gave, not yet agreed. New orders start here |
 | Confirmed | The customer said yes |
 | Printing | You've started on it |
+| Assembling | Printed in parts that you're putting together |
 | Ready | Everything is printed and packed |
 | Pending pickup | Waiting for the customer to collect it. It's never shown as late, whatever its due date |
 | Shipped | On its way. Rollcall notes the day |
 | Completed | Done |
 | Cancelled | Not going ahead |
 
-A new order starts as **A quote** unless you pick **A confirmed order** at the top of the form, for one that's already agreed. The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). **Mark shipped** asks for the carrier and tracking number right there, and says if some pieces aren't marked printed yet; **Mark completed** asks first in that case too. Once every piece of a confirmed or printing order is printed, the page offers **Mark it ready**. A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
+A new order starts as **A quote** unless you pick **A confirmed order** at the top of the form, for one that's already agreed. The button at the top moves an order to its next step (**Confirm order**, **Start printing**, **Mark ready**, **Mark shipped**, **Mark completed**). **Mark shipped** asks for the carrier and tracking number right there, and says if some pieces aren't marked printed yet; **Mark completed** asks first in that case too. Once every piece of a confirmed or printing order is printed, the page offers **Mark it ready** or **start assembling it**. A printing order also has **Start assembling**, for one printed in parts you still have to put together; then **Mark ready** moves it on. A ready order also has **Ready for pickup**, for a customer who collects it when it suits them; then **Mark picked up** completes it. The **Status** card moves it to any step, with an optional note. **History** lists each change, when it happened and its note.
 
 ## 💵 Payments
 
@@ -60,6 +61,8 @@ Under **Settings › Shop**, **Payment methods** lists how customers can pay you
 Under the order, **What's printed** lists each item with how many of it are done. Tick an item to mark it all printed, or type how many are done, such as 4 of 6.
 
 It also counts [prints](prints.md) toward its items. Pick a print, say how many pieces of the item it made, and press **Count it**. The item then shows how many of it are printed, and the print's filament and electricity go into the order's cost. **Unlink** takes a print off again. A print can count toward several items, such as a plate with a dragon and its stand. A plate that made pieces for more than one order charges each order its share of the filament and electricity, by pieces: a plate of four clips, one for one order and three for another, charges them a quarter and three quarters. If a print was costed in another currency than the order's, the order shows no cost rather than one that leaves it out. Failed prints, and prints still waiting for a spool, don't count as printed pieces. You can also count a print from the [Prints](prints.md#-projects-and-failed-prints) page, with the order menu under the print.
+
+A model sliced into several plates, printed one plate at a time, is printed only once every plate is. Give its item the number of **Plates** in the order form; picking a model from your library with a sliced 3MF fills it in. Each print counted toward the item is then one plate (or as many as you say it printed), and **What's printed** shows how many plates are done, such as 4 of 6. A piece counts as printed when all its plates are: six plate prints make one piece of a six-plate model. An item has one plate unless you say otherwise.
 
 With the [print queue](prints.md#-the-print-queue), **For your orders** on the queue page lists open order items that still need pieces, and **Queue 3** puts that model on the queue with the pieces left.
 

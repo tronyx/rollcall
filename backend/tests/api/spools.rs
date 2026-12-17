@@ -1233,6 +1233,7 @@ async fn a_scale_weighs_by_tag() {
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["changed"], true);
     assert_eq!(r["spool"]["remaining_weight_g"], 750.0);
+    assert_eq!(r["spool"]["tag_uids"], json!(["04A23B4C"]));
     // Then by the serial number alone; the same reading again logs nothing.
     let (_, r) = call(
         &app,
@@ -1285,6 +1286,44 @@ async fn a_scale_weighs_by_tag() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // A tag linked on the spool page works too, and the scale moves a tag
+    // to the spool it's sent with, keeping the spool's other tags.
+    let (_, other) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Blue", "#0000ff", 800.0)),
+    )
+    .await;
+    let other = other["id"].as_str().unwrap().to_string();
+    call(
+        &app,
+        Method::POST,
+        &format!("/spools/{id}/tags"),
+        Some(json!({ "uid": "0102" })),
+    )
+    .await;
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "tag_uid": "01:02", "weight_g": 870 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["spool"]["id"], json!(id));
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/spools/scale",
+        Some(json!({ "spool": other, "tag_uid": "04A23B4C", "weight_g": 1000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["spool"]["tag_uids"], json!(["04A23B4C"]));
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{id}"), None).await;
+    assert_eq!(s["tag_uids"], json!(["0102"]));
 }
 
 #[tokio::test]

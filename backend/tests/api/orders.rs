@@ -189,6 +189,21 @@ async fn an_order_from_quote_to_completed() {
     assert!(changed["paid_at"].is_string());
     assert_eq!(changed["events"].as_array().unwrap().len(), 3);
 
+    // Being put together from its printed parts: a status of its own, kept
+    // in the history, and found by the status filter.
+    let (status, assembling) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/status"),
+        Some(json!({ "status": "assembling" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{assembling}");
+    assert_eq!(assembling["status"], "assembling");
+    assert_eq!(assembling["events"].as_array().unwrap().len(), 4);
+    let (_, l) = call(&app, Method::GET, "/orders?status=assembling", None).await;
+    assert_eq!(l.as_array().unwrap().len(), 1);
+
     // Waiting for the customer to pick it up: a status of its own, kept in
     // the history, without a shipped date.
     let (status, waiting) = call(
@@ -201,7 +216,7 @@ async fn an_order_from_quote_to_completed() {
     assert_eq!(status, StatusCode::OK, "{waiting}");
     assert_eq!(waiting["status"], "pickup");
     assert!(waiting["shipped_at"].is_null());
-    assert_eq!(waiting["events"].as_array().unwrap().len(), 4);
+    assert_eq!(waiting["events"].as_array().unwrap().len(), 5);
     let (_, l) = call(&app, Method::GET, "/orders?status=pickup", None).await;
     assert_eq!(l.as_array().unwrap().len(), 1);
 
@@ -1340,6 +1355,107 @@ async fn a_shared_print_is_charged_by_pieces() {
         three["cost"].as_f64().unwrap(),
     );
     assert!(a > 0.0 && (b - 3.0 * a).abs() < 0.02, "{a} {b}");
+}
+
+/// A model sliced into several plates is printed one plate at a time: each
+/// print counted toward the item is one plate, and a piece is printed only
+/// once all its plates are.
+#[tokio::test]
+async fn a_piece_of_several_plates_is_printed_once_every_plate_is() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut body = new_spool("Red", "#FF0000", 1000.0);
+    body["status"] = json!("active");
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let (status, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Castle", "quantity": 2, "plates": 3, "unit_price": 40 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{o}");
+    assert_eq!(o["items"][0]["plates"], 3, "{o}");
+    assert_eq!(o["items"][0]["plates_printed"], 0, "{o}");
+    let id = o["id"].as_str().unwrap().to_string();
+    let item = o["items"][0]["id"].as_str().unwrap().to_string();
+    let mut last = json!(null);
+    for plate in 1..=4 {
+        let (_, print) = call(
+            &app,
+            Method::POST,
+            "/prints/by-hand",
+            Some(json!({ "name": format!("Castle plate {plate}"),
+                         "filaments": [{ "spool_id": spool["id"], "grams": 10 }] })),
+        )
+        .await;
+        let (status, linked) = call(
+            &app,
+            Method::POST,
+            &format!("/orders/{id}/items/{item}/prints"),
+            Some(json!({ "print_id": print["id"] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{linked}");
+        if plate == 2 {
+            // Two plates of three: nothing is printed yet.
+            assert_eq!(linked["items"][0]["printed"], 0, "{linked}");
+            assert_eq!(linked["items"][0]["plates_printed"], 2, "{linked}");
+            assert_eq!(linked["printed"], 0, "{linked}");
+        }
+        last = linked;
+    }
+    // Four plates: the first castle, and one plate of the second.
+    assert_eq!(last["items"][0]["printed"], 1, "{last}");
+    assert_eq!(last["items"][0]["plates_printed"], 4, "{last}");
+    assert_eq!(last["printed"], 1, "{last}");
+    assert_eq!(last["pieces"], 2, "{last}");
+
+    // Saving the order without saying the plates keeps them.
+    let (status, saved) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(json!({ "items": [{ "id": item, "description": "Castle", "quantity": 2, "unit_price": 40 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["items"][0]["plates"], 3, "{saved}");
+    assert_eq!(saved["items"][0]["printed"], 1, "{saved}");
+
+    // Down to two plates, the four printed make both castles.
+    let (_, fewer) = call(
+        &app,
+        Method::PUT,
+        &format!("/orders/{id}"),
+        Some(
+            json!({ "items": [{ "id": item, "description": "Castle", "quantity": 2, "plates": 2,
+                                 "unit_price": 40 }] }),
+        ),
+    )
+    .await;
+    assert_eq!(fewer["items"][0]["printed"], 2, "{fewer}");
+
+    // An item left alone has one plate.
+    let (_, plain) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Clip" }] })),
+    )
+    .await;
+    assert_eq!(plain["items"][0]["plates"], 1, "{plain}");
+
+    for plates in [0, 101] {
+        let (status, r) = call(
+            &app,
+            Method::POST,
+            "/orders",
+            Some(json!({ "items": [{ "description": "A", "plates": plates }] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{plates}: {r}");
+    }
 }
 
 /// A customer's order count and spending come from their orders' totals.

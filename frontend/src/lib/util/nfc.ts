@@ -2,7 +2,8 @@
 // printer's OpenSpool reader understands and which carry the spool's id.
 // Scanning also opens older Rollcall tags that hold a spool page's address
 // or a bare spool id. Writing and scanning use Web NFC, which Chrome on
-// Android has.
+// Android has. Every tag also has a serial number of its own, which
+// Rollcall links to spools, so a tag that names no spool still finds one.
 
 import { OPENSPOOL_MIME, parseOpenSpool } from './openspool.ts';
 
@@ -21,7 +22,8 @@ export interface NdefRecordInit {
 	data: string | BufferSource;
 }
 
-interface NdefReader {
+/** Web NFC's reader: what Rollcall uses of it. */
+export interface NdefReader {
 	write(message: { records: NdefRecordInit[] }, options?: { signal?: AbortSignal }): Promise<void>;
 	scan(options?: { signal?: AbortSignal }): Promise<void>;
 	addEventListener(
@@ -137,11 +139,84 @@ export function locationIdFromRecords(
 	return null;
 }
 
-/** Whether a tag is an OpenSpool tag that Rollcall didn't write, so it has no spool. */
-export function isForeignOpenSpool(records: NdefRecord[]): boolean {
-	return recordTexts(records).some((t) => {
+/** The JSON of an OpenSpool tag that Rollcall didn't write, so it has no spool; else null. */
+export function foreignOpenSpool(records: NdefRecord[]): Record<string, unknown> | null {
+	for (const t of recordTexts(records)) {
 		const tag = parseOpenSpool(t);
-		return tag != null && typeof tag.rollcall_id !== 'string';
+		if (tag != null && typeof tag.rollcall_id !== 'string') return tag;
+	}
+	return null;
+}
+
+/**
+ * A tag's serial number as Rollcall keeps it: hex digits only, upper case
+ * ("04:a2:3b" is "04A23B"), as the server and Spoolman's `card_uids` do.
+ * Null if it isn't one.
+ */
+export function tagSerial(raw: string): string | null {
+	const hex = raw.replace(/[:\- ]/g, '').toUpperCase();
+	return hex && hex.length <= 64 && /^[0-9A-F]+$/.test(hex) ? hex : null;
+}
+
+/** A serial short enough to show: its first and last two bytes, "04:A2…6E:70". */
+export function shortSerial(uid: string): string {
+	const bytes = uid.match(/.{1,2}/g) ?? [];
+	return bytes.length > 4
+		? `${bytes.slice(0, 2).join(':')}…${bytes.slice(-2).join(':')}`
+		: bytes.join(':');
+}
+
+/**
+ * Writes `message` to the next tag held to the phone and resolves with the
+ * tag's serial number. Web NFC's `write` doesn't say which tag it wrote, so
+ * this scans first: the tag is read (with its serial) as it comes near,
+ * then written while it's still there; `onread` is called in between, to
+ * say to keep holding it. A tag that can't be read is still written, and
+ * resolves with null. Rejects as the write does, and with an `AbortError`
+ * when `signal` stops it before a tag comes near.
+ */
+export function writeAndReadSerial(
+	reader: Pick<NdefReader, 'scan' | 'write' | 'addEventListener'>,
+	message: { records: NdefRecordInit[] },
+	signal: AbortSignal,
+	onread?: () => void
+): Promise<string | null> {
+	const stopped = () => new DOMException('Stopped', 'AbortError');
+	if (signal.aborted) return Promise.reject(stopped());
+	const scanning = new AbortController();
+	return new Promise((resolve, reject) => {
+		let started = false;
+		signal.addEventListener(
+			'abort',
+			() => {
+				scanning.abort();
+				// Once writing, the write itself fails with the abort.
+				if (started) return;
+				started = true;
+				reject(stopped());
+			},
+			{ once: true }
+		);
+		const write = async (serial: string | null) => {
+			if (started) return;
+			started = true;
+			onread?.();
+			try {
+				await reader.write(message, { signal });
+				resolve(serial);
+			} catch (e) {
+				reject(e);
+			} finally {
+				scanning.abort();
+			}
+		};
+		reader.addEventListener('reading', (e) => write(e.serialNumber || null));
+		reader.addEventListener('readingerror', () => write(null));
+		reader.scan({ signal: scanning.signal }).catch((e) => {
+			if (started) return;
+			started = true;
+			reject(e);
+		});
 	});
 }
 

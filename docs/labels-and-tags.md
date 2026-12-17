@@ -68,22 +68,79 @@ Choose OpenSpool if you have an OpenSpool reader, and a link if you just want a 
 
 NFC tags and [QR labels](#-qr-labels) work side by side: put both on a spool, the QR label for any phone's camera and the NFC tag for the printer's reader.
 
-- **Write a tag** on a spool's page with **Write NFC tag**, choose **For the printer (OpenSpool)** or **Tap to open (link)**, then hold the tag to the back of your phone.
-- **Scan a tag** from the dashboard with **Scan tag** to open its spool.
+- **Write a tag** from a spool's page: see [Writing a tag](#-writing-a-tag) below.
+- **Scan a tag** from the dashboard with **Scan tag** to open its spool. An OpenSpool tag that another app wrote has no spool in it, so Rollcall lists up to 5 of your spools that fit it (same brand and material, closest color first) to open, or **Add as a new spool** opens **Add spool** filled in from the tag.
+- **Link a tag** you already have, such as one another app wrote, so **Scan tag** finds its spool: see [Linking a tag](#-linking-a-tag) below.
 - **Tag a location**: **NFC tag** next to a location under **Settings › Locations** writes a link to it. Tapping it with any phone, or scanning it with **Scan tag**, shows the spools there, and **Move with a tag** on a spool's page puts the spool in the location whose tag you scan, such as a dry box.
 - **On the printer**, an [OpenSpool reader](https://openspool.io/) reads an OpenSpool tag when you load the spool and sets its type, color, brand and nozzle temperatures, for example in a Bambu AMS slot.
 
 An OpenSpool tag holds one `application/json` record, as OpenSpool describes:
 
 ```json
-{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB","brand":"Polymaker","min_temp":"190","max_temp":"230","rollcall_id":"0192f0a4-7b1c-7d2e-9f00-123456789abc"}
+{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB","brand":"Polymaker","min_temp":"190","max_temp":"230","bed_min_temp":"55","bed_max_temp":"65","subtype":"Silk","rollcall_id":"0192f0a4-7b1c-7d2e-9f00-123456789abc"}
 ```
 
 - `type` is the slicer's filament type for the spool's material, so Silk PLA and Matte PLA are written as `PLA`.
 - `min_temp` and `max_temp` are the filament's nozzle temperatures. When it has none, they're the usual range for its type.
 - `color_hex` is the filament's color, without the `#`.
+- `bed_min_temp` and `bed_max_temp` are the filament's bed temperatures, left out when it has none. `subtype` is its finish, such as `Silk`, `Matte` or `CF`, and `Basic` when it has none or is glossy. OpenSpool's own readers ignore these three; the community [Snapmaker U1 Extended Firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware/blob/main/docs/design/openspool.md) reads them.
 - `rollcall_id` is the spool's id, which only Rollcall reads.
 
-Change a spool's filament and write its OpenSpool tag again to update it. A link tag never needs rewriting. Scanning also opens a tag that holds just a spool's id as text.
+Scanning also opens a tag that holds just a spool's id as text.
 
-Writing and scanning in Rollcall use Web NFC, which Chrome on Android has, and only over HTTPS (or `localhost`); the buttons appear only where it works. On an iPhone, or over plain HTTP, write the tag with an app such as NFC Tools: a URL record with the spool page's address for a link tag, or a MIME record of type `application/json` holding the JSON above, with the spool's id from its page address, for an OpenSpool tag. Any phone with NFC opens a link tag.
+### 📝 Writing a tag
+
+You need:
+
+- An Android phone with NFC turned on, and Chrome. Rollcall writes tags with Web NFC, which only Chrome on Android has.
+- Rollcall opened over HTTPS (or at `localhost`). Over plain HTTP, the NFC buttons don't appear.
+- A blank NFC sticker: an NTAG215 or NTAG216 for an OpenSpool tag, any NTAG (an NTAG213 too) for a link.
+
+Then:
+
+1. Open the spool's page in Rollcall on the phone.
+2. Choose **Write NFC tag**, then **For the printer (OpenSpool)** or **Tap to open (link)** (see the table above).
+
+   ![The Write NFC tag menu on a spool's page, with For the printer (OpenSpool) and Tap to open (link)](images/nfc-write-menu.png)
+
+3. When Rollcall says **Hold an NFC tag to the back of your phone…**, hold the sticker flat against the back of the phone, where its NFC reader is (often near the camera).
+
+   ![Hold an NFC tag to the back of your phone…](images/nfc-write-hold.png)
+
+4. Rollcall reads the tag first, then writes it, and says **Keep holding the tag to your phone…** in between. Keep it still until Rollcall says it's written.
+
+   ![Keep holding the tag to your phone…](images/nfc-write-keep-holding.png)
+
+5. Rollcall says what it wrote: for an OpenSpool tag, its brand, type and temperatures; for a link, that tapping it now opens the spool. It also links the tag's serial number to the spool (see [Linking a tag](#-linking-a-tag)).
+
+   ![Written as an OpenSpool tag: Bambu Lab PLA, 190–230°C. Scan it in Rollcall to open this spool.](images/nfc-write-done.png)
+
+6. Stick the tag on the spool, on the side or in the hub, where your phone or the printer's reader can reach it.
+
+To check it, choose **Scan tag** on the dashboard and hold the tag to the phone: it opens the spool.
+
+If writing fails, or you lift the tag too soon, hold it to the phone again. An OpenSpool tag doesn't fit on an NTAG213: use an NTAG215 or NTAG216.
+
+Change a spool's filament and write its OpenSpool tag again to update it. A link tag never needs rewriting.
+
+**On an iPhone, or over plain HTTP**, Rollcall can't write tags. Write them with an app such as NFC Tools instead:
+
+- For a link tag, a URL record with the spool page's address.
+- For an OpenSpool tag, a MIME record of type `application/json` holding the JSON above, with the spool's id from its page address.
+
+Any phone with NFC opens a link tag.
+
+### 🔗 Linking a tag
+
+Every NFC tag has a serial number of its own, and **Scan tag** finds a spool by it as well as by what the tag holds. Rollcall links the serial of a tag it writes to the spool, and the serial of another app's OpenSpool tag to the spool you pick for it. To link a tag you already have, such as one another app wrote or one you can't write:
+
+1. On the spool's page, find **NFC tags** under **This spool**, and choose **Link a tag**.
+2. When Rollcall says **Hold the NFC tag to the back of your phone…**, hold the tag to the phone. Its serial number appears under **NFC tags**.
+
+   ![NFC tags under This spool, with one tag and Link a tag](images/nfc-tags.png)
+
+A spool can have several tags, one on each side for example. A tag is on one spool at a time: when the tag you scan is on another spool, Rollcall asks before moving it. **Keep it there** leaves it where it is.
+
+![Move it from Polymaker PolyLite · Galaxy Blue? with Move and Keep it there](images/nfc-link-move.png)
+
+**Remove** next to a tag unlinks it. Linking a tag needs Chrome on Android, like writing one.

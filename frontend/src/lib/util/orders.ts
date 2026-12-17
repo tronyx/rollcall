@@ -3,6 +3,7 @@ import type {
 	NewAddress,
 	NewOrder,
 	Order,
+	OrderLine,
 	OrderStatus,
 	PaymentMethod
 } from '#lib/api/types.ts';
@@ -24,6 +25,11 @@ export const STATUSES: { value: OrderStatus; label: string; badge: string }[] = 
 		value: 'printing',
 		label: 'Printing',
 		badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+	},
+	{
+		value: 'assembling',
+		label: 'Assembling',
+		badge: 'bg-lime-100 text-lime-800 dark:bg-lime-950 dark:text-lime-200'
 	},
 	{
 		value: 'ready',
@@ -60,7 +66,11 @@ export function statusOf(s: OrderStatus) {
 
 /** The tabs of the Orders page, each a set of statuses. */
 export const VIEWS: { id: string; label: string; statuses: OrderStatus[] }[] = [
-	{ id: 'open', label: 'Open', statuses: ['confirmed', 'printing', 'ready', 'pickup'] },
+	{
+		id: 'open',
+		label: 'Open',
+		statuses: ['confirmed', 'printing', 'assembling', 'ready', 'pickup']
+	},
 	{ id: 'quotes', label: 'Quotes', statuses: ['quote'] },
 	{ id: 'done', label: 'Shipped and done', statuses: ['shipped', 'completed'] },
 	{ id: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
@@ -91,6 +101,7 @@ export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label
 		case 'confirmed':
 			return { status: 'printing', label: 'Start printing' };
 		case 'printing':
+		case 'assembling':
 			return { status: 'ready', label: 'Mark ready' };
 		case 'ready':
 			return { status: 'shipped', label: 'Mark shipped' };
@@ -104,11 +115,19 @@ export function nextStep(o: Pick<Order, 'status'>): { status: OrderStatus; label
 }
 
 /**
- * The other way on from Ready: waiting for the customer to collect it
+ * The other way on: from Printing, putting its printed parts together
+ * before it's ready; from Ready, waiting for the customer to collect it
  * instead of shipping it.
  */
 export function otherStep(o: Pick<Order, 'status'>): { status: OrderStatus; label: string } | null {
-	return o.status === 'ready' ? { status: 'pickup', label: 'Ready for pickup' } : null;
+	switch (o.status) {
+		case 'printing':
+			return { status: 'assembling', label: 'Start assembling' };
+		case 'ready':
+			return { status: 'pickup', label: 'Ready for pickup' };
+		default:
+			return null;
+	}
 }
 
 /** "#12". */
@@ -121,7 +140,8 @@ export function orderName(o: Pick<Order, 'number'>): string {
  * for its customer to pick it up isn't late.
  */
 export function overdue(o: Pick<Order, 'due_date' | 'status'>, today = new Date()): boolean {
-	if (!o.due_date || !['confirmed', 'printing', 'ready'].includes(o.status)) return false;
+	if (!o.due_date || !['confirmed', 'printing', 'assembling', 'ready'].includes(o.status))
+		return false;
 	const t = today.toISOString().slice(0, 10);
 	return o.due_date < t;
 }
@@ -143,7 +163,7 @@ export function blankOrder(currency: string): NewOrder {
 		tracking: '',
 		notes: '',
 		invoice_note: '',
-		items: [{ id: null, description: '', quantity: 1, unit_price: 0 }]
+		items: [{ id: null, description: '', quantity: 1, plates: 1, unit_price: 0 }]
 	};
 }
 
@@ -170,6 +190,7 @@ export function toDraft(o: Order): NewOrder {
 			model_id: i.model_id,
 			filament_id: i.filament_id,
 			quantity: i.quantity,
+			plates: i.plates,
 			unit_price: i.unit_price,
 			notes: i.notes ?? ''
 		}))
@@ -280,4 +301,28 @@ export function pastItems(orders: Order[]): { description: string; unit_price: n
 		}
 	}
 	return out;
+}
+
+/**
+ * How many plates a model's sliced 3MF prints it on, to fill in an item's
+ * plates: null without one, or when its 3MFs don't agree.
+ */
+export function slicedPlates(files: { plates: unknown[] }[]): number | null {
+	const counts = new Set(files.map((f) => f.plates.length).filter((n) => n > 0));
+	return counts.size === 1 ? [...counts][0] : null;
+}
+
+/**
+ * For an item printed one plate at a time, how many plates are printed of
+ * the ones its pieces need (leaving out pieces marked printed by hand), as
+ * "4 of 12 plates printed". Null for a piece of one plate, or when no
+ * plates are needed.
+ */
+export function platesDone(
+	item: Pick<OrderLine, 'plates' | 'plates_printed' | 'quantity' | 'printed_by_hand'>
+): string | null {
+	if (item.plates <= 1) return null;
+	const need = item.plates * Math.max(0, item.quantity - item.printed_by_hand);
+	if (need === 0) return null;
+	return `${Math.min(item.plates_printed, need)} of ${need} plates printed`;
 }

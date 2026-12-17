@@ -205,7 +205,8 @@
 		<div class="flex items-center gap-3">
 			<button type="submit" disabled={busy} class="btn-primary">Change password</button>
 			{#if pwSaved}<span class="text-sm text-emerald-700 dark:text-emerald-400" role="status">
-					Changed. Other devices are signed out, and your API tokens are revoked.
+					Changed. Other devices are signed out, and your API tokens and Spoolman addresses are
+					revoked.
 				</span>{/if}
 		</div>
 	</form>

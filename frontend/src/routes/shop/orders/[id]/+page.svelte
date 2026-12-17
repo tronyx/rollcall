@@ -30,6 +30,8 @@
 		otherStep,
 		orderName,
 		pastItems,
+		platesDone,
+		slicedPlates,
 		STATUSES,
 		statusOf,
 		toDraft,
@@ -120,17 +122,25 @@
 	const other = $derived(order ? otherStep(order) : null);
 
 	function addItem() {
-		draft?.items?.push({ id: null, description: '', quantity: 1, unit_price: 0 });
+		draft?.items?.push({ id: null, description: '', quantity: 1, plates: 1, unit_price: 0 });
 	}
 	function removeItem(i: number) {
 		draft?.items?.splice(i, 1);
 	}
-	function pickModel(i: number, modelId: string) {
+	async function pickModel(i: number, modelId: string) {
 		const item = draft?.items?.[i];
 		if (!item) return;
 		item.model_id = modelId || null;
 		const m = models.find((x) => x.id === modelId);
 		if (m && !item.description.trim()) item.description = m.name;
+		if (!m) return;
+		// A model sliced into several plates brings how many.
+		try {
+			const plates = slicedPlates((await api.model(m.id)).files);
+			if (plates && item.model_id === m.id) item.plates = plates;
+		} catch {
+			// Without its files, the plates stay as they are.
+		}
 	}
 
 	/** The form as it's sent: numbers as numbers, blanks as nothing. */
@@ -144,6 +154,7 @@
 			items: (d.items ?? []).map((i) => ({
 				...i,
 				quantity: Math.round(Number(i.quantity) || 0),
+				plates: Math.round(Number(i.plates) || 1),
 				unit_price: Number(i.unit_price) || 0,
 				model_id: i.model_id || null,
 				filament_id: i.filament_id || null
@@ -166,6 +177,10 @@
 		const body = bodyOf(draft);
 		if ((body.items ?? []).some((i) => (i.quantity ?? 0) < 1)) {
 			error = 'Each item needs a quantity of at least 1. To drop one, press Remove.';
+			return false;
+		}
+		if ((body.items ?? []).some((i) => (i.plates ?? 1) < 1 || (i.plates ?? 1) > 100)) {
+			error = 'An item is printed on 1 to 100 plates.';
 			return false;
 		}
 		if (discountTooBig(body)) {
@@ -503,6 +518,15 @@
 				>
 					Mark it ready
 				</button>
+				or
+				<button
+					type="button"
+					class="link-action font-semibold"
+					disabled={busy}
+					onclick={() => setStatus('assembling')}
+				>
+					start assembling it
+				</button>
 			</Notice>
 		</div>
 	{/if}
@@ -696,7 +720,9 @@
 									Remove
 								</button>
 							</div>
-							<div class="mt-2 grid gap-2 sm:grid-cols-2">
+							<div
+								class="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem] sm:items-end"
+							>
 								<label class="block">
 									<span class="field-label">Filament</span>
 									<select bind:value={item.filament_id} class="field mt-1 w-full">
@@ -719,6 +745,17 @@
 										</select>
 									</label>
 								{/if}
+								<label class="block" title="How many plates one piece is printed on">
+									<span class="field-label">Plates<span class="sr-only"> per piece</span></span>
+									<input
+										type="number"
+										min="1"
+										max="100"
+										step="1"
+										bind:value={item.plates}
+										class="field mt-1 w-full"
+									/>
+								</label>
 							</div>
 							{#if saved}
 								<label class="mt-2 flex w-fit items-center gap-2 text-sm">
@@ -995,10 +1032,13 @@
 			<p class="mb-3 {hint}">
 				Tick an item off when it's printed, or say how many are done. You can also count a print
 				toward an item, with how many of it the print made; what the print took and cost goes toward
-				the order.
+				the order. For a model printed one plate at a time, give the item its plates: each print
+				counted toward it is then a plate, and a piece is printed once all its plates are.
 			</p>
 			<ul class="space-y-4">
 				{#each order.items as item (item.id)}
+					{@const plateText = platesDone(item)}
+					{@const unit = item.plates > 1 ? 'plate' : 'piece'}
 					<li>
 						<div class="flex flex-wrap items-center gap-2">
 							{#if write}
@@ -1039,6 +1079,7 @@
 								{/if}
 								of {item.quantity} printed
 							</span>
+							{#if plateText}<span class="text-sm tabular-nums {hint}">{plateText}</span>{/if}
 							{#if item.filament_name}<span class={hint}>{item.filament_name}</span>{/if}
 						</div>
 						{#if item.prints.length}
@@ -1048,7 +1089,7 @@
 										<span class={p.failed ? 'line-through' : ''}>{p.name}</span>
 										<span class={hint}>
 											{p.pieces}
-											{p.pieces === 1 ? 'piece' : 'pieces'} · {grams(p.grams)}{p.finished_at
+											{p.pieces === 1 ? unit : `${unit}s`} · {grams(p.grams)}{p.finished_at
 												? ` · ${dayOf(p.finished_at)}`
 												: ''}{p.failed ? ' · failed' : ''}
 										</span>
@@ -1085,7 +1126,7 @@
 									placeholder="1"
 									bind:value={linkPieces[item.id]}
 									class="field w-20"
-									aria-label="Pieces it made"
+									aria-label={item.plates > 1 ? 'Plates it printed' : 'Pieces it made'}
 								/>
 								<button
 									type="button"

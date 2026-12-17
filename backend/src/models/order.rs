@@ -15,6 +15,8 @@ pub enum OrderStatus {
     /// Agreed: to be printed.
     Confirmed,
     Printing,
+    /// Printed in parts that are being put together.
+    Assembling,
     /// Printed and ready to ship or be picked up.
     Ready,
     /// Printed and waiting for the customer to collect it. It isn't late,
@@ -27,8 +29,9 @@ pub enum OrderStatus {
 }
 
 crate::text_enum!(OrderStatus {
-    Quote => "quote", Confirmed => "confirmed", Printing => "printing", Ready => "ready",
-    Pickup => "pickup", Shipped => "shipped", Completed => "completed", Cancelled => "cancelled"
+    Quote => "quote", Confirmed => "confirmed", Printing => "printing",
+    Assembling => "assembling", Ready => "ready", Pickup => "pickup", Shipped => "shipped",
+    Completed => "completed", Cancelled => "cancelled"
 });
 
 /// Someone you sell to.
@@ -97,7 +100,8 @@ pub struct OrderPrint {
     /// When it finished; None while it waits to be printed.
     pub finished_at: Option<DateTime<Utc>>,
     pub failed: bool,
-    /// How many of the item it made.
+    /// How many of the item it made, or with several `plates` to a piece,
+    /// how many plates.
     pub pieces: i32,
     /// The filament it took, in grams.
     pub grams: Decimal,
@@ -119,8 +123,14 @@ pub struct OrderLine {
     pub quantity: i32,
     pub unit_price: Decimal,
     pub notes: Option<String>,
-    /// Pieces printed: those the linked prints made (leaving out failed ones
-    /// and ones still waiting to be printed) and those marked by hand.
+    /// How many plates one piece is printed on, for a model sliced into
+    /// several plates printed one at a time. Each counted print is a plate.
+    pub plates: i32,
+    /// Plates the linked prints made, leaving out failed ones and ones
+    /// still waiting to be printed: the sum of their `pieces`.
+    pub plates_printed: i32,
+    /// Pieces printed: those whose every plate the linked prints made, and
+    /// those marked by hand.
     pub printed: i32,
     /// Of `printed`, the pieces marked printed by hand rather than by a
     /// counted print.
@@ -266,6 +276,10 @@ pub struct NewOrderLine {
     pub filament_id: Option<Uuid>,
     #[serde(default = "one")]
     pub quantity: i32,
+    /// How many plates one piece is printed on, 1 to 100. Left out, a new
+    /// item has 1 and one already saved keeps its own.
+    #[serde(default)]
+    pub plates: Option<i32>,
     #[serde(default)]
     pub unit_price: Decimal,
     pub notes: Option<String>,
@@ -332,7 +346,8 @@ pub struct MarkPrinted {
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct LinkOrderPrint {
     pub print_id: Uuid,
-    /// How many of the item it made: 1 unless given.
+    /// How many of the item it made, or with several plates to a piece, how
+    /// many plates: 1 unless given.
     #[serde(default = "one")]
     pub pieces: i32,
 }

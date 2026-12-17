@@ -35,6 +35,7 @@
 		{ id: 'account', label: 'Your account', icon: 'user' },
 		{ id: 'notifications', label: 'Notifications', icon: 'bell' },
 		{ id: 'assistants', label: 'AI assistants', icon: 'bot' },
+		{ id: 'spoolman', label: 'Spoolman API', icon: 'printer' },
 		{ id: 'custom-fields', label: 'Custom fields', icon: 'fields' },
 		{ id: 'export', label: 'Export spools', icon: 'sheet' }
 	];
@@ -49,7 +50,7 @@
 	];
 	// A view-only account gets the sections it can use: the rest only change
 	// things, which it can't. In Locations it sees what is shared with it.
-	const FOR_VIEWERS = ['appearance', 'locations', 'account', 'assistants'];
+	const FOR_VIEWERS = ['appearance', 'locations', 'account', 'assistants', 'spoolman'];
 	// Every account can see which Rollcall it is using.
 	const about: Section[] = [{ id: 'about', label: 'About Rollcall', icon: 'info' }];
 	const groups = $derived([
@@ -100,6 +101,7 @@
 		account: 'Your password, and the API tokens other apps sign in with.',
 		notifications: 'Where alerts are sent, what they tell you about, and sensors over MQTT.',
 		assistants: 'Let an AI assistant such as Claude read your spools and prints over MCP.',
+		spoolman: 'Let Klipper printers and the Snapmaker U1 use Rollcall as their Spoolman server.',
 		'custom-fields': 'Your own fields on every spool, to fill in and filter by.',
 		export: 'Download your spools as a CSV file, or for HueForge.',
 		accounts: 'The accounts on this server, their roles and their passwords.',
@@ -266,6 +268,11 @@
 			{:else if active === 'assistants'}
 				<section class="card">
 					{#await import('#lib/components/AssistantsSettings.svelte') then { default: AssistantsSettings }}<AssistantsSettings
+						/>{/await}
+				</section>
+			{:else if active === 'spoolman'}
+				<section class="card">
+					{#await import('#lib/components/SpoolmanSettings.svelte') then { default: SpoolmanSettings }}<SpoolmanSettings
 						/>{/await}
 				</section>
 			{:else if active === 'custom-fields'}

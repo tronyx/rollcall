@@ -48,6 +48,7 @@ struct ItemRow {
     unit_price: Decimal,
     notes: Option<String>,
     printed_by_hand: i32,
+    plates: i32,
 }
 
 #[derive(sqlx::FromRow)]
@@ -164,7 +165,7 @@ pub(super) async fn load(
             q(r#"
         SELECT i.id, i.order_id, i.description, i.model_id, md.name AS model_name, i.filament_id,
                b.name AS brand_name, m.code AS material_code, f.color_name, f.color_hex,
-               i.quantity, i.unit_price, i.notes, i.printed_by_hand
+               i.quantity, i.unit_price, i.notes, i.printed_by_hand, i.plates
         FROM order_items i
         JOIN orders o ON o.id = i.order_id
         LEFT JOIN models md ON md.id = i.model_id
@@ -323,11 +324,13 @@ pub(super) async fn load(
         let mut order_items = Vec::new();
         for i in items_by_order.remove(&r.id).unwrap_or_default() {
             let mut prints = Vec::new();
-            let mut printed = i.printed_by_hand;
+            // Each counted print made `pieces` plates; a piece is printed
+            // once all its plates are.
+            let mut plates_printed = 0;
             for l in links_by_item.remove(&i.id).unwrap_or_default() {
                 let failed = l.outcome == "failed";
                 if !failed && !l.awaiting_print {
-                    printed += l.pieces;
+                    plates_printed += l.pieces;
                 }
                 let here = made_here
                     .entry(l.print_id)
@@ -342,6 +345,8 @@ pub(super) async fn load(
                     grams: l.grams.round_dp(1),
                 });
             }
+            let plates = i.plates.max(1);
+            let printed = i.printed_by_hand + plates_printed / plates;
             subtotal += i.unit_price * Decimal::from(i.quantity);
             pieces += i.quantity;
             printed_all += printed.min(i.quantity);
@@ -360,6 +365,8 @@ pub(super) async fn load(
                 quantity: i.quantity,
                 unit_price: i.unit_price,
                 notes: i.notes,
+                plates,
+                plates_printed,
                 printed,
                 printed_by_hand: i.printed_by_hand,
                 prints,

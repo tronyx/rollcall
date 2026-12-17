@@ -41,6 +41,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/spoolman-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your Spoolman tokens
+         * @description Tokens for the Spoolman-compatible API that Moonraker (Klipper) and the Snapmaker U1 Extended Firmware call, at `/spoolman/<secret>/api/v1`.
+         */
+        get: operations["accounts_spoolman_tokens"];
+        put?: never;
+        /**
+         * Make a Spoolman token
+         * @description The printer is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, the printer reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. A view-only account can't make one.
+         */
+        post: operations["accounts_create_spoolman_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/spoolman-tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a Spoolman token
+         * @description A printer using it is refused from then on, and its open connection is closed within a minute.
+         */
+        delete: operations["accounts_delete_spoolman_token"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/tokens": {
         parameters: {
             query?: never;
@@ -2551,6 +2595,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spools/by-tag/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The spool an NFC tag is on */
+        get: operations["spools_by_tag"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spools/drying": {
         parameters: {
             query?: never;
@@ -2856,6 +2917,40 @@ export interface paths {
         /** Take one spool out of an entry into its own */
         post: operations["spools_split"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link an NFC tag to a spool by its serial number */
+        post: operations["spools_link_tag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spools/{id}/tags/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take an NFC tag off a spool */
+        delete: operations["spools_unlink_tag"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3198,9 +3293,8 @@ export interface components {
             /** @description `none`, `claude` or `local`: the AI step in use. */
             provider: string;
             /**
-             * @description Photos of a label can be read. True whenever there is an AI step; a
-             *     local model also has to be one that takes pictures, which only trying
-             *     tells.
+             * @description Photos of a label can be read. Always true: the text on them is read
+             *     without an AI step, which, when there is one, fills in the rest.
              */
             reads_labels: boolean;
         };
@@ -3662,6 +3756,10 @@ export interface components {
             tare_weight_g?: number | null;
             vendor?: string | null;
         };
+        /** @description `POST /api/account/spoolman-tokens`. */
+        CreateSpoolmanToken: {
+            name: string;
+        };
         Credentials: {
             password: string;
             username: string;
@@ -3915,7 +4013,7 @@ export interface components {
          * @description Where a field value came from, highest confidence first.
          * @enum {string}
          */
-        FieldSource: "shopify_json" | "json_ld" | "site_adapter" | "spec_table" | "meta_tags" | "title" | "page_text" | "llm" | "url" | "derived";
+        FieldSource: "shopify_json" | "json_ld" | "site_adapter" | "spec_table" | "meta_tags" | "title" | "page_text" | "ocr" | "llm" | "url" | "derived";
         /** @description A filament product joined with its brand and material names. */
         Filament: {
             /** Format: int32 */
@@ -4279,11 +4377,24 @@ export interface components {
         LinkOrderPrint: {
             /**
              * Format: int32
-             * @description How many of the item it made: 1 unless given.
+             * @description How many of the item it made, or with several plates to a piece, how
+             *     many plates: 1 unless given.
              */
             pieces?: number;
             /** Format: uuid */
             print_id: string;
+        };
+        LinkSpoolTag: {
+            /**
+             * @description Move the tag here when it's on another of the owner's spools.
+             *     Without it, that is a 409.
+             */
+            move?: boolean;
+            /**
+             * @description The tag's serial number in hex, with or without separators
+             *     (`04:a2:3b:4c` and `04A23B4C` are the same tag).
+             */
+            uid: string;
         };
         /**
          * @description Whether Rollcall is connected to the printer right now.
@@ -4763,6 +4874,12 @@ export interface components {
             /** Format: uuid */
             model_id?: string | null;
             notes?: string | null;
+            /**
+             * Format: int32
+             * @description How many plates one piece is printed on, 1 to 100. Left out, a new
+             *     item has 1 and one already saved keeps its own.
+             */
+            plates?: number | null;
             /** Format: int32 */
             quantity?: number;
             /** Format: double */
@@ -4850,6 +4967,13 @@ export interface components {
             name: string;
             /** Format: double */
             weight_g: number;
+        };
+        /**
+         * @description A new Spoolman token, with its secret, which is part of the address
+         *     the printer is given. The secret is only ever returned here.
+         */
+        NewSpoolmanToken: components["schemas"]["SpoolmanToken"] & {
+            secret: string;
         };
         /**
          * @description `POST /api/users`: an account an admin adds. A member unless `role`
@@ -5081,8 +5205,20 @@ export interface components {
             notes: string | null;
             /**
              * Format: int32
-             * @description Pieces printed: those the linked prints made (leaving out failed ones
-             *     and ones still waiting to be printed) and those marked by hand.
+             * @description How many plates one piece is printed on, for a model sliced into
+             *     several plates printed one at a time. Each counted print is a plate.
+             */
+            plates: number;
+            /**
+             * Format: int32
+             * @description Plates the linked prints made, leaving out failed ones and ones
+             *     still waiting to be printed: the sum of their `pieces`.
+             */
+            plates_printed: number;
+            /**
+             * Format: int32
+             * @description Pieces printed: those whose every plate the linked prints made, and
+             *     those marked by hand.
              */
             printed: number;
             /**
@@ -5113,7 +5249,8 @@ export interface components {
             name: string;
             /**
              * Format: int32
-             * @description How many of the item it made.
+             * @description How many of the item it made, or with several `plates` to a piece,
+             *     how many plates.
              */
             pieces: number;
             /** Format: uuid */
@@ -5128,7 +5265,7 @@ export interface components {
          * @description Where an order is up to.
          * @enum {string}
          */
-        OrderStatus: "quote" | "confirmed" | "printing" | "ready" | "pickup" | "shipped" | "completed" | "cancelled";
+        OrderStatus: "quote" | "confirmed" | "printing" | "assembling" | "ready" | "pickup" | "shipped" | "completed" | "cancelled";
         OrderText: {
             text: string;
         };
@@ -6003,8 +6140,9 @@ export interface components {
              */
             spool?: string | null;
             /**
-             * @description The tag's serial number. Sent with `spool` once, it's remembered, so
-             *     a reader that sees only serial numbers finds the spool after that.
+             * @description The tag's serial number. Sent with `spool` once, it's linked to that
+             *     spool (and taken off any other), so a reader that sees only serial
+             *     numbers finds the spool after that. A spool can have several tags.
              */
             tag_uid?: string | null;
             /**
@@ -6309,6 +6447,11 @@ export interface components {
              */
             spools_left: number;
             status: components["schemas"]["SpoolStatus"];
+            /**
+             * @description The serial numbers (UIDs) of the NFC tags on it, in upper-case hex
+             *     with no separators, oldest first. Computed.
+             */
+            tag_uids: string[];
             /** Format: double */
             tare_weight_g: number | null;
             /**
@@ -6319,6 +6462,24 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             vendor: string | null;
+        };
+        /**
+         * @description A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),
+         *     which Moonraker and the Snapmaker U1 Extended Firmware call. It reads the
+         *     account's spools, reports the filament they use and links NFC tags, and
+         *     works nowhere else.
+         */
+        SpoolmanToken: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description To the nearest few minutes.
+             */
+            last_used_at: string | null;
+            name: string;
         };
         SpoolsImported: {
             created: number;
@@ -6375,6 +6536,19 @@ export interface components {
             planned_min: number | null;
             /** Format: int32 */
             temperature_c: number | null;
+        };
+        /** @description The 409 of `POST /api/spools/{id}/tags`, for the API's description. */
+        TagElsewhereAnswer: {
+            error: components["schemas"]["ApiErrorDetail"];
+            /** @description The spool the tag is on. */
+            spool: components["schemas"]["TaggedSpool"];
+        };
+        /** @description A spool a tag is on, named for the person. */
+        TaggedSpool: {
+            /** Format: uuid */
+            id: string;
+            /** @description Brand, product, color and label code: "Bambu Lab PLA Basic · Black (A12)". */
+            name: string;
         };
         /** @description `POST /api/admin/integrations/test-email`. */
         TestEmail: {
@@ -6941,6 +7115,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_spoolman_tokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolmanToken"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_create_spoolman_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSpoolmanToken"];
+            };
+        };
+        responses: {
+            /** @description The token. Its secret is shown this once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewSpoolmanToken"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    accounts_delete_spoolman_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -8336,6 +8577,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParseResult"];
+                };
+            };
+            /** @description A photo couldn't be opened as a picture, or is too big. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The files for reading text couldn't be had and there's no AI step, or the AI step couldn't read the photos. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             default: components["responses"]["Error"];
@@ -12088,6 +12347,47 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    spools_by_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            /** @description `uid` isn't a serial number in hex. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No spool you can see has the tag. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     drying_running: {
         parameters: {
             query?: never;
@@ -12677,6 +12977,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_link_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkSpoolTag"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            /** @description `uid` isn't a serial number in hex. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The tag is on a spool you can't change, which keeps it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The tag is on another of the owner's spools and `move` isn't true: code `tag_on_other_spool`, and that spool under `spool`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagElsewhereAnswer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    spools_unlink_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpoolView"];
+                };
+            };
+            /** @description The tag isn't on this spool. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             default: components["responses"]["Error"];

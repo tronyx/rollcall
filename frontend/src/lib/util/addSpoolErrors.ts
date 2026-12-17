@@ -61,8 +61,14 @@ export function labelProblem(err: unknown): Problem {
 				message: "Rollcall couldn't read the label: something went wrong on the server.",
 				next: 'Try again in a moment, or press Enter manually.'
 			};
-		// The server's message is a whole sentence: no AI model, a photo it
-		// can't take, or what the model said.
+		// The server's message is a whole sentence. A 503 is the server's
+		// side (it can't read text yet, or the AI step failed); anything else
+		// is the photo (it couldn't be opened, or is too big).
+		if (err.status === 503)
+			return {
+				message: sentence(err.message),
+				next: "Reading labels isn't available right now. Try again later or ask an admin, or press Enter manually."
+			};
 		return { message: sentence(err.message), next };
 	}
 	// A photo the browser couldn't open, with its name.

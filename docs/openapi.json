@@ -376,7 +376,7 @@
             "type": "string"
           },
           "reads_labels": {
-            "description": "Photos of a label can be read. True whenever there is an AI step; a\nlocal model also has to be one that takes pictures, which only trying\ntells.",
+            "description": "Photos of a label can be read. Always true: the text on them is read\nwithout an AI step, which, when there is one, fills in the rest.",
             "type": "boolean"
           }
         },
@@ -1635,6 +1635,18 @@
         ],
         "type": "object"
       },
+      "CreateSpoolmanToken": {
+        "description": "`POST /api/account/spoolman-tokens`.",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Credentials": {
         "properties": {
           "password": {
@@ -2355,6 +2367,7 @@
           "meta_tags",
           "title",
           "page_text",
+          "ocr",
           "llm",
           "url",
           "derived"
@@ -3382,7 +3395,7 @@
         "description": "`POST /api/orders/{id}/items/{item_id}/prints`.",
         "properties": {
           "pieces": {
-            "description": "How many of the item it made: 1 unless given.",
+            "description": "How many of the item it made, or with several plates to a piece, how\nmany plates: 1 unless given.",
             "format": "int32",
             "type": "integer"
           },
@@ -3393,6 +3406,22 @@
         },
         "required": [
           "print_id"
+        ],
+        "type": "object"
+      },
+      "LinkSpoolTag": {
+        "properties": {
+          "move": {
+            "description": "Move the tag here when it's on another of the owner's spools.\nWithout it, that is a 409.",
+            "type": "boolean"
+          },
+          "uid": {
+            "description": "The tag's serial number in hex, with or without separators\n(`04:a2:3b:4c` and `04A23B4C` are the same tag).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uid"
         ],
         "type": "object"
       },
@@ -4806,6 +4835,14 @@
               "null"
             ]
           },
+          "plates": {
+            "description": "How many plates one piece is printed on, 1 to 100. Left out, a new\nitem has 1 and one already saved keeps its own.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "quantity": {
             "format": "int32",
             "type": "integer"
@@ -5045,6 +5082,25 @@
           "weight_g"
         ],
         "type": "object"
+      },
+      "NewSpoolmanToken": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SpoolmanToken"
+          },
+          {
+            "properties": {
+              "secret": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "secret"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "A new Spoolman token, with its secret, which is part of the address\nthe printer is given. The secret is only ever returned here."
       },
       "NewUser": {
         "description": "`POST /api/users`: an account an admin adds. A member unless `role`\nsays otherwise.",
@@ -5636,8 +5692,18 @@
               "null"
             ]
           },
+          "plates": {
+            "description": "How many plates one piece is printed on, for a model sliced into\nseveral plates printed one at a time. Each counted print is a plate.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "plates_printed": {
+            "description": "Plates the linked prints made, leaving out failed ones and ones\nstill waiting to be printed: the sum of their `pieces`.",
+            "format": "int32",
+            "type": "integer"
+          },
           "printed": {
-            "description": "Pieces printed: those the linked prints made (leaving out failed ones\nand ones still waiting to be printed) and those marked by hand.",
+            "description": "Pieces printed: those whose every plate the linked prints made, and\nthose marked by hand.",
             "format": "int32",
             "type": "integer"
           },
@@ -5670,6 +5736,8 @@
           "model_id",
           "model_name",
           "notes",
+          "plates",
+          "plates_printed",
           "printed",
           "printed_by_hand",
           "prints",
@@ -5701,7 +5769,7 @@
             "type": "string"
           },
           "pieces": {
-            "description": "How many of the item it made.",
+            "description": "How many of the item it made, or with several `plates` to a piece,\nhow many plates.",
             "format": "int32",
             "type": "integer"
           },
@@ -5739,6 +5807,7 @@
           "quote",
           "confirmed",
           "printing",
+          "assembling",
           "ready",
           "pickup",
           "shipped",
@@ -8165,7 +8234,7 @@
             ]
           },
           "tag_uid": {
-            "description": "The tag's serial number. Sent with `spool` once, it's remembered, so\na reader that sees only serial numbers finds the spool after that.",
+            "description": "The tag's serial number. Sent with `spool` once, it's linked to that\nspool (and taken off any other), so a reader that sees only serial\nnumbers finds the spool after that. A spool can have several tags.",
             "type": [
               "string",
               "null"
@@ -8892,6 +8961,13 @@
           "status": {
             "$ref": "#/components/schemas/SpoolStatus"
           },
+          "tag_uids": {
+            "description": "The serial numbers (UIDs) of the NFC tags on it, in upper-case hex\nwith no separators, oldest first. Computed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tare_weight_g": {
             "format": "double",
             "type": [
@@ -8969,10 +9045,42 @@
           "spool_weight_g",
           "spools_left",
           "status",
+          "tag_uids",
           "tare_weight_g",
           "td_value",
           "updated_at",
           "vendor"
+        ],
+        "type": "object"
+      },
+      "SpoolmanToken": {
+        "description": "A token for the Spoolman-compatible API (`/spoolman/<secret>/api/v1`),\nwhich Moonraker and the Snapmaker U1 Extended Firmware call. It reads the\naccount's spools, reports the filament they use and links NFC tags, and\nworks nowhere else.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_used_at": {
+            "description": "To the nearest few minutes.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "id",
+          "last_used_at",
+          "name"
         ],
         "type": "object"
       },
@@ -9130,6 +9238,41 @@
         "required": [
           "planned_min",
           "temperature_c"
+        ],
+        "type": "object"
+      },
+      "TagElsewhereAnswer": {
+        "description": "The 409 of `POST /api/spools/{id}/tags`, for the API's description.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorDetail"
+          },
+          "spool": {
+            "$ref": "#/components/schemas/TaggedSpool",
+            "description": "The spool the tag is on."
+          }
+        },
+        "required": [
+          "error",
+          "spool"
+        ],
+        "type": "object"
+      },
+      "TaggedSpool": {
+        "description": "A spool a tag is on, named for the person.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Brand, product, color and label code: \"Bambu Lab PLA Basic · Black (A12)\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -10441,7 +10584,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "Rollcall API",
-    "version": "0.5.1"
+    "version": "0.6.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10526,6 +10669,132 @@
           }
         ],
         "summary": "Change your own password",
+        "tags": [
+          "Accounts"
+        ]
+      }
+    },
+    "/api/account/spoolman-tokens": {
+      "get": {
+        "description": "Tokens for the Spoolman-compatible API that Moonraker (Klipper) and the Snapmaker U1 Extended Firmware call, at `/spoolman/<secret>/api/v1`.",
+        "operationId": "accounts_spoolman_tokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SpoolmanToken"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your Spoolman tokens",
+        "tags": [
+          "Accounts"
+        ]
+      },
+      "post": {
+        "description": "The printer is given `<Rollcall's address>/spoolman/<secret>` as its Spoolman server. With it, the printer reads your spools, reports the filament it uses and links NFC tags; it works nowhere else. A view-only account can't make one.",
+        "operationId": "accounts_create_spoolman_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSpoolmanToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewSpoolmanToken"
+                }
+              }
+            },
+            "description": "The token. Its secret is shown this once."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Make a Spoolman token",
+        "tags": [
+          "Accounts"
+        ]
+      }
+    },
+    "/api/account/spoolman-tokens/{id}": {
+      "delete": {
+        "description": "A printer using it is refused from then on, and its open connection is closed within a minute.",
+        "operationId": "accounts_delete_spoolman_token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a Spoolman token",
         "tags": [
           "Accounts"
         ]
@@ -13147,6 +13416,26 @@
               }
             },
             "description": "OK."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "A photo couldn't be opened as a picture, or is too big."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The files for reading text couldn't be had and there's no AI step, or the AI step couldn't read the photos."
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -20691,6 +20980,72 @@
         ]
       }
     },
+    "/api/spools/by-tag/{uid}": {
+      "get": {
+        "operationId": "spools_by_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "`uid` isn't a serial number in hex."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "No spool you can see has the tag."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "The spool an NFC tag is on",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
     "/api/spools/drying": {
       "get": {
         "operationId": "drying_running",
@@ -21975,6 +22330,158 @@
           }
         ],
         "summary": "Take one spool out of an entry into its own",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
+    "/api/spools/{id}/tags": {
+      "post": {
+        "operationId": "spools_link_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkSpoolTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "`uid` isn't a serial number in hex."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The tag is on a spool you can't change, which keeps it."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagElsewhereAnswer"
+                }
+              }
+            },
+            "description": "The tag is on another of the owner's spools and `move` isn't true: code `tag_on_other_spool`, and that spool under `spool`."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Link an NFC tag to a spool by its serial number",
+        "tags": [
+          "Spools"
+        ]
+      }
+    },
+    "/api/spools/{id}/tags/{uid}": {
+      "delete": {
+        "operationId": "spools_unlink_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpoolView"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The tag isn't on this spool."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Take an NFC tag off a spool",
         "tags": [
           "Spools"
         ]

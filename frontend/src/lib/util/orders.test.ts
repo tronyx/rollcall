@@ -9,6 +9,8 @@ import {
 	otherStep,
 	overdue,
 	pastItems,
+	platesDone,
+	slicedPlates,
 	surchargeOn,
 	surchargeText,
 	totals
@@ -43,7 +45,11 @@ describe('orders', () => {
 		expect(nextStep({ status: 'ready' })?.status).toBe('shipped');
 		expect(nextStep({ status: 'pickup' })?.status).toBe('completed');
 		expect(otherStep({ status: 'ready' })?.status).toBe('pickup');
-		expect(otherStep({ status: 'printing' })).toBeNull();
+		expect(nextStep({ status: 'printing' })?.status).toBe('ready');
+		expect(otherStep({ status: 'printing' })?.status).toBe('assembling');
+		expect(nextStep({ status: 'assembling' })?.status).toBe('ready');
+		expect(otherStep({ status: 'assembling' })).toBeNull();
+		expect(otherStep({ status: 'confirmed' })).toBeNull();
 		expect(nextStep({ status: 'completed' })).toBeNull();
 		expect(nextStep({ status: 'cancelled' })).toBeNull();
 	});
@@ -51,6 +57,7 @@ describe('orders', () => {
 		const today = new Date('2026-12-09T12:00:00Z');
 		expect(overdue({ due_date: '2026-12-08', status: 'printing' }, today)).toBe(true);
 		expect(overdue({ due_date: '2026-12-09', status: 'printing' }, today)).toBe(false);
+		expect(overdue({ due_date: '2026-12-08', status: 'assembling' }, today)).toBe(true);
 		expect(overdue({ due_date: '2026-12-08', status: 'shipped' }, today)).toBe(false);
 		expect(overdue({ due_date: '2026-12-08', status: 'pickup' }, today)).toBe(false);
 		expect(overdue({ due_date: null, status: 'confirmed' }, today)).toBe(false);
@@ -124,6 +131,36 @@ describe('order tabs', () => {
 	it('shows orders still being made as open, paid or not', () => {
 		expect(inView(o('printing', 0), 'open')).toBe(true);
 		expect(inView(o('pickup', 30), 'open')).toBe(true);
+		expect(inView(o('assembling', 0), 'open')).toBe(true);
 		expect(inView(o('printing', 0), 'all')).toBe(true);
+	});
+});
+
+describe('plates', () => {
+	const plate = (n: number) => ({ plate: n });
+	it("takes the plate count a model's sliced 3MF has", () => {
+		expect(slicedPlates([{ plates: [] }, { plates: [1, 2, 3].map(plate) }])).toBe(3);
+		// Two 3MFs that agree.
+		expect(slicedPlates([{ plates: [1, 2].map(plate) }, { plates: [1, 2].map(plate) }])).toBe(2);
+	});
+	it("doesn't guess between 3MFs that differ, or without one", () => {
+		expect(slicedPlates([{ plates: [1].map(plate) }, { plates: [1, 2].map(plate) }])).toBeNull();
+		expect(slicedPlates([{ plates: [] }])).toBeNull();
+		expect(slicedPlates([])).toBeNull();
+	});
+	it('says how many plates are printed of the ones the pieces need', () => {
+		const item = { plates: 6, plates_printed: 4, quantity: 2, printed_by_hand: 0 };
+		expect(platesDone(item)).toBe('4 of 12 plates printed');
+		// A piece marked printed by hand needs no plates.
+		expect(platesDone({ ...item, printed_by_hand: 1 })).toBe('4 of 6 plates printed');
+		expect(platesDone({ ...item, plates_printed: 20 })).toBe('12 of 12 plates printed');
+	});
+	it('says nothing for a piece of one plate', () => {
+		expect(
+			platesDone({ plates: 1, plates_printed: 3, quantity: 3, printed_by_hand: 0 })
+		).toBeNull();
+		expect(
+			platesDone({ plates: 3, plates_printed: 0, quantity: 1, printed_by_hand: 1 })
+		).toBeNull();
 	});
 });

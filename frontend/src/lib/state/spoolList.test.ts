@@ -232,7 +232,7 @@ describe('the paged spool list', () => {
 		expect(list.loadingMore).toBe(false);
 	});
 
-	it('shows a changed spool in place and a new one on top, and counts again', async () => {
+	it('shows a changed spool in place, and counts again', async () => {
 		const all = some(3);
 		const asked = fakeServer((a) => (isSummary(a) ? summary : page(all, null, 3)));
 		const list = new SpoolList(() => ({}));
@@ -241,14 +241,68 @@ describe('the paged spool list', () => {
 
 		list.replace({ ...all[1], remaining_weight_g: 5 });
 		expect(list.spools[1].remaining_weight_g).toBe(5);
-		const added = makeSpool({ id: 'new' });
-		list.add(added);
-		expect(list.spools.map((s) => s.id)).toEqual(['new', 's0', 's1', 's2']);
-		expect(list.total).toBe(4);
-		// Adding one that is already there (a merge) doesn't show it twice.
-		list.add({ ...all[2] });
-		expect(list.spools.map((s) => s.id)).toEqual(['s2', 'new', 's0', 's1']);
-		await vi.waitFor(() => expect(asked.filter(isSummary)).toHaveLength(3));
+		await vi.waitFor(() => expect(asked.filter(isSummary)).toHaveLength(1));
 		expect(asked.every(isSummary)).toBe(true);
+	});
+
+	describe('a new spool', () => {
+		/** A server that keeps `all` sorted by color name, the way the chosen sort asks. */
+		function sorted(all: Spool[]) {
+			const byName = () => [...all].sort((x, y) => x.color_name.localeCompare(y.color_name));
+			const asked = fakeServer((a) => {
+				if (isSummary(a)) return { ...summary, total: all.length, mine: all.length };
+				const limit = Number(param(a, 'limit'));
+				const items = byName();
+				return page(items.slice(0, limit), limit < items.length ? 'more' : null, items.length);
+			});
+			return { asked, byName };
+		}
+		const named = (id: string, color_name: string) => makeSpool({ id, color_name });
+
+		it('lands where the sort puts it, not on top', async () => {
+			const all = [named('a', 'Alpha'), named('c', 'Charlie'), named('e', 'Echo')];
+			const { asked } = sorted(all);
+			const list = new SpoolList((): SpoolQuery => ({ sort: 'color' }));
+			await list.load();
+			asked.length = 0;
+
+			const d = named('d', 'Delta');
+			all.push(d);
+			await list.add();
+			expect(list.spools.map((s) => s.id)).toEqual(['a', 'c', 'd', 'e']);
+			expect(list.total).toBe(4);
+			// Asked with the sort and filters as they are now.
+			const reload = asked.find((a) => !isSummary(a))!;
+			expect(param(reload, 'sort')).toBe('color');
+		});
+
+		it('lands in place when several are added at once, keeping what was loaded', async () => {
+			const all = some(PAGE).map((s, i) => ({
+				...s,
+				color_name: `m${String(i).padStart(3, '0')}`
+			}));
+			const { byName } = sorted(all);
+			const list = new SpoolList((): SpoolQuery => ({ sort: 'color' }));
+			await list.load();
+			expect(list.spools).toHaveLength(PAGE);
+
+			const x = named('x', 'a-first');
+			const y = named('y', 'm030b');
+			all.push(x, y);
+			await Promise.all([list.add(), list.add()]);
+			// Both new spools show, and none that was on the page dropped off.
+			expect(list.spools).toHaveLength(PAGE + 2);
+			expect(list.spools.map((s) => s.id)).toEqual(byName().map((s) => s.id));
+			expect(list.spools[0].id).toBe('x');
+		});
+
+		it('is not shown twice when it was already in the list (a merge)', async () => {
+			const all = [named('a', 'Alpha'), named('b', 'Bravo')];
+			sorted(all);
+			const list = new SpoolList((): SpoolQuery => ({ sort: 'color' }));
+			await list.load();
+			await list.add();
+			expect(list.spools.map((s) => s.id)).toEqual(['a', 'b']);
+		});
 	});
 });

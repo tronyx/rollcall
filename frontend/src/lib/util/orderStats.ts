@@ -47,8 +47,8 @@ export interface OrderStats {
 	bySource: Sale[];
 }
 
-const SOLD = new Set(['confirmed', 'printing', 'ready', 'pickup', 'shipped', 'completed']);
-const OPEN = new Set(['confirmed', 'printing', 'ready', 'pickup']);
+const OPEN = new Set(['confirmed', 'printing', 'assembling', 'ready', 'pickup']);
+const SOLD = new Set([...OPEN, 'shipped', 'completed']);
 
 function monthOf(d: Date): string {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;

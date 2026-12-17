@@ -20,6 +20,8 @@ function line(
 		filament_name: null,
 		color_hex: null,
 		notes: null,
+		plates: 1,
+		plates_printed: 0,
 		printed: 0,
 		printed_by_hand: 0,
 		prints: []
@@ -136,6 +138,17 @@ describe('orderStats', () => {
 		expect(s.sold).toBe(20);
 		expect(s.others).toEqual({ USD: 1 });
 		expect(s.orders).toBe(3);
+	});
+
+	it('counts an order being assembled as sold and open', () => {
+		const s = orderStats(
+			[order({ status: 'assembling', items: [line('Dragon', 1, 12)] })],
+			3,
+			today
+		);
+		expect(s.orders).toBe(1);
+		expect(s.sold).toBe(12);
+		expect(s.open).toBe(1);
 	});
 
 	it('has nothing to add up without orders', () => {

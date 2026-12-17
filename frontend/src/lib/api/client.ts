@@ -33,6 +33,7 @@ import type {
 	AuthStatus,
 	Credentials,
 	NewApiToken,
+	NewSpoolmanToken,
 	NewUser,
 	Role,
 	User,
@@ -108,6 +109,7 @@ import type {
 	SpoolFilter,
 	SpoolQuery,
 	SpoolSummary,
+	SpoolmanToken,
 	TunedSettings,
 	UpdateFilament,
 	UpdateSpool,
@@ -525,6 +527,12 @@ const AI: RequestOptions = {
 	waitingFor:
 		'The AI model is still working. One that was asleep can take a minute or two to start.'
 };
+/** For reading a label, which the server does itself, with the AI step if set up. */
+const LABEL: RequestOptions = {
+	timeout: SLOW_TIMEOUT_MS,
+	waitingFor:
+		'Still reading the label. The first read can take longer while the server downloads its text-reading files.'
+};
 
 /** A protected backup's password, as the header a restore carries it in. */
 function backupPassword(password: string | undefined): Record<string, string> | undefined {
@@ -544,6 +552,10 @@ export const api = {
 	tokens: () => request<ApiToken[]>('GET', '/account/tokens'),
 	createToken: (body: CreateApiToken) => request<NewApiToken>('POST', '/account/tokens', body),
 	deleteToken: (id: string) => request<void>('DELETE', `/account/tokens/${id}`),
+	spoolmanTokens: () => request<SpoolmanToken[]>('GET', '/account/spoolman-tokens'),
+	createSpoolmanToken: (name: string) =>
+		request<NewSpoolmanToken>('POST', '/account/spoolman-tokens', { name }),
+	deleteSpoolmanToken: (id: string) => request<void>('DELETE', `/account/spoolman-tokens/${id}`),
 	users: () => request<User[]>('GET', '/users'),
 	addUser: (body: NewUser) => request<User>('POST', '/users', body),
 	setRole: (id: string, role: Role) => request<User>('PUT', `/users/${id}`, { role }),
@@ -637,6 +649,17 @@ export const api = {
 		request<Spool>('POST', `/spools/${id}/merge`, { spool_ids: from }),
 	/** Forgets the printer RFID tag linked to the spool. */
 	unlinkPrinterTag: (id: string) => request<Spool>('DELETE', `/spools/${id}/printer-tag`),
+	/**
+	 * Links an NFC tag to the spool by its serial number. When it's on
+	 * another spool this fails with `tag_on_other_spool` unless `move`.
+	 */
+	linkSpoolTag: (id: string, uid: string, move = false) =>
+		request<Spool>('POST', `/spools/${id}/tags`, { uid, move }),
+	/** Takes an NFC tag off the spool. */
+	unlinkSpoolTag: (id: string, uid: string) =>
+		request<Spool>('DELETE', `/spools/${id}/tags/${encodeURIComponent(uid)}`),
+	/** The spool an NFC tag is on, by its serial number; 404 if none. */
+	spoolByTag: (uid: string) => request<Spool>('GET', `/spools/by-tag/${encodeURIComponent(uid)}`),
 	/** Adds spools from a CSV file; all or nothing. */
 	importSpools: (file: Blob) => request<{ created: number }>('POST', '/spools/import', file),
 	/** Where the browser downloads your spools as CSV. */
@@ -692,9 +715,9 @@ export const api = {
 	updateFilament: (id: string, body: UpdateFilament) =>
 		request<Filament>('PUT', `/filaments/${id}`, body),
 	parseUrl: (url: string) => request<ParseResult>('POST', '/filaments/parse-url', { url }, SLOW),
-	/** Reads photos of a label or box with the AI step; saves nothing. */
+	/** Reads the text on photos of a label or box, with the AI step if set up; saves nothing. */
 	readLabel: (photos: LabelPhoto[]) =>
-		request<ParseResult>('POST', '/filaments/read-label', { photos }, AI),
+		request<ParseResult>('POST', '/filaments/read-label', { photos }, LABEL),
 	/** Whether there is an AI step, for every account. */
 	aiStatus: () => request<AiStatus>('GET', '/ai'),
 	/** The filament in a pasted order email; saves nothing. */

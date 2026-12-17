@@ -46,7 +46,7 @@ You can also select **Enter manually** and fill in the form by hand. A second sp
 
 **Material** lists the materials Rollcall knows. For one that isn't there, such as wood-filled PLA or PEEK, pick **Add a material…** and type its code as the box has it (`PLA-WOOD`, `PEEK`). It joins the list when you save the spool, for every account, with starting values taken from what its code says: `PLA-WOOD` is filed with PLA and starts with PLA's temperatures and drying settings, and a code with `CF` or `GF` in it is marked abrasive. A catalog entry, a product page or an imported file that names a new material adds it the same way. Admins tidy the list under **Settings › Materials** (see [the spool page](#-the-spool-page)).
 
-Under **Colors**, pick the filament's color, or several for a dual-color, tri-color or rainbow filament (up to eight, in order). **Pick a color** opens your device's color picker, **+ Color** adds another, the **×** on a color removes it, and you can type or paste hex codes instead. With more than one color, **The colors are** says how the filament carries them: **Side by side** for dual and tri-color filament that shows every color at once, or **Changing along the spool** for rainbow and gradient filament.
+Under **Colors**, pick the filament's color, or several for a dual-color, tri-color or rainbow filament (up to eight, in order). **Pick a color** opens your device's color picker, **+ Color** adds another, the **×** on a color removes it, and you can type or paste hex codes instead. **Scan color** (where there's a camera, over HTTPS) sets the color to the one in the middle of the camera's view with **Use this color**; with several colors it's **Scan color 1** and replaces the first. It's approximate, as the light changes it, so check it against the spool. With more than one color, **The colors are** says how the filament carries them: **Side by side** for dual and tri-color filament that shows every color at once, or **Changing along the spool** for rainbow and gradient filament.
 
 **Finish** is how the filament looks: glossy, matte, silk, translucent, sparkle, glow in the dark, marble, wood or carbon fiber, or **Not set**. Rollcall fills it in from the catalog when the entry says, and otherwise goes by the names, so "Silk Gold" starts as silk and "Galaxy Black" as sparkle. The form says when it did, and you can change it.
 
@@ -64,7 +64,14 @@ For a regular spool, Rollcall suggests the empty weights other people measured f
 
 ### 📷 Reading a label
 
-When an admin has set up [the AI step](configuration.md#-the-ai-step), **Read a label** in **Add spool** takes or picks up to three photos of the spool's label, its box or its bag. The AI model reads the brand, material, product line, color, temperatures, drying, net weight, diameter and lot number from them, and every field it filled is marked **check** in the form. A field the label doesn't show stays empty; nothing is guessed from the material. On a phone, the button offers the camera.
+**Read a label** in **Add spool** takes or picks up to three photos of the spool's label, its box or its bag. Rollcall reads the text on them itself, on your server, and finds the brand, material, color, temperatures, drying, net weight, diameter and lot number in it. Every field it filled is marked **check** in the form. A field the label doesn't show stays empty; nothing is guessed from the material. On a phone, the button offers the camera.
+
+When an admin has set up [the AI step](configuration.md#-the-ai-step), the AI model helps where the text falls short:
+
+- If the brand, material, color or either temperature is still empty, the model is sent the text Rollcall read (not the photos) and fills in only what's missing.
+- If Rollcall can't read any of the brand, material and color, or can't read the photos at all, the model reads the photos as before.
+
+Without an AI step, reading a label costs nothing. The first time anyone reads one, Rollcall downloads the files it reads text with (about 12 MB, see [`OCR_MODELS_URL`](configuration.md)), so that first read takes a few seconds longer.
 
 Then Rollcall looks for the filament in the [community catalog](#-adding-a-spool) (the Open Filament Database, SpoolmanDB and the Rollcall Filament Database), by the brand, material and color the label shows:
 
@@ -75,7 +82,7 @@ Either way, if you already have that filament, the form says so and offers **Add
 
 ![Add spool with Read a label between the catalog search and the product link](images/read-a-label.png)
 
-The page shrinks each photo to a JPEG of at most 1568 pixels on its long side before sending it, so a photo of several MB goes as about 200 KB. The photos go to the model and are not kept. With Claude, reading a label costs about as much as reading a product page. An OpenAI-compatible model (on your own server or hosted, such as RunPod) has to be one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`; a text-only model answers with an error, which the form shows. [Running your own AI model](local-ai.md) sets one up with Ollama. Sharp, straight-on photos in good light read best, and the label's small print (temperatures, lot number) is where a closer photo helps.
+The page shrinks each photo to a JPEG of at most 1568 pixels on its long side before sending it, so a photo of several MB goes as about 200 KB. The photos are not kept, and go to the AI model only when it reads them itself. With Claude, filling in from the text costs much less than reading the photos, which costs about as much as reading a product page. An OpenAI-compatible model (on your own server or hosted, such as RunPod) has to be one that takes pictures, such as `qwen2.5vl`, `llama3.2-vision` or `gemma3`; a text-only model answers with an error, which the form shows. [Running your own AI model](local-ai.md) sets one up with Ollama. Sharp, straight-on photos in good light read best, and the label's small print (temperatures, lot number) is where a closer photo helps.
 
 Two more ways in: **Paste the order email** adds everything in an order confirmation at once (see [below](#-from-an-order-email)), and scanning a box's barcode that Rollcall doesn't know offers **Add a new spool**, which links the barcode to the filament when you save (see [barcode scanning](labels-and-tags.md#-barcode-scanning)).
 
@@ -197,7 +204,7 @@ curl -X POST https://rollcall.example.com/api/spools/scale \
 
 - `weight_g` is the reading with the spool on it. Rollcall takes off the empty spool's weight, as for **Weigh**, and logs a weigh-in "From the scale". The spool needs its empty weight set.
 - `spool` is what the tag holds: an OpenSpool tag's JSON (or just its `rollcall_id`), a link tag's address, or the spool's label code.
-- `tag_uid` is the tag's serial number. Send it with `spool` once, and Rollcall remembers it, so after that a reader that only sees serial numbers can send `tag_uid` alone.
+- `tag_uid` is the tag's serial number. Send it with `spool` once, and Rollcall links the tag to that spool, so after that a reader that only sees serial numbers can send `tag_uid` alone. A tag linked on the spool page works too, and a spool can have several tags.
 - The same reading again, within a gram, logs nothing, so the scale can send every few seconds. The answer has the spool and `changed`.
 - Make an [API token](accounts.md#-api-tokens) under **Settings › Your account** for the scale. It needs **Read and write**, which is what a new token gets.
 

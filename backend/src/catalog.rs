@@ -25,16 +25,17 @@ use crate::{
     config::CatalogConfig,
     materials,
     models::{Finish, MAX_COLORS, MultiColor},
+    scraper::brands::BrandIndex,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, RwLock},
+    sync::{Arc, RwLock, Weak},
     time::{Duration, SystemTime},
 };
 use tokio::sync::Mutex;
@@ -402,11 +403,18 @@ struct Feed {
     refreshing: Mutex<()>,
 }
 
+/// A brand index and the sources it was made of, not kept loaded by it.
+type Brands = (Vec<Weak<Loaded>>, Arc<BrandIndex>);
+
 pub struct Catalog {
     client: reqwest::Client,
     /// In order of preference: the first wins when a color is in two.
     feeds: Vec<Arc<Feed>>,
     view: RwLock<Option<Arc<View>>>,
+    /// See [`Catalog::brands`].
+    brands: RwLock<Option<Brands>>,
+    /// Held while the brand index is made, so it's made once.
+    building_brands: Mutex<()>,
     /// See [`CatalogConfig::share_url`].
     share_url: Option<String>,
 }
@@ -447,6 +455,8 @@ impl Catalog {
             client,
             feeds,
             view: RwLock::new(None),
+            brands: RwLock::new(None),
+            building_brands: Mutex::new(()),
             share_url: config.share_url,
         })
     }
@@ -467,6 +477,65 @@ impl Catalog {
                 }
             });
         }
+    }
+
+    /// The brand names to look for in a label's text: every loaded
+    /// source's, in order of preference, and the fixed list. Made once for
+    /// the sources loaded (on a thread of its own: it reads every entry)
+    /// and kept until one is loaded again; before any is, the fixed list
+    /// alone. Never waits for a download.
+    pub async fn brands(&self) -> Arc<BrandIndex> {
+        if let Some(index) = self.current_brands() {
+            return index;
+        }
+        // One build at a time: reads that missed wait for it, then find it.
+        let _one = self.building_brands.lock().await;
+        if let Some(index) = self.current_brands() {
+            return index;
+        }
+        let loaded: Vec<Arc<Loaded>> = self.feeds.iter().filter_map(|f| f.current()).collect();
+        if loaded.is_empty() {
+            return BrandIndex::fixed();
+        }
+        let from: Vec<Weak<Loaded>> = loaded.iter().map(Arc::downgrade).collect();
+        let built = tokio::task::spawn_blocking(move || {
+            // Each name once, in order, before it's keyed and checked.
+            let mut seen = HashSet::new();
+            let names: Vec<&str> = loaded
+                .iter()
+                .flat_map(|c| c.entries.iter().map(|e| e.brand_name.as_str()))
+                .filter(|n| seen.insert(*n))
+                .collect();
+            Arc::new(BrandIndex::new(names))
+        })
+        .await;
+        match built {
+            Ok(index) => {
+                *self.brands.write().expect("catalog lock") = Some((from, index.clone()));
+                index
+            }
+            Err(e) => {
+                tracing::warn!("filament catalog: reading its brands stopped: {e}");
+                BrandIndex::fixed()
+            }
+        }
+    }
+
+    /// The brand index for the sources loaded now: the fixed list if none
+    /// is, the one made of them if it's been made, else `None`.
+    fn current_brands(&self) -> Option<Arc<BrandIndex>> {
+        let loaded: Vec<Arc<Loaded>> = self.feeds.iter().filter_map(|f| f.current()).collect();
+        if loaded.is_empty() {
+            return Some(BrandIndex::fixed());
+        }
+        let brands = self.brands.read().expect("catalog lock");
+        let (from, index) = brands.as_ref()?;
+        let same = from.len() == loaded.len()
+            && from
+                .iter()
+                .zip(&loaded)
+                .all(|(a, b)| std::ptr::eq(a.as_ptr(), Arc::as_ptr(b)));
+        same.then(|| index.clone())
     }
 
     /// The repository whose issue forms take new filaments and
@@ -2791,6 +2860,57 @@ mod tests {
             "{weights:?}"
         );
         assert_eq!(found[0].1.weight_g, 500.0);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The brands to find on a label: the fixed list until a source is
+    /// loaded, then every loaded source's too, built once per load.
+    #[tokio::test]
+    async fn brands_come_from_every_loaded_source() {
+        let (catalog, dir) = with_rollcalldb("brands");
+        let before = catalog.brands().await;
+        assert_eq!(before.find_in_text("ZENITH PETG HS"), None);
+        assert_eq!(before.find_in_text("eSUN PLA+"), Some("eSUN"));
+        catalog.search("zenith", 10).await.unwrap();
+        let held: Vec<usize> = catalog
+            .feeds
+            .iter()
+            .map(|f| Arc::strong_count(&f.current().unwrap()))
+            .collect();
+        let after = catalog.brands().await;
+        // The Rollcall Filament Database's and SpoolmanDB's.
+        assert_eq!(after.find_in_text("ZENITH PETG HS"), Some("Zenith"));
+        assert_eq!(after.find_in_text("extrudr PCTG"), Some("Extrudr"));
+        assert!(Arc::ptr_eq(&after, &catalog.brands().await));
+        // The index doesn't keep a source loaded after it's refreshed.
+        let now: Vec<usize> = catalog
+            .feeds
+            .iter()
+            .map(|f| Arc::strong_count(&f.current().unwrap()))
+            .collect();
+        assert_eq!(held, now);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Reads at once that find no index build it once, and share it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_reads_build_the_brands_once() {
+        let (catalog, dir) = with_rollcalldb("brands-once");
+        catalog.search("zenith", 10).await.unwrap();
+        let catalog = Arc::new(catalog);
+        let reads = (0..8).map(|_| {
+            let c = catalog.clone();
+            tokio::spawn(async move { c.brands().await })
+        });
+        let got: Vec<Arc<BrandIndex>> = futures_util::future::join_all(reads)
+            .await
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        for index in &got {
+            assert!(Arc::ptr_eq(index, &got[0]));
+        }
+        assert!(Arc::ptr_eq(&got[0], &catalog.brands().await));
         std::fs::remove_dir_all(dir).ok();
     }
 

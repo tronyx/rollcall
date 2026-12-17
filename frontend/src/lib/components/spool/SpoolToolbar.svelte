@@ -9,7 +9,16 @@
 	import { openSpoolTag } from '#lib/util/openspool.ts';
 	import { shareImage, spoolCard } from '#lib/util/shareCard.ts';
 
-	let { spool, filament }: { spool: Spool | null; filament: Filament | null } = $props();
+	let {
+		spool,
+		filament,
+		onchanged
+	}: {
+		spool: Spool | null;
+		filament: Filament | null;
+		/** The spool, after a tag written for it was linked to it. */
+		onchanged?: (s: Spool) => void;
+	} = $props();
 
 	let sharing = $state(false);
 	let shareNote = $state<string | null>(null);
@@ -46,11 +55,15 @@
 				}}
 			/>
 			<NfcWriteButton
+				spoolId={spool.id}
+				onlinked={onchanged}
 				url={window.location.origin + resolve('/spools/[id]', { id: spool.id })}
 				tag={openSpoolTag({
 					...spool,
 					nozzle_temp_min_c: filament?.nozzle_temp_min_c ?? null,
-					nozzle_temp_max_c: filament?.nozzle_temp_max_c ?? null
+					nozzle_temp_max_c: filament?.nozzle_temp_max_c ?? null,
+					bed_temp_min_c: filament?.bed_temp_min_c ?? null,
+					bed_temp_max_c: filament?.bed_temp_max_c ?? null
 				})}
 				class="btn-outline font-semibold text-slate-700 dark:text-slate-200"
 			/>

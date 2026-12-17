@@ -762,6 +762,22 @@ impl Db {
         })
     }
 
+    /// A transaction that will write after it reads, such as one that
+    /// checks for a row and then inserts it. On SQLite it takes the write
+    /// lock at the start (`BEGIN IMMEDIATE`), so a second one waits for the
+    /// first, up to the busy timeout. A plain transaction there reads first
+    /// and only then asks to write, which fails at once with "database is
+    /// locked" when another has written meanwhile: waiting can't help it,
+    /// since what it read is out of date. PostgreSQL and MySQL lock row by
+    /// row, so this is a plain transaction there.
+    pub async fn begin_write(&self) -> Result<Tx, sqlx::Error> {
+        Ok(match self {
+            Db::Pg(p) => Tx::Pg(p.begin().await?),
+            Db::Sqlite(p) => Tx::Sqlite(p.begin_with("BEGIN IMMEDIATE").await?),
+            Db::MySql(p) => Tx::MySql(p.begin().await?),
+        })
+    }
+
     /// A read-only transaction that sees every table as it was at one
     /// moment, whatever is written while it reads: for a backup, where rows
     /// in one table point at rows in another.
