@@ -1419,7 +1419,7 @@ async fn drying_sessions() {
     )
     .await;
     assert_eq!(d["sessions"].as_array().unwrap().len(), 2);
-    assert_eq!(d["sessions"][0]["ended_by"], "hand", "{d}");
+    assert_eq!(d["sessions"][0]["ended_by"], "other", "{d}");
     // A finished session can be taken out of the history.
     let (status, _) = call(
         &app,

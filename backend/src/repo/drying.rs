@@ -5,7 +5,7 @@
 //! "dry again" reminder counts from there. Every session stays as the
 //! spool's drying history.
 
-use super::spools;
+use super::{dryers, spools};
 use crate::{
     db::{Db, new_id, now, q},
     error::{AppError, AppResult},
@@ -13,7 +13,7 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// The most spools one session takes.
@@ -41,7 +41,8 @@ pub struct DryingSession {
     pub started_at: DateTime<Utc>,
     /// None while it's drying.
     pub ended_at: Option<DateTime<Utc>>,
-    /// `timer` when the planned time ran out, `hand` when someone ended it.
+    /// `timer` when the planned time ran out, `hand` when someone ended it,
+    /// `other` when the spool's status was changed some other way.
     pub ended_by: Option<String>,
     pub note: Option<String>,
     /// When the planned time is up. Computed.
@@ -110,8 +111,19 @@ pub struct StartDrying {
     /// One of your dryers.
     #[serde(default)]
     pub dryer_id: Option<Uuid>,
+    /// Which slot of the dryer a spool goes in. Spools left out get the
+    /// lowest free slots, in the order of `spool_ids`.
+    #[serde(default)]
+    pub slots: Vec<SpoolSlot>,
     #[serde(default)]
     pub note: Option<String>,
+}
+
+/// A spool and the dryer slot it goes in, 1 up.
+#[derive(Debug, Clone, Copy, Deserialize, utoipa::ToSchema)]
+pub struct SpoolSlot {
+    pub spool_id: Uuid,
+    pub slot: i32,
 }
 
 /// What a spool's filament says about drying it.
@@ -155,7 +167,7 @@ async fn fetch(pool: &Db, id: Uuid) -> AppResult<DryingSession> {
 pub(super) async fn close_stale(pool: &Db) -> AppResult<()> {
     pool.run(
         q(r#"
-        UPDATE drying_sessions SET ended_at = $1, ended_by = 'hand'
+        UPDATE drying_sessions SET ended_at = $1, ended_by = 'other'
         WHERE ended_at IS NULL
           AND spool_id IN (SELECT id FROM spools WHERE status <> 'drying')
         "#)
@@ -276,8 +288,9 @@ fn with_status(s: &SpoolView, status: SpoolStatus) -> UpdateSpool {
 
 /// Starts drying the spools. Each goes to the Drying status (one of a
 /// sealed entry of several is taken out into its own entry, as opening it
-/// does). Returns the sessions, and each spool before and after for the
-/// activity feed.
+/// does). With a dryer, each spool takes a slot of it: the one picked, or
+/// the lowest free one. Returns the sessions, and each spool before and
+/// after for the activity feed.
 pub async fn start(
     pool: &Db,
     me: Uuid,
@@ -315,20 +328,32 @@ pub async fn start(
             "The drying time is between a minute and a week.".into(),
         ));
     }
+    if !input.slots.is_empty() && input.dryer_id.is_none() {
+        return Err(AppError::BadRequest("Pick the dryer for the slots.".into()));
+    }
     // The dryer's name goes into each session, so the history still says
     // it after the dryer is gone.
-    let dryer_name: Option<String> = match input.dryer_id {
-        Some(dryer) => Some(
-            pool.scalar_opt(
-                q("SELECT name FROM dryers WHERE id = $1 AND owner_id = $2")
-                    .bind(dryer)
-                    .bind(me),
-            )
-            .await?
-            .ok_or(AppError::NotFound("dryer"))?,
-        ),
+    let dryer = match input.dryer_id {
+        Some(id) => Some((id, dryers::mine(pool, me, id).await?)),
         None => None,
     };
+    let picked: HashMap<Uuid, i32> = input.slots.iter().map(|s| (s.spool_id, s.slot)).collect();
+    let picked: Vec<Option<i32>> = ids.iter().map(|id| picked.get(id).copied()).collect();
+    if let Some((_, (name, slots))) = &dryer {
+        let mut seen = HashSet::new();
+        for slot in picked.iter().flatten() {
+            if !(1..=*slots).contains(slot) {
+                return Err(AppError::BadRequest(format!(
+                    "{name} has slots 1 to {slots}."
+                )));
+            }
+            if !seen.insert(*slot) {
+                return Err(AppError::BadRequest(format!(
+                    "Slot {slot} is picked for two spools."
+                )));
+            }
+        }
+    }
     close_stale(pool).await?;
     // Everything is checked before the first spool changes.
     let mut views = Vec::with_capacity(ids.len());
@@ -341,56 +366,115 @@ pub async fn start(
                 super::activity::spool_name(&view)
             )));
         }
-        let drying: bool = pool
+        if view.status != SpoolStatus::Drying {
+            spools::check_update(pool, me, *id, &with_status(&view, SpoolStatus::Drying)).await?;
+        }
+        let hint = suggested(pool, *id).await?;
+        views.push((view, hint));
+    }
+
+    // The slots are checked and taken in one transaction, so two runs
+    // can't get the same slot.
+    let mut tx = pool.begin_write().await?;
+    let slots = match &dryer {
+        None => picked,
+        Some((id, (name, slots))) => {
+            // Writing the dryer's row first holds off another run into it
+            // until this one is in.
+            tx.run(q("UPDATE dryers SET slots = slots WHERE id = $1").bind(*id))
+                .await?;
+            let taken: HashSet<i32> = tx
+                .column(
+                    q("SELECT slot FROM drying_sessions \
+                       WHERE dryer_id = $1 AND ended_at IS NULL AND slot IS NOT NULL")
+                    .bind(*id),
+                )
+                .await?
+                .into_iter()
+                .collect();
+            if let Some(slot) = picked.iter().flatten().find(|s| taken.contains(s)) {
+                return Err(AppError::Conflict(format!(
+                    "Slot {slot} of {name} is in use."
+                )));
+            }
+            let free: Vec<i32> = (1..=*slots)
+                .filter(|s| !taken.contains(s) && !picked.contains(&Some(*s)))
+                .collect();
+            let (left, needed) = (free.len(), picked.iter().filter(|s| s.is_none()).count());
+            if left < needed {
+                let plural =
+                    |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+                return Err(AppError::BadRequest(format!(
+                    "{name} has {} for {}.",
+                    plural(left, "free slot"),
+                    plural(needed, "spool")
+                )));
+            }
+            let mut free = free.into_iter();
+            picked
+                .into_iter()
+                .map(|s| s.or_else(|| free.next()))
+                .collect()
+        }
+    };
+    let dryer_name = dryer.as_ref().map(|(_, (name, _))| name.as_str());
+    let batch = new_id();
+    let note = trim_opt(input.note);
+    let at = now();
+    let mut made = Vec::with_capacity(views.len());
+    for ((before, hint), slot) in views.into_iter().zip(slots) {
+        let drying: bool = tx
             .scalar(
                 q("SELECT EXISTS (SELECT 1 FROM drying_sessions \
                    WHERE spool_id = $1 AND ended_at IS NULL)")
-                .bind(*id),
+                .bind(before.id),
             )
             .await?;
         if drying {
             return Err(AppError::Conflict(format!(
                 "{} is drying already. End that session first.",
-                super::activity::spool_name(&view)
+                super::activity::spool_name(&before)
             )));
         }
-        views.push(view);
-    }
-    let batch = new_id();
-    let note = trim_opt(input.note);
-    let at = now();
-    let mut sessions = Vec::with_capacity(views.len());
-    let mut changed = Vec::new();
-    for before in views {
-        let after = if before.status == SpoolStatus::Drying {
-            before.clone()
+        let changed = if before.status == SpoolStatus::Drying {
+            None
         } else {
             let update = with_status(&before, SpoolStatus::Drying);
-            spools::update_spool(pool, me, before.id, update).await?
+            Some(spools::update_spool_in(&mut tx, before.id, update).await?)
         };
-        let hint = suggested(pool, after.id).await?;
         let id = new_id();
-        pool.run(
+        tx.run(
             q(r#"
             INSERT INTO drying_sessions
-                (id, spool_id, batch_id, dryer_id, dryer_name, temperature_c, planned_min,
+                (id, spool_id, batch_id, dryer_id, dryer_name, slot, temperature_c, planned_min,
                  started_at, note, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $8)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9)
             "#)
             .bind(id)
-            .bind(after.id)
+            .bind(changed.map_or(before.id, |(spool, _)| spool))
             .bind(batch)
             .bind(input.dryer_id)
-            .bind(dryer_name.as_deref())
+            .bind(dryer_name)
+            .bind(slot)
             .bind(input.temperature_c.or(hint.temperature_c))
             .bind(input.planned_min.or(hint.planned_min))
             .bind(at)
             .bind(note.clone()),
         )
         .await?;
+        made.push((id, before, changed));
+    }
+    tx.commit().await?;
+
+    let mut sessions = Vec::with_capacity(made.len());
+    let mut changed = Vec::new();
+    for (id, before, update) in made {
         sessions.push(fetch(pool, id).await?);
-        if before.status != after.status || before.id != after.id {
-            changed.push((before, after));
+        if let Some(update) = update {
+            let after = spools::after_update(pool, me, update).await?;
+            if before.status != after.status || before.id != after.id {
+                changed.push((before, after));
+            }
         }
     }
     Ok((sessions, changed))

@@ -1875,7 +1875,7 @@
             ]
           },
           "ended_by": {
-            "description": "`timer` when the planned time ran out, `hand` when someone ended it.",
+            "description": "`timer` when the planned time ran out, `hand` when someone ended it,\n`other` when the spool's status was changed some other way.",
             "type": [
               "string",
               "null"
@@ -8791,6 +8791,24 @@
         ],
         "type": "object"
       },
+      "SpoolSlot": {
+        "description": "A spool and the dryer slot it goes in, 1 up.",
+        "properties": {
+          "slot": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id",
+          "slot"
+        ],
+        "type": "object"
+      },
       "SpoolStatus": {
         "enum": [
           "sealed",
@@ -9278,6 +9296,13 @@
               "integer",
               "null"
             ]
+          },
+          "slots": {
+            "description": "Which slot of the dryer a spool goes in. Spools left out get the\nlowest free slots, in the order of `spool_ids`.",
+            "items": {
+              "$ref": "#/components/schemas/SpoolSlot"
+            },
+            "type": "array"
           },
           "spool_ids": {
             "items": {

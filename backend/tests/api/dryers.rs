@@ -358,3 +358,225 @@ async fn history_keeps_a_deleted_dryers_name() {
     assert_eq!(history["sessions"][0]["dryer_name"], "Sunlu S4");
     assert_eq!(history["sessions"][0]["dryer_id"], Value::Null);
 }
+
+/// A dryer with `slots` slots, and its id.
+async fn add_dryer(app: &Router, slots: i32) -> String {
+    let (status, dryer) = call(
+        app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": slots })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dryer}");
+    dryer["id"].as_str().unwrap().to_string()
+}
+
+/// A new spool's id.
+async fn add_spool(app: &Router, color: &str) -> String {
+    let (status, spool) = call(
+        app,
+        Method::POST,
+        "/spools",
+        Some(new_spool(color, "#00ff00", 800.0)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{spool}");
+    spool["id"].as_str().unwrap().to_string()
+}
+
+async fn dry(app: &Router, body: Value) -> (StatusCode, Value) {
+    call(app, Method::POST, "/spools/drying", Some(body)).await
+}
+
+#[tokio::test]
+async fn drying_fills_free_slots() {
+    let app = app(test_db().await).await;
+    let dryer = add_dryer(&app, 3).await;
+    let first = add_spool(&app, "Green").await;
+    let (status, body) = dry(
+        &app,
+        json!({ "spool_ids": [first], "dryer_id": dryer, "slots": [{ "spool_id": first, "slot": 1 }] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body[0]["slot"], 1);
+
+    let (a, b) = (add_spool(&app, "Red").await, add_spool(&app, "Blue").await);
+    let (status, body) = dry(&app, json!({ "spool_ids": [a, b], "dryer_id": dryer })).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body[0]["spool_id"], a.as_str());
+    assert_eq!(body[0]["slot"], 2);
+    assert_eq!(body[1]["slot"], 3);
+
+    // Without a dryer, no slot.
+    let c = add_spool(&app, "White").await;
+    let (_, body) = dry(&app, json!({ "spool_ids": [c] })).await;
+    assert_eq!(body[0]["slot"], Value::Null);
+}
+
+#[tokio::test]
+async fn drying_refuses_taken_and_bad_slots() {
+    let app = app(test_db().await).await;
+    let dryer = add_dryer(&app, 4).await;
+    let (a, b) = (add_spool(&app, "Red").await, add_spool(&app, "Blue").await);
+    let slot = |id: &str, n: i32| json!({ "spool_id": id, "slot": n });
+    for (body, code, message) in [
+        (
+            json!({ "spool_ids": [a], "slots": [slot(&a, 1)] }),
+            StatusCode::BAD_REQUEST,
+            "Pick the dryer for the slots.",
+        ),
+        (
+            json!({ "spool_ids": [a], "dryer_id": dryer, "slots": [slot(&a, 5)] }),
+            StatusCode::BAD_REQUEST,
+            "Sunlu S4 has slots 1 to 4.",
+        ),
+        (
+            json!({ "spool_ids": [a], "dryer_id": dryer, "slots": [slot(&a, 0)] }),
+            StatusCode::BAD_REQUEST,
+            "Sunlu S4 has slots 1 to 4.",
+        ),
+        (
+            json!({ "spool_ids": [a, b], "dryer_id": dryer, "slots": [slot(&a, 2), slot(&b, 2)] }),
+            StatusCode::BAD_REQUEST,
+            "Slot 2 is picked for two spools.",
+        ),
+    ] {
+        let (status, got) = dry(&app, body).await;
+        assert_eq!(status, code, "{got}");
+        assert_eq!(got["error"]["message"], message);
+    }
+
+    // Slot 2 taken, then slots 1, 3 and 4: one spool fits, not two.
+    let (status, got) = dry(
+        &app,
+        json!({ "spool_ids": [a], "dryer_id": dryer, "slots": [slot(&a, 2)] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    let (status, got) = dry(
+        &app,
+        json!({ "spool_ids": [b], "dryer_id": dryer, "slots": [slot(&b, 2)] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{got}");
+    assert_eq!(got["error"]["message"], "Slot 2 of Sunlu S4 is in use.");
+    let mut more = Vec::new();
+    for color in ["White", "Black"] {
+        more.push(add_spool(&app, color).await);
+    }
+    let (status, got) = dry(&app, json!({ "spool_ids": more, "dryer_id": dryer })).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    let (status, got) = dry(
+        &app,
+        json!({ "spool_ids": [b, add_spool(&app, "Grey").await], "dryer_id": dryer }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{got}");
+    assert_eq!(
+        got["error"]["message"],
+        "Sunlu S4 has 1 free slot for 2 spools."
+    );
+    // Refused, nothing changed.
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{b}"), None).await;
+    assert_ne!(s["status"], "drying", "{s}");
+}
+
+/// A spool shared with me to edit, dried in my dryer, is in my dryer's
+/// list and takes its slot.
+#[tokio::test]
+async fn shared_spool_counts_in_my_dryer() {
+    let st = state(test_db().await);
+    let (alice, _) = as_user_in(st.clone(), "alice").await;
+    let (bob, _) = as_user_in(st, "bob").await;
+    let (_, shelf) = call(
+        &alice,
+        Method::POST,
+        "/locations",
+        Some(json!({ "name": "Shelf", "kind": "shelf" })),
+    )
+    .await;
+    let shelf = shelf["id"].as_str().unwrap().to_string();
+    let mut body = new_spool("Black", "000", 800.0);
+    body["location_id"] = json!(shelf);
+    let (_, spool) = call(&alice, Method::POST, "/spools", Some(body)).await;
+    let spool = spool["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &alice,
+        Method::PUT,
+        &format!("/locations/{shelf}/shares"),
+        Some(json!({ "username": "bob", "access": "edit" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let dryer = add_dryer(&bob, 1).await;
+    let (status, got) = dry(&bob, json!({ "spool_ids": [spool], "dryer_id": dryer })).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    let (_, list) = call(&bob, Method::GET, "/dryers", None).await;
+    assert_eq!(list[0]["drying"][0]["spool_id"], spool.as_str(), "{list}");
+    assert_eq!(list[0]["drying"][0]["slot"], 1);
+
+    let mine = add_spool(&bob, "Red").await;
+    let (status, got) = dry(&bob, json!({ "spool_ids": [mine], "dryer_id": dryer })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{got}");
+    assert_eq!(
+        got["error"]["message"],
+        "Sunlu S4 has 0 free slots for 1 spool."
+    );
+}
+
+/// A spool set to another status while drying ends its session as
+/// `other`; closing it doesn't touch "last dried".
+#[tokio::test]
+async fn status_change_closes_as_other() {
+    let app = app(test_db().await).await;
+    let dryer = add_dryer(&app, 2).await;
+    let spool = add_spool(&app, "Green").await;
+    let (status, got) = dry(&app, json!({ "spool_ids": [spool], "dryer_id": dryer })).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    let (_, mut update) = call(&app, Method::GET, &format!("/spools/{spool}"), None).await;
+    update["status"] = json!("active");
+    let (status, changed) =
+        call(&app, Method::PUT, &format!("/spools/{spool}"), Some(update)).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+
+    let (_, d) = call(&app, Method::GET, &format!("/spools/{spool}/drying"), None).await;
+    assert_eq!(d["sessions"][0]["ended_by"], "other", "{d}");
+    assert!(d["sessions"][0]["ended_at"].is_string(), "{d}");
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{spool}"), None).await;
+    assert_eq!(s["last_dried_at"], changed["last_dried_at"], "{s}");
+    // The slot is free again.
+    let (_, list) = call(&app, Method::GET, "/dryers", None).await;
+    assert_eq!(list[0]["drying"], json!([]));
+}
+
+#[tokio::test]
+async fn timer_end_frees_the_slot() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let dryer = add_dryer(&app, 1).await;
+    let spool = add_spool(&app, "Green").await;
+    let (status, got) = dry(
+        &app,
+        json!({ "spool_ids": [spool], "dryer_id": dryer, "planned_min": 60 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    let session: Uuid = got[0]["id"].as_str().unwrap().parse().unwrap();
+    pool.run(
+        q("UPDATE drying_sessions SET started_at = $1 WHERE id = $2")
+            .bind(now() - chrono::Duration::hours(2))
+            .bind(session),
+    )
+    .await
+    .unwrap();
+    let done = rollcall::repo::drying::finish_due(&pool).await.unwrap();
+    assert_eq!(done.len(), 1);
+
+    let other = add_spool(&app, "Red").await;
+    let (status, got) = dry(&app, json!({ "spool_ids": [other], "dryer_id": dryer })).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+    assert_eq!(got[0]["slot"], 1);
+}

@@ -3875,7 +3875,10 @@ export interface components {
              * @description None while it's drying.
              */
             ended_at: string | null;
-            /** @description `timer` when the planned time ran out, `hand` when someone ended it. */
+            /**
+             * @description `timer` when the planned time ran out, `hand` when someone ended it,
+             *     `other` when the spool's status was changed some other way.
+             */
             ended_by: string | null;
             /**
              * Format: date-time
@@ -6428,6 +6431,13 @@ export interface components {
             /** Format: int32 */
             slot: number;
         };
+        /** @description A spool and the dryer slot it goes in, 1 up. */
+        SpoolSlot: {
+            /** Format: int32 */
+            slot: number;
+            /** Format: uuid */
+            spool_id: string;
+        };
         /** @enum {string} */
         SpoolStatus: "sealed" | "active" | "drying" | "empty" | "archived";
         /**
@@ -6617,6 +6627,11 @@ export interface components {
              *     whose filament has no drying time dries until someone ends it.
              */
             planned_min?: number | null;
+            /**
+             * @description Which slot of the dryer a spool goes in. Spools left out get the
+             *     lowest free slots, in the order of `spool_ids`.
+             */
+            slots?: components["schemas"]["SpoolSlot"][];
             spool_ids: string[];
             /**
              * Format: int32
