@@ -131,3 +131,230 @@ async fn migration_moves_used_equipment_dryers() {
         "the dryer left equipment, the nozzle stayed"
     );
 }
+
+#[tokio::test]
+async fn dryers_are_added_listed_changed_and_deleted() {
+    let app = app(test_db().await).await;
+    let (status, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "  Sunlu S4 ", "slots": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dryer}");
+    assert_eq!(dryer["name"], "Sunlu S4");
+    assert_eq!(dryer["slots"], 2);
+    assert_eq!(dryer["drying"], json!([]));
+    let id = dryer["id"].as_str().unwrap().to_string();
+
+    let (_, list) = call(&app, Method::GET, "/dryers", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["id"], id.as_str());
+
+    let (status, changed) = call(
+        &app,
+        Method::PUT,
+        &format!("/dryers/{id}"),
+        Some(json!({ "name": "Sunlu S4", "model": "S4", "slots": 4, "notes": "Garage" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["slots"], 4);
+    assert_eq!(changed["model"], "S4");
+    assert_eq!(changed["notes"], "Garage");
+
+    let (status, _) = call(&app, Method::DELETE, &format!("/dryers/{id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = call(&app, Method::GET, "/dryers", None).await;
+    assert_eq!(list, json!([]));
+}
+
+#[tokio::test]
+async fn dryer_rules() {
+    let st = state(test_db().await);
+    let (app, _) = as_user_in(st.clone(), "alice").await;
+    let (other, _) = as_user_in(st, "bob").await;
+    for (name, slots) in [("Zero", 0), ("Many", 33)] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/dryers",
+            Some(json!({ "name": name, "slots": slots })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["message"], "A dryer has 1 to 32 slots.");
+    }
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "  ", "slots": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (_, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": 2 })),
+    )
+    .await;
+    let id = dryer["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "sunlu s4", "slots": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Another account's dryer isn't there, and its name is free.
+    let (_, list) = call(&other, Method::GET, "/dryers", None).await;
+    assert_eq!(list, json!([]));
+    let (status, _) = call(
+        &other,
+        Method::PUT,
+        &format!("/dryers/{id}"),
+        Some(json!({ "name": "Mine now", "slots": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&other, Method::DELETE, &format!("/dryers/{id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &other,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+}
+
+/// A running session takes a slot: the dryer lists it, can't lose that
+/// slot, and can't be deleted.
+#[tokio::test]
+async fn a_dryer_with_spools_in_it_is_kept() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, _) = as_user_in(st, "alice").await;
+    let (_, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": 4 })),
+    )
+    .await;
+    let id: Uuid = dryer["id"].as_str().unwrap().parse().unwrap();
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let spool: Uuid = spool["id"].as_str().unwrap().parse().unwrap();
+    pool.run(q("UPDATE spools SET status = 'drying' WHERE id = $1").bind(spool))
+        .await
+        .unwrap();
+    let session = Uuid::new_v4();
+    pool.run(
+        q("INSERT INTO drying_sessions \
+           (id, spool_id, batch_id, dryer_id, dryer_name, slot, started_at, created_at) \
+           VALUES ($1, $2, $3, $4, 'Sunlu S4', 3, $5, $5)")
+        .bind(session)
+        .bind(spool)
+        .bind(Uuid::new_v4())
+        .bind(id)
+        .bind(now()),
+    )
+    .await
+    .unwrap();
+
+    let (_, list) = call(&app, Method::GET, "/dryers", None).await;
+    assert_eq!(list[0]["drying"][0]["id"], session.to_string().as_str());
+    assert_eq!(list[0]["drying"][0]["slot"], 3);
+
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/dryers/{id}"),
+        Some(json!({ "name": "Sunlu S4", "slots": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "Slot 3 is in use. Take that spool out first."
+    );
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/dryers/{id}"),
+        Some(json!({ "name": "Sunlu S4", "slots": 3 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = call(&app, Method::DELETE, &format!("/dryers/{id}"), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "Spools are drying in it. Take them out first."
+    );
+}
+
+#[tokio::test]
+async fn history_keeps_a_deleted_dryers_name() {
+    let pool = test_db().await;
+    let st = state(pool.clone());
+    let (app, _) = as_user_in(st, "alice").await;
+    let (_, dryer) = call(
+        &app,
+        Method::POST,
+        "/dryers",
+        Some(json!({ "name": "Sunlu S4", "slots": 2 })),
+    )
+    .await;
+    let id = dryer["id"].as_str().unwrap().to_string();
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Green", "#00ff00", 800.0)),
+    )
+    .await;
+    let spool = spool["id"].as_str().unwrap().to_string();
+    pool.run(
+        q("UPDATE spools SET status = 'active' WHERE id = $1").bind(spool.parse::<Uuid>().unwrap()),
+    )
+    .await
+    .unwrap();
+    let (status, sessions) = call(
+        &app,
+        Method::POST,
+        "/spools/drying",
+        Some(json!({ "spool_ids": [spool], "dryer_id": id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sessions}");
+    let session = sessions[0]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/spools/drying/{session}/end"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = call(&app, Method::DELETE, &format!("/dryers/{id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, history) = call(&app, Method::GET, &format!("/spools/{spool}/drying"), None).await;
+    assert_eq!(history["sessions"][0]["dryer_name"], "Sunlu S4");
+    assert_eq!(history["sessions"][0]["dryer_id"], Value::Null);
+}

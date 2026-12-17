@@ -33,6 +33,8 @@ pub struct DryingSession {
     pub batch_id: Uuid,
     pub dryer_id: Option<Uuid>,
     pub dryer_name: Option<String>,
+    /// Which slot of the dryer it is in, when it has one.
+    pub slot: Option<i32>,
     pub temperature_c: Option<i16>,
     /// How long it was meant to dry; None for until someone ends it.
     pub planned_min: Option<i32>,
@@ -129,7 +131,7 @@ pub struct SpoolDrying {
 
 const SELECT: &str = r#"
     SELECT d.id, d.spool_id, d.batch_id, d.dryer_id, coalesce(dr.name, d.dryer_name) AS dryer_name,
-           d.temperature_c, d.planned_min, d.started_at, d.ended_at, d.ended_by, d.note,
+           d.slot, d.temperature_c, d.planned_min, d.started_at, d.ended_at, d.ended_by, d.note,
            s.owner_id, b.name AS brand_name, f.product_name, m.code AS material_code,
            f.color_name, s.label_code
     FROM drying_sessions d
@@ -150,7 +152,7 @@ async fn fetch(pool: &Db, id: Uuid) -> AppResult<DryingSession> {
 
 /// A session whose spool left the Drying status some other way (its
 /// status was changed, it was used up) is over.
-async fn close_stale(pool: &Db) -> AppResult<()> {
+pub(super) async fn close_stale(pool: &Db) -> AppResult<()> {
     pool.run(
         q(r#"
         UPDATE drying_sessions SET ended_at = $1, ended_by = 'hand'
@@ -213,6 +215,21 @@ pub async fn running(pool: &Db, me: Uuid) -> AppResult<Vec<DryingSession>> {
         sessions.into_iter().map(DryingSession::finish).collect();
     sessions.sort_by_key(|s| (s.ends_at.is_none(), s.ends_at, s.started_at));
     Ok(sessions)
+}
+
+/// The sessions running in a dryer, by slot. Not filtered by who owns the
+/// spool: a spool shared with you can be drying in your dryer.
+pub async fn running_in(pool: &Db, dryer_id: Uuid) -> AppResult<Vec<DryingSession>> {
+    close_stale(pool).await?;
+    let sessions: Vec<DryingSession> = pool
+        .all(
+            q(format!(
+                "{SELECT} WHERE d.dryer_id = $1 AND d.ended_at IS NULL ORDER BY d.slot, d.id"
+            ))
+            .bind(dryer_id),
+        )
+        .await?;
+    Ok(sessions.into_iter().map(DryingSession::finish).collect())
 }
 
 /// The spool ids of an account that have a session running.

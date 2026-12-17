@@ -8,6 +8,7 @@ pub mod ai;
 pub mod barcodes;
 pub mod connections;
 pub mod custom;
+pub mod dryers;
 pub mod drying;
 pub mod equipment;
 pub mod etsy;
