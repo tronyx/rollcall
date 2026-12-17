@@ -10,7 +10,7 @@ How to use Rollcall, one part at a time. The [tour of the app](tour.md) shows ea
 | [🏷️ Labels, barcodes and NFC tags](labels-and-tags.md) | QR labels and the label designer, barcode scanning, and NFC tags. |
 | [💧 Tuned settings, humidity and drying](filament-care.md) | What prints well on each printer, humidity readings, and drying. |
 | [🧾 Prints and stats](prints.md) | Prints logged by your printers or slicer, how the spool is picked, the print queue, photos of a print, costs, projects, and stats. |
-| [🧰 Printers](printers.md) | Printers, their equipment and wear, and the wall view. |
+| [🧰 Printers](printers.md) | Printers, their equipment and wear, dryers, the wall view, and the Spoolman API. |
 | [🧊 Models](models.md) | Your model files, the 3D view, and what each model takes to print. |
 | [🛍️ Orders](orders.md) | Orders and customers if you sell what you print: status, prints counted toward an order, what you made, and quotes and invoices. |
 | [🔔 Notifications and Home Assistant](notifications.md) | Where Rollcall tells you things, Home Assistant sensors, and AI assistants. |
