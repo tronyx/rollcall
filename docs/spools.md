@@ -285,7 +285,7 @@ Updating from an older Rollcall splits up an entry of several spools left in a p
 
 ## 📍 Locations and status
 
-A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`.
+A spool can have a storage location, such as a dry box or an AMS slot, and a status: `sealed`, `active`, `drying`, `empty`, or `archived`. Choosing **Drying** in the status list on a spool's page opens the [Dry dialog](filament-care.md#-drying), to pick the dryer and slot; cancel it and the status stays as it was.
 
 A location can sit inside another, such as a dry box on a shelf in the garage, and can say how many spools it holds. Pickers then show the whole path (`Garage › Top rack › Dry box A`) and how many spots are free, or **full**. Each roll counts, and empty and archived spools don't take a spot. Filtering the dashboard by a location includes the locations inside it.
 
@@ -300,7 +300,7 @@ Moving several spools at once asks the same way. A full location is never a hard
 
 The star on a spool's card or page marks the spools you use most, and **Starred only** above the list shows just those.
 
-**Select** above the list lets you tap several spools, or **Select all** that the filters show, then move them to a location, set their status, star them, [dry them](filament-care.md#-drying), or delete them in one go. Each spool changes as it would on its own: opening one of a sealed entry of several takes it out into its own entry, and the changes are in the activity feed. A spool shared with you to view only is left as it is, and the bar says why.
+**Select** above the list lets you tap several spools, or **Select all** that the filters show, then move them to a location, set their status, star them, [dry them](filament-care.md#-drying), or delete them in one go. Each spool changes as it would on its own: opening one of a sealed entry of several takes it out into its own entry, and the changes are in the activity feed. A spool shared with you to view only is left as it is, and the bar says why. Choosing **Drying** in the status list opens the [Dry dialog](filament-care.md#-drying) for the selected spools instead of only changing their status.
 
 ## 📷 Photos
 
