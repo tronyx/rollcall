@@ -582,6 +582,11 @@ pub const TABLES: &[Table] = &[
             ("power_wh", Kind::Dec),
             ("power_cost", Kind::Dec),
             ("power_currency", Kind::Text),
+            ("pieces", Kind::I32),
+            ("objects", Kind::I32),
+            ("objects_skipped", Kind::I32),
+            ("skipped_grams", Kind::Dec),
+            ("skipped_at", Kind::I32),
         ],
     },
     Table {

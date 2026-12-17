@@ -231,7 +231,7 @@ async fn show(
 #[utoipa::path(
     put,
     path = "/prints/{id}",
-    summary = "Set a print's project, and whether it failed",
+    summary = "Set a print's project, whether it failed, its time and pieces",
     responses((status = 200, body = Print)),
 )]
 async fn update(
@@ -249,6 +249,7 @@ async fn update(
         body.failure_reason,
         body.failure_note,
         body.duration_s,
+        body.pieces,
     )
     .await?;
     Ok(Json(prints::get(&s.pool, me.id, id).await?))
@@ -269,7 +270,16 @@ async fn printed(
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Print>> {
     Ok(Json(
-        prints::printed(&s.pool, me.id, id, None, &Default::default(), true).await?,
+        prints::printed(
+            &s.pool,
+            me.id,
+            id,
+            None,
+            &Default::default(),
+            true,
+            (&[], 100),
+        )
+        .await?,
     ))
 }
 

@@ -698,6 +698,18 @@ pub(crate) mod sim_bambu {
 
     /// A 3MF as Bambu Studio sends it, with one plate's G-code.
     pub fn three_mf(filament_type: &str, color: &str, profile: &str, grams: &str) -> Vec<u8> {
+        three_mf_of(filament_type, color, profile, grams, 0)
+    }
+
+    /// [`three_mf`] with `objects` objects on its plate, as its
+    /// `Metadata/slice_info.config` lists them.
+    pub fn three_mf_of(
+        filament_type: &str,
+        color: &str,
+        profile: &str,
+        grams: &str,
+        objects: usize,
+    ) -> Vec<u8> {
         use std::io::Write;
         let gcode = format!(
             "; BambuStudio 02.04.00.70\n; filament: 1\n; total filament weight [g] : {grams}\n\
@@ -712,6 +724,21 @@ pub(crate) mod sim_bambu {
         )
         .unwrap();
         z.write_all(gcode.as_bytes()).unwrap();
+        if objects > 0 {
+            let list: String = (1..=objects)
+                .map(|i| format!("<object identify_id=\"{i}\" name=\"Part\" skipped=\"false\" />"))
+                .collect();
+            z.start_file(
+                "Metadata/slice_info.config",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            write!(
+                z,
+                "<config><plate><metadata key=\"index\" value=\"1\"/>{list}</plate></config>"
+            )
+            .unwrap();
+        }
         z.finish().unwrap();
         out.into_inner()
     }

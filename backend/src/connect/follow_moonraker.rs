@@ -6,7 +6,7 @@
 
 use super::{
     http,
-    log::{announce, announce_slots, log_on_tools, retried},
+    log::{announce, announce_slots, log_used_on_tools, retried},
     moonraker,
     moonraker_ws::{self, Notice},
     supervisor::{Link, supervise},
@@ -256,7 +256,17 @@ impl Moonraker {
                 Err(e) => tracing::warn!("printer {}: matching tags: {e}", self.printer_id),
             }
         }
-        match moonraker_history(pool, client, self.printer_id, self.owner, jobs, &map).await? {
+        match moonraker_history(
+            pool,
+            client,
+            self.printer_id,
+            self.owner,
+            jobs,
+            &map,
+            &status,
+        )
+        .await?
+        {
             Ok(true) => {
                 live.write().await.message = None;
                 announce(pool, &self.events, self.owner).await;
@@ -424,6 +434,7 @@ async fn moonraker_history(
     owner: Uuid,
     mut jobs: Vec<moonraker::Job>,
     map: &[usize],
+    status: &moonraker::Status,
 ) -> Result<Result<bool, String>, moonraker::Error> {
     let mut seen = match connections::job(pool, printer_id).await {
         Ok((seen, _)) => seen,
@@ -440,6 +451,9 @@ async fn moonraker_history(
         }
     }
     let (todo, mark) = moonraker::plan(&jobs, seen.as_deref());
+    // Klipper knows the objects of the file it has loaded, the newest
+    // job's, and which were excluded; the history doesn't keep them.
+    let newest = jobs.first().map(|j| j.job_id.clone());
     if let Some(mark) = mark
         && let Err(e) = connections::set_job(pool, printer_id, mark, true).await
     {
@@ -447,10 +461,14 @@ async fn moonraker_history(
     }
     let mut logged = false;
     for job in todo {
+        let objects = (newest.as_deref() == Some(job.job_id.as_str())
+            && status.filename.as_deref() == Some(job.filename.as_str())
+            && !status.objects.is_empty())
+        .then_some((status.objects.len(), status.excluded.len()));
         // Remembered after it's logged, not before, so a failure on the way
         // doesn't lose the print. One that still fails after its tries is
         // remembered too: it mustn't hold up the prints after it.
-        let result = log_moonraker_job(pool, client, printer_id, owner, job, map).await;
+        let result = log_moonraker_job(pool, client, printer_id, owner, job, map, objects).await;
         if let Err(e) = connections::set_job(pool, printer_id, &job.job_id, true).await {
             // The next look comes back to this job, and finds it logged.
             return Ok(Err(e.to_string()));
@@ -470,6 +488,7 @@ async fn log_moonraker_job(
     owner: Uuid,
     job: &moonraker::Job,
     map: &[usize],
+    objects: Option<(usize, usize)>,
 ) -> Result<bool, String> {
     let name = job.name();
     let wait = client.every();
@@ -492,19 +511,21 @@ async fn log_moonraker_job(
              PrusaSlicer or SuperSlicer so the G-code says how much it needs."
         ));
     };
-    let Some(percent) = job.percent() else {
+    // What it really pushed through, finished or not; objects excluded
+    // part way lower its count of objects.
+    let (Some(percent), Some(used)) = (job.percent(), job.used(&sliced, objects)) else {
         return Err(format!(
             "\"{name}\" stopped early and Moonraker didn't say how far it got, so it wasn't logged."
         ));
     };
     retried(printer_id, wait, || async {
-        log_on_tools(
+        log_used_on_tools(
             pool,
             printer_id,
             owner,
             &job.job_id,
             &name,
-            &sliced,
+            &used,
             job.finished(),
             percent,
         )

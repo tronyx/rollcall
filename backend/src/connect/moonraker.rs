@@ -41,6 +41,11 @@ pub struct Status {
     pub state: String,
     pub filename: Option<String>,
     pub progress: Option<u8>,
+    /// The objects in the file (Klipper's `exclude_object`), and those
+    /// excluded while it printed. Only known while the file is loaded:
+    /// the history doesn't keep them.
+    pub objects: Vec<String>,
+    pub excluded: Vec<String>,
 }
 
 /// The printer's state as it's built up from Moonraker's reports, which
@@ -51,6 +56,9 @@ pub struct Watched {
     pub filename: Option<String>,
     /// How far through the file, 0 to 1.
     pub progress: f64,
+    /// See [`Status::objects`].
+    pub objects: Vec<String>,
+    pub excluded: Vec<String>,
 }
 
 impl Watched {
@@ -66,6 +74,19 @@ impl Watched {
         if let Some(p) = status["virtual_sdcard"]["progress"].as_f64() {
             self.progress = p;
         }
+        let exclude = &status["exclude_object"];
+        if let Some(list) = exclude["objects"].as_array() {
+            self.objects = list
+                .iter()
+                .filter_map(|o| o["name"].as_str().map(str::to_string))
+                .collect();
+        }
+        if let Some(list) = exclude["excluded_objects"].as_array() {
+            self.excluded = list
+                .iter()
+                .filter_map(|o| o.as_str().map(str::to_string))
+                .collect();
+        }
     }
 
     pub fn status(&self) -> Status {
@@ -74,6 +95,8 @@ impl Watched {
             filename: self.filename.clone(),
             progress: matches!(self.state.as_str(), "printing" | "paused")
                 .then(|| (self.progress * 100.0).round().clamp(0.0, 100.0) as u8),
+            objects: self.objects.clone(),
+            excluded: self.excluded.clone(),
         }
     }
 }
@@ -114,6 +137,60 @@ impl Job {
             .to_string()
     }
 
+    /// The filament it pushed through over the slicer's total, at most
+    /// 1.25 (a print can use a little more than the slicer said, not a lot).
+    /// None without a total.
+    pub fn extruded(&self) -> Option<Decimal> {
+        let total = self.metadata.get("filament_total")?.as_f64()?;
+        if total <= 0.0 || !self.filament_used.is_finite() {
+            return None;
+        }
+        Decimal::from_f64((self.filament_used / total).clamp(0.0, MOST_EXTRUDED))
+    }
+
+    /// What it used of `sliced`: the slicer's grams times what was really
+    /// pushed through ([`Job::extruded`]), whether it finished or stopped,
+    /// one share for every filament. A finished print without the slicer's
+    /// total, or with none pushed through (Moonraker not counting), keeps
+    /// its grams; a stopped one without the total can't be told (None).
+    /// `objects` is how many objects its file had and how many were
+    /// excluded while it printed, when that's known: its count of objects
+    /// is the rest, and for a finished print what the excluded objects
+    /// saved is the grams it used less than the slicer said.
+    pub fn used(
+        &self,
+        sliced: &SlicedPrint,
+        objects: Option<(usize, usize)>,
+    ) -> Option<SlicedPrint> {
+        let mut used = sliced.clone();
+        let share = self
+            .extruded()
+            .filter(|s| !self.finished() || *s > Decimal::ZERO);
+        match share {
+            Some(share) => {
+                for s in &mut used.slots {
+                    s.grams = (s.grams * share).round_dp(2);
+                }
+                used.slots.retain(|s| s.grams > Decimal::ZERO);
+            }
+            None if self.finished() => {}
+            None => return None,
+        }
+        if let Some((all, excluded)) = objects.filter(|(all, _)| *all > 0) {
+            let left = all.saturating_sub(excluded);
+            used.objects = i32::try_from(left).ok().filter(|n| *n > 0);
+            used.objects_skipped = i32::try_from(excluded).unwrap_or(i32::MAX);
+            if excluded > 0 && self.finished() && share.is_some() {
+                let total = |p: &SlicedPrint| p.slots.iter().map(|s| s.grams).sum::<Decimal>();
+                // What the whole print used less than sliced, not only the
+                // excluded objects: Klipper doesn't say which used what.
+                used.skipped_grams =
+                    Some(total(sliced) - total(&used)).filter(|g| *g > Decimal::ZERO);
+            }
+        }
+        Some(used)
+    }
+
     /// How far it got, from the filament pushed against the slicer's total.
     pub fn percent(&self) -> Option<u8> {
         if self.finished() {
@@ -130,6 +207,10 @@ impl Job {
         )
     }
 }
+
+/// The most of the slicer's filament a print is taken to have used, as a
+/// share: past this the count is off, not the print.
+const MOST_EXTRUDED: f64 = 1.25;
 
 /// The slicer's grams per filament. Snapmaker's own Moonraker, on the U1,
 /// calls it `filament_weight`.
@@ -197,6 +278,7 @@ pub fn sliced_from_metadata(m: &Value) -> Option<SlicedPrint> {
             .and_then(Value::as_f64)
             .filter(|t| *t > 0.0)
             .map(|t| t.round() as i64),
+        ..Default::default()
     })
 }
 
@@ -350,7 +432,10 @@ impl Client {
 
     pub async fn status(&self) -> Result<Status, Error> {
         let v = self
-            .json("/printer/objects/query?print_stats&virtual_sdcard", &[])
+            .json(
+                "/printer/objects/query?print_stats&virtual_sdcard&exclude_object",
+                &[],
+            )
             .await?;
         let mut watched = Watched::default();
         watched.merge(&v["status"]);
@@ -510,6 +595,112 @@ mod tests {
         assert_eq!(j.percent(), Some(25));
         assert_eq!(j.name(), "Cube");
         assert_eq!(job("3", "completed").percent(), Some(100));
+    }
+
+    fn with_used(status: &str, used: f64, total: Option<f64>) -> Job {
+        let mut j = job("5", status);
+        j.filament_used = used;
+        match total {
+            Some(t) => j.metadata["filament_total"] = json!(t),
+            None => {
+                j.metadata.as_object_mut().unwrap().remove("filament_total");
+            }
+        }
+        j
+    }
+
+    #[test]
+    fn what_was_pushed_through_scales_the_grams() {
+        let sliced = sliced_from_metadata(&json!({"filament_weights": [20.0, 4.0]})).unwrap();
+        let grams = |p: &SlicedPrint| p.slots.iter().map(|s| s.grams).collect::<Vec<_>>();
+        // A finished print that used 90% of what the slicer said.
+        let p = with_used("completed", 900.0, Some(1000.0))
+            .used(&sliced, None)
+            .unwrap();
+        assert_eq!(grams(&p), [Decimal::new(1800, 2), Decimal::new(360, 2)]);
+        assert_eq!(p.skipped_grams, None, "nothing excluded");
+        // A cancelled one, the same way and only once.
+        let p = with_used("cancelled", 250.0, Some(1000.0))
+            .used(&sliced, None)
+            .unwrap();
+        assert_eq!(grams(&p), [Decimal::new(500, 2), Decimal::new(100, 2)]);
+        // At most 1.25 times the slicer's.
+        let p = with_used("completed", 5000.0, Some(1000.0))
+            .used(&sliced, None)
+            .unwrap();
+        assert_eq!(grams(&p), [Decimal::new(2500, 2), Decimal::new(500, 2)]);
+        // No total: a finished print keeps its grams, a stopped one can't be told.
+        let p = with_used("completed", 900.0, None)
+            .used(&sliced, None)
+            .unwrap();
+        assert_eq!(grams(&p), [Decimal::new(2000, 2), Decimal::new(400, 2)]);
+        let p = with_used("completed", 900.0, Some(0.0))
+            .used(&sliced, None)
+            .unwrap();
+        assert_eq!(grams(&p), [Decimal::new(2000, 2), Decimal::new(400, 2)]);
+        // Nothing counted as pushed through a finished print: Moonraker
+        // wasn't counting, so it keeps its grams.
+        let p = with_used("completed", 0.0, Some(1000.0))
+            .used(&sliced, None)
+            .unwrap();
+        assert_eq!(grams(&p), [Decimal::new(2000, 2), Decimal::new(400, 2)]);
+        assert!(
+            with_used("cancelled", 900.0, None)
+                .used(&sliced, None)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn excluded_objects_lower_the_objects_and_grams() {
+        let sliced = sliced_from_metadata(&json!({"filament_weights": [20.0]})).unwrap();
+        // 4 objects, 1 excluded part way: 95% of the filament went through.
+        let p = with_used("completed", 950.0, Some(1000.0))
+            .used(&sliced, Some((4, 1)))
+            .unwrap();
+        assert_eq!(p.objects, Some(3));
+        assert_eq!(p.objects_skipped, 1);
+        assert_eq!(p.slots[0].grams, Decimal::new(1900, 2));
+        assert_eq!(p.skipped_grams, Some(Decimal::new(100, 2)));
+        assert_eq!(p.skipped_at, None);
+        // None excluded: all the objects count.
+        let p = with_used("completed", 1000.0, Some(1000.0))
+            .used(&sliced, Some((4, 0)))
+            .unwrap();
+        assert_eq!(
+            (p.objects, p.objects_skipped, p.skipped_grams),
+            (Some(4), 0, None)
+        );
+        // Stopped: what it saved can't be told from what it never reached.
+        let p = with_used("cancelled", 500.0, Some(1000.0))
+            .used(&sliced, Some((4, 1)))
+            .unwrap();
+        assert_eq!(
+            (p.objects, p.objects_skipped, p.skipped_grams),
+            (Some(3), 1, None)
+        );
+        // It used as much as sliced, or more: no grams less to tell.
+        let p = with_used("completed", 1100.0, Some(1000.0))
+            .used(&sliced, Some((4, 1)))
+            .unwrap();
+        assert_eq!((p.objects, p.skipped_grams), (Some(3), None));
+    }
+
+    #[test]
+    fn the_objects_in_the_file_are_followed() {
+        let mut w = Watched::default();
+        w.merge(
+            &json!({"print_stats": {"state": "printing", "filename": "Rings.gcode"},
+            "exclude_object": {"objects": [{"name": "RING_1"}, {"name": "RING_2"}],
+                               "excluded_objects": [], "current_object": "RING_1"}}),
+        );
+        w.merge(&json!({"exclude_object": {"excluded_objects": ["RING_2"]}}));
+        let s = w.status();
+        assert_eq!(s.objects, ["RING_1", "RING_2"]);
+        assert_eq!(s.excluded, ["RING_2"]);
+        // A report without them leaves them as they were.
+        w.merge(&json!({"virtual_sdcard": {"progress": 0.5}}));
+        assert_eq!(w.status().excluded, ["RING_2"]);
     }
 
     #[test]

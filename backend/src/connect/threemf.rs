@@ -180,9 +180,13 @@ impl<R: Read + Seek> Archive<R> {
             _ if gcodes.len() == 1 => gcodes.first().cloned(),
             _ => None,
         };
+        let objects = self
+            .slice_info()
+            .and_then(|info| objects_on(plate_body(&info, plate)));
         if let Some(text) = name.and_then(|n| self.gcode(&n)) {
-            let sliced = gcode::parse(&text);
+            let mut sliced = gcode::parse(&text);
             if !sliced.slots.is_empty() {
+                sliced.objects = objects;
                 return Some(sliced);
             }
         }
@@ -193,7 +197,8 @@ impl<R: Read + Seek> Archive<R> {
             .and_then(|v| v.get("filament_settings_id").cloned())
             .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
             .unwrap_or_default();
-        let sliced = from_slice_info(&info, plate, &profiles);
+        let mut sliced = from_slice_info(&info, plate, &profiles);
+        sliced.objects = objects;
         (!sliced.slots.is_empty()).then_some(sliced)
     }
 }
@@ -224,17 +229,17 @@ fn attr(tag: &str, key: &str) -> Option<String> {
     Some(tag[start..end].to_string())
 }
 
-/// `<plate><metadata key="index" value="1"/> … <filament id="1" type="PLA"
-/// color="#FFFFFF" used_m="1.2" used_g="3.4"/></plate>`.
-fn from_slice_info(xml: &str, plate: Option<u32>, profiles: &[String]) -> SlicedPrint {
-    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
-    let client = TAG
-        .find_iter(xml)
-        .map(|m| m.as_str())
-        .find(|t| t.contains("X-BBL-Client-Version"))
-        .and_then(|t| attr(t, "value"));
-    let plates: Vec<&str> = xml.split("<plate>").skip(1).collect();
-    let body = plates
+static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+
+/// What `Metadata/slice_info.config` says about `plate` (or its only
+/// plate): the text of its `<plate>` element, or "" when there's no telling.
+fn plate_body(xml: &str, plate: Option<u32>) -> &str {
+    let plates: Vec<&str> = xml
+        .split("<plate>")
+        .skip(1)
+        .map(|p| p.split("</plate>").next().unwrap_or(p))
+        .collect();
+    plates
         .iter()
         .find(|p| {
             TAG.find_iter(p).any(|t| {
@@ -249,7 +254,29 @@ fn from_slice_info(xml: &str, plate: Option<u32>, profiles: &[String]) -> Sliced
             None
         })
         .copied()
-        .unwrap_or("");
+        .unwrap_or("")
+}
+
+/// How many objects a plate prints, from its `<object identify_id=".."
+/// name=".." skipped="false"/>` tags. None when it lists none.
+fn objects_on(body: &str) -> Option<i32> {
+    let n = TAG
+        .find_iter(body)
+        .map(|m| m.as_str())
+        .filter(|t| t.starts_with("<object ") && attr(t, "skipped").as_deref() != Some("true"))
+        .count();
+    i32::try_from(n).ok().filter(|n| *n > 0)
+}
+
+/// `<plate><metadata key="index" value="1"/> … <filament id="1" type="PLA"
+/// color="#FFFFFF" used_m="1.2" used_g="3.4"/></plate>`.
+fn from_slice_info(xml: &str, plate: Option<u32>, profiles: &[String]) -> SlicedPrint {
+    let client = TAG
+        .find_iter(xml)
+        .map(|m| m.as_str())
+        .find(|t| t.contains("X-BBL-Client-Version"))
+        .and_then(|t| attr(t, "value"));
+    let body = plate_body(xml, plate);
     let mut slots: Vec<SlotUsage> = TAG
         .find_iter(body)
         .map(|m| m.as_str())
@@ -284,6 +311,7 @@ fn from_slice_info(xml: &str, plate: Option<u32>, profiles: &[String]) -> Sliced
         printer: None,
         slots,
         duration_s,
+        ..Default::default()
     }
 }
 
@@ -628,11 +656,15 @@ mod tests {
   </header>
   <plate>
     <metadata key="index" value="1"/>
+    <object identify_id="101" name="Cube" skipped="false" />
     <filament id="1" tray_info_idx="GFA00" type="PLA" color="#FFFFFF" used_m="1.10" used_g="3.30" />
   </plate>
   <plate>
     <metadata key="index" value="2"/>
     <metadata key="prediction" value="6301"/>
+    <object identify_id="201" name="Earring" skipped="false" />
+    <object identify_id="215" name="Earring" skipped="false" />
+    <object identify_id="229" name="Earring" skipped="false" />
     <filament id="1" tray_info_idx="GFA00" type="PLA" color="#FFFFFF" used_m="0.5" used_g="1.50" />
     <filament id="3" tray_info_idx="GFG00" type="PETG" color="#FF0000" used_m="2" used_g="6.25" />
   </plate>
@@ -663,6 +695,23 @@ mod tests {
             Some("Bambu PETG HF @BBL X1C")
         );
         assert_eq!(p.slots[0].color_hex.as_deref(), Some("#00FF00"));
+        // The plate's G-code is read, and slice_info still counts its objects.
+        assert_eq!(p.objects, Some(3));
+    }
+
+    #[test]
+    fn counts_the_objects_on_a_plate() {
+        let info = r#"<config><plate><metadata key="index" value="4"/>
+            <object identify_id="1" name="A" skipped="false" />
+            <object identify_id="2" name="B" skipped="true" />
+            <object identify_id="3" name="C" />
+            </plate></config>"#;
+        assert_eq!(objects_on(plate_body(info, Some(4))), Some(2));
+        // The only plate, asked for without a number.
+        assert_eq!(objects_on(plate_body(info, None)), Some(2));
+        // A plate that lists no objects says nothing.
+        let none = r#"<config><plate><metadata key="index" value="1"/></plate></config>"#;
+        assert_eq!(objects_on(plate_body(none, Some(1))), None);
     }
 
     #[test]
@@ -701,6 +750,9 @@ mod tests {
                 ),
             ]
         );
+        // The objects on the plate asked for, not the other one.
+        assert_eq!(p.objects, Some(3));
+        assert_eq!(parse(&file, Some(1)).unwrap().objects, Some(1));
         // Without a plate number and with two plates, there's no telling.
         assert!(parse(&zip(&[("Metadata/slice_info.config", INFO)]), None).is_none());
     }

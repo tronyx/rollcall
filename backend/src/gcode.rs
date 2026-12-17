@@ -36,6 +36,18 @@ pub struct SlicedPrint {
     pub slots: Vec<SlotUsage>,
     /// How long the slicer expects it to print, in seconds.
     pub duration_s: Option<i64>,
+    /// The objects on its plate, as its file says, less any skipped while
+    /// it printed (see [`crate::connect::without_skipped`]). None when the
+    /// file doesn't say. Only a suggestion for the print's pieces.
+    pub objects: Option<i32>,
+    /// How many objects were skipped while it printed.
+    pub objects_skipped: i32,
+    /// The grams it used less than sliced with objects skipped, when known
+    /// (see `Print::skipped_grams`).
+    pub skipped_grams: Option<Decimal>,
+    /// The percent the first object was skipped at, for a printer that
+    /// says so (Bambu Lab): its grams are an estimate from that.
+    pub skipped_at: Option<u8>,
 }
 
 /// Only the comment lines matter: the header, the config block and the
@@ -291,6 +303,7 @@ pub fn parse(text: &str) -> SlicedPrint {
             })
             .collect(),
         duration_s,
+        ..Default::default()
     }
 }
 

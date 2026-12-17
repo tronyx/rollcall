@@ -208,6 +208,51 @@ async fn one_slicer_preset_in_many_colors() {
     assert_eq!(p["slots"][0]["status"], "pending");
 }
 
+/// A print's pieces on the plate are set by hand, cleared with null, kept
+/// when left out, and must be 1 to 100000.
+#[tokio::test]
+async fn a_prints_pieces_are_set_and_cleared() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let (_, spool) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#FF0000", 900.0)),
+    )
+    .await;
+    let (status, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "name": "Plate", "filaments": [{ "spool_id": spool["id"], "grams": 10 }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{print}");
+    assert_eq!(print["pieces"], Value::Null);
+    assert_eq!(print["objects_skipped"], 0);
+    assert_eq!(print["skipped_grams"], Value::Null);
+    let url = format!("/prints/{}", print["id"].as_str().unwrap());
+    let put = |body: Value| {
+        let (app, url) = (app.clone(), url.clone());
+        async move { call(&app, Method::PUT, &url, Some(body)).await }
+    };
+    let (status, p) = put(json!({ "project_id": null, "outcome": "success", "pieces": 28 })).await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["pieces"], 28);
+    let (_, p) = put(json!({ "project_id": null, "outcome": "success" })).await;
+    assert_eq!(p["pieces"], 28, "left out, it stays");
+    for bad in [0, -1, 100_001] {
+        let (status, _) =
+            put(json!({ "project_id": null, "outcome": "success", "pieces": bad })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (status, p) =
+        put(json!({ "project_id": null, "outcome": "success", "pieces": null })).await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["pieces"], Value::Null);
+}
+
 #[tokio::test]
 async fn prints_logged_by_hand() {
     let pool = test_db().await;

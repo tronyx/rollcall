@@ -152,6 +152,8 @@ async fn prints_from_a_bambu_printer() {
     assert_eq!(cube["name"], "Cube (stopped at 40%)");
     assert_eq!(cube["slots"][0]["grams"].as_f64(), Some(4.0));
     assert_eq!(cube["slots"][0]["status"], "pending");
+    assert_eq!(cube["objects"], Value::Null, "its 3MF lists no objects");
+    assert_eq!(cube["pieces"], Value::Null);
 
     task.abort();
 
@@ -439,6 +441,230 @@ async fn prints_from_a_bambu_printer() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+/// A plate of 14 objects with one skipped part way: its pieces come from
+/// the 3MF and go down by one, and the grams by an estimate.
+#[tokio::test]
+async fn a_bambu_print_with_a_skipped_object() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let owner = rollcall::repo::accounts::find_by_username(&pool, "tester")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let (_, red) = call(
+        &app,
+        Method::POST,
+        "/spools",
+        Some(new_spool("Red", "#ff0000", 900.0)),
+    )
+    .await;
+    let red_id = red["id"].as_str().unwrap().to_string();
+    let (_, printer) = call(
+        &app,
+        Method::POST,
+        "/printers",
+        Some(json!({"name": "X1C"})),
+    )
+    .await;
+    let printer_id = printer["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/connection"),
+        Some(
+            json!({"kind": "bambu", "host": "127.0.0.1", "serial": "01S00A",
+                    "secret": "12345678", "enabled": false}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    call(
+        &app,
+        Method::PUT,
+        &format!("/printers/{printer_id}/slots/2"),
+        Some(json!({"spool_id": red_id})),
+    )
+    .await;
+    let mut files = std::collections::HashMap::new();
+    files.insert(
+        "/cache/Earrings.gcode.3mf".to_string(),
+        sim_bambu::three_mf_of("PETG", "#FF0000", "Bambu PETG HF @BBL X1C", "28", 14),
+    );
+    let sim = sim_bambu::start("01S00A", "12345678", files).await;
+    let live = Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default()));
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01S00A".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+            reach: rollcall::net::Reach::Anywhere,
+        },
+        live,
+    ));
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    let wait_for = |n: usize, status: &'static str| {
+        let app = app.clone();
+        async move {
+            for _ in 0..100 {
+                let p = call(&app, Method::GET, "/prints", None).await.1;
+                if p.as_array().unwrap().len() >= n && p[0]["slots"][0]["status"] == status {
+                    return p;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            panic!("no print logged");
+        }
+    };
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "ams": {"ams": [{"id": "0", "tray": [
+            {"id": "2", "tray_type": "PETG", "tray_color": "FF0000FF"}]}], "tray_now": "255"}}}),
+    );
+    // A plate of 14 objects, one skipped at 25%: 13 pieces, and the
+    // skipped one's 2 g less the quarter it printed.
+    send(
+        json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Earrings", "task_id": "5",
+        "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": "1764507200"}}),
+    );
+    send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 10, "ams": {"tray_now": "2"}}}));
+    send(json!({"print": {"mc_percent": 25, "s_obj": [3]}}));
+    send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100, "s_obj": [3]}}));
+    let list = wait_for(1, "logged").await;
+    let e = &list[0];
+    assert_eq!(e["name"], "Earrings", "{e}");
+    assert_eq!(e["slots"][0]["grams"].as_f64(), Some(26.5), "{e}");
+    // Found, less the skipped one: a suggestion; the pieces are yours.
+    assert_eq!(e["objects"], 13, "{e}");
+    assert_eq!(e["pieces"], Value::Null, "{e}");
+    assert_eq!(e["objects_skipped"], 1, "{e}");
+    assert_eq!(e["skipped_grams"].as_f64(), Some(1.5), "{e}");
+    assert_eq!(e["skipped_at"], 25, "{e}");
+    task.abort();
+
+    // A printer that shares no file: the slice the slicer script sent is
+    // printed, with what was skipped taken off it.
+    let sim = sim_bambu::start("01S00A", "12345678", Default::default()).await;
+    let task = tokio::spawn(rollcall::connect::follow_bambu(
+        pool.clone(),
+        Default::default(),
+        printer_id.parse().unwrap(),
+        owner,
+        rollcall::connect::bambu::Target {
+            host: "127.0.0.1".into(),
+            serial: "01S00A".into(),
+            access_code: "12345678".into(),
+            mqtt_port: sim.mqtt_port,
+            ftps_port: sim.ftps_port,
+            reach: rollcall::net::Reach::Anywhere,
+        },
+        Arc::new(tokio::sync::RwLock::new(rollcall::models::Live::default())),
+    ));
+    let send = |v: Value| sim.reports.send(v).unwrap();
+    send(
+        json!({"print": {"command": "push_status", "gcode_state": "IDLE", "mc_percent": 0,
+        "ams": {"ams": [{"id": "0", "tray": [
+            {"id": "2", "tray_type": "PETG", "tray_color": "FF0000FF"}]}], "tray_now": "255"}}}),
+    );
+    let printed = |id: String| {
+        let app = app.clone();
+        async move {
+            for _ in 0..100 {
+                let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+                if p["awaiting_print"] == false && p["slots"][0]["status"] == "logged" {
+                    return p;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            panic!("the slice wasn't printed");
+        }
+    };
+    let run = |name: &'static str, task: &'static str, start: &'static str| {
+        send(
+            json!({"print": {"gcode_state": "PREPARE", "subtask_name": name, "task_id": task,
+            "gcode_file": "/data/Metadata/plate_1.gcode", "gcode_start_time": start}}),
+        );
+        send(json!({"print": {"gcode_state": "RUNNING", "mc_percent": 10,
+            "ams": {"tray_now": "2"}}}));
+        send(json!({"print": {"mc_percent": 25, "s_obj": [3]}}));
+        send(json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+    };
+
+    // 14 objects on the slice's plate (as a library model with one plate
+    // gives it), and 7 pieces (pairs) set by hand; one skipped at 25%.
+    let (status, slice) = post_slice(
+        &app,
+        "Studs",
+        &orca_gcode(&[("Bambu PETG HF @BBL X1C", "28")]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{slice}");
+    let id = slice["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{id}"),
+        Some(json!({ "project_id": null, "outcome": "success", "pieces": 7 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    pool.run(
+        rollcall::db::q("UPDATE prints SET objects = 14 WHERE id = $1")
+            .bind(uuid::Uuid::parse_str(&id).unwrap()),
+    )
+    .await
+    .unwrap();
+    run("Studs", "6", "1764510800");
+    let p = printed(id.clone()).await;
+    assert_eq!(p["slots"][0]["grams"].as_f64(), Some(26.5), "{p}");
+    assert_eq!(p["objects"], 13, "{p}");
+    // The pieces you set stay: the print's line says what was skipped.
+    assert_eq!(p["pieces"], 7, "{p}");
+    assert_eq!(p["objects_skipped"], 1, "{p}");
+    assert_eq!(p["skipped_grams"].as_f64(), Some(1.5), "{p}");
+    assert_eq!(p["skipped_at"], 25, "{p}");
+    // The skip comes off as the slice is confirmed printed, so the same
+    // report tried again doesn't take it off twice.
+    let again = rollcall::repo::prints::printed(
+        &pool,
+        owner,
+        uuid::Uuid::parse_str(&id).unwrap(),
+        None,
+        &Default::default(),
+        true,
+        (&[25], 100),
+    )
+    .await;
+    assert!(again.is_err(), "{again:?}");
+    let (_, p) = call(&app, Method::GET, &format!("/prints/{id}"), None).await;
+    assert_eq!(p["slots"][0]["grams"].as_f64(), Some(26.5), "{p}");
+    assert_eq!(p["objects"], 13, "{p}");
+
+    // Without a count, the skip is noted and the grams stay.
+    let (_, slice) = post_slice(
+        &app,
+        "Hooks",
+        &orca_gcode(&[("Bambu PETG HF @BBL X1C", "10")]),
+    )
+    .await;
+    let id = slice["id"].as_str().unwrap().to_string();
+    run("Hooks", "7", "1764514400");
+    let p = printed(id).await;
+    assert_eq!(p["slots"][0]["grams"].as_f64(), Some(10.0), "{p}");
+    assert_eq!(p["objects"], Value::Null, "{p}");
+    assert_eq!(p["pieces"], Value::Null, "{p}");
+    assert_eq!(p["objects_skipped"], 1, "{p}");
+    assert_eq!(p["skipped_grams"], Value::Null, "{p}");
+    assert_eq!(p["skipped_at"], 25, "{p}");
+    task.abort();
 }
 
 #[tokio::test]

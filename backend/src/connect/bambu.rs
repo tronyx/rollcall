@@ -41,6 +41,9 @@ pub enum JobEvent {
         finished: bool,
         /// How far it got, 0 to 100.
         percent: u8,
+        /// The percent each object skipped while it printed was skipped at,
+        /// by the object's id.
+        skipped: Vec<u8>,
     },
 }
 
@@ -71,6 +74,9 @@ pub struct Tracker {
     /// its real end looking already reported.
     end_checked: bool,
     best_percent: u8,
+    /// The objects skipped in the current print (`s_obj`), by id, with the
+    /// percent it was at when each was first seen skipped.
+    skipped: BTreeMap<i64, u8>,
     /// The AMS units and the air in them.
     pub ams: Vec<AmsUnit>,
     /// The spool weight each tray's `remain` percent is of, in grams.
@@ -322,6 +328,7 @@ impl Tracker {
         if let Some(e) = p.get("print_error").and_then(int) {
             self.print_error = e;
         }
+        self.skips(p);
         if let Some(list) = p.get("hms").and_then(Value::as_array) {
             self.hms = list
                 .iter()
@@ -398,6 +405,17 @@ impl Tracker {
             }
         }
         self.trays.sort_by_key(|t| t.slot);
+    }
+
+    /// Notes the objects the printer says are skipped (`s_obj`, a list of
+    /// their ids), each with the percent the print was at when it was first
+    /// seen there.
+    fn skips(&mut self, p: &Value) {
+        if let Some(list) = p.get("s_obj").and_then(Value::as_array) {
+            for id in list.iter().filter_map(int) {
+                self.skipped.entry(id).or_insert(self.percent);
+            }
+        }
     }
 
     /// Takes in what an AMS unit says about its air. Fields it leaves out
@@ -563,6 +581,13 @@ impl Tracker {
                 if p.get("mc_percent").is_none() {
                     self.percent = 0;
                 }
+                // Nor are its skipped objects. A print found already running
+                // (after a restart) keeps what it skipped; one just starting
+                // has skipped nothing, whatever list is left from the last.
+                self.skipped.clear();
+                if state == "RUNNING" {
+                    self.skips(p);
+                }
                 out.push(JobEvent::Started {
                     key,
                     name: self.name.clone().unwrap_or_default(),
@@ -593,6 +618,7 @@ impl Tracker {
                 } else {
                     self.best_percent.max(self.percent)
                 },
+                skipped: self.skipped.values().copied().collect(),
             });
         }
         out
@@ -1032,7 +1058,8 @@ mod tests {
                 name: "Benchy".into(),
                 gcode_file: Some("/data/Metadata/plate_1.gcode".into()),
                 finished: false,
-                percent: 55
+                percent: 55,
+                skipped: Vec::new(),
             }]
         );
         // Repeated reports of the same end say nothing more.
@@ -1198,6 +1225,70 @@ mod tests {
         );
         assert!(
             matches!(&ev[..], [JobEvent::Ended { key, finished: true, percent: 100, .. }] if key == "task:77:Cube")
+        );
+    }
+
+    #[test]
+    fn skipped_objects_are_noted_with_the_percent_they_were_skipped_at() {
+        let mut t = Tracker::default();
+        t.report(
+            &json!({"print": {"gcode_state": "RUNNING", "subtask_name": "Earrings",
+            "task_id": "9", "mc_percent": 5, "s_obj": []}}),
+        );
+        t.report(&json!({"print": {"mc_percent": 12, "s_obj": [215]}}));
+        // Seen again later, it keeps the percent it was first seen at.
+        t.report(&json!({"print": {"mc_percent": 40, "s_obj": [229, 215]}}));
+        let ended = t.report(&json!({"print": {"gcode_state": "FINISH", "mc_percent": 100}}));
+        assert!(
+            matches!(&ended[..], [JobEvent::Ended { skipped, .. }] if *skipped == vec![12, 40]),
+            "{ended:?}"
+        );
+        // The next print starts with none.
+        t.report(
+            &json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Hooks",
+            "task_id": "10", "mc_percent": 0}}),
+        );
+        let ended = t.report(&json!({"print": {"gcode_state": "FAILED", "mc_percent": 3}}));
+        assert!(
+            matches!(&ended[..], [JobEvent::Ended { skipped, .. }] if skipped.is_empty()),
+            "{ended:?}"
+        );
+        // A list left from the last print, in the report that starts the
+        // next, isn't the new print's.
+        let mut t = Tracker::default();
+        t.report(
+            &json!({"print": {"gcode_state": "PREPARE", "subtask_name": "Pins",
+            "task_id": "12", "mc_percent": 0, "s_obj": [4, 5]}}),
+        );
+        t.report(&json!({"print": {"gcode_state": "RUNNING", "mc_percent": 50}}));
+        let ended = t.report(&json!({"print": {"gcode_state": "FINISH"}}));
+        assert!(
+            matches!(&ended[..], [JobEvent::Ended { skipped, .. }] if skipped.is_empty()),
+            "{ended:?}"
+        );
+        // Ids as strings count; a list that isn't one is passed over.
+        let mut t = Tracker::default();
+        t.report(
+            &json!({"print": {"gcode_state": "RUNNING", "subtask_name": "Tags",
+            "task_id": "13", "mc_percent": 10}}),
+        );
+        t.report(&json!({"print": {"mc_percent": 20, "s_obj": "7"}}));
+        t.report(&json!({"print": {"mc_percent": 30, "s_obj": ["8", "x"]}}));
+        let ended = t.report(&json!({"print": {"gcode_state": "FINISH"}}));
+        assert!(
+            matches!(&ended[..], [JobEvent::Ended { skipped, .. }] if *skipped == vec![30]),
+            "{ended:?}"
+        );
+        // Found running after a restart, what it already skipped counts.
+        let mut t = Tracker::default();
+        t.report(
+            &json!({"print": {"gcode_state": "RUNNING", "subtask_name": "Rings",
+            "task_id": "11", "mc_percent": 30, "s_obj": [7]}}),
+        );
+        let ended = t.report(&json!({"print": {"gcode_state": "FINISH"}}));
+        assert!(
+            matches!(&ended[..], [JobEvent::Ended { skipped, .. }] if *skipped == vec![30]),
+            "{ended:?}"
         );
     }
 

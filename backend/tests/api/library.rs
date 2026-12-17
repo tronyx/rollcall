@@ -550,6 +550,38 @@ async fn model_library() {
     std::fs::remove_dir_all(backups).ok();
 }
 
+/// A print of a model whose 3MF has one sliced plate gets that plate's
+/// count of objects, as a suggestion for its pieces.
+#[tokio::test]
+async fn a_print_of_a_one_plate_model_gets_its_objects() {
+    let pool = test_db().await;
+    let mut st = state(pool.clone());
+    let uploads = test_upload_dir();
+    st.uploads = Arc::new(uploads.clone());
+    let app = signed_in(st).await;
+    let gcode = orca_gcode(&[("Bambu PLA Basic", "14")]);
+    let info = br#"<config><plate><metadata key="index" value="1"/>
+        <object identify_id="1" name="Earring" skipped="false" />
+        <object identify_id="2" name="Earring" skipped="false" />
+        <object identify_id="3" name="Earring" skipped="false" />
+        <object identify_id="4" name="Earring" skipped="false" />
+        </plate></config>"#;
+    let threemf = zip_of(&[
+        ("3D/3dmodel.model", b"<model/>"),
+        ("Metadata/plate_1.gcode", gcode.as_bytes()),
+        ("Metadata/slice_info.config", info),
+    ]);
+    let (status, m) = post_files(&app, "/models", &[], &[("Earrings.gcode.3mf", &threemf)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{m}");
+    assert_eq!(m["files"][0]["plates"][0]["objects"], 4, "{m}");
+    let (status, p) = post_gcode(&app, "Earrings_plate_1.gcode", &gcode).await;
+    assert_eq!(status, StatusCode::CREATED, "{p}");
+    assert_eq!(p["model_name"], "Earrings");
+    assert_eq!(p["objects"], 4, "{p}");
+    assert_eq!(p["pieces"], Value::Null, "only a suggestion");
+    std::fs::remove_dir_all(uploads).ok();
+}
+
 #[tokio::test]
 async fn model_prints() {
     let pool = test_db().await;
@@ -661,6 +693,8 @@ async fn model_prints() {
     assert_eq!(status, StatusCode::CREATED, "{p}");
     assert_eq!(p["model_id"], model_id.as_str());
     assert_eq!(p["model_name"], "Benchy");
+    // Two plates: no telling which it printed, so no objects.
+    assert_eq!(p["objects"], Value::Null);
     let print_id = p["id"].as_str().unwrap().to_string();
     let (_, unrelated) = post_gcode(
         &app,
