@@ -11,7 +11,7 @@
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
-	import { STATUSES } from '#lib/util/spoolList.ts';
+	import { statusChoices } from '#lib/util/spoolList.ts';
 
 	let { view, spool }: { view: SpoolView; spool: Spool } = $props();
 
@@ -92,7 +92,7 @@
 			disabled={view.busy}
 			onchange={(e) => pickStatus(e.currentTarget)}
 		>
-			{#each STATUSES as st (st.value)}
+			{#each statusChoices(spool.status) as st (st.value)}
 				<option value={st.value}>{st.label}</option>
 			{/each}
 		</select>

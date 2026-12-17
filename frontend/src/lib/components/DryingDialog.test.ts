@@ -76,6 +76,24 @@ describe('DryingDialog', () => {
 		expect(post.body).toMatchObject({ slots: [{ spool_id: 'black', slot: 3 }] });
 	});
 
+	it('leaves a slot picked for one spool to it, and says when a free one is left', async () => {
+		open([black, teal], () => []);
+		await waitFor(() => expect(slotFor('Teal PETG').value).toBe('3'));
+		const option = (name: string, value: string) =>
+			[...slotFor(name).options].find((o) => o.value === value)!;
+		// Slot 3 is Teal's, so Black can't have it; slot 2 is Black's.
+		expect(option('Black PLA', '3').disabled).toBe(true);
+		expect(option('Black PLA', '3').textContent?.trim()).toBe('Slot 3 (picked)');
+		expect(option('Teal PETG', '2').disabled).toBe(true);
+		// Left unpicked, each would still get a slot from the server.
+		expect(option('Black PLA', '').textContent?.trim()).toBe('Next free slot');
+
+		// With Teal's pick taken back, slot 3 is free for Black again.
+		await fireEvent.change(slotFor('Teal PETG'), { target: { value: '' } });
+		await waitFor(() => expect(option('Black PLA', '3').disabled).toBe(false));
+		expect(option('Teal PETG', '').textContent?.trim()).toBe('Next free slot');
+	});
+
 	it("shows the server's words when there aren't slots enough", async () => {
 		const third = { id: 'red', name: 'Red PLA' };
 		const { asked } = open([black, teal, third], (a) =>
@@ -86,6 +104,7 @@ describe('DryingDialog', () => {
 		await waitFor(() => expect(slotFor('Teal PETG').value).toBe('3'));
 		// Nothing is left for the third.
 		expect(slotFor('Red PLA').value).toBe('');
+		expect(slotFor('Red PLA').selectedOptions[0].textContent?.trim()).toBe('No free slot');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Start drying' }));
 		expect(await screen.findByRole('alert')).toHaveProperty(

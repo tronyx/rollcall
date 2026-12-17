@@ -107,6 +107,25 @@
 		else picks = prefillSlots(ids, dryer);
 	}
 
+	/** The slots the other spools in the dialog are picked for. */
+	function pickedByOthers(id: string): Set<number> {
+		return new Set(
+			spools.flatMap((s) => {
+				const n = picks[s.id];
+				return s.id === id || n == null ? [] : [n];
+			})
+		);
+	}
+
+	/** The slots a spool can still go in: nothing drying there, and not picked for another. */
+	function freeFor(id: string): number[] {
+		if (!dryer) return [];
+		const others = pickedByOthers(id);
+		return Array.from({ length: dryer.slots }, (_, i) => i + 1).filter(
+			(n) => !taken.has(n) && !others.has(n)
+		);
+	}
+
 	/** The slots picked, for the spools that have one; the server fills in the rest or says why not. */
 	function slotsChosen() {
 		const chosen = spools.flatMap((s) => {
@@ -187,6 +206,7 @@
 			{#if dryer}
 				<div class="grid grid-cols-2 gap-3">
 					{#each spools as s (s.id)}
+						{@const others = pickedByOthers(s.id)}
 						<label>
 							<span class="field-label truncate">{spools.length === 1 ? 'Slot' : s.name}</span>
 							<select
@@ -194,10 +214,17 @@
 								aria-label="Slot for {s.name}"
 								class="field mt-1 w-full"
 							>
-								<option value={null}>No free slot</option>
+								<!-- Left at this, the server picks the lowest slot still free. -->
+								<option value={null}>
+									{freeFor(s.id).length ? 'Next free slot' : 'No free slot'}
+								</option>
 								{#each { length: dryer.slots }, i (i)}
-									<option value={i + 1} disabled={taken.has(i + 1)}>
-										Slot {i + 1}{taken.has(i + 1) ? ' (in use)' : ''}
+									<option value={i + 1} disabled={taken.has(i + 1) || others.has(i + 1)}>
+										Slot {i + 1}{taken.has(i + 1)
+											? ' (in use)'
+											: others.has(i + 1)
+												? ' (picked)'
+												: ''}
 									</option>
 								{/each}
 							</select>

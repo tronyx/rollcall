@@ -6,6 +6,7 @@ import {
 	fromParams,
 	sameFilament,
 	sortSpools,
+	statusChoices,
 	toParams
 } from './spoolList.ts';
 
@@ -126,5 +127,15 @@ describe('a filament you already have', () => {
 		expect(sameFilament([have('1', { material_code: 'PETG' })], typed)).toEqual([]);
 		expect(sameFilament([have('1', { access: 'edit' })], typed)).toEqual([]);
 		expect(sameFilament([have('1')], { ...typed, color_name: ' ' })).toEqual([]);
+	});
+});
+
+describe('statusChoices', () => {
+	it("doesn't offer Drying for a used-up or archived spool", () => {
+		const values = (current: string) => statusChoices(current).map((s) => s.value);
+		expect(values('active')).toContain('drying');
+		expect(values('sealed')).toContain('drying');
+		expect(values('empty')).not.toContain('drying');
+		expect(values('archived')).toEqual(['sealed', 'active', 'empty', 'archived']);
 	});
 });
