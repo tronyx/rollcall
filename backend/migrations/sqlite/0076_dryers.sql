@@ -16,10 +16,11 @@ CREATE UNIQUE INDEX dryers_name_ci_uq ON dryers (owner_id, lower(name));
 -- Until now a session's dryer was an equipment item. Each one used that
 -- way becomes a dryer with the same id, with a slot for each spool drying
 -- in it now (at least one, at most 32). A name that two of them share
--- gets " (2)", " (3)" on the later ones.
+-- gets " (2)", " (3)" on the later ones (cut to 190 characters first, so
+-- it fits where a name is at most 200).
 INSERT INTO dryers (id, owner_id, name, model, slots, notes, created_at, updated_at)
 SELECT e.id, e.owner_id,
-       CASE WHEN e.n = 1 THEN e.name ELSE e.name || ' (' || e.n || ')' END,
+       CASE WHEN e.n = 1 THEN e.name ELSE substr(e.name, 1, 190) || ' (' || e.n || ')' END,
        e.model, e.slots, e.notes, e.created_at, e.updated_at
 FROM (
     SELECT e.*,
@@ -75,6 +76,23 @@ CREATE INDEX drying_sessions_spool_idx ON drying_sessions (spool_id, started_at 
 CREATE INDEX drying_sessions_open_idx ON drying_sessions (ended_at) WHERE ended_at IS NULL;
 -- One spool in a slot at a time.
 CREATE UNIQUE INDEX drying_sessions_open_slot_uq ON drying_sessions (dryer_id, slot)
+    WHERE ended_at IS NULL;
+
+-- A spool dries in one session at a time. Should one have two running
+-- from before, all but the newest are over now, as `other`, and leave
+-- their slots.
+UPDATE drying_sessions SET ended_at = strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now'),
+                           ended_by = 'other', slot = NULL
+WHERE id IN (
+    SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY spool_id
+                                      ORDER BY started_at DESC, id DESC) AS k
+        FROM drying_sessions
+        WHERE ended_at IS NULL
+    )
+    WHERE k > 1
+);
+CREATE UNIQUE INDEX drying_sessions_open_spool_uq ON drying_sessions (spool_id)
     WHERE ended_at IS NULL;
 
 -- The dryers moved out of the equipment list (their photos and wear go too).

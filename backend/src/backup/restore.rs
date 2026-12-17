@@ -307,9 +307,11 @@ fn older_tags(data: &Data) -> Result<Vec<Vec<Arg>>> {
 /// used becomes a dryer with the same id, with a slot for each spool drying
 /// in it (at least one, at most 32), and leaves the equipment list, with
 /// its photos and installs. A name that two of an owner's dryers share gets
-/// " (2)", " (3)" on the later ones. Running sessions get slots 1, 2, 3 in
-/// the order they started. An item with no owner stays equipment; its
-/// sessions keep only its name.
+/// " (2)", " (3)" on the later ones (cut to 190 characters first). A spool
+/// with two sessions running keeps only the newest running; the others are
+/// over now, as `other`. Running sessions get slots 1, 2, 3 in the order
+/// they started. An item with no owner stays equipment; its sessions keep
+/// only its name.
 fn older_dryers(data: &mut Data) {
     let text = |row: &Map<String, Value>, key: &str| {
         row.get(key)
@@ -317,6 +319,27 @@ fn older_dryers(data: &mut Data) {
             .unwrap_or("")
             .to_string()
     };
+    let running = |s: &Map<String, Value>| s.get("ended_at").is_none_or(Value::is_null);
+    if let Some(sessions) = data.tables.get_mut("drying_sessions") {
+        let started = |s: &Map<String, Value>| (text(s, "started_at"), text(s, "id"));
+        let mut newest: HashMap<String, (String, String)> = HashMap::new();
+        for s in sessions.iter().filter(|s| running(s)) {
+            let spool = text(s, "spool_id");
+            if !spool.is_empty() && newest.get(&spool).is_none_or(|n| started(s) > *n) {
+                newest.insert(spool, started(s));
+            }
+        }
+        let at = Value::String(chrono::Utc::now().to_rfc3339());
+        for s in sessions.iter_mut().filter(|s| running(s)) {
+            if newest
+                .get(&text(s, "spool_id"))
+                .is_some_and(|n| *n != started(s))
+            {
+                s.insert("ended_at".into(), at.clone());
+                s.insert("ended_by".into(), "other".into());
+            }
+        }
+    }
     let used: HashSet<String> = data.tables["drying_sessions"]
         .iter()
         .map(|s| text(s, "dryer_id"))
@@ -330,7 +353,6 @@ fn older_dryers(data: &mut Data) {
         .chain(&kept)
         .map(|e| (text(e, "id"), e.get("name").cloned().unwrap_or(Value::Null)))
         .collect();
-    let running = |s: &Map<String, Value>| s.get("ended_at").is_none_or(Value::is_null);
     let sessions = data.tables.get_mut("drying_sessions").expect("sessions");
     let mut open: HashMap<String, i64> = HashMap::new();
     for s in sessions.iter().filter(|s| running(s)) {
@@ -351,7 +373,7 @@ fn older_dryers(data: &mut Data) {
         let name = if *n == 1 {
             name
         } else {
-            format!("{name} ({n})")
+            format!("{} ({n})", name.chars().take(190).collect::<String>())
         };
         let mut row = Map::new();
         for key in [
@@ -847,5 +869,61 @@ mod tests {
         let kept = &d.tables["drying_sessions"][0];
         assert!(kept["dryer_id"].is_null() && kept["slot"].is_null());
         assert_eq!(kept["dryer_name"], "Old");
+    }
+
+    /// A long name that clashes is cut before its " (2)"; a spool with two
+    /// sessions running keeps only the newest running.
+    #[test]
+    fn older_dryers_long_names_and_spools_drying_twice() {
+        let owner = uuid::Uuid::new_v4().to_string();
+        let (a, b) = (
+            uuid::Uuid::new_v4().to_string(),
+            uuid::Uuid::new_v4().to_string(),
+        );
+        let long = "é".repeat(200);
+        let mut d = data(&[]);
+        d.tables.insert(
+            "equipment".into(),
+            rows(vec![
+                serde_json::json!({"id": a, "owner_id": owner, "name": long,
+                    "created_at": "2026-01-01T00:00:00Z"}),
+                serde_json::json!({"id": b, "owner_id": owner, "name": long,
+                    "created_at": "2026-02-01T00:00:00Z"}),
+            ]),
+        );
+        let session = |id: &str, dryer: &str, started: &str| {
+            serde_json::json!({"id": id, "spool_id": "s1", "dryer_id": dryer,
+                "started_at": started, "ended_at": null})
+        };
+        d.tables.insert(
+            "drying_sessions".into(),
+            rows(vec![
+                session("old", &a, "2026-03-01T00:00:00Z"),
+                session("new", &b, "2026-03-02T00:00:00Z"),
+            ]),
+        );
+
+        older_dryers(&mut d);
+
+        let name = |id: &str| {
+            d.tables["dryers"].iter().find(|r| r["id"] == id).unwrap()["name"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(name(&a), long);
+        assert_eq!(name(&b), format!("{} (2)", "é".repeat(190)));
+        let session = |id: &str| {
+            d.tables["drying_sessions"]
+                .iter()
+                .find(|s| s["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        let (old, new) = (session("old"), session("new"));
+        assert_eq!(old["ended_by"], "other");
+        assert!(old["ended_at"].is_string() && old["slot"].is_null());
+        assert!(new["ended_at"].is_null());
+        assert_eq!(new["slot"], 1);
     }
 }

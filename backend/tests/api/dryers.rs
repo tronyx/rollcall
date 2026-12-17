@@ -72,8 +72,10 @@ async fn migration_moves_used_equipment_dryers() {
     // Two spools drying in it now, and one that dried there before.
     let start = now() - chrono::Duration::hours(3);
     let mut sessions = Vec::new();
+    let mut spools = Vec::new();
     for (i, ended) in [false, false, true].into_iter().enumerate() {
         let spool = Uuid::new_v4();
+        spools.push(spool);
         pool.run(
             q("INSERT INTO spools \
                (id, owner_id, filament_id, status, initial_weight_g, remaining_weight_g) \
@@ -105,6 +107,54 @@ async fn migration_moves_used_equipment_dryers() {
         .unwrap();
         sessions.push(id);
     }
+    // The first spool also has an older session running, in no dryer: it
+    // is over after the migration.
+    let twice = Uuid::new_v4();
+    pool.run(
+        q(
+            "INSERT INTO drying_sessions (id, spool_id, batch_id, started_at, created_at) \
+           VALUES ($1, $2, $3, $4, $4)",
+        )
+        .bind(twice)
+        .bind(spools[0])
+        .bind(Uuid::new_v4())
+        .bind(start - chrono::Duration::hours(1)),
+    )
+    .await
+    .unwrap();
+    // Two dryers with the same longest name: the later one's is cut to fit
+    // its " (2)".
+    let long = "x".repeat(200);
+    let mut clash = Vec::new();
+    for minutes in [0, 1] {
+        let (id, session) = (Uuid::new_v4(), Uuid::new_v4());
+        let made = start + chrono::Duration::minutes(minutes);
+        pool.run(
+            q(
+                "INSERT INTO equipment (id, owner_id, category, name, created_at, updated_at) \
+                 VALUES ($1, $2, 'equipment', $3, $4, $4)",
+            )
+            .bind(id)
+            .bind(me)
+            .bind(&long)
+            .bind(made),
+        )
+        .await
+        .unwrap();
+        pool.run(
+            q("INSERT INTO drying_sessions \
+               (id, spool_id, batch_id, dryer_id, started_at, ended_at, ended_by, created_at) \
+               VALUES ($1, $2, $3, $4, $5, $5, 'hand', $5)")
+            .bind(session)
+            .bind(spools[2])
+            .bind(Uuid::new_v4())
+            .bind(id)
+            .bind(made),
+        )
+        .await
+        .unwrap();
+        clash.push(id);
+    }
 
     rollcall::db::migrate(&pool).await.unwrap();
 
@@ -112,7 +162,17 @@ async fn migration_moves_used_equipment_dryers() {
         .all(q("SELECT id, owner_id, name, slots FROM dryers"))
         .await
         .unwrap();
-    assert_eq!(dryers, [(dryer, me, "Sunlu S4".to_string(), 2)]);
+    let named = |id: Uuid| dryers.iter().find(|d| d.0 == id).unwrap().clone();
+    assert_eq!(dryers.len(), 3);
+    assert_eq!(named(dryer), (dryer, me, "Sunlu S4".to_string(), 2));
+    assert_eq!(named(clash[0]).2, long);
+    assert_eq!(named(clash[1]).2, format!("{} (2)", "x".repeat(190)));
+    let (ended_at, ended_by): (Option<chrono::DateTime<chrono::Utc>>, Option<String>) = pool
+        .one(q("SELECT ended_at, ended_by FROM drying_sessions WHERE id = $1").bind(twice))
+        .await
+        .unwrap();
+    assert!(ended_at.is_some());
+    assert_eq!(ended_by.as_deref(), Some("other"));
     for (id, slot) in sessions.iter().zip([Some(2), Some(1), None]) {
         let (got_dryer, got_slot, name): (Option<Uuid>, Option<i32>, Option<String>) = pool
             .one(
@@ -528,7 +588,8 @@ async fn shared_spool_counts_in_my_dryer() {
 }
 
 /// A spool set to another status while drying ends its session as
-/// `other`; closing it doesn't touch "last dried".
+/// `other`. Changing the status sets "last dried", as any change out of
+/// Drying does; closing the session doesn't set it again.
 #[tokio::test]
 async fn status_change_closes_as_other() {
     let app = app(test_db().await).await;
@@ -541,15 +602,42 @@ async fn status_change_closes_as_other() {
     let (status, changed) =
         call(&app, Method::PUT, &format!("/spools/{spool}"), Some(update)).await;
     assert_eq!(status, StatusCode::OK, "{changed}");
+    assert!(changed["last_dried_at"].is_string(), "{changed}");
 
+    // Listing the dryers closes the session; the slot is free again.
+    let (_, list) = call(&app, Method::GET, "/dryers", None).await;
+    assert_eq!(list[0]["drying"], json!([]));
     let (_, d) = call(&app, Method::GET, &format!("/spools/{spool}/drying"), None).await;
     assert_eq!(d["sessions"][0]["ended_by"], "other", "{d}");
     assert!(d["sessions"][0]["ended_at"].is_string(), "{d}");
     let (_, s) = call(&app, Method::GET, &format!("/spools/{spool}"), None).await;
     assert_eq!(s["last_dried_at"], changed["last_dried_at"], "{s}");
-    // The slot is free again.
-    let (_, list) = call(&app, Method::GET, "/dryers", None).await;
-    assert_eq!(list[0]["drying"], json!([]));
+}
+
+/// A run with a spool that is drying already is refused as a whole: the
+/// spool before it, changed in the same transaction, is left as it was.
+#[tokio::test]
+async fn drying_twice_changes_nothing() {
+    let app = app(test_db().await).await;
+    let (a, b) = (add_spool(&app, "Red").await, add_spool(&app, "Blue").await);
+    let (_, mut update) = call(&app, Method::GET, &format!("/spools/{a}"), None).await;
+    update["status"] = json!("active");
+    let (status, got) = call(&app, Method::PUT, &format!("/spools/{a}"), Some(update)).await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    let (status, got) = dry(&app, json!({ "spool_ids": [b] })).await;
+    assert_eq!(status, StatusCode::CREATED, "{got}");
+
+    let (status, got) = dry(&app, json!({ "spool_ids": [a, b] })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{got}");
+    let message = got["error"]["message"].as_str().unwrap();
+    assert!(
+        message.ends_with("is drying already. End that session first."),
+        "{message}"
+    );
+    let (_, s) = call(&app, Method::GET, &format!("/spools/{a}"), None).await;
+    assert_eq!(s["status"], "active", "{s}");
+    let (_, d) = call(&app, Method::GET, &format!("/spools/{a}/drying"), None).await;
+    assert_eq!(d["sessions"], json!([]), "{d}");
 }
 
 #[tokio::test]

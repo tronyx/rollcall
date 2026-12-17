@@ -2,7 +2,9 @@
 //! temperature for a planned time, in one of your dryers when there is
 //! one. A session ends by hand or when its time is up; either way the
 //! spool leaves the Drying status and "last dried" is set, so the
-//! "dry again" reminder counts from there. Every session stays as the
+//! "dry again" reminder counts from there. It also ends, as `other`, when
+//! the spool's status is changed some other way (that change sets "last
+//! dried" itself, when it leaves Drying). Every session stays as the
 //! spool's drying history.
 
 use super::{dryers, spools};
@@ -50,6 +52,9 @@ pub struct DryingSession {
     pub ends_at: Option<DateTime<Utc>>,
     #[serde(skip)]
     pub owner_id: Uuid,
+    /// Who owns the dryer it is in.
+    #[serde(skip)]
+    pub dryer_owner_id: Option<Uuid>,
     #[serde(skip)]
     brand_name: String,
     #[serde(skip)]
@@ -144,8 +149,8 @@ pub struct SpoolDrying {
 const SELECT: &str = r#"
     SELECT d.id, d.spool_id, d.batch_id, d.dryer_id, coalesce(dr.name, d.dryer_name) AS dryer_name,
            d.slot, d.temperature_c, d.planned_min, d.started_at, d.ended_at, d.ended_by, d.note,
-           s.owner_id, b.name AS brand_name, f.product_name, m.code AS material_code,
-           f.color_name, s.label_code
+           s.owner_id, dr.owner_id AS dryer_owner_id, b.name AS brand_name, f.product_name,
+           m.code AS material_code, f.color_name, s.label_code
     FROM drying_sessions d
     JOIN spools s ON s.id = d.spool_id
     JOIN filaments f ON f.id = s.filament_id
@@ -423,6 +428,9 @@ pub async fn start(
     let at = now();
     let mut made = Vec::with_capacity(views.len());
     for ((before, hint), slot) in views.into_iter().zip(slots) {
+        // Locked first, so two runs for the same spool take turns, and the
+        // second sees the first's session.
+        spools::lock(&mut tx, before.id).await?;
         let drying: bool = tx
             .scalar(
                 q("SELECT EXISTS (SELECT 1 FROM drying_sessions \
@@ -581,6 +589,8 @@ pub fn spawn(pool: Db, events: &crate::events::Events) {
             tick.tick().await;
             match finish_due(&pool).await {
                 Ok(done) => {
+                    // The spools' owners, and the owners of the dryers they
+                    // were in (a spool shared with you dries in your dryer).
                     let mut owners: Vec<Uuid> = Vec::new();
                     for (session, _, after) in &done {
                         let detail = match session.plan() {
@@ -595,8 +605,13 @@ pub fn spawn(pool: Db, events: &crate::events::Events) {
                             Some(detail),
                         )
                         .await;
-                        if !owners.contains(&session.owner_id) {
-                            owners.push(session.owner_id);
+                        for owner in [Some(session.owner_id), session.dryer_owner_id]
+                            .into_iter()
+                            .flatten()
+                        {
+                            if !owners.contains(&owner) {
+                                owners.push(owner);
+                            }
                         }
                     }
                     if !owners.is_empty() {

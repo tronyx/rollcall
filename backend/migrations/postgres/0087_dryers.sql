@@ -16,10 +16,11 @@ CREATE UNIQUE INDEX dryers_name_ci_uq ON dryers (owner_id, lower(name));
 -- Until now a session's dryer was an equipment item. Each one used that
 -- way becomes a dryer with the same id, with a slot for each spool drying
 -- in it now (at least one, at most 32). A name that two of them share
--- gets " (2)", " (3)" on the later ones.
+-- gets " (2)", " (3)" on the later ones (cut to 190 characters first, so
+-- it fits where a name is at most 200).
 INSERT INTO dryers (id, owner_id, name, model, slots, notes, created_at, updated_at)
 SELECT e.id, e.owner_id,
-       CASE WHEN e.n = 1 THEN e.name ELSE e.name || ' (' || e.n || ')' END,
+       CASE WHEN e.n = 1 THEN e.name ELSE left(e.name, 190) || ' (' || e.n || ')' END,
        e.model, e.slots, e.notes, e.created_at, e.updated_at
 FROM (
     SELECT e.*,
@@ -40,6 +41,16 @@ ALTER TABLE drying_sessions ADD COLUMN dryer_name TEXT;
 ALTER TABLE drying_sessions DROP CONSTRAINT drying_sessions_ended_by_ck;
 ALTER TABLE drying_sessions ADD CONSTRAINT drying_sessions_ended_by_ck
     CHECK (ended_by IN ('timer', 'hand', 'other'));
+
+-- A spool dries in one session at a time. Should one have two running
+-- from before, all but the newest are over now, as `other`.
+UPDATE drying_sessions d SET ended_at = now(), ended_by = 'other'
+FROM (
+    SELECT id, row_number() OVER (PARTITION BY spool_id ORDER BY started_at DESC, id DESC) AS k
+    FROM drying_sessions
+    WHERE ended_at IS NULL
+) r
+WHERE r.id = d.id AND r.k > 1;
 
 UPDATE drying_sessions d SET dryer_name = e.name
 FROM equipment e
@@ -64,6 +75,9 @@ ALTER TABLE drying_sessions ADD CONSTRAINT drying_sessions_dryer_id_fkey
     FOREIGN KEY (dryer_id) REFERENCES dryers (id) ON DELETE SET NULL;
 -- One spool in a slot at a time.
 CREATE UNIQUE INDEX drying_sessions_open_slot_uq ON drying_sessions (dryer_id, slot)
+    WHERE ended_at IS NULL;
+-- One running session per spool.
+CREATE UNIQUE INDEX drying_sessions_open_spool_uq ON drying_sessions (spool_id)
     WHERE ended_at IS NULL;
 
 -- The dryers moved out of the equipment list (their photos and wear go too).

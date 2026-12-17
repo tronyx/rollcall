@@ -19,10 +19,10 @@ CREATE TABLE dryers (
 -- way becomes a dryer with the same id, with a slot for each spool drying
 -- in it now (at least one, at most 32). A name that two of them share
 -- (in the column's collation, as the unique key compares) gets " (2)",
--- " (3)" on the later ones.
+-- " (3)" on the later ones (cut to 190 characters first, so it fits).
 INSERT INTO dryers (id, owner_id, name, model, slots, notes, created_at, updated_at)
 SELECT e.id, e.owner_id,
-       CASE WHEN e.n = 1 THEN e.name ELSE CONCAT(e.name, ' (', e.n, ')') END,
+       CASE WHEN e.n = 1 THEN e.name ELSE CONCAT(LEFT(e.name, 190), ' (', e.n, ')') END,
        e.model, e.slots, e.notes, e.created_at, e.updated_at
 FROM (
     SELECT e.id, e.owner_id, e.name, e.model, e.notes, e.created_at, e.updated_at,
@@ -58,6 +58,9 @@ CREATE TABLE drying_sessions_new (
     -- The slot while the session runs, for the key below: one spool in a
     -- slot at a time (a finished session's NULL never clashes).
     open_slot      INT AS (CASE WHEN ended_at IS NULL THEN slot END) STORED,
+    -- The spool while the session runs, for the key added below: one
+    -- running session per spool.
+    open_spool     BINARY(16) AS (CASE WHEN ended_at IS NULL THEN spool_id END) STORED,
     KEY drying_sessions_spool_idx (spool_id, started_at),
     KEY drying_sessions_open_idx (ended_at),
     UNIQUE KEY drying_sessions_open_slot_uq (dryer_id, open_slot),
@@ -85,6 +88,22 @@ LEFT JOIN equipment e ON e.id = d.dryer_id
 LEFT JOIN dryers dr ON dr.id = d.dryer_id;
 DROP TABLE drying_sessions;
 RENAME TABLE drying_sessions_new TO drying_sessions;
+
+-- A spool dries in one session at a time. Should one have two running
+-- from before, all but the newest are over now, as `other`, and leave
+-- their slots.
+UPDATE drying_sessions d
+JOIN (
+    SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY spool_id
+                                      ORDER BY started_at DESC, id DESC) AS k
+        FROM drying_sessions
+        WHERE ended_at IS NULL
+    ) r
+    WHERE r.k > 1
+) x ON x.id = d.id
+SET d.ended_at = CURRENT_TIMESTAMP(6), d.ended_by = 'other', d.slot = NULL;
+ALTER TABLE drying_sessions ADD UNIQUE KEY drying_sessions_open_spool_uq (open_spool);
 
 -- The dryers moved out of the equipment list (their photos and wear go too).
 DELETE FROM equipment WHERE id IN (SELECT id FROM dryers);
