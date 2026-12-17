@@ -4,7 +4,7 @@ use super::{
     CurrentWeight, MAX_OVERFILL, Take, access, check_spool_count, get_spool, lock, log_event,
     per_spool, require_edit, split_off,
 };
-use crate::repo::{barcodes, filaments, lookups};
+use crate::repo::{barcodes, drying, filaments, lookups};
 use crate::{
     db::{Db, Dec, OptDec, Tx, new_id, now, q},
     error::{AppError, AppResult},
@@ -88,6 +88,7 @@ pub(crate) async fn create_spool_in(
     input: CreateSpool,
 ) -> AppResult<(Uuid, Uuid)> {
     check_new_spool(&input)?;
+    let status = input.status;
     let remaining = input.remaining_weight_g.unwrap_or(input.initial_weight_g);
     let currency = input
         .currency
@@ -155,6 +156,10 @@ pub(crate) async fn create_spool_in(
         .bind(now()),
     )
     .await?;
+    // A spool added as drying is in a drying session from the start.
+    if status == SpoolStatus::Drying {
+        drying::start_by_status(tx, spool_id, now()).await?;
+    }
     Ok((spool_id, filament_id))
 }
 
@@ -288,6 +293,9 @@ pub async fn update_spool(
     check_update(pool, me, id, &input).await?;
     let mut tx = pool.begin().await?;
     let changed = update_spool_in(&mut tx, id, input).await?;
+    // Set to Drying here rather than through a drying session: it starts
+    // one, in no dryer, as long and as hot as the filament says.
+    drying::start_by_status(&mut tx, changed.0, now()).await?;
     tx.commit().await?;
     after_update(pool, me, changed).await
 }
@@ -307,7 +315,8 @@ pub(crate) async fn check_update(
 
 /// [`update_spool`]'s changes inside the caller's transaction, after
 /// [`check_update`]. Returns the id of the entry that got them, and
-/// whether it has a price.
+/// whether it has a price. A spool set to Drying gets no drying session
+/// here: [`update_spool`] starts one, and a drying run starts its own.
 pub(crate) async fn update_spool_in(
     tx: &mut Tx,
     id: Uuid,
@@ -482,6 +491,9 @@ async fn apply_update(tx: &mut Tx, id: Uuid, input: UpdateSpool) -> AppResult<()
     )
     .await?;
 
+    if cur.status == SpoolStatus::Drying && status != SpoolStatus::Drying {
+        drying::end_left(tx, id, at).await?;
+    }
     if !delta.is_zero() {
         let mut note = notes.join(", ");
         if let Some(first) = note.get_mut(0..1) {

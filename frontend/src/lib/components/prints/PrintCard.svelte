@@ -125,14 +125,14 @@
 				</button>
 				{#if p.outcome === 'failed'}
 					<span
-						class="ml-1 rounded-full bg-slate-200 px-2 py-0.5 align-middle text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+						class="ml-1 inline-block rounded-full bg-slate-200 px-2 py-0.5 align-middle text-xs font-medium whitespace-nowrap text-slate-700 dark:bg-slate-700 dark:text-slate-200"
 					>
 						failed{p.failure_reason ? ` · ${failureLabel(p.failure_reason).toLowerCase()}` : ''}
 					</span>
 				{/if}
 				{#if p.awaiting_print}
 					<span
-						class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 align-middle text-xs font-medium text-orange-900 dark:bg-orange-950 dark:text-orange-100"
+						class="ml-1 inline-block rounded-full bg-orange-100 px-2 py-0.5 align-middle text-xs font-medium whitespace-nowrap text-orange-900 dark:bg-orange-950 dark:text-orange-100"
 					>
 						sliced, not printed yet
 					</span>
@@ -349,7 +349,7 @@
 					</form>
 				{:else}
 					<select
-						class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:basis-0"
+						class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:min-w-48 sm:basis-0"
 						aria-label="Project for {p.name}"
 						value={p.project_id ?? ''}
 						disabled={view.busy === p.id}
@@ -370,7 +370,7 @@
 					</select>
 					{#if view.models.length || p.model_id}
 						<select
-							class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:basis-0"
+							class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:min-w-48 sm:basis-0"
 							aria-label="Model for {p.name}"
 							value={p.model_id ?? ''}
 							disabled={view.busy === p.id}
@@ -404,7 +404,7 @@
 					{/if}
 					{#if view.openOrders.length || counted}
 						<select
-							class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:basis-0"
+							class="field min-w-0 flex-1 basis-full sm:max-w-60 sm:min-w-48 sm:basis-0"
 							aria-label="Order for {p.name}"
 							value={counted ? `${counted.order_id}:${counted.item_id}` : ''}
 							disabled={view.busy === p.id}

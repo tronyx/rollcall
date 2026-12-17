@@ -47,6 +47,17 @@ describe('an OpenSpool tag Rollcall did not write', () => {
 		expect(screen.queryByRole('link', { name: /White/ })).toBeNull();
 	});
 
+	it('keeps the label code out of the part that truncates', async () => {
+		session.user = makeUser('member');
+		const black = makeSpool({ color_name: 'Galaxy Black', label_code: 'R-0042' });
+		fakeServer((a) => (a.path.startsWith('/spools') ? [black] : []));
+		render(OpenSpoolMatchDialog, { tag });
+		const link = await screen.findByRole('link', { name: /Galaxy Black/ });
+		const code = [...link.querySelectorAll('span')].find((s) => s.textContent === '#R-0042');
+		expect(code?.className).toContain('shrink-0');
+		expect(link.querySelector('.truncate')?.textContent).not.toContain('R-0042');
+	});
+
 	it('links the tag to the spool you pick', async () => {
 		session.user = makeUser('member');
 		const black = makeSpool({ color_name: 'Galaxy Black' });

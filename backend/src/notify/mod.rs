@@ -62,8 +62,6 @@ pub const OFFLINE_GRACE: Duration = Duration::from_secs(10 * 60);
 /// A humidity that was told stays told until it's this far under the limit,
 /// so a reading wavering around the limit is one message.
 const HUMIDITY_SLACK: Decimal = Decimal::from_parts(3, 0, 0, false, 0);
-/// The marks for when a spool went to dry (`notifications::marks`).
-const DRYING_MARK: &str = "drying:";
 
 /// A channel that failed, and when to try it again.
 struct Rest {
@@ -443,7 +441,6 @@ impl Notifier {
         let told: HashSet<String> = notifications::told(&self.pool, owner)
             .await?
             .into_iter()
-            .filter(|k| !k.starts_with(DRYING_MARK))
             .collect();
         let now = self.current(owner, since, &told).await?;
         if let Ok(mut due) = self.due.lock() {

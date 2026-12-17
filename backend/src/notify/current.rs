@@ -1,7 +1,7 @@
 //! What is true now for an account: every event that holds, read from the
 //! inventory, the prints, the printers and the readings.
 
-use super::{DRYING_MARK, Event, HUMIDITY_SLACK, Item, Notifier, Now, RECENT, item};
+use super::{Event, HUMIDITY_SLACK, Item, Notifier, Now, RECENT, item};
 use crate::{
     error::AppResult,
     models::{LinkState, PrintFilter, PrintOutcome, SpoolFilter, SpoolStatus, SpoolView},
@@ -125,7 +125,6 @@ impl Notifier {
             );
         }
         self.humidity(owner, &mine, told, &mut now).await?;
-        self.drying(owner, &mine, &mut now).await?;
         // A drying session whose time ran out: the spool is out of the
         // Drying status by then, so it's told as something that happened.
         for d in drying::timed_out(&self.pool, owner, since).await? {
@@ -336,63 +335,6 @@ impl Notifier {
                 );
             }
         }
-        Ok(())
-    }
-
-    /// Spools that have been drying for as long as their filament takes.
-    /// When each went to dry is kept as a mark, made the first time it's
-    /// seen drying.
-    async fn drying(&self, owner: Uuid, mine: &[SpoolView], now: &mut Now) -> AppResult<()> {
-        let at = crate::db::now();
-        let minutes = notifications::drying_minutes(&self.pool, owner).await?;
-        let marks: HashMap<String, DateTime<Utc>> =
-            notifications::marks(&self.pool, owner, DRYING_MARK)
-                .await?
-                .into_iter()
-                .collect();
-        let mut kept: HashSet<String> = HashSet::new();
-        // A spool in a drying session is done when the session says: that
-        // ends it and is told from there (`drying::timed_out`).
-        let in_session = drying::running_spools(&self.pool, owner).await?;
-        for s in mine
-            .iter()
-            .filter(|s| s.status == SpoolStatus::Drying && !in_session.contains(&s.id))
-        {
-            let Some(min) = minutes.get(&s.id) else {
-                continue;
-            };
-            let mark = format!("{DRYING_MARK}{}", s.id);
-            let began = match marks.get(&mark) {
-                Some(t) => *t,
-                None => {
-                    // Setting it to dry was the spool's last change, or
-                    // nearly: late at worst, never early.
-                    let t = s.updated_at.min(at);
-                    notifications::mark(&self.pool, owner, &mark, t).await?;
-                    t
-                }
-            };
-            kept.insert(mark);
-            let done = began + chrono::Duration::minutes(*min);
-            if done <= at {
-                let took = if min % 60 == 0 {
-                    format!("{} h", min / 60)
-                } else if *min > 60 {
-                    format!("{} h {} min", min / 60, min % 60)
-                } else {
-                    format!("{min} min")
-                };
-                now.put(
-                    format!("dried:{}", s.id),
-                    Event::DryingFinished,
-                    item("spool", s.id, spool_name(s), Some(format!("{took} are up"))),
-                );
-            } else {
-                now.look_at(done);
-            }
-        }
-        let stale: Vec<String> = marks.into_keys().filter(|k| !kept.contains(k)).collect();
-        notifications::forget(&self.pool, owner, &stale).await?;
         Ok(())
     }
 

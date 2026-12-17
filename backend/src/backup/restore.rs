@@ -618,6 +618,12 @@ pub(super) async fn write_tables(tx: &mut Tx, rows: &Rows) -> Result<()> {
         }
     }
     settle_roles(tx, rows).await?;
+    // A backup from before every way into Drying started a drying session
+    // can have a spool drying without one: it gets one, as the database
+    // migration gives it.
+    crate::repo::drying::start_missing(tx)
+        .await
+        .context("starting drying sessions for drying spools")?;
     Ok(())
 }
 

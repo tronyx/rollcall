@@ -5,11 +5,14 @@
 //! "dry again" reminder counts from there. It also ends, as `other`, when
 //! the spool's status is changed some other way (that change sets "last
 //! dried" itself, when it leaves Drying). Every session stays as the
-//! spool's drying history.
+//! spool's drying history. A spool that goes to Drying some other way (an
+//! edit, the API, a spreadsheet, a restored backup) gets a session too, in
+//! no dryer, for as long and as hot as its filament says, so every drying
+//! spool has one.
 
 use super::{dryers, spools};
 use crate::{
-    db::{Db, new_id, now, q},
+    db::{Db, Tx, new_id, now, q},
     error::{AppError, AppResult},
     models::{SpoolStatus, SpoolView, UpdateSpool, trim_opt},
 };
@@ -182,19 +185,19 @@ pub(super) async fn close_stale(pool: &Db) -> AppResult<()> {
     Ok(())
 }
 
+/// What a spool's filament, or else its material, says about drying it.
+const SUGGESTED: &str = r#"
+    SELECT coalesce(f.drying_temp_c, m.default_drying_temp_c) AS temperature_c,
+           coalesce(f.drying_time_min, m.default_drying_time_min) AS planned_min
+    FROM spools s
+    JOIN filaments f ON f.id = s.filament_id
+    JOIN materials m ON m.id = f.material_id
+    WHERE s.id = $1
+"#;
+
 async fn suggested(pool: &Db, spool_id: Uuid) -> AppResult<Suggested> {
     Ok(pool
-        .opt(
-            q(r#"
-        SELECT coalesce(f.drying_temp_c, m.default_drying_temp_c) AS temperature_c,
-               coalesce(f.drying_time_min, m.default_drying_time_min) AS planned_min
-        FROM spools s
-        JOIN filaments f ON f.id = s.filament_id
-        JOIN materials m ON m.id = f.material_id
-        WHERE s.id = $1
-        "#)
-            .bind(spool_id),
-        )
+        .opt(q(SUGGESTED).bind(spool_id))
         .await?
         .unwrap_or_default())
 }
@@ -281,6 +284,115 @@ pub async fn timed_out(
         )
         .await?;
     Ok(sessions.into_iter().map(DryingSession::finish).collect())
+}
+
+/// Starts a session for a spool that is drying without one: one that went
+/// to Drying some other way than [`start`] (an edit, adding it as drying,
+/// a spreadsheet). It is in no dryer or slot, and takes the temperature and
+/// time the filament (or else its material) says, as the Dry dialog starts
+/// from, so the timer ends it like any other. With no time it runs until
+/// someone ends it or the status changes. A spool that isn't drying, or has
+/// a session running, is left as it is. Returns whether it started one.
+/// The caller has written the spool's row in `tx`, which holds off
+/// [`start`] for it until `tx` ends.
+pub(crate) async fn start_by_status(
+    tx: &mut Tx,
+    spool_id: Uuid,
+    at: DateTime<Utc>,
+) -> AppResult<bool> {
+    let missing: bool = tx
+        .scalar(
+            q(r#"
+        SELECT EXISTS (
+            SELECT 1 FROM spools s
+            WHERE s.id = $1 AND s.status = 'drying'
+              AND NOT EXISTS (SELECT 1 FROM drying_sessions d
+                              WHERE d.spool_id = s.id AND d.ended_at IS NULL))
+        "#)
+            .bind(spool_id),
+        )
+        .await?;
+    if !missing {
+        return Ok(false);
+    }
+    // Only what a run could be given by hand.
+    let hint: Suggested = tx
+        .opt(q(SUGGESTED).bind(spool_id))
+        .await?
+        .unwrap_or_default();
+    let temperature = hint.temperature_c.filter(|t| (20..=150).contains(t));
+    let planned = hint.planned_min.filter(|m| (1..=MOST_MINUTES).contains(m));
+    tx.run(
+        q(r#"
+        INSERT INTO drying_sessions
+            (id, spool_id, batch_id, temperature_c, planned_min, started_at, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "#)
+        .bind(new_id())
+        .bind(spool_id)
+        .bind(new_id())
+        .bind(temperature)
+        .bind(planned)
+        .bind(at)
+        .bind(now()),
+    )
+    .await?;
+    Ok(true)
+}
+
+/// Ends, as `other`, the session running for a spool that isn't drying:
+/// its status was just changed some other way, in `tx`. Done at once, so a
+/// spool set back to Drying straight after gets a session of its own rather
+/// than the old one ([`close_stale`] would only catch it later).
+pub(crate) async fn end_left(tx: &mut Tx, spool_id: Uuid, at: DateTime<Utc>) -> AppResult<()> {
+    tx.run(
+        q(r#"
+        UPDATE drying_sessions SET ended_at = $2, ended_by = 'other'
+        WHERE spool_id = $1 AND ended_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM spools WHERE id = $1 AND status = 'drying')
+        "#)
+        .bind(spool_id)
+        .bind(at),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Starts a session, as [`start_by_status`] does, for every spool that is
+/// drying without one. It starts at the later of when the activity feed
+/// says it went to Drying and when the notifications of an older version
+/// first saw it drying (the feed can name an earlier time it dried), else
+/// at its last change, as the database migration does. For a restored
+/// backup, which may come from a version where a spool could dry without a
+/// session. One whose time is up already is ended by the timer, as any
+/// other. Returns how many.
+pub(crate) async fn start_missing(tx: &mut Tx) -> AppResult<usize> {
+    let spools: Vec<(Uuid, Uuid, DateTime<Utc>)> = tx
+        .all(q(r#"
+        SELECT s.id, s.owner_id, s.updated_at FROM spools s
+        WHERE s.status = 'drying'
+          AND NOT EXISTS (SELECT 1 FROM drying_sessions d
+                          WHERE d.spool_id = s.id AND d.ended_at IS NULL)
+        ORDER BY s.id
+        "#))
+        .await?;
+    let mut started = 0;
+    for (id, owner, updated) in spools {
+        let feed = super::activity::status_since(tx, id, SpoolStatus::Drying).await?;
+        let mark: Option<DateTime<Utc>> = tx
+            .scalar_opt(
+                q("SELECT created_at FROM notification_state \
+                   WHERE owner_id = $1 AND event_key = $2")
+                .bind(owner)
+                .bind(format!("drying:{id}")),
+            )
+            .await?;
+        let since = feed.max(mark).unwrap_or(updated);
+        if start_by_status(tx, id, since).await? {
+            started += 1;
+        }
+    }
+    Ok(started)
 }
 
 /// The spool as it is, set to `status`.
