@@ -1193,14 +1193,19 @@ async fn drying_sessions() {
     two["spool_count"] = json!(2);
     let (_, two) = call(&app, Method::POST, "/spools", Some(two)).await;
     let two_id = two["id"].as_str().unwrap().to_string();
-    let (_, dryer) = call(
-        &app,
-        Method::POST,
-        "/equipment",
-        Some(json!({ "category": "equipment", "kind": "dryer", "name": "Sunlu S4" })),
+    let dryer = uuid::Uuid::new_v4();
+    pool.run(
+        q(
+            "INSERT INTO dryers (id, owner_id, name, slots, created_at, updated_at) \
+             VALUES ($1, $2, 'Sunlu S4', 4, $3, $3)",
+        )
+        .bind(dryer)
+        .bind(me)
+        .bind(rollcall::db::now()),
     )
-    .await;
-    let dryer = dryer["id"].as_str().unwrap().to_string();
+    .await
+    .unwrap();
+    let dryer = dryer.to_string();
 
     // What the filament says: PETG dries at 65°C for 8 hours.
     let (status, d) = call(

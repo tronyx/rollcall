@@ -9175,7 +9175,7 @@
         "description": "`POST /api/drying`.",
         "properties": {
           "dryer_id": {
-            "description": "A dryer from your equipment.",
+            "description": "One of your dryers.",
             "format": "uuid",
             "type": [
               "string",

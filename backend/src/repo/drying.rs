@@ -1,7 +1,7 @@
 //! Drying sessions: a spool (or several at once) goes to dry at a
-//! temperature for a planned time, in a dryer from the equipment list when
-//! there is one. A session ends by hand or when its time is up; either
-//! way the spool leaves the Drying status and "last dried" is set, so the
+//! temperature for a planned time, in one of your dryers when there is
+//! one. A session ends by hand or when its time is up; either way the
+//! spool leaves the Drying status and "last dried" is set, so the
 //! "dry again" reminder counts from there. Every session stays as the
 //! spool's drying history.
 
@@ -105,7 +105,7 @@ pub struct StartDrying {
     /// whose filament has no drying time dries until someone ends it.
     #[serde(default)]
     pub planned_min: Option<i32>,
-    /// A dryer from your equipment.
+    /// One of your dryers.
     #[serde(default)]
     pub dryer_id: Option<Uuid>,
     #[serde(default)]
@@ -128,7 +128,7 @@ pub struct SpoolDrying {
 }
 
 const SELECT: &str = r#"
-    SELECT d.id, d.spool_id, d.batch_id, d.dryer_id, e.name AS dryer_name,
+    SELECT d.id, d.spool_id, d.batch_id, d.dryer_id, coalesce(dr.name, d.dryer_name) AS dryer_name,
            d.temperature_c, d.planned_min, d.started_at, d.ended_at, d.ended_by, d.note,
            s.owner_id, b.name AS brand_name, f.product_name, m.code AS material_code,
            f.color_name, s.label_code
@@ -137,7 +137,7 @@ const SELECT: &str = r#"
     JOIN filaments f ON f.id = s.filament_id
     JOIN brands b ON b.id = f.brand_id
     JOIN materials m ON m.id = f.material_id
-    LEFT JOIN equipment e ON e.id = d.dryer_id
+    LEFT JOIN dryers dr ON dr.id = d.dryer_id
 "#;
 
 async fn fetch(pool: &Db, id: Uuid) -> AppResult<DryingSession> {
@@ -298,18 +298,20 @@ pub async fn start(
             "The drying time is between a minute and a week.".into(),
         ));
     }
-    if let Some(dryer) = input.dryer_id {
-        let mine: bool = pool
-            .scalar(
-                q("SELECT EXISTS (SELECT 1 FROM equipment WHERE id = $1 AND owner_id = $2)")
+    // The dryer's name goes into each session, so the history still says
+    // it after the dryer is gone.
+    let dryer_name: Option<String> = match input.dryer_id {
+        Some(dryer) => Some(
+            pool.scalar_opt(
+                q("SELECT name FROM dryers WHERE id = $1 AND owner_id = $2")
                     .bind(dryer)
                     .bind(me),
             )
-            .await?;
-        if !mine {
-            return Err(AppError::NotFound("dryer"));
-        }
-    }
+            .await?
+            .ok_or(AppError::NotFound("dryer"))?,
+        ),
+        None => None,
+    };
     close_stale(pool).await?;
     // Everything is checked before the first spool changes.
     let mut views = Vec::with_capacity(ids.len());
@@ -354,14 +356,15 @@ pub async fn start(
         pool.run(
             q(r#"
             INSERT INTO drying_sessions
-                (id, spool_id, batch_id, dryer_id, temperature_c, planned_min, started_at,
-                 note, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $7)
+                (id, spool_id, batch_id, dryer_id, dryer_name, temperature_c, planned_min,
+                 started_at, note, created_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $8)
             "#)
             .bind(id)
             .bind(after.id)
             .bind(batch)
             .bind(input.dryer_id)
+            .bind(dryer_name.as_deref())
             .bind(input.temperature_c.or(hint.temperature_c))
             .bind(input.planned_min.or(hint.planned_min))
             .bind(at)

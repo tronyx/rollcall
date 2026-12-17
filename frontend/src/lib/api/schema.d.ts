@@ -6543,7 +6543,7 @@ export interface components {
         StartDrying: {
             /**
              * Format: uuid
-             * @description A dryer from your equipment.
+             * @description One of your dryers.
              */
             dryer_id?: string | null;
             note?: string | null;
