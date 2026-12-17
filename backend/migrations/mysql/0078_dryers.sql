@@ -58,9 +58,10 @@ CREATE TABLE drying_sessions_new (
     -- The slot while the session runs, for the key below: one spool in a
     -- slot at a time (a finished session's NULL never clashes).
     open_slot      INT AS (CASE WHEN ended_at IS NULL THEN slot END) STORED,
-    -- The spool while the session runs, for the key added below: one
-    -- running session per spool.
-    open_spool     BINARY(16) AS (CASE WHEN ended_at IS NULL THEN spool_id END) STORED,
+    -- 1 while the session runs, for the key added below with spool_id: one
+    -- running session per spool. Not spool_id itself: MySQL refuses a stored
+    -- generated column made from a column whose foreign key cascades.
+    open_spool     TINYINT AS (CASE WHEN ended_at IS NULL THEN 1 END) STORED,
     KEY drying_sessions_spool_idx (spool_id, started_at),
     KEY drying_sessions_open_idx (ended_at),
     UNIQUE KEY drying_sessions_open_slot_uq (dryer_id, open_slot),
@@ -103,7 +104,7 @@ JOIN (
     WHERE r.k > 1
 ) x ON x.id = d.id
 SET d.ended_at = CURRENT_TIMESTAMP(6), d.ended_by = 'other', d.slot = NULL;
-ALTER TABLE drying_sessions ADD UNIQUE KEY drying_sessions_open_spool_uq (open_spool);
+ALTER TABLE drying_sessions ADD UNIQUE KEY drying_sessions_open_spool_uq (spool_id, open_spool);
 
 -- The dryers moved out of the equipment list (their photos and wear go too).
 DELETE FROM equipment WHERE id IN (SELECT id FROM dryers);
