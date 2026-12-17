@@ -1,8 +1,8 @@
 // Words and numbers for dryers: which slots are free, what goes where, and
 // how long a spool has left in one.
 
-import type { Dryer } from '../api/types.ts';
-import { minutesWords } from './care.ts';
+import type { Dryer, DryingSession } from '../api/types.ts';
+import { dryingRan, minutesWords } from './care.ts';
 
 /** The slots with nothing drying in them, lowest first. */
 export function freeSlots(d: Pick<Dryer, 'slots' | 'drying'>): number[] {
@@ -33,4 +33,19 @@ export function inUseLine(d: Pick<Dryer, 'slots' | 'drying'>): string {
 	const n = d.drying.length;
 	if (n === 0) return 'Empty';
 	return `${n} of ${d.slots} ${d.slots === 1 ? 'slot' : 'slots'} drying`;
+}
+
+/**
+ * Why a finished run ended, when that is worth saying: "ended early, 2 h 10
+ * min of 4 h" for one ended by hand before its time, or "stopped when its
+ * status changed". Null otherwise.
+ */
+export function endedText(
+	s: Pick<DryingSession, 'ended_by' | 'started_at' | 'ended_at' | 'planned_min'>
+): string | null {
+	if (s.ended_by === 'other') return 'stopped when its status changed';
+	if (s.ended_by !== 'hand' || s.planned_min == null) return null;
+	const ran = dryingRan(s);
+	if (ran == null || ran >= s.planned_min) return null;
+	return `ended early, ${minutesWords(ran)} of ${minutesWords(s.planned_min)}`;
 }

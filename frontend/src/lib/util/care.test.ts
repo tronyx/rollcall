@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { Wear } from '../api/types.ts';
 import {
 	daysWords,
-	dryingLeft,
 	dryingPlan,
 	dryingRan,
 	forecastWords,
@@ -83,14 +82,6 @@ describe('drying', () => {
 		expect(dryingPlan({ planned_min: 45, temperature_c: null })).toBe('45 min');
 		expect(dryingPlan({ planned_min: null, temperature_c: 50 })).toBe('at 50°C');
 		expect(dryingPlan({ planned_min: null, temperature_c: null })).toBe('');
-	});
-
-	it('counts down to the end', () => {
-		const now = new Date('2026-12-05T10:00:00Z');
-		expect(dryingLeft({ ends_at: '2026-12-05T11:20:00Z' }, now)).toBe('1 h 20 min left');
-		expect(dryingLeft({ ends_at: '2026-12-05T10:00:30Z' }, now)).toBe('1 min left');
-		expect(dryingLeft({ ends_at: '2026-12-05T09:59:00Z' }, now)).toBe('time is up');
-		expect(dryingLeft({ ends_at: null }, now)).toBe('until you end it');
 	});
 
 	it('says how long a finished session ran', () => {

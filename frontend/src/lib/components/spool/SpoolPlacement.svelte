@@ -1,12 +1,16 @@
 <script lang="ts">
 	// Where the spool is and what state it's in, changed on the spot. A move
 	// into a place that is full asks what to do with what's there.
-	import type { Location, MovedSpools, Spool } from '#lib/api/types.ts';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import type { DryingSession, Location, MovedSpools, Spool } from '#lib/api/types.ts';
+	import DryingDialog from '#lib/components/DryingDialog.svelte';
 	import MoveDialog from '#lib/components/MoveDialog.svelte';
 	import NfcMoveButton from '#lib/components/NfcMoveButton.svelte';
 	import SpoolPrinterSlot from '#lib/components/spool/SpoolPrinterSlot.svelte';
 	import type { SpoolView } from '#lib/state/spoolView.svelte.ts';
 	import { inTreeOrder, locationLabel, roomFor, roomNote } from '#lib/util/locations.ts';
+	import { spoolLabel } from '#lib/util/prints.ts';
 	import { STATUSES } from '#lib/util/spoolList.ts';
 
 	let { view, spool }: { view: SpoolView; spool: Spool } = $props();
@@ -47,6 +51,28 @@
 		view.quickSave({ location_id: to });
 	}
 
+	// Drying asks how long and in which dryer before the status changes.
+	let dryOpen = $state(false);
+	$effect(() => view.hold('dry', dryOpen));
+
+	function pickStatus(select: HTMLSelectElement) {
+		const status = select.value as Spool['status'];
+		if (status === 'drying') {
+			// Not drying yet: the picker stays where it was until it starts.
+			select.value = spool.status;
+			dryOpen = true;
+			return;
+		}
+		view.quickSave({ status });
+	}
+
+	function dryingStarted(made: DryingSession[]) {
+		// One spool of a sealed entry of several goes in on its own entry.
+		const mine = made[0]?.spool_id ?? spool.id;
+		if (mine !== spool.id) goto(resolve('/spools/[id]', { id: mine }) + '?split=1');
+		else view.reload();
+	}
+
 	function moved(result: MovedSpools) {
 		view.spool = result.spool;
 		// The entries beside this one may have changed; the locations' counts
@@ -64,10 +90,7 @@
 			class="field w-full mt-1"
 			value={spool.status}
 			disabled={view.busy}
-			onchange={(e) =>
-				view.quickSave({
-					status: (e.currentTarget as HTMLSelectElement).value as Spool['status']
-				})}
+			onchange={(e) => pickStatus(e.currentTarget)}
 		>
 			{#each STATUSES as st (st.value)}
 				<option value={st.value}>{st.label}</option>
@@ -97,6 +120,11 @@
 	/>
 </div>
 
+<DryingDialog
+	bind:open={dryOpen}
+	spools={[{ id: spool.id, name: spoolLabel(spool) }]}
+	onstarted={dryingStarted}
+/>
 <MoveDialog
 	bind:open={moveOpen}
 	{spool}

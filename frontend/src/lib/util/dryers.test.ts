@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Dryer } from '../api/types.ts';
-import { freeSlots, inUseLine, prefillSlots, timeLeft } from './dryers.ts';
+import { endedText, freeSlots, inUseLine, prefillSlots, timeLeft } from './dryers.ts';
 
 // A dryer with `slots` slots and a running session in each of `taken`.
 const dryer = (slots: number, taken: number[]): Pick<Dryer, 'slots' | 'drying'> => ({
@@ -57,5 +57,37 @@ describe('inUseLine', () => {
 
 	it('says Empty with nothing in it', () => {
 		expect(inUseLine(dryer(4, []))).toBe('Empty');
+	});
+});
+
+describe('endedText', () => {
+	const started_at = '2026-12-17T08:00:00Z';
+	const after = (min: number) => new Date(Date.parse(started_at) + min * 60_000).toISOString();
+
+	it('says how far a run ended by hand got before its time', () => {
+		expect(
+			endedText({ ended_by: 'hand', started_at, ended_at: after(130), planned_min: 240 })
+		).toBe('ended early, 2 h 10 min of 4 h');
+	});
+
+	it('says nothing for a run ended by hand once its time was up, or with no time set', () => {
+		expect(
+			endedText({ ended_by: 'hand', started_at, ended_at: after(245), planned_min: 240 })
+		).toBeNull();
+		expect(
+			endedText({ ended_by: 'hand', started_at, ended_at: after(130), planned_min: null })
+		).toBeNull();
+	});
+
+	it('says a run stopped because the status changed', () => {
+		expect(
+			endedText({ ended_by: 'other', started_at, ended_at: after(30), planned_min: 240 })
+		).toBe('stopped when its status changed');
+	});
+
+	it('says nothing for a run the timer ended', () => {
+		expect(
+			endedText({ ended_by: 'timer', started_at, ended_at: after(240), planned_min: 240 })
+		).toBeNull();
 	});
 });
