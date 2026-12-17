@@ -55,7 +55,7 @@ Klipper printers and the Snapmaker U1 with the community [Extended Firmware](htt
 
 ### Setting it up
 
-1. Under **Settings › Spoolman API**, give the printer a name and choose **Make an address**. Copy the address it shows: it has a secret in it and isn't shown again. It looks like `https://rollcall.example.com/spoolman/rcsm_…`, with your base path in it if Rollcall has one.
+1. Under **Settings › Spoolman API**, give the address a name, such as the printer's (it's only a label for your list, not the printer's IP), and choose **Make an address**. Copy the address it shows: it has a secret in it and isn't shown again. It looks like `https://rollcall.example.com/spoolman/rcsm_…`, with your base path in it if Rollcall has one.
 2. **Klipper (Moonraker)**: add this to `moonraker.conf` and restart Moonraker:
 
    ```ini
