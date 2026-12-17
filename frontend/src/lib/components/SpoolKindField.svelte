@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Help from './Help.svelte';
+	const uid = $props.id();
 	let {
 		refill = $bindable(),
 		onchange
@@ -14,8 +16,13 @@
 	];
 </script>
 
-<fieldset class="col-span-2">
-	<legend class="field-label">Comes as</legend>
+<fieldset aria-labelledby="{uid}-spool-comesAs" class="col-span-2">
+	<legend class="field-label">
+		<span class="inline-flex items-center gap-1">
+			<span id="{uid}-spool-comesAs">Comes as</span>
+			<Help id="spool.comesAs" label="Comes as" />
+		</span>
+	</legend>
 	<div class="mt-1 inline-flex rounded-lg p-0.5 ring-1 ring-slate-300 dark:ring-slate-700">
 		{#each options as o (o.title)}
 			<label

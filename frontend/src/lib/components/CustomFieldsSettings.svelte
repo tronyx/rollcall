@@ -3,6 +3,8 @@
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { CustomField, FieldKind } from '#lib/api/types.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let fields = $state<CustomField[]>([]);
 	let loaded = $state(false);
@@ -122,16 +124,20 @@
 				{#each KINDS as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
 			</select>
 		</label>
-		<label>
-			<span class="field-label">Order</span>
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-customFields-order" class="field-label">Order</label>
+				<Help id="customFields.order" label="Order" />
+			</span>
 			<input
+				id="{uid}-customFields-order"
 				type="number"
 				inputmode="numeric"
 				step="1"
 				bind:value={form.sort_order}
 				class="field mt-1 w-full"
 			/>
-		</label>
+		</div>
 		{#if form.kind === 'choice'}
 			<label class="sm:col-span-3">
 				<span class="field-label">Choices, one per line</span>

@@ -6,6 +6,8 @@
 	import type { BackupRemote } from '#lib/api/types.ts';
 	import { dateTime } from '#lib/util/format.ts';
 	import { untrack } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		remote = $bindable(),
@@ -128,9 +130,13 @@
 			<input type="checkbox" class="size-4 accent-orange-600" bind:checked={form.enabled} />
 			<span class="font-medium">Copy each backup to this storage</span>
 		</label>
-		<label class="sm:col-span-2">
-			<span class={label}>Address</span>
+		<div class="sm:col-span-2">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-remote-address" class={label}>Address</label>
+				<Help id="remote.address" label="Address" />
+			</span>
 			<input
+				id="{uid}-remote-address"
 				class={input}
 				type="url"
 				inputmode="url"
@@ -141,7 +147,7 @@
 				required={form.enabled}
 				bind:value={form.endpoint}
 			/>
-		</label>
+		</div>
 		<label>
 			<span class={label}>Bucket</span>
 			<input
@@ -164,9 +170,13 @@
 				bind:value={form.prefix}
 			/>
 		</label>
-		<label>
-			<span class={label}>Region</span>
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-remote-region" class={label}>Region</label>
+				<Help id="remote.region" label="Region" />
+			</span>
 			<input
+				id="{uid}-remote-region"
 				class={input}
 				autocomplete="off"
 				autocapitalize="off"
@@ -174,10 +184,14 @@
 				placeholder="us-east-1"
 				bind:value={form.region}
 			/>
-		</label>
-		<label>
-			<span class={label}>Access key</span>
+		</div>
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-remote-accessKey" class={label}>Access key</label>
+				<Help id="remote.accessKey" label="Access key" />
+			</span>
 			<input
+				id="{uid}-remote-accessKey"
 				class={input}
 				autocomplete="off"
 				autocapitalize="off"
@@ -185,7 +199,7 @@
 				required={form.enabled}
 				bind:value={form.access_key}
 			/>
-		</label>
+		</div>
 		<label class="sm:col-span-2">
 			<span class={label}>Secret key</span>
 			<input

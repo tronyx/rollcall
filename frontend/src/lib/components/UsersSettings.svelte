@@ -6,6 +6,8 @@
 	import { session } from '#lib/state/session.svelte.ts';
 	import { dayOf } from '#lib/util/format.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let users = $state<User[]>([]);
 	let registration = $state(false);
@@ -229,12 +231,15 @@
 					class="field mt-1 w-full"
 				/>
 			</label>
-			<label>
-				<span class="field-label">Role</span>
-				<select bind:value={newRole} class="field mt-1 w-full">
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-users-role" class="field-label">Role</label>
+					<Help id="users.role" label="Role" />
+				</span>
+				<select id="{uid}-users-role" bind:value={newRole} class="field mt-1 w-full">
 					{#each ROLES as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
 				</select>
-			</label>
+			</div>
 			<span class="flex gap-2">
 				<button type="submit" disabled={busy} class="btn-primary px-3 py-1.5">Add</button>
 				<button type="button" class="btn-outline" onclick={() => (adding = false)}>Cancel</button>

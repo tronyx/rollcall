@@ -42,6 +42,8 @@
 	import MaterialPicker from './MaterialPicker.svelte';
 	import { finishLabel, guessFinish, guessMultiColor, materialCode } from '#lib/util/finish.ts';
 	import { colorList } from '#lib/util/swatch.ts';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		open = $bindable(false),
@@ -955,9 +957,13 @@
 				{#if form.is_refill}
 					<ReusableSpoolField bind:weight={form.tare_weight_g} />
 				{/if}
-				<label>
-					<span class="field-label">How many spools</span>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-spool-count" class="field-label">How many spools</label>
+						<Help id="spool.count" label="How many spools" />
+					</span>
 					<input
+						id="{uid}-spool-count"
 						type="number"
 						inputmode="numeric"
 						min="1"
@@ -966,12 +972,16 @@
 						bind:value={form.spool_count}
 						class="field mt-1 w-full"
 					/>
-				</label>
-				<label>
-					<span class="field-label">
-						{several ? 'Net weight per spool (g) *' : 'Net weight (g) *'}
+				</div>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-spool-netWeight" class="field-label">
+							{several ? 'Net weight per spool (g) *' : 'Net weight (g) *'}
+						</label>
+						<Help id="spool.netWeight" label="Net weight" />
 					</span>
 					<input
+						id="{uid}-spool-netWeight"
 						type="number"
 						inputmode="decimal"
 						required
@@ -979,10 +989,16 @@
 						bind:value={form.initial_weight_g}
 						class="field mt-1 w-full"
 					/>
-				</label>
-				<label>
-					<span class="field-label">{several ? 'Remaining, all spools (g)' : 'Remaining (g)'}</span>
+				</div>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-spool-remaining" class="field-label">
+							{several ? 'Remaining, all spools (g)' : 'Remaining (g)'}
+						</label>
+						<Help id="spool.remaining" label="Remaining" />
+					</span>
 					<input
+						id="{uid}-spool-remaining"
 						type="number"
 						inputmode="decimal"
 						min="0"
@@ -990,12 +1006,19 @@
 						bind:value={form.remaining_weight_g}
 						class="field mt-1 w-full"
 					/>
-				</label>
-				<label>
-					<span class="field-label">
-						{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
+				</div>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-spool-emptyWeight" class="field-label">
+							{form.is_refill ? 'Reusable spool weight (g)' : 'Empty spool weight (g)'}
+						</label>
+						<Help
+							id="spool.emptyWeight"
+							label={form.is_refill ? 'Reusable spool weight' : 'Empty spool weight'}
+						/>
 					</span>
 					<input
+						id="{uid}-spool-emptyWeight"
 						type="number"
 						inputmode="decimal"
 						min="0"
@@ -1008,7 +1031,7 @@
 							Needed to use Weigh. Most plastic spools weigh 150–250 g.
 						</span>
 					{/if}
-				</label>
+				</div>
 				{#if !form.is_refill}
 					<SpoolWeightSuggestions
 						bind:weight={form.tare_weight_g}
@@ -1045,19 +1068,31 @@
 							</option>{/each}
 					</select>
 				</label>
-				<label>
-					<span class="field-label">Label code</span>
-					<input bind:value={form.label_code} placeholder="R-0042" class="field mt-1 w-full" />
-				</label>
-				<label>
-					<span class="field-label">Lot number</span>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-spool-labelCode" class="field-label">Label code</label>
+						<Help id="spool.labelCode" label="Label code" />
+					</span>
 					<input
+						id="{uid}-spool-labelCode"
+						bind:value={form.label_code}
+						placeholder="R-0042"
+						class="field mt-1 w-full"
+					/>
+				</div>
+				<div>
+					<span class="flex items-center gap-1">
+						<label for="{uid}-spool-lot" class="field-label">Lot number</label>
+						<Help id="spool.lot" label="Lot number" />
+					</span>
+					<input
+						id="{uid}-spool-lot"
 						bind:value={form.lot_number}
 						placeholder="from the box, optional"
 						autocomplete="off"
 						class="field mt-1 w-full"
 					/>
-				</label>
+				</div>
 				<label class="col-span-2">
 					<span class="field-label">Notes</span>
 					<textarea rows="2" bind:value={form.notes} class="field mt-1 w-full"></textarea>

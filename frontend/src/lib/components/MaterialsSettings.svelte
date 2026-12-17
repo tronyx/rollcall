@@ -5,6 +5,8 @@
 	import ConfirmInline from '#lib/components/ConfirmInline.svelte';
 	import { materialCode } from '#lib/util/finish.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	// Admins keep the list of materials: what each one's new filaments start
 	// from, how long an open spool of it stays dry, and its code and name.
@@ -132,9 +134,13 @@
 </p>
 
 <form onsubmit={add} class="mb-3 flex flex-wrap items-end gap-3">
-	<label class="w-36">
-		<span class="field-label">New material code</span>
+	<div class="w-36">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-materials-code" class="field-label">New material code</label>
+			<Help id="materials.code" label="Material code" />
+		</span>
 		<input
+			id="{uid}-materials-code"
 			type="text"
 			required
 			maxlength="24"
@@ -145,7 +151,7 @@
 			bind:value={adding.code}
 			class="field mt-1 w-full uppercase placeholder:normal-case"
 		/>
-	</label>
+	</div>
 	<label class="min-w-40 flex-1">
 		<span class="field-label">Name</span>
 		<input
@@ -188,9 +194,13 @@
 							class="field mt-1 w-full uppercase"
 						/>
 					</label>
-					<label>
-						<span class="field-label">Group (for filters)</span>
+					<div>
+						<span class="flex items-center gap-1">
+							<label for="{uid}-materials-group" class="field-label">Group (for filters)</label>
+							<Help id="materials.group" label="Group" />
+						</span>
 						<input
+							id="{uid}-materials-group"
 							type="text"
 							required
 							maxlength="24"
@@ -200,10 +210,14 @@
 							bind:value={form.family}
 							class="field mt-1 w-full uppercase"
 						/>
-					</label>
-					<label>
-						<span class="field-label">Density (g/cm³)</span>
+					</div>
+					<div>
+						<span class="flex items-center gap-1">
+							<label for="{uid}-materials-density" class="field-label">Density (g/cm³)</label>
+							<Help id="materials.density" label="Density" />
+						</span>
 						<input
+							id="{uid}-materials-density"
 							type="number"
 							inputmode="decimal"
 							step="0.01"
@@ -211,10 +225,16 @@
 							bind:value={form.density_g_cm3}
 							class="field mt-1 w-full"
 						/>
-					</label>
-					<label>
-						<span class="field-label">Dry after (days open)</span>
+					</div>
+					<div>
+						<span class="flex items-center gap-1">
+							<label for="{uid}-materials-dryAfter" class="field-label">
+								Dry after (days open)
+							</label>
+							<Help id="materials.dryAfter" label="Dry after" />
+						</span>
 						<input
+							id="{uid}-materials-dryAfter"
 							type="number"
 							inputmode="numeric"
 							step="1"
@@ -223,7 +243,7 @@
 							bind:value={form.dry_after_days}
 							class="field mt-1 w-full"
 						/>
-					</label>
+					</div>
 					{#each [['Nozzle min (°C)', 'default_nozzle_temp_min_c'], ['Nozzle max (°C)', 'default_nozzle_temp_max_c'], ['Bed min (°C)', 'default_bed_temp_min_c'], ['Bed max (°C)', 'default_bed_temp_max_c'], ['Drying (°C)', 'default_drying_temp_c'], ['Drying (min)', 'default_drying_time_min']] as const as [name, key] (key)}
 						<label>
 							<span class="field-label">{name}</span>

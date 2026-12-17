@@ -18,6 +18,8 @@
 	import ColorSwatch from '#lib/components/ColorSwatch.svelte';
 	import { slotChoices } from '#lib/util/shelf.ts';
 	import { loadPrinters } from '#lib/state/printers.svelte.ts';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		printer,
@@ -211,29 +213,43 @@
 				<strong>serial number</strong> under the device settings. The printer must be on the same network
 				as Rollcall.
 			</p>
-			<label>
-				<span class="field-label">IP address *</span>
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-bambu-host" class="field-label">IP address *</label>
+					<Help id="conn.bambu.host" label="IP address" />
+				</span>
 				<input
+					id="{uid}-conn-bambu-host"
 					type="text"
 					bind:value={form.host}
 					placeholder="192.168.1.50"
 					class="field w-full mt-1"
 					required
 				/>
-			</label>
-			<label>
-				<span class="field-label">Serial number *</span>
+			</div>
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-bambu-serial" class="field-label">Serial number *</label>
+					<Help id="conn.bambu.serial" label="Serial number" />
+				</span>
 				<input
+					id="{uid}-conn-bambu-serial"
 					type="text"
 					bind:value={form.serial}
 					placeholder="01P00A123456789"
 					class="field w-full mt-1"
 					required
 				/>
-			</label>
-			<label>
-				<span class="field-label">Access code {keepsSecret ? '' : '*'}</span>
+			</div>
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-bambu-code" class="field-label">
+						Access code {keepsSecret ? '' : '*'}
+					</label>
+					<Help id="conn.bambu.code" label="Access code" />
+				</span>
 				<input
+					id="{uid}-conn-bambu-code"
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
@@ -241,7 +257,7 @@
 					class="field w-full mt-1"
 					required={!keepsSecret}
 				/>
-			</label>
+			</div>
 		{:else if form.kind === 'prusalink'}
 			<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
 				A Prusa printer with PrusaLink on: MK4, MK3.9, CORE One, XL or MINI, or an MK3 with a
@@ -259,19 +275,29 @@
 					required
 				/>
 			</label>
-			<label>
-				<span class="field-label">User name</span>
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-prusa-user" class="field-label">User name</label>
+					<Help id="conn.prusa.user" label="User name" />
+				</span>
 				<input
+					id="{uid}-conn-prusa-user"
 					type="text"
 					autocomplete="off"
 					bind:value={form.username}
 					placeholder="maker"
 					class="field w-full mt-1"
 				/>
-			</label>
-			<label>
-				<span class="field-label">Password {keepsSecret ? '' : '*'}</span>
+			</div>
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-prusa-password" class="field-label">
+						Password {keepsSecret ? '' : '*'}
+					</label>
+					<Help id="conn.prusa.password" label="Password" />
+				</span>
 				<input
+					id="{uid}-conn-prusa-password"
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
@@ -279,7 +305,7 @@
 					class="field w-full mt-1"
 					required={!keepsSecret}
 				/>
-			</label>
+			</div>
 		{:else if form.kind === 'octoprint'}
 			<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
 				Any printer run by OctoPrint. Use the address you open OctoPrint at; add the port if it
@@ -288,19 +314,29 @@
 				Rollcall works out the grams from OctoPrint's own analysis of the file and the spool you
 				pick for each tool below; a print it can't work out waits for its grams on the Prints page.
 			</p>
-			<label class="sm:col-span-2">
-				<span class="field-label">Address *</span>
+			<div class="sm:col-span-2">
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-octoprint-address" class="field-label">Address *</label>
+					<Help id="conn.octoprint.address" label="Address" />
+				</span>
 				<input
+					id="{uid}-conn-octoprint-address"
 					type="text"
 					bind:value={form.host}
 					placeholder="octopi.local or 192.168.1.80:5000"
 					class="field w-full mt-1"
 					required
 				/>
-			</label>
-			<label>
-				<span class="field-label">API key {keepsSecret ? '' : '*'}</span>
+			</div>
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-octoprint-key" class="field-label">
+						API key {keepsSecret ? '' : '*'}
+					</label>
+					<Help id="conn.octoprint.key" label="API key" />
+				</span>
 				<input
+					id="{uid}-conn-octoprint-key"
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
@@ -308,7 +344,7 @@
 					class="field w-full mt-1"
 					required={!keepsSecret}
 				/>
-			</label>
+			</div>
 		{:else}
 			<p class="text-sm text-slate-600 sm:col-span-3 dark:text-slate-300">
 				A Klipper printer running Moonraker, as with Mainsail or Fluidd. Use the address you open
@@ -317,31 +353,42 @@
 				the Mainsail or Fluidd settings; leave it empty if Rollcall's address is in
 				<code>trusted_clients</code>. A Snapmaker U1 connects the same way, at its own address.
 			</p>
-			<label class="sm:col-span-2">
-				<span class="field-label">Address *</span>
+			<div class="sm:col-span-2">
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-klipper-address" class="field-label">Address *</label>
+					<Help id="conn.klipper.address" label="Address" />
+				</span>
 				<input
+					id="{uid}-conn-klipper-address"
 					type="text"
 					bind:value={form.host}
 					placeholder="192.168.1.60 or voron.local"
 					class="field w-full mt-1"
 					required
 				/>
-			</label>
-			<label>
-				<span class="field-label">API key</span>
+			</div>
+			<div>
+				<span class="flex items-center gap-1">
+					<label for="{uid}-conn-klipper-key" class="field-label">API key</label>
+					<Help id="conn.klipper.key" label="API key" />
+				</span>
 				<input
+					id="{uid}-conn-klipper-key"
 					type="password"
 					autocomplete="off"
 					bind:value={form.secret}
 					placeholder={keepsSecret ? 'Saved; leave empty to keep it' : 'Optional'}
 					class="field w-full mt-1"
 				/>
-			</label>
+			</div>
 		{/if}
-		<label class="flex items-center gap-2 text-sm sm:col-span-3">
-			<input type="checkbox" bind:checked={form.enabled} class="size-4 accent-orange-600" />
-			Connected: log each print by itself
-		</label>
+		<span class="flex items-center gap-1 sm:col-span-3">
+			<label class="flex items-center gap-2 text-sm">
+				<input type="checkbox" bind:checked={form.enabled} class="size-4 accent-orange-600" />
+				Connected: log each print by itself
+			</label>
+			<Help id="conn.enabled" label="Connected" />
+		</span>
 		<div class="flex flex-wrap items-center justify-end gap-2 sm:col-span-3">
 			{#if connection}
 				{#if confirmRemove}

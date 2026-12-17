@@ -8,6 +8,8 @@
 	import { dateTime, dayOf, fromLocalInput, toLocalInput } from '#lib/util/format.ts';
 	import ConfirmInline from './ConfirmInline.svelte';
 	import { untrack } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		item,
@@ -127,9 +129,13 @@
 {/if}
 
 <form onsubmit={save} class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-	<label>
-		<span class="field-label">Replace after (hours)</span>
+	<div>
+		<span class="flex items-center gap-1">
+			<label for="{uid}-wear-hours" class="field-label">Replace after (hours)</label>
+			<Help id="wear.hours" label="Replace after" />
+		</span>
 		<input
+			id="{uid}-wear-hours"
 			type="number"
 			inputmode="decimal"
 			min="0.1"
@@ -138,7 +144,7 @@
 			bind:value={hours}
 			class="field mt-1 w-full"
 		/>
-	</label>
+	</div>
 	<label>
 		<span class="field-label">Replace after (g)</span>
 		<input
@@ -151,9 +157,13 @@
 			class="field mt-1 w-full"
 		/>
 	</label>
-	<label class="col-span-2 sm:col-span-1">
-		<span class="field-label">Replace after (g of abrasive)</span>
+	<div class="col-span-2 sm:col-span-1">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-wear-abrasive" class="field-label">Replace after (g of abrasive)</label>
+			<Help id="wear.abrasive" label="Replace after, abrasive" />
+		</span>
 		<input
+			id="{uid}-wear-abrasive"
 			type="number"
 			inputmode="decimal"
 			min="1"
@@ -162,12 +172,21 @@
 			bind:value={abrasive}
 			class="field mt-1 w-full"
 		/>
-	</label>
+	</div>
 	{#if wear?.installed_since}
-		<label class="col-span-2">
-			<span class="field-label">On the printer since</span>
-			<input type="datetime-local" bind:value={since} class="field mt-1 w-full" required />
-		</label>
+		<div class="col-span-2">
+			<span class="flex items-center gap-1">
+				<label for="{uid}-wear-since" class="field-label">On the printer since</label>
+				<Help id="wear.since" label="On the printer since" />
+			</span>
+			<input
+				id="{uid}-wear-since"
+				type="datetime-local"
+				bind:value={since}
+				class="field mt-1 w-full"
+				required
+			/>
+		</div>
 	{/if}
 	<div class="col-span-2 flex flex-wrap items-center gap-3 sm:col-span-3">
 		<button type="submit" disabled={busy} class="btn-primary"> Save limits </button>

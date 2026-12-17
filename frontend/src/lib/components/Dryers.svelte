@@ -12,6 +12,8 @@
 	import { inUseLine, timeLeft } from '#lib/util/dryers.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import { onMount } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let {
 		dryers = $bindable(),
@@ -181,9 +183,13 @@
 				class="field w-full mt-1"
 			/>
 		</label>
-		<label>
-			<span class="field-label">Slots *</span>
+		<div>
+			<span class="flex items-center gap-1">
+				<label for="{uid}-dryer-slots" class="field-label">Slots *</label>
+				<Help id="dryer.slots" label="Slots" />
+			</span>
 			<input
+				id="{uid}-dryer-slots"
 				type="number"
 				inputmode="numeric"
 				step="1"
@@ -196,7 +202,7 @@
 			<span class="mt-1 block text-xs text-slate-500 dark:text-slate-400">
 				How many spools it takes at once.
 			</span>
-		</label>
+		</div>
 		<label>
 			<span class="field-label">Notes</span>
 			<input type="text" bind:value={form.notes} class="field w-full mt-1" />

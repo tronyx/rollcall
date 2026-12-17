@@ -7,6 +7,8 @@
 	import { applyPrefs } from '#lib/state/prefs.svelte.ts';
 	import { AMAZONS, amazonDomain, setAmazonDomain } from '#lib/util/findIt.ts';
 	import { untrack } from 'svelte';
+	import Help from './Help.svelte';
+	const uid = $props.id();
 
 	let { settings = $bindable() }: { settings: AppSettings } = $props();
 
@@ -74,9 +76,13 @@
 
 <h2 class="mb-2 font-semibold">General</h2>
 <form onsubmit={saveGeneral} class="flex flex-wrap items-end gap-3">
-	<label class="w-48">
-		<span class="field-label">Low-stock alert below (g)</span>
+	<div class="w-48">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-general-lowStock" class="field-label">Low-stock alert below (g)</label>
+			<Help id="general.lowStock" label="Low-stock alert" />
+		</span>
 		<input
+			id="{uid}-general-lowStock"
 			type="number"
 			inputmode="numeric"
 			min="0"
@@ -84,19 +90,27 @@
 			bind:value={settings.low_stock_threshold_g}
 			class="field mt-1 w-full"
 		/>
-	</label>
-	<label class="w-32">
-		<span class="field-label">Default currency</span>
+	</div>
+	<div class="w-32">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-general-currency" class="field-label">Default currency</label>
+			<Help id="general.currency" label="Default currency" />
+		</span>
 		<input
+			id="{uid}-general-currency"
 			type="text"
 			maxlength="3"
 			bind:value={settings.default_currency}
 			class="field mt-1 w-full uppercase"
 		/>
-	</label>
-	<label class="w-40">
-		<span class="field-label">Electricity per kWh</span>
+	</div>
+	<div class="w-40">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-general-electricity" class="field-label">Electricity per kWh</label>
+			<Help id="general.electricity" label="Electricity per kWh" />
+		</span>
 		<input
+			id="{uid}-general-electricity"
 			type="number"
 			inputmode="decimal"
 			min="0"
@@ -105,10 +119,14 @@
 			bind:value={settings.electricity_rate}
 			class="field mt-1 w-full"
 		/>
-	</label>
-	<label class="w-48">
-		<span class="field-label">Humidity alert above (%)</span>
+	</div>
+	<div class="w-48">
+		<span class="flex items-center gap-1">
+			<label for="{uid}-general-humidity" class="field-label">Humidity alert above (%)</label>
+			<Help id="general.humidity" label="Humidity alert" />
+		</span>
 		<input
+			id="{uid}-general-humidity"
 			type="number"
 			inputmode="decimal"
 			min="0"
@@ -118,9 +136,14 @@
 			bind:value={settings.humidity_alert_pct}
 			class="field mt-1 w-full"
 		/>
-	</label>
-	<fieldset class="flex items-end gap-2">
-		<legend class="field-label">Quick deduct buttons (g)</legend>
+	</div>
+	<fieldset aria-labelledby="{uid}-general-quickDeduct" class="flex items-end gap-2">
+		<legend class="field-label">
+			<span class="inline-flex items-center gap-1">
+				<span id="{uid}-general-quickDeduct">Quick deduct buttons (g)</span>
+				<Help id="general.quickDeduct" label="Quick deduct buttons" />
+			</span>
+		</legend>
 		<input
 			type="number"
 			inputmode="decimal"
