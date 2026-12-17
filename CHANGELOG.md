@@ -18,6 +18,10 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 - **Drying**: choosing **Drying** in a spool's status list, or in the list for selected spools, opens the Dry dialog instead of only changing the status. The form for a new spool no longer offers **Drying**, and the edit form offers it only for a spool that is drying.
 - **Klipper**: a finished print now takes the slicer's grams in the share Moonraker says was really pushed through, as a cancelled one did already (never more than 125% of the slicer's).
 
+### Fixed
+
+- **Spoolman API**: once an address is made, the address has its own **Copy address** button, with the Snapmaker U1's steps right under it. The Klipper lines for `moonraker.conf` come after, with **Copy the lines**. Before, the U1's steps came after the Klipper lines and both buttons said **Copy**, so the U1 could be given the Klipper lines instead of the address.
+
 ## 0.6.0 (beta), 2026-12-16
 
 ### Added
