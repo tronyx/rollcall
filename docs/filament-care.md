@@ -44,6 +44,8 @@ Add your dryers first, under **Dryers** on the [Printers page](printers.md#-drye
 
 When a spool goes in the dryer, select **Dry it…** under **Drying** on its page. Give the temperature, the hours, and the dryer; the first two start from what the filament or its material says. Each spool gets the next free slot of the dryer, which you can change; a slot that's in use, or picked for another spool, can't be picked. To dry several spools at once, use **Select** above the spool list and then **Dry…**; leave temperature and hours empty there to use each filament's own. Under **Dryers** on the Printers page, select a dryer, then **Dry a spool here** on an empty slot: it picks the spool and opens the same dialog.
 
+![The Dry dialog for two spools: the temperature, the hours, the dryer, and a slot for each spool](images/dry-dialog.png)
+
 The spool's status becomes **Drying**, and its page shows how long is left. When the time is up Rollcall sets it back to **Active**, notes the time as **Last dried**, and tells you if a [notification](notifications.md#-notifications) channel has **Drying finished** ticked. **End now** does the same early. A run without hours goes on until you end it. Changing the status by hand ends the run too.
 
 Choosing **Drying** in a spool's status list opens the same dialog instead of only changing the status. Cancel it and the status stays as it was. An empty or archived spool isn't offered **Drying**. The form for a new spool doesn't offer **Drying**, and the edit form offers it only for a spool that is drying already.

@@ -31,6 +31,8 @@ When something wears out or you give it away, edit it and tick **Retired**. Reti
 
 Select a dryer to see **What's drying**, slot by slot. A full slot shows the spool, the temperature, a live countdown, and **End now**. An empty slot has **Dry a spool here**: pick a spool, and the Dry dialog opens with that dryer and slot. See [Drying](filament-care.md#-drying).
 
+![A dryer with four slots under Dryers: two spools drying, each with its temperature, the time left and End now, and two empty slots with Dry a spool here](images/dryers.png)
+
 You can't set a dryer's slots below a slot that's in use, and you can't delete a dryer while spools are drying in it. Deleting one keeps the drying history, which still names it.
 
 When you upgrade from an earlier version, each equipment item that a drying run used becomes a dryer, with the same name, model and notes, and as many slots as spools were drying in it at the time (at least 1). The equipment item is then deleted, and its price, purchase details and photos aren't kept. Restoring a backup made before this version does the same.
@@ -56,6 +58,9 @@ Klipper printers and the Snapmaker U1 with the community [Extended Firmware](htt
 ### Setting it up
 
 1. Under **Settings › Spoolman API**, give the address a name, such as the printer's (it's only a label for your list, not the printer's IP), and choose **Make an address**. Copy the address it shows: it has a secret in it and isn't shown again. It looks like `https://rollcall.example.com/spoolman/rcsm_…`, with your base path in it if Rollcall has one.
+
+   ![Settings › Spoolman API: an address just made, with Copy address, the U1 steps and the Klipper lines](images/spoolman-api-settings.png)
+
 2. **Klipper (Moonraker)**: add this to `moonraker.conf` and restart Moonraker:
 
    ```ini

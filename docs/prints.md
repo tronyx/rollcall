@@ -227,6 +227,8 @@ With [Orders](orders.md) on, each print also has an order menu that lists the it
 
 Rollcall finds the objects on the plate, less any you skipped, from a Bambu Lab printer that shares the print's file, from a Klipper printer whose G-code defines its objects, and for a print of a library model whose 3MFs have one sliced plate between them. It shows them next to the box, as in **28 objects on the plate**, and **Use as pieces** copies them in. They are only a suggestion: a pair of earrings is two objects, and a box with its lid is two objects but one piece, so type the right count when it differs. A G-code file from the slicer script or **+ Add from G-code** doesn't give a count. Objects skipped after you set the pieces don't change them; the print's line says what was skipped, so you can.
 
+![A print opened on the Prints page: Pieces on the plate with 11 objects on the plate and Use as pieces, and a line saying 1 object skipped at 12%, about 0.8 g less](images/print-pieces.png)
+
 **Print again** logs the same print once more and takes the same grams from the same spools, for a part you print more than once. A filament whose spool was never picked waits under **Needs a spool** as usual.
 
 **Mark failed** marks a print that didn't come out. Its filament still counts as used, since it came off the spool, and the Stats page shows how much went to failed prints. A connected printer's print that stopped early is marked failed by itself; **✕ Failed** undoes that if it was on purpose. Under a failed print, **Why it failed** says what went wrong: it came off the bed, spaghetti, a clog, a layer shift, warping, the filament, power or the connection, or something else, with a short note if you like. Nothing is picked for you.
