@@ -233,7 +233,9 @@
 				</div>
 			{/if}
 		{:else}
-			<p class={hint}>Add your dryer on the Equipment page (+ Add dryer) to pick it here.</p>
+			<p class={hint}>
+				Add your dryer under Dryers on the Printers page (+ Add dryer) to pick it here.
+			</p>
 		{/if}
 		<label class="block">
 			<span class="field-label">Note</span>
