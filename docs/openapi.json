@@ -1800,6 +1800,51 @@
         ],
         "type": "object"
       },
+      "Dryer": {
+        "description": "A dryer, with what is drying in it.",
+        "properties": {
+          "drying": {
+            "description": "The sessions running in it, by slot.",
+            "items": {
+              "$ref": "#/components/schemas/DryingSession"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slots": {
+            "description": "How many spools it takes at once, 1 to 32.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "drying",
+          "id",
+          "model",
+          "name",
+          "notes",
+          "slots"
+        ],
+        "type": "object"
+      },
       "DryingSession": {
         "description": "One spool's stay in the dryer.",
         "properties": {
@@ -1830,7 +1875,7 @@
             ]
           },
           "ended_by": {
-            "description": "`timer` when the planned time ran out, `hand` when someone ended it.",
+            "description": "`timer` when the planned time ran out, `hand` when someone ended it,\n`other` when the spool's status was changed some other way.",
             "type": [
               "string",
               "null"
@@ -1856,6 +1901,14 @@
           },
           "planned_min": {
             "description": "How long it was meant to dry; None for until someone ends it.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "slot": {
+            "description": "Which slot of the dryer it is in, when it has one.",
             "format": "int32",
             "type": [
               "integer",
@@ -1892,6 +1945,7 @@
           "id",
           "note",
           "planned_min",
+          "slot",
           "spool_id",
           "spool_name",
           "started_at",
@@ -4382,6 +4436,35 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NewDryer": {
+        "description": "`POST /api/dryers` and `PUT /api/dryers/{id}`.",
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slots": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "slots"
         ],
         "type": "object"
       },
@@ -8708,6 +8791,24 @@
         ],
         "type": "object"
       },
+      "SpoolSlot": {
+        "description": "A spool and the dryer slot it goes in, 1 up.",
+        "properties": {
+          "slot": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "spool_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spool_id",
+          "slot"
+        ],
+        "type": "object"
+      },
       "SpoolStatus": {
         "enum": [
           "sealed",
@@ -9175,7 +9276,7 @@
         "description": "`POST /api/drying`.",
         "properties": {
           "dryer_id": {
-            "description": "A dryer from your equipment.",
+            "description": "One of your dryers.",
             "format": "uuid",
             "type": [
               "string",
@@ -9195,6 +9296,13 @@
               "integer",
               "null"
             ]
+          },
+          "slots": {
+            "description": "Which slot of the dryer a spool goes in. Spools left out get the\nlowest free slots, in the order of `spool_ids`.",
+            "items": {
+              "$ref": "#/components/schemas/SpoolSlot"
+            },
+            "type": "array"
           },
           "spool_ids": {
             "items": {
@@ -12900,6 +13008,184 @@
         "summary": "Change one of a customer's addresses",
         "tags": [
           "Orders"
+        ]
+      }
+    },
+    "/api/dryers": {
+      "get": {
+        "operationId": "dryers_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Dryer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "read"
+            ]
+          },
+          {
+            "token": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Your dryers, with what is drying in each",
+        "tags": [
+          "Dryers"
+        ]
+      },
+      "post": {
+        "operationId": "dryers_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDryer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dryer"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Add a dryer",
+        "tags": [
+          "Dryers"
+        ]
+      }
+    },
+    "/api/dryers/{id}": {
+      "delete": {
+        "operationId": "dryers_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done; nothing to send back."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Delete a dryer",
+        "tags": [
+          "Dryers"
+        ]
+      },
+      "put": {
+        "operationId": "dryers_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDryer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dryer"
+                }
+              }
+            },
+            "description": "OK."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "write"
+            ]
+          },
+          {
+            "token": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Change a dryer",
+        "tags": [
+          "Dryers"
         ]
       }
     },
@@ -23228,6 +23514,9 @@
     },
     {
       "name": "Custom fields"
+    },
+    {
+      "name": "Dryers"
     },
     {
       "name": "Drying"

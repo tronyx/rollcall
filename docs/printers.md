@@ -8,9 +8,11 @@ Select **Printers** in the bar at the top for your printers and everything else 
 
 **Printers** come first. Select **+ Add printer** and give it a name, and optionally the model, nozzle size, how many **filament slots** it has (4 with an AMS, 5 with an MMU, for loading spools when Rollcall isn't connected to it), its **Build volume** in mm (width, depth and height: all three or none, so a [model's page](models.md#-model-library) can say which printers it fits on), and notes. For a printer with a nozzle on each tool (an IDEX printer or a tool changer), **+ Add a nozzle for a second tool** adds one for T1, and so on; the first nozzle is then tool T0's. Pick one as the default. Each printer shows how many items it has. Select a printer to see only its items; **+ Add** then adds the new item for that printer. Select it again, **All printers**, or **× Show all** to see everything again. Deleting a printer keeps its items, which then count for any printer, and deletes its [tuned settings](filament-care.md#-tuned-settings). Each printer lists the spools loaded in it, and selecting it shows **What's loaded**, slot by slot, where you can load a spool or take one out (see [the shelf and the printers](spools.md#-the-shelf-and-the-printers)).
 
-Below the printers are your items:
+**Dryers** come after the printers, and are described [below](#-dryers).
 
-- **Equipment**: nozzles, hotends, AMS units, dryers, enclosures, cameras, and upgrades.
+Below them are your items:
+
+- **Equipment**: nozzles, hotends, AMS units, enclosures, cameras, and upgrades. Dryers are kept [separately](#-dryers).
 - **Accessories**: build plates, tools, spare parts, glue, and other supplies.
 
 **+ Add item** and **Edit** open a form over the page, so the list stays where it was. Each item has a kind, a name, a brand, a model or part number, a printer (or **Any printer**), a quantity, and how you got it, the same way as a spool.
@@ -22,6 +24,16 @@ For an item with a printer, **Where is it?** says whether it's **on the printer 
 Filter the list with the **All**, **Equipment**, and **Accessories** tabs, by brand, and by printer. **Not tied to a printer** shows items for any printer.
 
 When something wears out or you give it away, edit it and tick **Retired**. Retired items are hidden unless you tick **Show retired**.
+
+### 🔥 Dryers
+
+**Dryers** is its own section on the page, after Printers. Select **+ Add dryer** and give it a name, optionally the model, how many **slots** it has (1 to 32, one for each spool it holds), and notes. Typing a name or kind such as "filament dryer" in the equipment form shows a hint to use **+ Add dryer** instead.
+
+Select a dryer to see **What's drying**, slot by slot. A full slot shows the spool, the temperature, a live countdown, and **End now**. An empty slot has **Dry a spool here**: pick a spool, and the Dry dialog opens with that dryer and slot. See [Drying](filament-care.md#-drying).
+
+You can't set a dryer's slots below a slot that's in use, and you can't delete a dryer while spools are drying in it. Deleting one keeps the drying history, which still names it.
+
+When you upgrade from an earlier version, each equipment item that a drying run used becomes a dryer, with the same name, model and notes, and as many slots as spools were drying in it at the time (at least 1). The equipment item is then deleted, and its price, purchase details and photos aren't kept. Restoring a backup made before this version does the same.
 
 ### 🔧 Wear and when to replace
 

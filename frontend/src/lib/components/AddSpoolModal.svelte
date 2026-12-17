@@ -1029,8 +1029,8 @@
 					<span class="field-label">Status</span>
 					<select bind:value={form.status} class="field mt-1 w-full">
 						<option value="sealed">Sealed</option>
+						<!-- Drying starts from the spool's page, where it asks how long. -->
 						<option value="active">Active</option>
-						<option value="drying">Drying</option>
 					</select>
 				</label>
 				<label>

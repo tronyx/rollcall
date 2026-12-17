@@ -218,6 +218,11 @@
 					const v = e.currentTarget.value as SpoolStatus | '';
 					e.currentTarget.value = '';
 					if (!v) return;
+					// Drying asks how long, and in which dryer, first.
+					if (v === 'drying') {
+						dryOpen = true;
+						return;
+					}
 					const label = STATUSES.find((x) => x.value === v)?.label ?? v;
 					applyBatch({ action: 'status', status: v }, `Set to ${label.toLowerCase()}:`);
 				}}

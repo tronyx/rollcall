@@ -485,12 +485,27 @@ pub const TABLES: &[Table] = &[
         ],
     },
     Table {
+        name: "dryers",
+        columns: &[
+            ("id", Kind::Uuid),
+            ("owner_id", Kind::Uuid),
+            ("name", Kind::Text),
+            ("model", Kind::Text),
+            ("slots", Kind::I32),
+            ("notes", Kind::Text),
+            ("created_at", Kind::Time),
+            ("updated_at", Kind::Time),
+        ],
+    },
+    Table {
         name: "drying_sessions",
         columns: &[
             ("id", Kind::Uuid),
             ("spool_id", Kind::Uuid),
             ("batch_id", Kind::Uuid),
             ("dryer_id", Kind::Uuid),
+            ("slot", Kind::I32),
+            ("dryer_name", Kind::Text),
             ("temperature_c", Kind::I16),
             ("planned_min", Kind::I32),
             ("started_at", Kind::Time),

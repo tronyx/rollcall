@@ -61,7 +61,7 @@ const MANIFEST_FORMAT: &str = "rollcall-backup-manifest";
 /// What a password-protected backup's name ends with, after `.zip`.
 const PROTECTED_SUFFIX: &str = ".enc";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Data {
     format: String,
     version: u32,

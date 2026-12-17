@@ -26,6 +26,8 @@
 
 	// A copy of the editable fields; the spool prop only seeds it.
 	const start = untrack(() => $state.snapshot(spool) as Spool);
+	// Drying starts where it asks how long and in which dryer; here it can only be kept.
+	const statuses = STATUSES.filter((s) => s.value !== 'drying' || start.status === 'drying');
 	let form = $state({
 		label_code: start.label_code ?? '',
 		location_id: start.location_id ?? '',
@@ -104,7 +106,7 @@
 	<label class="col-span-2 sm:col-span-1">
 		<span class="field-label">Status</span>
 		<select bind:value={form.status} class="field mt-1 w-full" use:autofocus>
-			{#each STATUSES as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
+			{#each statuses as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
 		</select>
 	</label>
 	<label class="col-span-2 sm:col-span-1">

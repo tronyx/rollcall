@@ -638,6 +638,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dryers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your dryers, with what is drying in each */
+        get: operations["dryers_list"];
+        put?: never;
+        /** Add a dryer */
+        post: operations["dryers_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dryers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a dryer */
+        put: operations["dryers_update"];
+        post?: never;
+        /** Delete a dryer */
+        delete: operations["dryers_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/equipment": {
         parameters: {
             query?: never;
@@ -3809,6 +3845,21 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** @description A dryer, with what is drying in it. */
+        Dryer: {
+            /** @description The sessions running in it, by slot. */
+            drying: components["schemas"]["DryingSession"][];
+            /** Format: uuid */
+            id: string;
+            model: string | null;
+            name: string;
+            notes: string | null;
+            /**
+             * Format: int32
+             * @description How many spools it takes at once, 1 to 32.
+             */
+            slots: number;
+        };
         /** @description One spool's stay in the dryer. */
         DryingSession: {
             /**
@@ -3824,7 +3875,10 @@ export interface components {
              * @description None while it's drying.
              */
             ended_at: string | null;
-            /** @description `timer` when the planned time ran out, `hand` when someone ended it. */
+            /**
+             * @description `timer` when the planned time ran out, `hand` when someone ended it,
+             *     `other` when the spool's status was changed some other way.
+             */
             ended_by: string | null;
             /**
              * Format: date-time
@@ -3839,6 +3893,11 @@ export interface components {
              * @description How long it was meant to dry; None for until someone ends it.
              */
             planned_min: number | null;
+            /**
+             * Format: int32
+             * @description Which slot of the dryer it is in, when it has one.
+             */
+            slot: number | null;
             /** Format: uuid */
             spool_id: string;
             /** @description "Bambu Lab PETG HF · Black (A-12)". */
@@ -4720,6 +4779,14 @@ export interface components {
             name: string;
             notes?: string | null;
             phone?: string | null;
+        };
+        /** @description `POST /api/dryers` and `PUT /api/dryers/{id}`. */
+        NewDryer: {
+            model?: string | null;
+            name: string;
+            notes?: string | null;
+            /** Format: int32 */
+            slots: number;
         };
         /**
          * @description Inline filament definition used when adding a spool of a product that is
@@ -6364,6 +6431,13 @@ export interface components {
             /** Format: int32 */
             slot: number;
         };
+        /** @description A spool and the dryer slot it goes in, 1 up. */
+        SpoolSlot: {
+            /** Format: int32 */
+            slot: number;
+            /** Format: uuid */
+            spool_id: string;
+        };
         /** @enum {string} */
         SpoolStatus: "sealed" | "active" | "drying" | "empty" | "archived";
         /**
@@ -6543,7 +6617,7 @@ export interface components {
         StartDrying: {
             /**
              * Format: uuid
-             * @description A dryer from your equipment.
+             * @description One of your dryers.
              */
             dryer_id?: string | null;
             note?: string | null;
@@ -6553,6 +6627,11 @@ export interface components {
              *     whose filament has no drying time dries until someone ends it.
              */
             planned_min?: number | null;
+            /**
+             * @description Which slot of the dryer a spool goes in. Spools left out get the
+             *     lowest free slots, in the order of `spool_ids`.
+             */
+            slots?: components["schemas"]["SpoolSlot"][];
             spool_ids: string[];
             /**
              * Format: int32
@@ -8329,6 +8408,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Customer"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    dryers_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dryer"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    dryers_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDryer"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dryer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    dryers_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDryer"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dryer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    dryers_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing to send back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

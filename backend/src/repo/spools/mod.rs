@@ -4,11 +4,13 @@ mod listing;
 mod shelf;
 mod weight;
 
+pub(crate) use change::{
+    after_update, check_update, create_spool_in, label_codes, update_spool_in,
+};
 pub use change::{
     as_update, create_spool, delete_spool, move_spool, set_favorite, unlink_printer_tag,
     update_spool,
 };
-pub(crate) use change::{create_spool_in, label_codes};
 use groups::check_spool_count;
 pub(crate) use groups::split_off;
 pub use groups::{

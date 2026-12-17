@@ -29,6 +29,7 @@ mod barcodes;
 mod catalog;
 mod connections;
 mod custom;
+mod dryers;
 mod drying;
 mod equipment;
 mod filaments;
@@ -130,6 +131,7 @@ pub(crate) fn described() -> (OpenApiRouter<AppState>, OpenApiRouter<AppState>) 
         .merge(update::routes())
         .merge(humidity::routes())
         .merge(jobs::routes())
+        .merge(dryers::routes())
         .merge(drying::routes())
         .merge(reorder::routes())
         .merge(equipment::routes())

@@ -4,7 +4,8 @@
 	import { untrack } from 'svelte';
 	import { api, ApiError } from '#lib/api/client.ts';
 	import type { DryingSession, Spool } from '#lib/api/types.ts';
-	import { dryingLeft, dryingPlan, dryingRan, minutesWords } from '#lib/util/care.ts';
+	import { dryingPlan, dryingRan, minutesWords } from '#lib/util/care.ts';
+	import { endedText, timeLeft } from '#lib/util/dryers.ts';
 	import { dateTime } from '#lib/util/format.ts';
 	import { spoolLabel } from '#lib/util/prints.ts';
 	import ConfirmInline from './ConfirmInline.svelte';
@@ -60,7 +61,7 @@
 	$effect(() => {
 		if (!running) return;
 		now = new Date();
-		const t = setInterval(() => (now = new Date()), 30_000);
+		const t = setInterval(() => (now = new Date()), 1000);
 		return () => clearInterval(t);
 	});
 
@@ -95,13 +96,25 @@
 		onchanged(mine);
 	}
 
-	/** "Ran 4 h at 55°C in Sunlu S2", for a finished run. */
+	/** "Sunlu S4, slot 2", or just the dryer's name; null when no dryer was said. */
+	function place(s: DryingSession): string | null {
+		if (!s.dryer_name) return null;
+		return s.slot != null ? `${s.dryer_name}, slot ${s.slot}` : s.dryer_name;
+	}
+
+	/** "Ran 4 h at 55°C in Sunlu S4, slot 2", for a finished run. */
 	function pastLine(s: DryingSession): string {
 		const ran = dryingRan(s);
 		const parts = [ran != null ? `Ran ${minutesWords(ran)}` : 'Ran'];
 		if (s.temperature_c != null) parts.push(`at ${s.temperature_c}°C`);
-		if (s.dryer_name) parts.push(`in ${s.dryer_name}`);
+		if (place(s)) parts.push(`in ${place(s)}`);
 		return parts.join(' ');
+	}
+
+	/** How a finished run ended, in a few words. */
+	function howEnded(s: DryingSession): string {
+		if (s.ended_by === 'timer') return 'the time ran out';
+		return endedText(s) ?? 'ended by hand';
 	}
 
 	const quiet = 'text-xs text-slate-500 dark:text-slate-400';
@@ -125,10 +138,7 @@
 		>
 			<span class="min-w-0 flex-1">
 				<span class="font-medium">
-					In the dryer{running.dryer_name ? ` (${running.dryer_name})` : ''}: {dryingLeft(
-						running,
-						now
-					)}
+					In {place(running) ?? 'the dryer'} · {timeLeft(running.ends_at, now)}
 				</span>
 				<span class="block {quiet}">
 					Since {dateTime(running.started_at)}{dryingPlan(running)
@@ -163,9 +173,7 @@
 					<span class="min-w-0">
 						<span class="font-medium">{pastLine(s)}</span>
 						<span class="block truncate {quiet}">
-							{dateTime(s.started_at)} · {s.ended_by === 'timer'
-								? 'the time ran out'
-								: 'ended by hand'}{s.note ? ` · ${s.note}` : ''}
+							{dateTime(s.started_at)} · {howEnded(s)}{s.note ? ` · ${s.note}` : ''}
 						</span>
 					</span>
 					{#if !readonly && confirmId === s.id}

@@ -22,6 +22,7 @@ use tower::ServiceExt;
 mod auth;
 mod backups;
 mod care;
+mod dryers;
 mod equipment;
 mod etsy;
 mod filaments;
@@ -49,6 +50,13 @@ mod stats;
 
 /// A new, migrated database for one test.
 pub(crate) async fn test_db() -> Db {
+    let db = empty_db().await;
+    rollcall::db::migrate(&db).await.unwrap();
+    db
+}
+
+/// A new database for one test, with no migrations applied.
+pub(crate) async fn empty_db() -> Db {
     let base = std::env::var("TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .expect("set TEST_DATABASE_URL (or DATABASE_URL) to run the API tests");
@@ -73,9 +81,7 @@ pub(crate) async fn test_db() -> Db {
             url.to_string()
         }
     };
-    let db = rollcall::db::connect(&url).await.unwrap();
-    rollcall::db::migrate(&db).await.unwrap();
-    db
+    rollcall::db::connect(&url).await.unwrap()
 }
 
 /// A fresh, empty folder for one test's uploads.
