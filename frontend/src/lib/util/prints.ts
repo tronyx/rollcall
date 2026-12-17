@@ -2,6 +2,7 @@
 // ranking the spools a print's filament may have come from.
 
 import type { Print, PrintSlot, Spool } from '../api/types.ts';
+import { grams } from './format.ts';
 
 // The same lines as keep_line in backend/src/gcode.rs and static/rollcall-print.py.
 const PREFIXES = [
@@ -198,4 +199,26 @@ export function printTotal(
 export function tempName(name: string): boolean {
 	const n = name.trim();
 	return /^\.[\d.]*\d[\d.]*$/.test(n);
+}
+
+/**
+ * Why a print's grams are less than its slicer said, when objects were
+ * skipped while it printed. A printer that says when (Bambu Lab) gives an
+ * estimate for the skipped objects: "1 object skipped at 12%, about 0.4 g
+ * less". Klipper says only what the whole print really used: "1 object
+ * skipped, used 0.4 g less than sliced". No grams are told when none were
+ * saved. Null when nothing was skipped.
+ */
+export function skippedText(
+	p: Pick<Print, 'objects_skipped' | 'skipped_at' | 'skipped_grams'>
+): string | null {
+	const n = p.objects_skipped;
+	if (!n) return null;
+	const objects = `${n} ${n === 1 ? 'object' : 'objects'} skipped`;
+	const g = p.skipped_grams != null && p.skipped_grams >= 0.005 ? p.skipped_grams : null;
+	if (p.skipped_at == null) {
+		return g == null ? objects : `${objects}, used ${grams(g)} less than sliced`;
+	}
+	const at = `${objects} ${n === 1 ? 'at' : 'from'} ${p.skipped_at}%`;
+	return g == null ? at : `${at}, about ${grams(g)} less`;
 }

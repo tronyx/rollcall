@@ -21,7 +21,7 @@ const MAX_ITEMS: usize = 200;
 /// The most a price, discount, shipping or tax can be.
 const MAX_MONEY: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
 /// The most pieces of one item.
-const MAX_QUANTITY: i32 = 100_000;
+pub(crate) const MAX_QUANTITY: i32 = 100_000;
 
 /// Trimmed, or None when blank; an error past `max` characters.
 pub(super) fn text(v: Option<&str>, what: &str, max: usize) -> AppResult<Option<String>> {

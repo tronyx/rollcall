@@ -1357,6 +1357,187 @@ async fn a_shared_print_is_charged_by_pieces() {
     assert!(a > 0.0 && (b - 3.0 * a).abs() < 0.02, "{a} {b}");
 }
 
+/// A print whose pieces you set charges an order only its pieces out of
+/// those: 1 earring of a plate of 14 is 1/14 of it. Without them it is as
+/// before, also when Rollcall found the objects on the plate, and pieces
+/// linked beyond them win.
+#[tokio::test]
+async fn a_plate_of_pieces_charges_an_order_its_share() {
+    let pool = test_db().await;
+    let app = app(pool.clone()).await;
+    let mut body = new_spool("Red", "#FF0000", 1000.0);
+    body["status"] = json!("active");
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let (_, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(
+            json!({ "name": "Earrings", "filaments": [{ "spool_id": spool["id"], "grams": 140 }] }),
+        ),
+    )
+    .await;
+    let pid = print["id"].as_str().unwrap().to_string();
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Earring", "quantity": 1, "unit_price": 5 }] })),
+    )
+    .await;
+    let (id, item) = (
+        o["id"].as_str().unwrap().to_string(),
+        o["items"][0]["id"].as_str().unwrap().to_string(),
+    );
+    let (status, linked) = call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id}/items/{item}/prints"),
+        Some(json!({ "print_id": pid, "pieces": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{linked}");
+    // No count on the print: the order takes all of it, as before.
+    assert_eq!(linked["grams"], 140.0, "{linked}");
+    let whole = linked["cost"].as_f64().unwrap();
+    assert!(whole > 0.0, "{linked}");
+    assert_eq!(linked["items"][0]["prints"][0]["plate_pieces"], json!(null));
+    assert_eq!(linked["items"][0]["prints"][0]["share_grams"], 140.0);
+
+    // Objects Rollcall found are a suggestion: the order still takes all
+    // of it, and the link says how many there are.
+    pool.run(
+        rollcall::db::q("UPDATE prints SET objects = 14 WHERE id = $1")
+            .bind(uuid::Uuid::parse_str(&pid).unwrap()),
+    )
+    .await
+    .unwrap();
+    let (_, one) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(one["grams"], 140.0, "{one}");
+    assert_eq!(one["items"][0]["prints"][0]["plate_objects"], 14, "{one}");
+    assert_eq!(one["items"][0]["prints"][0]["plate_pieces"], json!(null));
+
+    let set = |pieces: Value| {
+        let app = app.clone();
+        let pid = pid.clone();
+        async move {
+            call(
+                &app,
+                Method::PUT,
+                &format!("/prints/{pid}"),
+                Some(json!({ "project_id": null, "outcome": "success", "pieces": pieces })),
+            )
+            .await
+        }
+    };
+    // Used as its pieces (what "Use as pieces" sends), they share the plate.
+    let (status, p) = set(json!(14)).await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["objects"], 14, "{p}");
+    let (_, one) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(one["grams"], 10.0, "{one}");
+    assert_eq!(one["items"][0]["prints"][0]["plate_objects"], json!(null));
+    let share = one["cost"].as_f64().unwrap();
+    assert!((share * 14.0 - whole).abs() < 0.02, "{share} {whole}");
+    let line = &one["items"][0]["prints"][0];
+    assert_eq!(line["plate_pieces"], 14, "{one}");
+    assert_eq!(line["share_grams"], 10.0, "{one}");
+    assert_eq!(line["grams"], 140.0, "{one}");
+
+    // More pieces linked than the count: the linked pieces win.
+    let (_, o2) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [{ "description": "Earring", "quantity": 19, "unit_price": 5 }] })),
+    )
+    .await;
+    let (id2, item2) = (
+        o2["id"].as_str().unwrap().to_string(),
+        o2["items"][0]["id"].as_str().unwrap().to_string(),
+    );
+    call(
+        &app,
+        Method::POST,
+        &format!("/orders/{id2}/items/{item2}/prints"),
+        Some(json!({ "print_id": pid, "pieces": 19 })),
+    )
+    .await;
+    let (_, one) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(one["grams"], 7.0, "{one}");
+    assert_eq!(one["items"][0]["prints"][0]["plate_pieces"], 20, "{one}");
+    call(
+        &app,
+        Method::DELETE,
+        &format!("/orders/{id2}/items/{item2}/prints/{pid}"),
+        None,
+    )
+    .await;
+
+    // Cleared, it is as before again.
+    let (status, p) = set(json!(null)).await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["pieces"], json!(null), "{p}");
+    let (_, one) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(one["grams"], 140.0, "{one}");
+}
+
+/// One print counted toward two items of the same order, with a count of
+/// the pieces on its plate: the order takes both items' pieces out of it,
+/// once, and each link shows its own share.
+#[tokio::test]
+async fn two_items_of_one_order_share_a_plate_by_its_count() {
+    let pool = test_db().await;
+    let app = app(pool).await;
+    let mut body = new_spool("Red", "#FF0000", 1000.0);
+    body["status"] = json!("active");
+    let (_, spool) = call(&app, Method::POST, "/spools", Some(body)).await;
+    let (_, print) = call(
+        &app,
+        Method::POST,
+        "/prints/by-hand",
+        Some(json!({ "name": "Mixed plate", "filaments": [{ "spool_id": spool["id"], "grams": 100 }] })),
+    )
+    .await;
+    let pid = print["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/prints/{pid}"),
+        Some(json!({ "project_id": null, "outcome": "success", "pieces": 10 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, o) = call(
+        &app,
+        Method::POST,
+        "/orders",
+        Some(json!({ "items": [
+            { "description": "Earring", "quantity": 2, "unit_price": 5 },
+            { "description": "Ring", "quantity": 3, "unit_price": 5 }
+        ] })),
+    )
+    .await;
+    let id = o["id"].as_str().unwrap().to_string();
+    for (i, pieces) in [(0, 2), (1, 3)] {
+        let item = o["items"][i]["id"].as_str().unwrap();
+        let (status, linked) = call(
+            &app,
+            Method::POST,
+            &format!("/orders/{id}/items/{item}/prints"),
+            Some(json!({ "print_id": pid, "pieces": pieces })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{linked}");
+    }
+    let (_, order) = call(&app, Method::GET, &format!("/orders/{id}"), None).await;
+    assert_eq!(order["grams"], 50.0, "{order}");
+    let link = |i: usize| order["items"][i]["prints"][0].clone();
+    assert_eq!(link(0)["plate_pieces"], 10, "{order}");
+    assert_eq!(link(0)["share_grams"], 20.0, "{order}");
+    assert_eq!(link(1)["share_grams"], 30.0, "{order}");
+}
+
 /// A model sliced into several plates is printed one plate at a time: each
 /// print counted toward the item is one plate, and a piece is printed only
 /// once all its plates are.

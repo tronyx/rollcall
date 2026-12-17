@@ -5,7 +5,7 @@
 
 use super::{
     bambu,
-    log::{LOG_WAIT, announce, announce_slots, job_done, part_of, retried},
+    log::{LOG_WAIT, announce, announce_slots, job_done, part_of, retried, without_skipped},
     supervisor::{Link, supervise},
     tls,
 };
@@ -150,6 +150,7 @@ async fn start_remains(pool: &Db, printer_id: Uuid, key: &str) -> bambu::Remains
 /// page. Where the AMS counted what its spools lost over the print, that is
 /// kept as a suggestion for the grams. Nothing is logged when the slicer
 /// script already logged it.
+#[allow(clippy::too_many_arguments)]
 async fn needing_grams(
     pool: &Db,
     tracker: &bambu::Tracker,
@@ -158,6 +159,7 @@ async fn needing_grams(
     (key, run): (&str, &str),
     name: &str,
     finished: bool,
+    skips: (&[u8], u8),
 ) -> Result<bool, String> {
     let slots = connections::slots(pool, printer_id)
         .await
@@ -186,7 +188,7 @@ async fn needing_grams(
     } else {
         name
     };
-    match prints::create_needing_grams(pool, owner, printer_id, run, title, &trays, finished)
+    match prints::create_needing_grams(pool, owner, printer_id, run, title, &trays, finished, skips)
         .await
         .map_err(|e| e.to_string())?
     {
@@ -401,6 +403,7 @@ impl Link for Bambu {
                         gcode_file,
                         finished,
                         percent,
+                        skipped,
                     } => {
                         let msg = finish(
                             pool,
@@ -411,6 +414,7 @@ impl Link for Bambu {
                             printer_id,
                             owner,
                             (&key, &name, gcode_file.as_deref(), finished, percent),
+                            &skipped,
                         )
                         .await;
                         let start = start_remains(pool, printer_id, &key).await;
@@ -465,6 +469,7 @@ async fn finish(
     printer_id: Uuid,
     owner: Uuid,
     (key, name, gcode_file, finished, percent): (&str, &str, Option<&str>, bool, u8),
+    skipped: &[u8],
 ) -> Result<bool, String> {
     let (job, logged) = retried(printer_id, LOG_WAIT, || async {
         connections::job(pool, printer_id)
@@ -552,6 +557,7 @@ async fn finish(
         owner,
         sliced,
         (key, &run, name, finished, percent),
+        skipped,
     )
     .await;
     job_done(pool, printer_id, key).await;
@@ -566,14 +572,26 @@ async fn log_bambu_job(
     owner: Uuid,
     sliced: Option<SlicedPrint>,
     (key, run, name, finished, percent): (&str, &str, &str, bool, u8),
+    skipped: &[u8],
 ) -> Result<bool, String> {
     let Some(sliced) = sliced else {
         return retried(printer_id, LOG_WAIT, || async {
-            needing_grams(pool, tracker, printer_id, owner, (key, run), name, finished).await
+            needing_grams(
+                pool,
+                tracker,
+                printer_id,
+                owner,
+                (key, run),
+                name,
+                finished,
+                (skipped, percent),
+            )
+            .await
         })
         .await;
     };
-    let used = part_of(&sliced, percent);
+    // Objects skipped part way take off an estimate of what they'd have used.
+    let used = without_skipped(&sliced, part_of(&sliced, percent), skipped, percent);
     if used.slots.is_empty() {
         if percent > 0 {
             return Err(format!(

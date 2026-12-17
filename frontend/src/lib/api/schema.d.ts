@@ -2165,7 +2165,7 @@ export interface paths {
         };
         /** One print */
         get: operations["prints_show"];
-        /** Set a print's project, and whether it failed */
+        /** Set a print's project, whether it failed, its time and pieces */
         put: operations["prints_update"];
         post?: never;
         /** Delete a print and put its filament back */
@@ -5253,8 +5253,25 @@ export interface components {
              *     how many plates.
              */
             pieces: number;
+            /**
+             * Format: int32
+             * @description The objects Rollcall found on the print's plate, while its pieces
+             *     aren't set: a hint to set them, which doesn't change the share.
+             */
+            plate_objects: number | null;
+            /**
+             * Format: int32
+             * @description The pieces the whole print made, when you set the print's pieces:
+             *     those, or the pieces linked to orders if more.
+             */
+            plate_pieces: number | null;
             /** Format: uuid */
             print_id: string;
+            /**
+             * Format: double
+             * @description This link's share of `grams`: its pieces out of all the print made.
+             */
+            share_grams: number;
         };
         /** @description `GET`, `PUT /api/orders/settings`. */
         OrderSettings: {
@@ -5466,6 +5483,18 @@ export interface components {
             model_name: string | null;
             name: string;
             /**
+             * Format: int32
+             * @description The objects on its plate that Rollcall found (the print's 3MF,
+             *     Klipper's objects, a library model's one sliced plate), less any
+             *     skipped: a suggestion for `pieces`, which it doesn't set.
+             */
+            objects: number | null;
+            /**
+             * Format: int32
+             * @description How many objects were skipped while it printed.
+             */
+            objects_skipped: number;
+            /**
              * @description The order items it counts toward, whatever the order's status. Only
              *     your own orders are listed.
              */
@@ -5476,6 +5505,13 @@ export interface components {
              * @description How many photos it has of how it came out.
              */
             photo_count: number;
+            /**
+             * Format: int32
+             * @description How many pieces it made, as you set it. An order's share of the
+             *     print is its linked pieces out of these; None charges the order the
+             *     whole print.
+             */
+            pieces: number | null;
             /**
              * Format: double
              * @description What that time cost in electricity, in `power_currency`; None
@@ -5502,6 +5538,20 @@ export interface components {
              */
             project_id: string | null;
             project_name: string | null;
+            /**
+             * Format: int32
+             * @description The percent the first object was skipped at, when the printer said
+             *     (Bambu Lab). `skipped_grams` is then an estimate from it.
+             */
+            skipped_at: number | null;
+            /**
+             * Format: double
+             * @description With objects skipped, the grams it used less than sliced, if known:
+             *     for Bambu Lab an estimate of what the skipped objects didn't use
+             *     (see `skipped_at`), for Klipper what the whole print really used
+             *     less than the slicer said.
+             */
+            skipped_grams: number | null;
             slicer: string | null;
             slots: components["schemas"]["PrintSlot"][];
             /**
@@ -6260,6 +6310,11 @@ export interface components {
             /** Format: double */
             grams: number;
             /**
+             * Format: int32
+             * @description How many objects the plate prints, when slicing says.
+             */
+            objects: number | null;
+            /**
              * @description Whether the 3MF has a picture of this plate, at
              *     `/api/model-files/{id}/plates/{plate}/picture`.
              */
@@ -6684,6 +6739,12 @@ export interface components {
             failure_note?: string | null;
             failure_reason?: components["schemas"]["PrintFailureReason"] | null;
             outcome: components["schemas"]["PrintOutcome"];
+            /**
+             * Format: int32
+             * @description How many pieces it made, 1 to 100000. Left out, it stays; null
+             *     clears it.
+             */
+            pieces?: number | null;
             /** Format: uuid */
             project_id?: string | null;
         };

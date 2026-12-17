@@ -47,6 +47,24 @@ pub struct Print {
     pub power_wh: Option<Decimal>,
     /// How many photos it has of how it came out.
     pub photo_count: i64,
+    /// How many pieces it made, as you set it. An order's share of the
+    /// print is its linked pieces out of these; None charges the order the
+    /// whole print.
+    pub pieces: Option<i32>,
+    /// The objects on its plate that Rollcall found (the print's 3MF,
+    /// Klipper's objects, a library model's one sliced plate), less any
+    /// skipped: a suggestion for `pieces`, which it doesn't set.
+    pub objects: Option<i32>,
+    /// How many objects were skipped while it printed.
+    pub objects_skipped: i32,
+    /// With objects skipped, the grams it used less than sliced, if known:
+    /// for Bambu Lab an estimate of what the skipped objects didn't use
+    /// (see `skipped_at`), for Klipper what the whole print really used
+    /// less than the slicer said.
+    pub skipped_grams: Option<Decimal>,
+    /// The percent the first object was skipped at, when the printer said
+    /// (Bambu Lab). `skipped_grams` is then an estimate from it.
+    pub skipped_at: Option<i32>,
     pub slots: Vec<PrintSlot>,
     /// The order items it counts toward, whatever the order's status. Only
     /// your own orders are listed.
@@ -80,6 +98,10 @@ pub struct UpdatePrint {
     /// How long it ran. Left out, it stays; null clears it.
     #[serde(default, deserialize_with = "present")]
     pub duration_s: Option<Option<i32>>,
+    /// How many pieces it made, 1 to 100000. Left out, it stays; null
+    /// clears it.
+    #[serde(default, deserialize_with = "present")]
+    pub pieces: Option<Option<i32>>,
 }
 
 /// A field that was sent, even as null, as `Some`.

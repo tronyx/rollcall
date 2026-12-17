@@ -354,10 +354,18 @@ async fn log_job(
     } else {
         format!("{name} (stopped at {percent}%)")
     };
-    let made =
-        prints::create_needing_grams(pool, owner, printer_id, &prev.key, &title, &trays, done)
-            .await
-            .map_err(|e| e.to_string())?;
+    let made = prints::create_needing_grams(
+        pool,
+        owner,
+        printer_id,
+        &prev.key,
+        &title,
+        &trays,
+        done,
+        (&[], 100),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     if made.is_some() {
         tracing::info!(
             "printer {printer_id}: {title:?} logged without grams (OctoPrint had no usable \

@@ -41,6 +41,10 @@ Select **Prints** in the bar at the top to see them.
 
 Rollcall follows the printer the way Bambu Studio does on your network: over the printer's local MQTT connection, with its LAN access code. When a print ends, Rollcall tries to download the print's file from the printer to read how many grams of each filament it used. A print you stop or that fails partway takes its share: one stopped at 40% takes 40% of its filament.
 
+When the printer shares the file, it also says how many objects are on the plate, which Rollcall offers as the print's [pieces on the plate](#-pieces-on-the-plate). An object you skip on the printer lowers that count by one. The printer doesn't say what a skipped object would have used, so Rollcall estimates it: each object is an equal share of the plate's grams, and a skipped one leaves out the part of its share after the percent the print was at when you skipped it. The print says so, as in **1 object skipped at 12%, about 0.4 g less**.
+
+When the printer doesn't share the file, the slice from the slicer script gives the grams, and the G-code it sends doesn't say how many objects there are. Rollcall still notes the objects you skipped. It takes off their grams the same way only when the slice has a count of objects, from a [library model](models.md) with a single sliced plate. The pieces you set on a slice don't count for this, as they may be pairs. A print that waits for its grams notes the skipped objects and nothing more.
+
 **Set up the [slicer script](#set-up-the-slicer-script-once) too.** Most Bambu Lab printers don't share the print's file: one printing from internal storage (such as the X2D and P3C) never does, and neither does a print started from MakerWorld or the printer's screen. Without the script, those prints are logged with no grams, and you enter them by hand. With it, the slice the script sent waits until the printer reports the print, and then takes its grams.
 
 1. On the printer's screen, find its **IP address** and **access code** in the network (WLAN) settings, and its **serial number** in the device settings.
@@ -82,7 +86,9 @@ Things to know:
 
 ### 🔌 Straight from a Klipper printer
 
-Rollcall follows a Klipper printer through Moonraker, the same API Mainsail and Fluidd use. It keeps a WebSocket open to Moonraker, which tells it right away when a print starts, moves on or ends, and when a print ends it reads the grams of each filament from what Moonraker found in the G-code. A print you cancel takes its share, from how much filament the printer pushed against the slicer's total.
+Rollcall follows a Klipper printer through Moonraker, the same API Mainsail and Fluidd use. It keeps a WebSocket open to Moonraker, which tells it right away when a print starts, moves on or ends, and when a print ends it reads the grams of each filament from what Moonraker found in the G-code. Every print, finished or cancelled, takes the slicer's grams in the share the printer really pushed through, against the slicer's total: one that pushed 90% of it takes 90% of each filament's grams (never more than 125%). Without the slicer's total, a finished print takes the slicer's grams.
+
+When the G-code defines its objects (OrcaSlicer, PrusaSlicer and SuperSlicer do with **Label objects** on, and Klipper needs `[exclude_object]`), Rollcall offers their count as the print's [pieces on the plate](#-pieces-on-the-plate). An object you exclude while it prints lowers the count by one. Klipper doesn't say what each object used, so a finished print says how much less the whole print used than the slicer said, as in **1 object skipped, used 0.4 g less than sliced**. Klipper only knows the objects of the file it has loaded, so a print Rollcall logs after the next one has started has no count.
 
 This connection has been tested against a simulated printer but not yet on a real one. If a print isn't logged or its grams look wrong, please [open an issue](https://github.com/tronyx/rollcall/issues) with what the printer's card and the log say.
 
@@ -214,6 +220,12 @@ Untick the box for a one-off, such as a spool you're trying once, so the next pr
 Under each print, pick a project for it, or **+ New project…** to start one. Pick a project next to **All** and **Needs a spool** to see only its prints, with what they took and cost; **Rename**, **Archive** and **Delete…** are there too. Deleting a project keeps its prints. Archived projects drop out of the list under each print.
 
 With [Orders](orders.md) on, each print also has an order menu that lists the items of your confirmed, printing and ready orders. Pick one to count the print toward it as one piece (the order page changes how many), and **View order** opens it. **Not for an order** stops counting it.
+
+### 🧩 Pieces on the plate
+
+**Pieces on the plate** under a print says how many pieces it made, such as 14 pairs of earrings. An [order](orders.md#-whats-printed) counted toward some of them is charged only its share of the print. Until you set it, the order is charged the whole print. It shows when [Orders](orders.md) are turned on, or for a print already counted toward an order.
+
+Rollcall finds the objects on the plate, less any you skipped, from a Bambu Lab printer that shares the print's file, from a Klipper printer whose G-code defines its objects, and for a print of a library model whose 3MFs have one sliced plate between them. It shows them next to the box, as in **28 objects on the plate**, and **Use as pieces** copies them in. They are only a suggestion: a pair of earrings is two objects, and a box with its lid is two objects but one piece, so type the right count when it differs. A G-code file from the slicer script or **+ Add from G-code** doesn't give a count. Objects skipped after you set the pieces don't change them; the print's line says what was skipped, so you can.
 
 **Print again** logs the same print once more and takes the same grams from the same spools, for a part you print more than once. A filament whose spool was never picked waits under **Needs a spool** as usual.
 

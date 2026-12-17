@@ -103,6 +103,9 @@ pub struct SlicedPlate {
     #[serde(default)]
     #[schema(required)]
     pub picture: bool,
+    /// How many objects the plate prints, when slicing says.
+    #[serde(default)]
+    pub objects: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]

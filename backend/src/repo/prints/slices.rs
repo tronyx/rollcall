@@ -3,11 +3,12 @@
 
 use super::{PRINTED_AT, Taking, get, log_slot, match_spool, price_power};
 use crate::{
-    db::{Db, new_id, now, q},
+    db::{Db, Tx, new_id, now, q},
     error::{AppError, AppResult},
     gcode::SlicedPrint,
     models::{Print, PrintOutcome, PrintSlot, PrintSlotStatus},
 };
+use rust_decimal::Decimal;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -270,10 +271,83 @@ pub async fn slicer_has(pool: &Db, me: Uuid, printer_id: Uuid, job_name: &str) -
     Ok(recent.iter().any(|n| same_job(job_name, n)))
 }
 
+/// Takes off a waiting slice's grams what the objects skipped while it
+/// printed didn't use (see [`crate::connect::without_skipped`]), as it's
+/// marked printed: `skipped` has the percent each was skipped at, and
+/// `end` is 100 for a print that finished or where it stopped. The grams
+/// go by the slice's count of objects (not the pieces you set, which may
+/// count pairs and are left as they are); without one, only how many were
+/// skipped is noted.
+async fn take_off_skipped(tx: &mut Tx, print: &Print, skipped: &[u8], end: u8) -> AppResult<()> {
+    if skipped.is_empty() {
+        return Ok(());
+    }
+    let slots: Vec<crate::gcode::SlotUsage> = print
+        .slots
+        .iter()
+        .filter(|s| s.status == PrintSlotStatus::Pending)
+        .filter_map(|s| {
+            Some(crate::gcode::SlotUsage {
+                slot: s.slot,
+                grams: s.grams?,
+                profile: None,
+                filament_type: None,
+                color_hex: None,
+            })
+        })
+        .collect();
+    let full = SlicedPrint {
+        slots,
+        objects: print.objects,
+        ..Default::default()
+    };
+    let used = crate::connect::without_skipped(&full, full.clone(), skipped, end);
+    for s in &full.slots {
+        match used.slots.iter().find(|u| u.slot == s.slot) {
+            Some(u) if u.grams != s.grams => {
+                tx.run(
+                    q("UPDATE print_slots SET grams = $3 \
+                       WHERE print_id = $1 AND slot = $2 AND status = 'pending'")
+                    .bind(print.id)
+                    .bind(s.slot)
+                    .bind(u.grams),
+                )
+                .await?;
+            }
+            Some(_) => {}
+            // All of it skipped: none of that filament was used.
+            None => {
+                tx.run(
+                    q("UPDATE print_slots SET status = 'skipped' \
+                       WHERE print_id = $1 AND slot = $2 AND status = 'pending'")
+                    .bind(print.id)
+                    .bind(s.slot),
+                )
+                .await?;
+            }
+        }
+    }
+    tx.run(
+        q(
+            "UPDATE prints SET objects = $2, objects_skipped = $3, skipped_grams = $4, \
+           skipped_at = $5 WHERE id = $1",
+        )
+        .bind(print.id)
+        .bind(used.objects)
+        .bind(used.objects_skipped)
+        .bind(used.skipped_grams)
+        .bind(used.skipped_at.map(i32::from)),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Marks a waiting slice printed, now: each slot takes its grams from the
 /// spool in `spools`, else the one its slicer preset is known to be, else
 /// waits for a spool on the Prints page. `printer` is the printer that
-/// reported it, with its job (so that job isn't logged twice).
+/// reported it, with its job (so that job isn't logged twice). `skips` is
+/// the percent each object skipped while it printed was skipped at, and
+/// where it ended (100 when it finished): see [`take_off_skipped`].
 pub async fn printed(
     pool: &Db,
     me: Uuid,
@@ -281,6 +355,7 @@ pub async fn printed(
     printer: Option<(Uuid, &str)>,
     spools: &HashMap<i16, Uuid>,
     finished: bool,
+    (skipped, end): (&[u8], u8),
 ) -> AppResult<Print> {
     let print = get(pool, me, id).await?;
     if !print.awaiting_print {
@@ -299,8 +374,11 @@ pub async fn printed(
     let finished_at = now();
     let started_at = seconds.map(|s| finished_at - chrono::Duration::seconds(s));
     // Only one caller gets to confirm it: a printer's report and a tap on
-    // Printed it at the same moment mustn't both take the filament.
-    let confirmed = pool
+    // Printed it at the same moment mustn't both take the filament. The
+    // skipped objects come off in the same transaction, so they come off
+    // once: a report tried again after a failure finds it printed.
+    let mut tx = pool.begin_write().await?;
+    let confirmed = tx
         .run(
             q(r#"
         UPDATE prints SET awaiting_print = false, finished_at = $2, started_at = $7,
@@ -327,6 +405,8 @@ pub async fn printed(
             print.name
         )));
     }
+    take_off_skipped(&mut tx, &print, skipped, end).await?;
+    tx.commit().await?;
     let note = if printer.is_some() {
         "Logged from the printer"
     } else {
@@ -440,8 +520,8 @@ pub(super) async fn insert(
         q(r#"
         INSERT INTO prints (id, name, slicer, printer_preset, fingerprint, owner_id, created_at,
                             printer_id, outcome, duration_s, awaiting_print, started_at,
-                            finished_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                            finished_at, objects, objects_skipped, skipped_grams, skipped_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
         "#)
         .bind(id)
         .bind(name)
@@ -455,7 +535,19 @@ pub(super) async fn insert(
         .bind(sliced.duration_s.and_then(|d| i32::try_from(d).ok()))
         .bind(awaiting)
         .bind(started_at)
-        .bind(finished_at),
+        .bind(finished_at)
+        .bind(
+            sliced
+                .objects
+                .filter(|n| (1..=crate::repo::orders::MAX_QUANTITY).contains(n)),
+        )
+        .bind(sliced.objects_skipped.max(0))
+        .bind(
+            sliced
+                .skipped_grams
+                .map(|g| g.max(Decimal::ZERO).round_dp(2)),
+        )
+        .bind(sliced.skipped_at.map(|p| i32::from(p.min(100)))),
     )
     .await?;
     for s in &sliced.slots {
@@ -508,6 +600,11 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
             })
             .collect(),
         duration_s: old.duration_s.map(i64::from),
+        // The same plate again, with the same objects skipped.
+        objects: old.objects,
+        objects_skipped: old.objects_skipped,
+        skipped_grams: old.skipped_grams,
+        skipped_at: old.skipped_at.and_then(|p| u8::try_from(p).ok()),
     };
     let spools: HashMap<i16, Uuid> = slots
         .iter()
@@ -528,10 +625,12 @@ pub async fn again(pool: &Db, me: Uuid, id: Uuid) -> AppResult<Print> {
     )
     .await?;
     pool.run(
-        q("UPDATE prints SET project_id = coalesce($2, project_id), model_id = coalesce($3, model_id) WHERE id = $1")
+        q("UPDATE prints SET project_id = coalesce($2, project_id), model_id = coalesce($3, model_id), pieces = $4 WHERE id = $1")
             .bind(new.id)
             .bind(old.project_id)
-            .bind(old.model_id),
+            .bind(old.model_id)
+            // The pieces you set for the plate, like its project.
+            .bind(old.pieces),
     )
     .await?;
     get(pool, me, new.id).await

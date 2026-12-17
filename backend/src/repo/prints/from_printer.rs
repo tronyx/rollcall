@@ -176,7 +176,11 @@ pub async fn reprint_of(
 ) -> AppResult<Option<SlicedPrint>> {
     for (_, id) in runs.iter().rev() {
         let print = super::get(pool, me, *id).await?;
-        if print.outcome != PrintOutcome::Success || print.slots.is_empty() {
+        // A run with objects skipped took less than the file does.
+        if print.outcome != PrintOutcome::Success
+            || print.slots.is_empty()
+            || print.objects_skipped > 0
+        {
             continue;
         }
         let slots: Option<Vec<_>> = print
@@ -198,6 +202,8 @@ pub async fn reprint_of(
                 printer: print.printer_preset.clone(),
                 slots,
                 duration_s: print.duration_s.map(i64::from),
+                objects: print.objects,
+                ..Default::default()
             }));
         }
     }
@@ -223,6 +229,9 @@ pub struct UsedTray {
 /// each slot it fed from waits for its grams on the Prints page, with the
 /// spool that was in it picked. Returns None when the slicer script already
 /// logged a print of that name in the last day, so it isn't counted twice.
+/// `skips` is the percent each object skipped while it printed was skipped
+/// at, and where it ended (100 when it finished).
+#[allow(clippy::too_many_arguments)]
 pub async fn create_needing_grams(
     pool: &Db,
     me: Uuid,
@@ -231,6 +240,7 @@ pub async fn create_needing_grams(
     name: &str,
     trays: &[UsedTray],
     finished: bool,
+    (skipped, end): (&[u8], u8),
 ) -> AppResult<Option<Print>> {
     let fingerprint = format!("printer:{printer_id}:{job}");
     let existing: Option<Uuid> = pool
@@ -254,7 +264,16 @@ pub async fn create_needing_grams(
             spools.insert(slot.slot, spool);
         }
         return Ok(Some(
-            printed(pool, me, slice, Some((printer_id, job)), &spools, finished).await?,
+            printed(
+                pool,
+                me,
+                slice,
+                Some((printer_id, job)),
+                &spools,
+                finished,
+                (skipped, end),
+            )
+            .await?,
         ));
     }
     // A slice logged as printed straight away (`printed=true`) in the
@@ -285,8 +304,8 @@ pub async fn create_needing_grams(
     tx.run(
         q(r#"
         INSERT INTO prints (id, name, fingerprint, owner_id, created_at, printer_id, outcome,
-                            duration_s, started_at, finished_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $5)
+                            duration_s, started_at, finished_at, objects_skipped, skipped_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $5, $10, $11)
         "#)
         .bind(id)
         .bind(name)
@@ -300,7 +319,10 @@ pub async fn create_needing_grams(
             PrintOutcome::Failed
         })
         .bind(seconds.and_then(|d| i32::try_from(d).ok()))
-        .bind(seconds.map(|s| at - chrono::Duration::seconds(s))),
+        .bind(seconds.map(|s| at - chrono::Duration::seconds(s)))
+        // No grams to take off; how many objects were skipped is still said.
+        .bind(i32::try_from(skipped.len()).unwrap_or(i32::MAX))
+        .bind(skipped.iter().min().map(|p| i32::from(*p))),
     )
     .await?;
     for (i, t) in trays.iter().enumerate() {

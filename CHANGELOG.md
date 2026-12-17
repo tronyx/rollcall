@@ -6,6 +6,15 @@ Rollcall uses [semantic versioning](https://semver.org). Each release is a merge
 
 ## Unreleased
 
+### Added
+
+- **Pieces on the plate**: a print says how many pieces it made, and an order counted toward some of them is charged only its share of the print's filament and electricity. Two earrings from a plate of 28 are 1/14 of it, where before the order was charged the whole plate. You set the pieces under the print. Rollcall offers the objects it finds on the plate (from the 3MF of a Bambu Lab printer that shares the print's file, from Klipper's objects, or a library model with one sliced plate), with **Use as pieces**; they count only once you set them, as a pair of earrings is two objects. A G-code upload has no count. An order's linked print shows its pieces of the plate and the grams charged, as in **2 of 28 pieces · 3.1 g**, or the objects found when the pieces aren't set. Prints have `pieces` (set it with `PUT /api/prints/{id}`) and `objects` in the API, and an order's linked prints have `plate_pieces`, `plate_objects` and `share_grams`.
+- **Skipped objects**: an object skipped on a Bambu Lab printer, or excluded on a Klipper printer, lowers the objects Rollcall found on its plate (not pieces you set). Bambu Lab printers don't say what a skipped object would have used, so Rollcall estimates it from the percent it was skipped at, when it knows the objects on the plate (from the printer's file, or a library model's one plate); the print says so, as in **1 object skipped at 12%, about 0.4 g less**. On Klipper, a finished print says how much less it used than sliced. Prints have `objects_skipped`, `skipped_grams` and `skipped_at` in the API.
+
+### Changed
+
+- **Klipper**: a finished print now takes the slicer's grams in the share Moonraker says was really pushed through, as a cancelled one did already (never more than 125% of the slicer's).
+
 ## 0.6.0 (beta), 2026-12-16
 
 ### Added

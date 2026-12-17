@@ -5,6 +5,7 @@ import {
 	gcodeSummary,
 	printCost,
 	printTotal,
+	skippedText,
 	sortByName,
 	spoolChoices,
 	spoolLabel,
@@ -292,5 +293,29 @@ describe('telling spools apart', () => {
 			'Blue',
 			'White'
 		]);
+	});
+});
+
+describe('skippedText', () => {
+	const at = (objects_skipped: number, skipped_at: number | null, skipped_grams: number | null) =>
+		skippedText({ objects_skipped, skipped_at, skipped_grams });
+
+	it('says nothing when nothing was skipped', () => {
+		expect(at(0, null, null)).toBeNull();
+	});
+
+	it('gives the estimate from when it was skipped', () => {
+		expect(at(1, 12, 0.4)).toBe('1 object skipped at 12%, about 0.4 g less');
+		expect(at(3, 20, 6)).toBe('3 objects skipped from 20%, about 6 g less');
+	});
+
+	it('gives what Klipper measured for the whole print, without a percent', () => {
+		expect(at(1, null, 0.4)).toBe('1 object skipped, used 0.4 g less than sliced');
+		expect(at(2, null, null)).toBe('2 objects skipped');
+	});
+
+	it('tells no grams when none were saved', () => {
+		expect(at(1, 80, 0)).toBe('1 object skipped at 80%');
+		expect(at(1, null, 0)).toBe('1 object skipped');
 	});
 });

@@ -105,6 +105,14 @@ pub struct OrderPrint {
     pub pieces: i32,
     /// The filament it took, in grams.
     pub grams: Decimal,
+    /// The pieces the whole print made, when you set the print's pieces:
+    /// those, or the pieces linked to orders if more.
+    pub plate_pieces: Option<i32>,
+    /// The objects Rollcall found on the print's plate, while its pieces
+    /// aren't set: a hint to set them, which doesn't change the share.
+    pub plate_objects: Option<i32>,
+    /// This link's share of `grams`: its pieces out of all the print made.
+    pub share_grams: Decimal,
 }
 
 /// One line of an order.

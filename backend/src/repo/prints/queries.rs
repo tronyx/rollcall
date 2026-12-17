@@ -114,6 +114,12 @@ struct PrintRow {
     power_currency: Option<String>,
     awaiting_print: bool,
     photo_count: i64,
+    pieces: Option<i32>,
+    objects: Option<i32>,
+    objects_skipped: i32,
+    #[sqlx(try_from = "OptDec")]
+    skipped_grams: Option<Decimal>,
+    skipped_at: Option<i32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -196,7 +202,8 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
                pr.name AS printer_name, p.project_id, pj.name AS project_name, p.model_id,
                md.name AS model_name, p.outcome, p.failure_reason, p.failure_note,
                p.duration_s, p.power_wh, p.power_cost,
-               p.power_currency, p.awaiting_print,
+               p.power_currency, p.awaiting_print, p.pieces, p.objects, p.objects_skipped,
+               p.skipped_grams, p.skipped_at,
                (SELECT count(*) FROM photos ph WHERE ph.print_id = p.id) AS photo_count
         FROM prints p
         LEFT JOIN printers pr ON pr.id = p.printer_id
@@ -368,6 +375,11 @@ async fn load(pool: &Db, me: Uuid, which: &Which, limit: i64) -> AppResult<Vec<P
                 .map(|c| c.trim().to_string()),
             power_wh: p.power_wh.map(|w| w.round_dp(1)),
             photo_count: p.photo_count,
+            pieces: p.pieces,
+            objects: p.objects,
+            objects_skipped: p.objects_skipped,
+            skipped_grams: p.skipped_grams.map(|g| g.round_dp(2)),
+            skipped_at: p.skipped_at,
         })
         .collect())
 }
